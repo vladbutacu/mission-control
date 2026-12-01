@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.1
+
+### Patch Changes
+
+- 7f7bf81: Add manual update checks and restore graceful web shutdown.
+
 ## 0.11.0
 
 ### Minor Changes
