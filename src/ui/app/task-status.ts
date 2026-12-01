@@ -1,3 +1,4 @@
+import { mergeWasConfirmed } from "../../core/merge-request/review-lifecycle.ts";
 import { ui, workflowForTask } from "./state.js";
 import type { HarnessTask, WorkflowSummary } from "./types.js";
 
@@ -55,7 +56,7 @@ function derivePmStatus(task: HarnessTask, workflow: WorkflowSummary): PmStatus 
 
 /** A task with an MR/PR that has not been confirmed merged is still awaiting human action. */
 export function isMergePending(task: HarnessTask): boolean {
-  return Boolean(task.mergeRequest && !task.mergeRequest.mergedAt);
+  return Boolean(task.mergeRequest && !mergeWasConfirmed(task.mergeRequest));
 }
 
 export function taskInflight(task: HarnessTask): boolean {

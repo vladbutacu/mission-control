@@ -1,4 +1,4 @@
-import { attentionSections } from "../src/ui/features/home/selectors.ts";
+import { attentionSections, forgeReviewSection } from "../src/ui/features/home/selectors.ts";
 import type { HarnessTask } from "../src/ui/app/types.ts";
 
 function task(id: string, extra: Record<string, unknown> = {}): HarnessTask {
@@ -86,5 +86,28 @@ describe("review attention", () => {
     expect(attentionSections([stale, unknown]).map((section) => section.tasks.map((entry) => entry.id))).toEqual([[
       "stale", "unknown"
     ]]);
+  });
+  it("keeps historical forge state out of attention", () => {
+    const mergeRequest = { provider: "github", url: "https://github.com/acme/app/pull/42", number: 42 };
+    const forgeReview = { ...mergeRequest, status: "unknown", checkedAt: "2026-11-30T00:00:00.000Z" };
+    const merged = task("merged", {
+      projectId: "one", resolution: "completed", mergeRequest: { ...mergeRequest, state: "merged" }, forgeReview
+    });
+    const first = task("first", { projectId: "one", mergeRequest, forgeReview });
+    const second = task("second", { projectId: "two", mergeRequest, forgeReview });
+    const third = task("third", { projectId: "one", mergeRequest, forgeReview });
+    const list = [merged, first, second, third];
+    expect(attentionSections(list).flatMap((section) => section.tasks.map((entry) => entry.id))).toEqual([
+      "first", "second", "third"
+    ]);
+  });
+  it("keeps a forge review visible on the project even when Home prioritizes a pending plan", () => {
+    const planned = task("planned", {
+      workflowRun: { planDecision: { status: "pending" } },
+      mergeRequest: { state: "open" },
+      forgeReview: { status: "ready" }
+    });
+    expect(attentionSections([planned]).map((section) => section.id)).toEqual(["plan_review"]);
+    expect(forgeReviewSection([planned]).tasks).toEqual([planned]);
   });
 });

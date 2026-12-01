@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 import { createTask, getTask, updateTask } from "../src/core/tasks/tasks.ts";
-import { recordForgeReviewSnapshot } from "../src/core/tasks/forge-review.ts";
+import { recordForgeReviewSnapshot, refreshTaskForgeReview } from "../src/core/tasks/forge-review.ts";
 import type { HarnessTask } from "../src/core/types.ts";
 import type { MergeRequestReviewSnapshot } from "../src/core/merge-request/types.ts";
 
@@ -49,6 +49,21 @@ describe("forge review task state", () => {
       headRevision: "revision-2",
       readiness: { revision: "revision-2", validatedRunId: "author-2", automatedReviewRunId: "review-2" }
     });
+  });
+
+  it("skips a previously merged pull request and ignores a late review response", async () => {
+    const task = await readyTask();
+    const merged = await updateTask(root, task.id, (current) => ({
+      ...current, repoPath: root, resolution: "completed",
+      mergeRequest: { ...current.mergeRequest!, state: "merged" }
+    }));
+    const fetchImpl = vi.fn<typeof fetch>();
+    await expect(refreshTaskForgeReview(root, merged, { fetchImpl, force: true })).resolves.toMatchObject({
+      status: "skipped"
+    });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    await recordForgeReviewSnapshot(root, task.id, snapshot());
+    expect(await getTask(root, task.id)).toEqual(merged);
   });
 
   it("routes an exact human changes request through the daemon queue once", async () => {

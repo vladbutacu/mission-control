@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import type { ConnectorVault } from "../../connectors/vault/types.ts";
+import { forgeReviewIsInactive } from "../merge-request/review-lifecycle.ts";
 import { classifyForgeReview, getMergeRequestReviewSnapshot } from "../merge-request/reviews.ts";
 import type { ForgeReviewRecord, MergeRequestReviewSnapshot } from "../merge-request/types.ts";
 import { taskMessagesScope, taskScopes } from "../infra/state-bus.ts";
@@ -59,6 +60,7 @@ async function recordForgeReviewFailure(root: string, task: HarnessTask, error: 
   const checkedAt = new Date().toISOString();
   const detail = error instanceof Error ? error.message : String(error);
   await updateTask(root, task.id, (current) => {
+    if (forgeReviewIsInactive(current)) return current;
     if (current.mergeRequest?.provider !== mergeRequest.provider || current.mergeRequest.number !== mergeRequest.number) return current;
     return {
       ...current,
@@ -93,7 +95,7 @@ export async function recordForgeReviewSnapshot(
 
   const updated = await updateTask(root, taskId, (current) => {
     const mergeRequest = current.mergeRequest;
-    if (!mergeRequest || mergeRequest.provider !== snapshot.provider || mergeRequest.number !== snapshot.number) return current;
+    if (!mergeRequest || forgeReviewIsInactive(current) || mergeRequest.provider !== snapshot.provider || mergeRequest.number !== snapshot.number) return current;
     const classified = preserveProcessedReviews(classifyForgeReview(current, snapshot), current.forgeReview);
     const request = classified.changesRequested;
     const requestId = request?.reviewId;
@@ -152,7 +154,9 @@ export async function refreshTaskForgeReview(
   task: HarnessTask,
   options: ForgeReviewRefreshOptions = {}
 ): Promise<{ taskId: string; status: ForgeReviewRecord["status"] | "skipped"; routed: boolean }> {
-  if (!task.mergeRequest || !task.repoPath) return { taskId: task.id, status: "skipped", routed: false };
+  if (!task.mergeRequest || !task.repoPath || forgeReviewIsInactive(task)) {
+    return { taskId: task.id, status: "skipped", routed: false };
+  }
   const checkedAt = options.now?.() ?? new Date().toISOString();
   const maxAgeMs = options.maxAgeMs ?? 60_000;
   if (!options.force && task.forgeReview?.checkedAt && Date.parse(checkedAt) - Date.parse(task.forgeReview.checkedAt) < maxAgeMs) {
