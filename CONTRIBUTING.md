@@ -1,44 +1,26 @@
 # Contributing to Mission Control
 
-Thanks for your interest in contributing. Mission Control is a local-first control panel for running AI coding agents against your own repositories.
-
 ## Set up
 
-See the [README](./README.md) for prerequisites (Node 20+, npm 10+, git) and the [Quick start](./README.md#quick-start). In short:
+Use the Node version in [`.nvmrc`](./.nvmrc). Run `npm ci`, then `npm start`. See [From Source](./README.md#from-source) for the local URL and launch options. Install a supported agent CLI if you need to run a workflow.
 
-```sh
-npm install
-npm start
-```
+## Submit a change
 
-Open `http://127.0.0.1:4827`. Install at least one supported agent CLI (`claude`, `codex`, `grok`, `opencode`, or an ACP-compatible tool) before running real workflow tasks.
+1. Open an issue to discuss changes beyond a small fix.
+2. Branch from `main` and keep each pull request focused on one change.
+3. For a user-facing change, run `npm run changeset` and describe the change for the changelog. For docs or tooling changes that need no release, run `npm run changeset -- --empty` to satisfy the changeset check.
+4. Run `npm run check` before pushing. It runs the same quality gate as [CI](./.github/workflows/ci.yml).
+5. Sign off your commits with `git commit -s` for the Developer Certificate of Origin ([DCO](https://developercertificate.org)).
+6. Open a PR against `main` using the [pull request template](./.github/PULL_REQUEST_TEMPLATE.md).
 
-## Before you submit
+Repository-specific instructions for coding agents are in [AGENTS.md](./AGENTS.md).
 
-Run the full CI gate locally. CI runs this on Ubuntu and macOS across Node 20, 22, and 24 (see `.github/workflows/ci.yml`):
+## Change bundled policy
 
-```sh
-npm run check   # lint, typecheck, tests, knip, build
-```
+Discuss behavioral changes to [`kernel/`](./kernel/) or [`skills/`](./skills/) in an issue before submitting a PR. These directories contain policy and skills shipped with Mission Control.
 
-The pre-commit hook only applies a fast lint fix to staged files. The full gate runs in CI, so always run `npm run check` before pushing.
-
-Code must pass ESLint with no warnings and TypeScript in strict mode, as configured in `eslint.config.js` and `tsconfig.base.json`, and follow the repo rules in `AGENTS.md`.
-
-## Submitting a change
-
-1. For anything beyond a small fix, open an issue first to discuss it.
-2. Branch from `main` and keep commits focused (one logical change per PR).
-3. For user-facing changes, add a changeset (`npm run changeset`) describing the change; it feeds the changelog and version bump.
-4. Make sure `npm run check` passes.
-5. Open a PR against `main` using the pull request template.
-
-Runtime state lives under `HARNESS_ROOT`, never inside your source checkout, so local runs do not dirty the working tree.
-
-## Policy changes
-
-Behavioral rules live in [`kernel/`](./kernel) (operating principles, autonomy policy, memory policy). Treat changes there as policy decisions: open an issue to discuss before sending a PR.
+A running Mission Control instance keeps its policy, skills, and personal memory under `HARNESS_ROOT`. Use the instance's proposal tools for changes to its local policy or skills. The [workflow policy](./kernel/workflow-policy.md#mrpr-creation) governs PRs and MRs for tasks run through Mission Control.
 
 ## License
 
-This project is licensed under the MIT License (see [LICENSE](./LICENSE) and [NOTICE](./NOTICE)). By contributing, you agree that your contributions are licensed under the MIT License, and that you have the right to make them (Developer Certificate of Origin, <https://developercertificate.org>). Please sign your commits with `git commit -s` to record this.
+This project is licensed under the [MIT License](./LICENSE). See [NOTICE](./NOTICE) for attribution.

@@ -27,6 +27,7 @@ import { writeJsonFile } from "../src/core/infra/fs.ts";
 import { onboardProject } from "../src/core/projects/registry.ts";
 import { createTask, deleteTask, listTasks } from "../src/core/tasks/tasks.ts";
 import type { HarnessTask } from "../src/core/types.ts";
+import * as autoCapture from "../src/memory/auto-capture.ts";
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -103,6 +104,8 @@ describe("ClickUp polling sync", () => {
   let root: string;
 
   beforeEach(async () => {
+    // Task creation starts this write in the background, which can race fixture cleanup.
+    vi.spyOn(autoCapture, "captureProjectContextFromTask").mockResolvedValue(null);
     root = await mkdtemp(path.join(tmpdir(), "harness-clickup-sync-"));
     await ensureHarnessRepository(root);
   });

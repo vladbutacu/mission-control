@@ -1,19 +1,30 @@
+<!-- Use a draft PR for early feedback. Say what feedback would help. -->
+
 ## Summary
 
-What does this change do, and why?
+<!-- Explain the problem, what you changed, and why. Keep this PR focused on one change. -->
 
-## Related issue
+## Related issues or discussion
 
-Closes #<issue number>, or "N/A" for a trivial change. For non-trivial changes, please link an issue that was discussed first.
+<!-- Link the issue or discussion for changes beyond a small fix.
+Use “Closes #123” only if merging this PR fully resolves the issue. For partial work, use “Related to #123”. -->
 
-## Checklist
+## Verification
 
-- [ ] `npm run check` passes locally (lint, typecheck, tests, knip, build).
-- [ ] Tests added or updated where applicable.
-- [ ] Commits are signed (`git commit -s`) for the DCO.
-- [ ] No secrets, tokens, or private data committed.
-- [ ] Behavioral changes in `kernel/` link to a discussed issue.
+<!-- Report the result of `npm run check` and any other checks you ran. Say what you couldn't verify.
+For bug fixes, include reproduction steps or point to the regression test.
+For UI changes, include before and after screenshots or a short recording when useful. -->
 
-## Notes for review
+## Impact and review notes
 
-Anything reviewers should focus on, or anything you are unsure about.
+<!-- If applicable, describe breaking changes, configuration or data migrations,
+and anything users or operators need to do. Point reviewers to tricky areas or open questions.
+Remove this section if it doesn't apply. -->
+
+## Before requesting review
+
+- [ ] I reviewed the diff and kept unrelated changes out of this PR.
+- [ ] I added or updated tests and docs where the change calls for them.
+- [ ] I included the applicable changeset, including an empty one for changes that need no release.
+- [ ] I signed off my commits with `git commit -s` for the Developer Certificate of Origin.
+- [ ] I checked the diff, logs, and attachments for secrets and private data.
