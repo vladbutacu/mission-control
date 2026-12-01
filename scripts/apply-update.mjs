@@ -53,10 +53,10 @@ function log(line) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function run(cmd, args, timeoutMs = 300_000) {
+function runNpm(args, npmEnv, timeoutMs) {
   return new Promise((resolve) => {
-    const child = spawn(cmd, args, {
-      env,
+    const child = spawn("npm", args, {
+      env: npmEnv,
       shell: process.platform === "win32",
       stdio: ["ignore", "pipe", "pipe"]
     });
@@ -118,9 +118,24 @@ async function waitForParent(pid, timeoutMs) {
   return false;
 }
 
-async function npmPrefix() {
-  const res = await run("npm", ["config", "get", "prefix"], 30_000);
-  return res.code === 0 ? res.stdout.trim() : "";
+function npmUpdateEnv(packageRoot, packageName) {
+  const packageDir = packageName.startsWith("@") ? path.dirname(packageRoot) : packageRoot;
+  const modulesDir = path.dirname(packageDir);
+  const parent = path.dirname(modulesDir);
+  const windows = process.platform === "win32";
+  if (path.basename(modulesDir) !== "node_modules" ||
+      (!windows && path.basename(parent) !== "lib") ||
+      path.resolve(modulesDir, packageName) !== path.resolve(packageRoot)) {
+    return env;
+  }
+
+  const npmEnv = { ...env };
+  // npm accepts both cases. Discard inherited overrides before setting the install's prefix.
+  for (const key of Object.keys(npmEnv)) {
+    if (key.toLowerCase() === "npm_config_prefix") delete npmEnv[key];
+  }
+  npmEnv.npm_config_prefix = windows ? parent : path.dirname(parent);
+  return npmEnv;
 }
 
 async function main() {
@@ -136,7 +151,8 @@ async function main() {
     log(gone ? "parent server exited" : "parent still alive after 20s; proceeding");
   }
 
-  const install = await run("npm", ["install", "-g", `${PKG}@latest`], 300_000);
+  const npmEnv = npmUpdateEnv(ORIG_ROOT, PKG);
+  const install = await runNpm(["install", "-g", `${PKG}@latest`], npmEnv, 300_000);
   log(`npm install exit=${install.code}; stderr tail=${install.stderr.slice(-300)}`);
 
   // Report success only when the running app actually moved to the freshly
@@ -149,8 +165,9 @@ async function main() {
   let applied = false;
   const at = new Date().toISOString();
   if (install.code === 0) {
-    const prefix = await npmPrefix();
-    const candidate = prefix ? path.join(prefix, "lib", "node_modules", PKG) : "";
+    const root = await runNpm(["root", "-g"], npmEnv, 30_000);
+    const npmRoot = root.code === 0 ? root.stdout.trim() : "";
+    const candidate = npmRoot ? path.join(npmRoot, PKG) : "";
     if (candidate && existsSync(path.join(candidate, "dist", "server.js"))) {
       launchRoot = candidate;
       toVersion = readVersion(candidate);
@@ -163,15 +180,14 @@ async function main() {
       launchRoot = ORIG_ROOT;
       const message =
         `Installed ${PKG}@latest but the new entry could not be located at ` +
-        `${candidate || "(no prefix)"}; relaunched the current install. ` +
+        `${candidate || "(npm root unavailable)"}; relaunched the current install. ` +
         `Run "mission-control" again to confirm the new version.`;
       writeStatus({ result: "failed", from: FROM_VERSION, to: null, at, message });
       log(message);
     }
   } else {
     const message =
-      `Global install failed (exit ${install.code}). ` +
-      `Run manually: npm install -g ${PKG}@latest. ` +
+      `Global install of ${PKG} failed (exit ${install.code}). ` +
       install.stderr.slice(0, 300);
     writeStatus({ result: "failed", from: FROM_VERSION, to: null, at, message });
     log(message);
