@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.0
+
+### Minor Changes
+
+- 43e61e3: Add adaptive plan review and task steering
+
 ## 0.9.2
 
 ### Patch Changes
