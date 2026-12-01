@@ -16,7 +16,8 @@ function hasPlanReady(task: PlanApprovalTask): boolean {
 }
 
 function isPlanGateStep(step: WorkflowPlanApprovalLookup["steps"][string] | undefined): boolean {
-  return step?.kind === "agent_turn" && step.agent === "none" && step.approval === "required";
+  return step?.kind === "agent_turn" && step.agent === "none" &&
+    (step.approval === "required" || step.approval === "discretionary");
 }
 
 function implementationNotStarted(task: PlanRefinementTask): boolean {
@@ -86,7 +87,7 @@ export function canRefinePlan(task: PlanRefinementTask, workflow: WorkflowPlanAp
 
   const implementationStepId = findImplementationStepId(workflow);
   const approved = run.stepApprovals?.[run.currentStepId]?.status === "approved";
-  const needsApproval = step.approval === "required" && !approved;
+  const needsApproval = (step.approval === "required" || step.approval === "discretionary") && !approved;
 
   if (isPlanGateStep(step) && needsApproval && step.next === implementationStepId) {
     return true;

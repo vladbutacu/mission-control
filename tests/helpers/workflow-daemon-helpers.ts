@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 
 import type { AgentRunner, AgentTurnRequest, AgentTurnResult } from "../../src/runners/types.ts";
 import { ensureHarnessRepository } from "../../src/core/bootstrap/repository.ts";
-import { getTask } from "../../src/core/tasks/tasks.ts";
+import { getTask, updateTask } from "../../src/core/tasks/tasks.ts";
 
 export const execFileAsync = promisify(execFile);
 
@@ -43,4 +43,11 @@ export async function createWorkflowDaemonRoot(): Promise<string> {
   const root = await mkdtemp(path.join(tmpdir(), "harness-wf-daemon-"));
   await ensureHarnessRepository(root);
   return root;
+}
+
+export async function persistLegacyWorkflowRun(root: string, taskId: string): Promise<void> {
+  await updateTask(root, taskId, (task) => {
+    const { executionPolicy: _execution, reviewPolicy: _review, ...workflowRun } = task.workflowRun!;
+    return { ...task, workflowRun };
+  });
 }

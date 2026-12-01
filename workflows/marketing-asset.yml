@@ -1,6 +1,10 @@
 id: marketing-asset
 name: Marketing Asset
 initial: brief
+plan_review:
+  planning_step: brief
+  gate_step: draft_asset
+  implementation_step: draft_asset
 
 defaults:
   agents:

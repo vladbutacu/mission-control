@@ -1,7 +1,9 @@
 import type {
   MergeRequestInput,
+  MergeRequestHumanReview,
   MergeRequestProvider,
   MergeRequestReadyInput,
+  MergeRequestReviewSnapshot,
   MergeRequestResult
 } from "./types.ts";
 
@@ -16,6 +18,66 @@ interface GithubPullDetail {
   number: number;
   draft: boolean;
   node_id: string;
+  html_url: string;
+  state: string;
+  head?: { sha?: string };
+}
+
+interface GithubPullReview {
+  id: number;
+  state: string;
+  commit_id?: string;
+  submitted_at?: string | null;
+  body?: string;
+  user?: { id?: number; login?: string; type?: string } | null;
+}
+
+function normalizedGithubReviews(raw: GithubPullReview[]): MergeRequestHumanReview[] {
+  const latestByReviewer = new Map<string, MergeRequestHumanReview>();
+  for (const review of raw) {
+    const reviewerId = review.user?.id;
+    if (!Number.isInteger(reviewerId) || review.user?.type === "Bot") continue;
+    const state = review.state.toUpperCase();
+    if (state !== "APPROVED" && state !== "CHANGES_REQUESTED") continue;
+    const normalized: MergeRequestHumanReview = {
+      id: String(review.id),
+      reviewerId: String(reviewerId),
+      state: state === "APPROVED" ? "approved" : "changes_requested",
+      revision: review.commit_id ?? null,
+      ...(review.submitted_at ? { submittedAt: review.submitted_at } : {}),
+      ...(review.body ? { body: review.body } : {})
+    };
+    latestByReviewer.set(String(reviewerId), normalized);
+  }
+  return [...latestByReviewer.values()];
+}
+
+async function fetchAllGithubReviews(
+  fetchImpl: FetchLike,
+  initialUrl: string,
+  headers: Record<string, string>
+): Promise<GithubPullReview[]> {
+  const reviews: GithubPullReview[] = [];
+  const visited = new Set<string>();
+  let url: string | null = initialUrl;
+  while (url && !visited.has(url)) {
+    if (visited.size >= 100) throw new Error("GitHub pull request reviews exceeded the pagination limit");
+    visited.add(url);
+    const response: Response = await fetchImpl(url, { headers });
+    if (!response.ok) throw new Error(`GitHub pull request reviews lookup failed (${response.status})`);
+    const page = await response.json() as unknown;
+    if (!Array.isArray(page)) throw new Error("GitHub pull request reviews returned invalid data");
+    reviews.push(...page as GithubPullReview[]);
+    const nextLink: string | undefined = response.headers.get("link")?.match(/<([^>]+)>;\s*rel="next"/i)?.[1];
+    if (!nextLink) {
+      url = null;
+      continue;
+    }
+    const parsed: URL = new URL(nextLink, url);
+    if (parsed.origin !== "https://api.github.com") throw new Error("GitHub pull request reviews returned an invalid pagination link");
+    url = parsed.toString();
+  }
+  return reviews;
 }
 
 function validateGithubPull(pull: GithubPull, context: string): GithubPull {
@@ -123,6 +185,12 @@ export function createGithubMergeRequestProvider(fetchImpl: FetchLike = fetch): 
         throw new Error(`GitHub pull request lookup failed (${detailResponse.status})`);
       }
       const detail = (await detailResponse.json()) as GithubPullDetail;
+      if (input.expectedHeadRevision && (detail.state !== "open" || detail.head?.sha !== input.expectedHeadRevision)) {
+        throw new Error("The GitHub pull request is no longer open at the reviewed revision.");
+      }
+      if (input.expectedUrl && detail.html_url !== input.expectedUrl) {
+        throw new Error("The GitHub pull request does not match the recorded URL.");
+      }
       if (!detail.draft) return;
 
       const mutation = `
@@ -145,6 +213,35 @@ export function createGithubMergeRequestProvider(fetchImpl: FetchLike = fetch): 
           `GitHub ready-for-review failed (${graphqlResponse.status})${errorDetail ? `: ${errorDetail}` : ""}`
         );
       }
+    },
+
+    async getReviewSnapshot(input: MergeRequestReadyInput, token: string): Promise<MergeRequestReviewSnapshot> {
+      const [owner, repo] = input.repo.slug.split("/");
+      if (!owner || !repo) throw new Error(`Invalid GitHub repo slug: ${input.repo.slug}`);
+      const headers = {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/vnd.github+json"
+      };
+      const base = `https://api.github.com/repos/${owner}/${repo}/pulls/${input.number}`;
+      const detailResponse = await fetchImpl(base, { headers });
+      if (!detailResponse.ok) throw new Error(`GitHub pull request lookup failed (${detailResponse.status})`);
+      const detail = await detailResponse.json() as GithubPullDetail & {
+        merged?: boolean;
+      };
+      const reviews = await fetchAllGithubReviews(fetchImpl, `${base}/reviews?per_page=100`, headers);
+      const normalizedState = detail.merged ? "merged" : detail.state === "open" ? "open" : "closed";
+      const humanReviews = normalizedGithubReviews(reviews);
+      return {
+        provider: "github",
+        number: input.number,
+        url: detail.html_url,
+        state: normalizedState,
+        draft: detail.draft,
+        headRevision: detail.head?.sha ?? null,
+        reviews: humanReviews,
+        changesRequested: humanReviews.some((review) => review.state === "changes_requested"),
+        checkedAt: new Date().toISOString()
+      };
     }
   };
 }

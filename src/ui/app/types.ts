@@ -10,6 +10,9 @@ import type { AgentConfigBundle } from "../../core/agents/config/types.ts";
 import type { ExtensionRegistry } from "../../core/agents/extensions/types.ts";
 import type { UsageSnapshots } from "../../core/agents/config/usage.ts";
 import type { WorkflowMetadata } from "../../core/workflows/types.ts";
+import type { ExecutionPolicy, PlanArtifact, PlanDecision, ReviewPolicy } from "../../core/workflows/review-policy.ts";
+import type { SteeringAttempt, SteeringCommand, AuthorAttemptResult } from "../../core/tasks/steering-types.ts";
+import type { ForgeReviewRecord } from "../../core/merge-request/types.ts";
 
 export interface WorkflowRun {
   workflowId: string;
@@ -18,6 +21,12 @@ export interface WorkflowRun {
   completedSteps: string[];
   stepApprovals: Record<string, { stepId: string; status: string; approvedAt?: string }>;
   stepRuns?: Record<string, string[]>;
+  executionPolicy?: ExecutionPolicy;
+  reviewPolicy?: ReviewPolicy;
+  planArtifacts?: PlanArtifact[];
+  planDecision?: PlanDecision;
+  planDecisionHistory?: PlanDecision[];
+  planQuestion?: string;
 }
 
 /** Stored attachment metadata. Embedded on tasks and messages for rendering. */
@@ -41,6 +50,20 @@ export interface HarnessTask {
   links: Array<{ label: string; url: string }>;
   targets: Array<{ raw: string; path: string; kind: string }>;
   messages: HarnessMessage[];
+  activeSteeringAttempt?: SteeringAttempt;
+  steeringCommands?: SteeringCommand[];
+  validatedAuthorRevision?: AuthorAttemptResult & { runId: string };
+  automatedReviewRevision?: { revision: string; runId: string; decision: "approved" | "changes_requested" };
+  forgeReview?: ForgeReviewRecord;
+  artifactHandoff?: {
+    version: number;
+    runId: string;
+    stepId: string;
+    file: "summary.md";
+    status: "pending" | "acknowledged";
+    createdAt: string;
+    acknowledgedAt?: string;
+  };
   attachments?: HarnessAttachment[];
   statusOverride?: { value: PmStatus; setAt: string };
   resolution?: Resolution;

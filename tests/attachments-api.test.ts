@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -5,6 +6,7 @@ import request from "supertest";
 
 import { createServer } from "../src/server/app.ts";
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
+import { updateTask } from "../src/core/tasks/tasks.ts";
 import {
   MAX_ATTACHMENT_BYTES,
   attachmentsFilesDir
@@ -136,21 +138,31 @@ describe("attachment API", () => {
         return true;
       }
     };
-    registerInflightTurn(taskId, runner, "run-live");
+    const runId = randomUUID();
+    const commandId = randomUUID();
+    await updateTask(root, taskId, (current) => ({
+      ...current,
+      runId,
+      activeSteeringAttempt: {
+        runId, stepId: current.workflowRun!.currentStepId, phase: "open", followups: 0
+      }
+    }));
+    registerInflightTurn(taskId, runner, runId);
 
     const message = await request(app)
       .post(`/api/tasks/${taskId}/messages`)
-      .send({ body: "See attached", attachmentIds: [attachmentId] })
+      .send({ body: "See attached", attachmentIds: [attachmentId], targetRunId: runId, commandId })
       .expect(201);
 
     // The live turn accepted the message (no follow-up turn was scheduled).
     expect(message.body.turn?.execution).toBe("running");
-    expect(message.body.turn?.runId).toBe("run-live");
+    expect(message.body.turn?.runId).toBe(runId);
+    expect(message.body.steering).toMatchObject({ id: commandId, status: "sent" });
     // The agent received the body AND a readable reference to the blob.
     expect(received).toHaveLength(1);
     expect(received[0]).toContain("See attached");
     expect(received[0]).toContain(path.join(attachmentsFilesDir(root), attachmentId));
-    expect(received[0]).toContain('filename "plan.pdf"');
+    expect(received[0]).toContain('plan.pdf');
     expect(received[0]).toContain(`${payload.byteLength} bytes`);
   });
 });

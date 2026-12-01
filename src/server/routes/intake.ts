@@ -7,6 +7,7 @@ import {
   resetIntakeSession
 } from "../../core/intake/intake.ts";
 import { asyncRoute, type ServerOptions } from "./helpers.ts";
+import { parseReviewPreference } from "../../core/workflows/review-policy.ts";
 
 export function createIntakeRouter(options: ServerOptions): Router {
   const router = Router();
@@ -20,8 +21,9 @@ export function createIntakeRouter(options: ServerOptions): Router {
 
   router.post(
     "/intake/confirm",
-    asyncRoute(async (_req, res) => {
-      const turn = await confirmIntakeDraft(options.root);
+    asyncRoute(async (req, res) => {
+      const preference = parseReviewPreference((req.body as { reviewPreference?: unknown } | undefined)?.reviewPreference);
+      const turn = await confirmIntakeDraft(options.root, undefined, preference);
       res.status(201).json({ turn });
     })
   );

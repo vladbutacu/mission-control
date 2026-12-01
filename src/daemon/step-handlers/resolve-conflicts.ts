@@ -13,6 +13,9 @@ import {
   updateTask
 } from "../../core/tasks/tasks.ts";
 import { deriveExecution } from "../../core/tasks/status.ts";
+import { runProjectChecks } from "../../core/projects/project-checks.ts";
+import { describeChecksOutcome } from "../../core/review/checks.ts";
+import { usesStructuredExecution } from "../../core/workflows/review-policy.ts";
 import {
   findImplementationStepId,
   findRepoRemediationStepId,
@@ -28,6 +31,7 @@ import {
   shouldStopRemediation
 } from "../remediation.ts";
 import { now, type ProcessOptions, type TurnSummary } from "../types.ts";
+import { assertPublishedRevision, verifyAuthorAttempt } from "../author-attempt.ts";
 
 const PUSH_ERROR_MAX = 500;
 
@@ -51,6 +55,16 @@ export async function executeResolveConflictsStep(
     return { runId, execution: deriveExecution(advanced) };
   }
 
+  const expected = task.validatedAuthorRevision;
+  if (usesStructuredExecution(task.workflowRun)) {
+    try {
+      if (!expected) throw new Error("Conflict resolution requires a validated author revision.");
+      await assertPublishedRevision(workspace, expected);
+    } catch (error) {
+      await markTaskBlocked(root, task.id, (error as Error).message, { completedAt: now() });
+      return { runId, execution: "blocked" };
+    }
+  }
   const result = await attemptBaseMerge(workspace.cwd, workspace.repoPath);
 
   await addTaskMessage(root, task.id, {
@@ -60,6 +74,11 @@ export async function executeResolveConflictsStep(
   });
 
   if (result.status === "merged_clean" && workspace.branch) {
+    const checks = expected && await runProjectChecks(root, task.projectId, workspace.cwd);
+    if (checks && !checks.pass) {
+      await markTaskBlocked(root, task.id, describeChecksOutcome(checks), { completedAt: now() });
+      return { runId, execution: "blocked" };
+    }
     const push = await pushCurrentBranch(workspace.cwd, workspace.branch);
     if (push.exitCode !== 0) {
       await markTaskBlocked(
@@ -72,7 +91,20 @@ export async function executeResolveConflictsStep(
       );
       return { runId, execution: "blocked" };
     }
-    await updateTask(root, task.id, (current) => ({ ...current, pushedAt: now(), updatedAt: now() }));
+    try {
+      const merged = expected && await verifyAuthorAttempt(workspace, { ...expected, remoteRevision: expected.revision });
+      await updateTask(root, task.id, (current) => ({
+        ...current,
+        pushedAt: now(),
+        updatedAt: now(),
+        ...(expected && merged && checks ? {
+          validatedAuthorRevision: { ...expected, revision: merged.revision, checks: describeChecksOutcome(checks) }
+        } : {})
+      }));
+    } catch (error) {
+      await markTaskBlocked(root, task.id, (error as Error).message, { completedAt: now() });
+      return { runId, execution: "blocked" };
+    }
   }
 
   if (result.status !== "conflicted") {

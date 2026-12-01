@@ -1,7 +1,9 @@
 import type {
   MergeRequestInput,
+  MergeRequestHumanReview,
   MergeRequestProvider,
   MergeRequestReadyInput,
+  MergeRequestReviewSnapshot,
   MergeRequestResult
 } from "./types.ts";
 
@@ -24,6 +26,15 @@ interface GitlabMergeRequestDetail {
   iid: number;
   title: string;
   web_url: string;
+  state?: string;
+  draft?: boolean;
+  detailed_merge_status?: string;
+  diff_refs?: { head_sha?: string | null } | null;
+}
+
+interface GitlabChangeRequester {
+  id: string;
+  username?: string;
 }
 
 function validateGitlabMergeRequest(mr: GitlabMergeRequest, context: string): GitlabMergeRequest {
@@ -121,6 +132,13 @@ export function createGitlabMergeRequestProvider(fetchImpl: FetchLike = fetch): 
         throw new Error(`GitLab merge request lookup failed (${detailResponse.status})`);
       }
       const detail = (await detailResponse.json()) as GitlabMergeRequestDetail;
+      if (input.expectedHeadRevision &&
+          (detail.state !== "opened" || detail.diff_refs?.head_sha !== input.expectedHeadRevision)) {
+        throw new Error("The GitLab merge request is no longer open at the reviewed revision.");
+      }
+      if (input.expectedUrl && detail.web_url !== input.expectedUrl) {
+        throw new Error("The GitLab merge request does not match the recorded URL.");
+      }
       const readyTitle = detail.title.replace(GITLAB_DRAFT_TITLE_PATTERN, "");
       if (readyTitle === detail.title) return;
 
@@ -135,6 +153,65 @@ export function createGitlabMergeRequestProvider(fetchImpl: FetchLike = fetch): 
           `GitLab merge request ready update failed (${updateResponse.status})${errorDetail ? `: ${errorDetail}` : ""}`
         );
       }
+    },
+
+    async getReviewSnapshot(input: MergeRequestReadyInput, token: string): Promise<MergeRequestReviewSnapshot> {
+      const projectId = encodeProjectId(input.repo.slug);
+      const headers = { Authorization: `Bearer ${token}` };
+      const detailResponse = await fetchImpl(
+        `https://gitlab.com/api/v4/projects/${projectId}/merge_requests/${input.number}`,
+        { headers }
+      );
+      if (!detailResponse.ok) throw new Error(`GitLab merge request lookup failed (${detailResponse.status})`);
+      const detail = await detailResponse.json() as GitlabMergeRequestDetail;
+      if (!Number.isInteger(detail.iid) || typeof detail.web_url !== "string") {
+        throw new Error("GitLab merge request returned invalid metadata");
+      }
+
+      const graphResponse = await fetchImpl("https://gitlab.com/api/graphql", {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          query: `query MergeRequestReviewState($projectPath: ID!, $iid: String!) {
+            project(fullPath: $projectPath) {
+              mergeRequest(iid: $iid) {
+                changeRequesters(first: 100) { nodes { id username } }
+              }
+            }
+          }`,
+          variables: { projectPath: input.repo.slug, iid: String(input.number) }
+        })
+      });
+      if (!graphResponse.ok) throw new Error(`GitLab review state lookup failed (${graphResponse.status})`);
+      const graph = await graphResponse.json() as {
+        errors?: unknown[];
+        data?: { project?: { mergeRequest?: { changeRequesters?: { nodes?: GitlabChangeRequester[] } } | null } | null };
+      };
+      const mr = graph.data?.project?.mergeRequest;
+      if (graph.errors?.length || !mr || !Array.isArray(mr.changeRequesters?.nodes)) {
+        throw new Error("GitLab review state returned invalid metadata");
+      }
+      const reviewers = mr.changeRequesters.nodes.filter((reviewer) => typeof reviewer.id === "string");
+      const reviews: MergeRequestHumanReview[] = reviewers.map((reviewer) => ({
+        id: null,
+        reviewerId: reviewer.id,
+        state: "changes_requested",
+        revision: null,
+        ...(reviewer.username ? { body: `Changes requested by @${reviewer.username}` } : {})
+      }));
+      const state = detail.state === "merged" ? "merged" : detail.state === "opened" ? "open" : "closed";
+      const draft = typeof detail.draft === "boolean" ? detail.draft : GITLAB_DRAFT_TITLE_PATTERN.test(detail.title);
+      return {
+        provider: "gitlab",
+        number: input.number,
+        url: detail.web_url,
+        state,
+        draft,
+        headRevision: detail.diff_refs?.head_sha ?? null,
+        reviews,
+        changesRequested: detail.detailed_merge_status === "requested_changes" || reviewers.length > 0,
+        checkedAt: new Date().toISOString()
+      };
     }
   };
 }

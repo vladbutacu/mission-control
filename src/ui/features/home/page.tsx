@@ -14,6 +14,7 @@ import {
   type AttentionSectionId
 } from "./selectors.js";
 import { SetupChecklist } from "./setup-checklist.js";
+import { NotificationControl } from "./notification-control.js";
 import type { HarnessTask } from "@ui/app/types.js";
 
 let homeHost: HTMLElement | null = null;
@@ -31,6 +32,26 @@ function rowMeta(task: HarnessTask, sectionId: AttentionSectionId): {
   label: string;
   tone: string;
 } {
+  if (sectionId === "artifact_review") {
+    const version = task.artifactHandoff?.version;
+    return { label: version ? `Deliverable v${version} needs review` : "Deliverable needs review", tone: "awaiting" };
+  }
+  if (sectionId === "plan_review") {
+    const version = task.workflowRun?.planDecision?.version;
+    return { label: version ? `Plan v${version} needs review` : "Plan needs review", tone: "awaiting" };
+  }
+  if (sectionId === "forge_review") {
+    const state = task.forgeReview?.status;
+    if (state === "changes_requested_unverified") {
+      return { label: "Changes requested · revision unverified", tone: "blocked" };
+    }
+    if (state === "changes_requested_stale") {
+      return { label: "Changes requested on a previous revision", tone: "awaiting" };
+    }
+    if (state === "unknown") return { label: "Could not verify forge readiness", tone: "blocked" };
+    if (state === "changes_requested") return { label: "Changes requested", tone: "blocked" };
+    return { label: "Ready for review", tone: "awaiting" };
+  }
   if (sectionId === "merge") {
     const state = mergeAttentionState(task);
     return { label: state.label, tone: state.tone };
@@ -139,7 +160,10 @@ function HomeView() {
           <div>
             <h1 class="view-title">Needs attention</h1>
           </div>
-          {total > 0 ? <span class="badge">{total}</span> : null}
+          <div class="home-attention-header-actions">
+            <NotificationControl />
+            {total > 0 ? <span class="badge">{total}</span> : null}
+          </div>
         </header>
 
         <SetupChecklist hasProjects={projects.length > 0} />

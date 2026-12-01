@@ -1,5 +1,8 @@
+import { recoverStructuredAttempt } from "./steering-recovery.ts";
 import { runTaskTurn } from "../../daemon/processor.ts";
+import { markMergeRequestReadyAtHandoff } from "../../daemon/forge-handoff.ts";
 import type { ProcessOptions } from "../../daemon/types.ts";
+import { isTaskTerminal } from "../tasks/status.ts";
 import { listTasks, updateTask } from "../tasks/tasks.ts";
 import { listAllRuns, updateRun } from "../tasks/runs.ts";
 import {
@@ -46,8 +49,7 @@ export interface ReconcileStuckPushedTasksResult {
 }
 
 /**
- * Scan repo-backed tasks stuck after push on pre-review workflow steps and
- * chain advancement via `runTaskTurn`.
+ * Resume post-push steps and any interrupted handoff to the forge.
  */
 export async function reconcileStuckPushedTasks(
   root: string,
@@ -71,12 +73,18 @@ export async function reconcileStuckPushedTasks(
       continue;
     }
 
-    if (!isStuckPushedPreReviewTask(task, workflow)) continue;
+    const pendingHandoff = task.pendingForgeHandoffRunId && task.mergeRequest &&
+      task.automatedReviewRevision?.runId === task.pendingForgeHandoffRunId && isTaskTerminal(task, workflow);
+    if (!pendingHandoff && !isStuckPushedPreReviewTask(task, workflow)) continue;
 
     scanned++;
     try {
-      const result = await runTaskTurn(root, task.id, options);
-      if (result) reconciled++;
+      if (pendingHandoff) {
+        await markMergeRequestReadyAtHandoff(root, task, task.repoPath, task.workflowRun.currentStepId);
+        reconciled++;
+      } else if (await runTaskTurn(root, task.id, options)) {
+        reconciled++;
+      }
     } catch {
       errors++;
     }
@@ -94,7 +102,12 @@ export async function reconcileInterruptedTasks(root: string): Promise<{ reconci
   const [tasks, runs] = await Promise.all([listTasks(root), listAllRuns(root)]);
   let reconciled = 0;
   for (const task of tasks) {
-    const runningRuns = runs.filter((candidate) => candidate.taskId === task.id && candidate.status === "running");
+    const taskRuns = runs.filter((candidate) => candidate.taskId === task.id);
+    if (await recoverStructuredAttempt(root, task, taskRuns)) {
+      reconciled++;
+      continue;
+    }
+    const runningRuns = taskRuns.filter((candidate) => candidate.status === "running");
     if (runningRuns.length === 0) continue;
     if (!task.pausedAt && !task.interruptedAt && !task.resolution) {
       await updateTask(root, task.id, (t) => {

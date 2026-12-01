@@ -19,6 +19,7 @@ import {
   sanitizeAgentMessageBody
 } from "../src/core/agents/output.ts";
 import { processAgentStreamLine } from "../src/runners/headless.ts";
+import { parseSteeringResult } from "../src/daemon/steering-result.ts";
 
 describe("agent output normalization", () => {
   it("normalizes literal \\n sequences from leaked JSON plan text", () => {
@@ -59,6 +60,34 @@ describe("agent output normalization", () => {
       reply: "Here are the tool questions.\n\nAnd the model pool questions.",
       sessionId: "thread-2"
     });
+  });
+
+  it("preserves escaped newlines inside structured JSON replies", () => {
+    const outcome = {
+      outcome: "artifact",
+      content: "CSV output preserves leading zeroes.\nA second line.\nA third line.",
+      steeringReceipts: [{ id: "89d8ee1a-d0d5-48da-9bdd-f52bd2d93984", evidence: "The artifact includes the correction." }]
+    };
+    const stdout = JSON.stringify({
+      type: "item.completed",
+      item: { type: "agent_message", text: JSON.stringify(outcome) }
+    });
+
+    const reply = parseAgentOutput(stdout, "codex").reply;
+    expect(reply).toBe(JSON.stringify(outcome));
+    expect(parseSteeringResult(reply)).toMatchObject({
+      receipts: new Map([[outcome.steeringReceipts[0]!.id, outcome.steeringReceipts[0]!.evidence]]),
+      outcome: { kind: "artifact", content: outcome.content }
+    });
+  });
+
+  it("still normalizes escaped newlines in plain assistant replies", () => {
+    const stdout = JSON.stringify({
+      type: "item.completed",
+      item: { type: "agent_message", text: "\\n# Plan\\n\\nStep one" }
+    });
+
+    expect(parseAgentOutput(stdout, "codex").reply).toBe("\n# Plan\n\nStep one");
   });
 
   it("extracts codex thread_id from thread.started events", () => {

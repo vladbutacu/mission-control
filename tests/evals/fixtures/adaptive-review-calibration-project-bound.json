@@ -1,0 +1,47 @@
+[
+  {
+    "id": "historical-bugfix",
+    "projectName": "anonymized project",
+    "input": {
+      "title": "Repair a production-facing state transition",
+      "description": "Reproduce a runtime failure, identify its root cause, add a regression test, and submit the smallest fix."
+    },
+    "targetPaths": ["src/target-1.ts"]
+  },
+  {
+    "id": "historical-feature",
+    "projectName": "anonymized project",
+    "input": {
+      "title": "Implement a scoped product feature",
+      "description": "Make a repository change with tests, checks, and an independently reviewed artifact."
+    },
+    "targetPaths": ["src/target-1.ts", "src/target-2.ts", "src/target-3.ts"]
+  },
+  {
+    "id": "historical-cross-cutting-feature",
+    "projectName": "anonymized project",
+    "input": {
+      "title": "Harden a cross-cutting application feature",
+      "description": "Implement a repository-scoped feature with explicit acceptance criteria and verification checks."
+    },
+    "targetPaths": ["src/target-1.ts"]
+  },
+  {
+    "id": "historical-responsive-ui",
+    "projectName": "anonymized project",
+    "input": {
+      "title": "Adjust a responsive application surface",
+      "description": "Change a frontend surface while preserving narrow and wide viewport behavior and reviewing the rendered artifact."
+    },
+    "targetPaths": ["src/target-1.ts"]
+  },
+  {
+    "id": "historical-product-spec",
+    "projectName": "anonymized project",
+    "input": {
+      "title": "Define a product capability and its operating model",
+      "description": "Produce a decision-ready specification with scope, constraints, evidence, and acceptance criteria."
+    },
+    "targetPaths": ["docs/target-1.md"]
+  }
+]

@@ -10,15 +10,14 @@ import {
   formatReviewRemediation,
   parseReviewerVerdict
 } from "../core/review/code-review.ts";
-import { inspectPostTurnGit } from "../core/worktrees/worktrees.ts";
 import {
   addTaskMessage,
   advanceTaskWorkflowStep,
   getTask,
   markTaskBlocked,
   markTaskCompleted,
-  markTaskPaused,
   markTaskRunning,
+  markTaskPaused,
   patchTaskExecution,
   routeTaskToImplementationStep,
   updateTask
@@ -31,37 +30,37 @@ import {
   hashStableInstructions
 } from "../core/agents/session.ts";
 import { sanitizeAgentMessageBody } from "../core/agents/output.ts";
-import {
-  extractFinalPlan,
-  normalizeReplyForPlanExtraction
-} from "../core/workflows/prompts.ts";
+import { inferAgentFailureReason } from "../core/agents/provider-failure.ts";
+import { isWorkflowPlanningStep, usesStructuredExecution } from "../core/workflows/review-policy.ts";
 import {
   effortForRunner,
   findRepoRemediationStepId,
   getStep,
-  stepIsReadOnlyInvestigation,
   stepModifiesRepo,
+  stepIsReadOnlyInvestigation,
   stepRunnerMode,
   type WorkflowDefinition
 } from "../core/workflows/index.ts";
 import type { HarnessMessage, HarnessRun, HarnessTask } from "../core/types.ts";
 import type { AgentActivity, AgentRunner } from "../runners/types.ts";
-import { clearInflightTurn } from "../runtime/sessions.ts";
-import { captureLessonFromReply } from "../memory/auto-capture.ts";
+import { abortInflightTurn, clearInflightTurn } from "../runtime/sessions.ts";
 import { captureTaskCompletion } from "../memory/auto-capture.ts";
 import { markPoolExhaustedFromFailure } from "../core/agents/config/usage-store.ts";
-import { looksLikeFinalAnswer } from "./final-answer.ts";
-import { mergeInvestigationPlanIntoDescription } from "../core/prompts/investigation.ts";
-import { advanceAuthorTurnWorkflow, scheduleAuthorRerun, scheduleReviewerTurn } from "./agent-turn.ts";
+import { completePlanningTurn } from "./planning-completion.ts";
+import { advanceWorkflowStep, currentStepNeedsApproval } from "../core/workflows/run.ts";
+import { sealSteeringAttempt } from "../runtime/steering.ts";
+import { resolveSteeringOutcome, type StructuredTurnOutcome } from "./structured-outcome.ts";
 import {
-  runInlineChecksRemediationLoop
-} from "./remediation.ts";
+  finishScopeChange, recordStoppedAuthorEffect, repairStructuredAttempt, requireSteeringReceipts, saveSteeringReceipts
+} from "./steering-completion.ts";
+import { scheduleAuthorRerun } from "./agent-turn.ts";
 import { now, type RunTurnInternal, type TurnSummary } from "./types.ts";
-import {
-  describeAuthorGitHandoffFailure,
-  markMergeRequestReadyAtHandoff,
-  rerunAuthorForGitHandoffFailure
-} from "./author-handoff.ts";
+import { markMergeRequestReadyAtHandoff } from "./forge-handoff.ts";
+import { completeAuthorTurn } from "./author-completion.ts";
+import { assertPublishedRevision } from "./author-attempt.ts";
+import { matchesPreparedPlan } from "./steering-result.ts";
+
+const STRUCTURED_TURN_TIMEOUT_MS = 30 * 60_000;
 
 function turnResult(runId: string, task: HarnessTask): TurnSummary {
   return { runId, execution: deriveExecution(task) };
@@ -104,7 +103,9 @@ export async function tolerateMissingRun<T>(pending: Promise<T>): Promise<T | un
 
 export async function completeAgentTurn(params: CompleteAgentTurnParams): Promise<TurnSummary> {
   const { root, internal, workflow, run, runDir, logPath, resolvedRunner, heartbeat, onActivity, onSessionId } = params;
-  let { task, prompt, workspace, options, turnNumber, step } = internal;
+  const { task, prompt, workspace, options, turnNumber, step } = internal;
+  const structured = usesStructuredExecution(task.workflowRun);
+  const planning = structured ? isWorkflowPlanningStep(step, task.workflowRun) : Boolean(internal.conversation || stepIsReadOnlyInvestigation(step));
 
   let logWrite = Promise.resolve();
   const onOutput = (chunk: string) => {
@@ -145,8 +146,25 @@ export async function completeAgentTurn(params: CompleteAgentTurnParams): Promis
   const liveStep = !internal.reviewer && (step.kind === "agent_turn" || step.kind === "conversation");
   const live = liveStep && isLiveRunner(resolvedRunner);
 
-  const runnerMode = stepRunnerMode(step);
-  const result = await resolvedRunner.runTurn({
+  const nativeArtifactTurn = structured && !workspace.isRepo && !stepModifiesRepo(step);
+  const runnerMode = structured && (internal.reviewer || planning || nativeArtifactTurn) ? "plan" : stepRunnerMode(step);
+  const beforeLaunch = structured ? await getTask(root, task.id) : task;
+  const currentAttempt = beforeLaunch?.activeSteeringAttempt;
+  const stopRequested = structured && (currentAttempt?.pauseRequestedAt || currentAttempt?.scopeChange);
+  const stopBeforeLaunch = structured && (!beforeLaunch?.workflowRun || beforeLaunch.resolution ||
+    currentAttempt?.runId !== run.id || currentAttempt.pauseRequestedAt || currentAttempt.scopeChange ||
+    beforeLaunch.workflowRun.currentStepId !== step.id || currentStepNeedsApproval(workflow, beforeLaunch.workflowRun) ||
+    !matchesPreparedPlan(task.workflowRun, beforeLaunch.workflowRun));
+  let timedOut = false;
+  const providerTimeout = structured && !stopBeforeLaunch ? setTimeout(() => {
+    timedOut = true;
+    abortInflightTurn(task.id, run.id, true);
+  }, options?.attemptTimeoutMs ?? STRUCTURED_TURN_TIMEOUT_MS) : undefined;
+  providerTimeout?.unref();
+  const providerResult = stopBeforeLaunch
+    ? { reply: "", exitCode: 1, command: "", rawLog: "",
+      blockedReason: stopRequested ? "Stopped by operator" : "Step authorization changed before dispatch." }
+    : await resolvedRunner.runTurn({
     task: runnerTask,
     prompt,
     cwd: workspace.cwd,
@@ -161,21 +179,50 @@ export async function completeAgentTurn(params: CompleteAgentTurnParams): Promis
     harnessRoot: root,
     runId: run.id,
     runDir,
+    ...(structured ? { onProcessSpawn: async (providerPid: number, providerProcessGroup: boolean) => {
+      await updateRun(root, run.id, { providerPid, providerProcessGroup });
+      const owner = await getTask(root, task.id);
+      const active = owner?.activeSteeringAttempt;
+      if (!owner?.workflowRun || owner.resolution || active?.runId !== run.id || active.pauseRequestedAt ||
+          active.scopeChange || owner.workflowRun.currentStepId !== step.id ||
+          currentStepNeedsApproval(workflow, owner.workflowRun) || !matchesPreparedPlan(task.workflowRun, owner.workflowRun)) {
+        throw new Error("Step authorization changed before the prompt was sent.");
+      }
+    } } : {}),
     ...(internal.enabledExtensionIds !== undefined ? { enabledExtensionIds: internal.enabledExtensionIds } : {}),
     ...(internal.extensionEntries !== undefined ? { extensionEntries: internal.extensionEntries } : {})
-  });
+  }).finally(() => clearTimeout(providerTimeout));
+  const timeoutReason = timedOut ? [
+    "The provider exceeded the time limit for this attempt.",
+    inferAgentFailureReason(providerResult.rawLog, "", internal.agent)
+  ].filter(Boolean).join(" ") : undefined;
+  const result = timeoutReason ? { ...providerResult, exitCode: 1, blockedReason: timeoutReason } : providerResult;
 
-  await logWrite;
+  const current = structured ? await sealSteeringAttempt(root, task.id, run.id) : task;
   clearInflightTurn(task.id, run.id);
   clearInterval(heartbeat);
+  await logWrite;
 
   const completedAt = now();
-  const isAborted =
+  if (structured && (current.resolution || current.runId !== run.id || current.workflowRun?.currentStepId !== step.id)) {
+    await updateRun(root, run.id, { status: "interrupted", completedAt, blockedReason: "The workflow changed during the attempt." });
+    return turnResult(run.id, current);
+  }
+  const attempt = current.activeSteeringAttempt;
+  const isAborted = Boolean(structured && attempt?.pauseRequestedAt) ||
     result.blockedReason === "Stopped by operator" ||
     result.blockedReason === "Stopped by user" ||
     Boolean(result.blockedReason?.toLowerCase().includes("stopped"));
   const turnSucceeded = result.exitCode === 0;
-  const replyBody = (result.reply || "").trim();
+  const rawReply = result.reply.trim();
+  const outcome: StructuredTurnOutcome = resolveSteeringOutcome({
+    structured, rawReply, task: current, step, agent: internal.agent, reviewer: Boolean(internal.reviewer),
+    turnSucceeded, isAborted, verifiesRevision: run.authorBaseline !== undefined
+  });
+  const { replyBody, receipts } = outcome;
+  const scopeChange = structured && !attempt?.pauseRequestedAt && (attempt?.scopeChange ?? outcome.scopeChange);
+  const approvalChanged = structured && current.workflowRun &&
+    (currentStepNeedsApproval(workflow, current.workflowRun) || !matchesPreparedPlan(task.workflowRun, current.workflowRun));
 
   // Close out the canonical event stream so SSE clients see a terminal event.
   await eventWrite;
@@ -195,7 +242,8 @@ export async function completeAgentTurn(params: CompleteAgentTurnParams): Promis
     await markPoolExhaustedFromFailure(root, internal.agent, internal.modelPoolId, result.blockedReason);
   }
 
-  if (!internal.reviewer && !internal.checksRemediation && !internal.conversation) {
+  if (!scopeChange && !isAborted && !approvalChanged && !internal.reviewer && !internal.checksRemediation &&
+      !internal.conversation && (!structured || (runnerMode !== "plan" && turnSucceeded))) {
     const hookBlockComplete = await runHooks(workspace.cwd, "on_turn_complete", {
       task: { id: task.id, title: task.title, description: task.description, agent: internal.agent },
       runId: run.id,
@@ -272,110 +320,77 @@ export async function completeAgentTurn(params: CompleteAgentTurnParams): Promis
   const interactiveDone =
     result.interactive === true && result.operatorOutcome === "done" && turnSucceeded && !isAborted;
 
-  if (internal.conversation) {
-    const plan = extractFinalPlan(normalizeReplyForPlanExtraction(replyBody, internal.agent));
-    if ((plan || interactiveDone) && turnSucceeded && !isAborted) {
-      // Mirror the read-only-investigation branch: forward the plan into
-      // task.description, the only channel buildInitialPrompt reads for the
-      // implement step. No-op when no plan was emitted (interactiveDone-only).
-      const descriptionWithPlan = mergeInvestigationPlanIntoDescription(task.description, plan);
-      await advanceTaskWorkflowStep(root, task.id);
-      const updated = await patchTaskExecution(
-        root,
-        task.id,
-        { blockedReason: null },
-        {
-          ...baseUpdates,
-          ...(descriptionWithPlan !== undefined && descriptionWithPlan !== task.description
-            ? { description: descriptionWithPlan }
-            : {})
-        },
-        { clear: baseClear }
-      );
-      void captureLessonFromReply(root, task, run, replyBody).catch(() => {});
-      return turnResult(run.id, updated);
+  if (structured) {
+    const context = { root, task: current, run, internal, baseUpdates, completedAt };
+    if (scopeChange) return finishScopeChange(context, scopeChange);
+    if (isAborted) await recordStoppedAuthorEffect(context);
+    if (!isAborted && approvalChanged) {
+      const blocked = await markTaskBlocked(root, task.id, "Approval changed during the attempt.", { ...baseUpdates, completedAt });
+      return turnResult(run.id, blocked);
     }
-    const updated = isAborted
-      ? await markTaskPaused(root, task.id, {
-          ...baseUpdates,
-          blockedReason: result.blockedReason ?? "Stopped by operator"
-        })
-      : turnSucceeded
-      ? await patchTaskExecution(
-          root,
-          task.id,
-          { blockedReason: null, completedAt: null },
-          baseUpdates,
-          { clear: baseClear }
-        )
-      : await markTaskBlocked(root, task.id, result.blockedReason ?? "Turn failed", {
-          ...baseUpdates,
-          completedAt
-        });
-    void captureLessonFromReply(root, task, run, replyBody).catch(() => {});
-    return turnResult(run.id, updated);
+    if (!isAborted && !outcome.waitsForOperator) {
+      const waiting = await requireSteeringReceipts(context, receipts, outcome.validForSteering);
+      if (waiting) return waiting;
+    }
+    if (timeoutReason && !isAborted) return repairStructuredAttempt(context, timeoutReason);
   }
 
-  if (stepIsReadOnlyInvestigation(step)) {
-    const plan = extractFinalPlan(normalizeReplyForPlanExtraction(replyBody, internal.agent));
-    if (plan && turnSucceeded && !isAborted) {
-      const descriptionWithPlan = mergeInvestigationPlanIntoDescription(task.description, plan);
-      await advanceTaskWorkflowStep(root, task.id);
-      const updated = await patchTaskExecution(
-        root,
-        task.id,
-        { blockedReason: null },
-        {
-          ...baseUpdates,
-          ...(descriptionWithPlan !== undefined && descriptionWithPlan !== task.description
-            ? { description: descriptionWithPlan }
-            : {})
-        },
-        { clear: baseClear }
-      );
-      void captureLessonFromReply(root, task, run, replyBody).catch(() => {});
-      return turnResult(run.id, updated);
-    }
-    const updated = isAborted
-      ? await markTaskPaused(root, task.id, {
-          ...baseUpdates,
-          blockedReason: result.blockedReason ?? "Stopped by operator"
-        })
-      : turnSucceeded
-      ? await patchTaskExecution(
-          root,
-          task.id,
-          {
-            blockedReason:
-              interactiveDone && !plan
-                ? "Investigation step requires a <proposed_plan> or FINAL_PLAN: artifact before advancing."
-                : null,
-            completedAt: null
-          },
-          baseUpdates,
-          { clear: baseClear }
-        )
-      : await markTaskBlocked(root, task.id, result.blockedReason ?? "Turn failed", {
-          ...baseUpdates,
-          completedAt
-        });
-    void captureLessonFromReply(root, task, run, replyBody).catch(() => {});
-    return turnResult(run.id, updated);
+  if (planning) {
+    return completePlanningTurn({
+      root, task, workflow, run, stepId: step.id, replyBody, turnSucceeded, isAborted, interactiveDone,
+      ...(result.blockedReason ? { blockedReason: result.blockedReason } : {}),
+      ...(structured && outcome.validForSteering ? { steeringReceipts: receipts } : {}),
+      baseUpdates, completedAt
+    });
   }
 
   if (internal.reviewer) {
+    if (structured && isAborted) {
+      const paused = await markTaskPaused(root, task.id, { ...baseUpdates, blockedReason: "Stopped by operator" });
+      return turnResult(run.id, paused);
+    }
     const verdict = parseReviewerVerdict(replyBody);
+    const revision = internal.reviewer.revision;
+    if (revision) {
+      try {
+        const proof = current.validatedAuthorRevision;
+        if (proof?.revision !== revision) throw new Error("The review revision is no longer current.");
+        await assertPublishedRevision(workspace, proof);
+      } catch (error) {
+        const blocked = await markTaskBlocked(root, task.id, (error as Error).message, { ...baseUpdates, completedAt });
+        return turnResult(run.id, blocked);
+      }
+    }
+    if (structured && outcome.validForSteering) await saveSteeringReceipts(root, current, run, receipts);
+    const requestsRework = verdict.decision === "changes_requested" && !isAborted && turnSucceeded;
+    const implementationStepId = requestsRework ? findRepoRemediationStepId(workflow) : null;
+    const remediationPrompt = implementationStepId ? formatReviewRemediation(verdict, structured ? "" : undefined) : undefined;
+    const approvedRun = revision && turnSucceeded && verdict.decision === "approved" && current.workflowRun
+      ? advanceWorkflowStep(workflow, current.workflowRun, "approved").run : undefined;
+    const reachesHandoff = approvedRun && getStep(workflow, approvedRun.currentStepId).kind === "terminal";
     await updateTask(root, task.id, (current) => {
       const { currentActivity: _activity, ...cleared } = current;
-      return {
+      const updated: HarnessTask = {
         ...cleared,
         reviewState: verdict.decision,
         reviewRounds: (current.reviewRounds ?? 0) + 1,
+        ...(revision && turnSucceeded && verdict.decision !== "none" ? {
+          automatedReviewRevision: { runId: run.id, revision, decision: verdict.decision }
+        } : {}),
+        ...(reachesHandoff && current.mergeRequest ? {
+          pendingForgeHandoffRunId: run.id
+        } : {}),
         ...baseUpdates
       };
+      if (structured && implementationStepId && remediationPrompt) {
+        updated.reviewRemediation = { authorStepId: implementationStepId, reviewStepId: step.id, findings: remediationPrompt };
+      } else if (verdict.decision === "approved" && turnSucceeded && updated.reviewRemediation?.reviewStepId === step.id) {
+        delete updated.reviewRemediation;
+      }
+      return updated;
     });
 
-    if (verdict.decision === "approved") {
+    if (verdict.decision === "approved" && (!structured || turnSucceeded)) {
       const advanced = await advanceTaskWorkflowStep(root, task.id, "approved");
       const nextStep = getStep(workflow, advanced.workflowRun!.currentStepId);
       if (nextStep.kind === "terminal") {
@@ -401,14 +416,8 @@ export async function completeAgentTurn(params: CompleteAgentTurnParams): Promis
       return turnResult(run.id, updated);
     }
 
-    if (
-      verdict.decision === "changes_requested" &&
-      !isAborted &&
-      turnSucceeded
-    ) {
-      const remediationPrompt = formatReviewRemediation(verdict);
-      const implementationStepId = findRepoRemediationStepId(workflow);
-      if (!implementationStepId) {
+    if (requestsRework) {
+      if (!implementationStepId || !remediationPrompt) {
         const blocked = await markTaskBlocked(
           root,
           task.id,
@@ -424,7 +433,7 @@ export async function completeAgentTurn(params: CompleteAgentTurnParams): Promis
       });
       await routeTaskToImplementationStep(root, task.id, "changes_requested");
       await markTaskRunning(root, task.id, baseUpdates);
-      return scheduleAuthorRerun(root, task.id, remediationPrompt, options, implementationStepId);
+      return scheduleAuthorRerun(root, task.id, structured ? "" : remediationPrompt, options, implementationStepId);
     }
 
     const reviewRound = (task.reviewRounds ?? 0) + 1;
@@ -439,177 +448,10 @@ export async function completeAgentTurn(params: CompleteAgentTurnParams): Promis
     return turnResult(run.id, blocked);
   }
 
-  if (isAborted) {
-    const paused = await markTaskPaused(root, task.id, {
-      ...baseUpdates,
-      blockedReason: result.blockedReason ?? "Stopped by operator"
-    });
-    return turnResult(run.id, paused);
-  }
+  return completeAuthorTurn({
+    root, internal, workflow, run, task: current, runDir, resolvedRunner, result, replyBody, isAborted,
+    turnSucceeded, interactiveDone, baseUpdates, baseClear, completedAt, onOutput, onActivity, onSessionId,
+    outcome
 
-  if (!turnSucceeded) {
-    const blocked = await markTaskBlocked(root, task.id, result.blockedReason ?? "Turn failed", {
-      ...baseUpdates,
-      completedAt
-    });
-    return turnResult(run.id, blocked);
-  }
-
-  const successClear: Array<keyof HarnessTask> = [...baseClear, "blockedReason"];
-
-  task = await updateTask(root, task.id, (current) => ({
-    ...current,
-    ...baseUpdates,
-    updatedAt: now()
-  }));
-
-  const gitState = await inspectPostTurnGit(workspace);
-  const repoAuthorStep = workspace.isRepo && stepModifiesRepo(step) && !internal.reviewer && !internal.conversation;
-  // Interactive Done (operator or auto handoff) is an explicit completion signal:
-  // always evaluate the git contract. Headless still uses final-answer heuristics.
-  const authorHandoffFailure =
-    repoAuthorStep && (interactiveDone || looksLikeFinalAnswer(replyBody))
-      ? describeAuthorGitHandoffFailure(workspace.branch, gitState)
-      : null;
-  if (authorHandoffFailure) {
-    void captureLessonFromReply(root, task, run, replyBody).catch(() => {});
-    return rerunAuthorForGitHandoffFailure(
-      root,
-      task,
-      authorHandoffFailure,
-      options,
-      step.id,
-      baseUpdates,
-      completedAt
-    );
-  }
-
-  let pushedAt: string | undefined;
-  let commitCount: number | undefined;
-  let scheduleReview = false;
-
-  // Push-flow heuristics only apply on isolated harness worktrees (branch set).
-  // Plan/conversation steps may run in the destination project for context without
-  // a harness branch; do not treat the main checkout as a completed author push.
-  if (
-    gitState &&
-    workspace.branch &&
-    gitState.commitCount > 0 &&
-    !gitState.hasUnpushedCommits &&
-    !gitState.hasUncommittedChanges
-  ) {
-    pushedAt = completedAt;
-    commitCount = gitState.commitCount;
-    const nextAfterPush = step.next ? getStep(workflow, step.next) : null;
-    scheduleReview = nextAfterPush?.kind === "review";
-  } else if (looksLikeFinalAnswer(replyBody)) {
-    // no push, but agent declared done
-  } else {
-    if (gitState && gitState.commitCount > 0 && gitState.hasUnpushedCommits) {
-      commitCount = gitState.commitCount;
-    }
-    const nextCommitCount = commitCount ?? task.commitCount;
-    const updated = await patchTaskExecution(
-      root,
-      task.id,
-      { blockedReason: null },
-      {
-        ...baseUpdates,
-        ...(nextCommitCount !== undefined ? { commitCount: nextCommitCount } : {})
-      },
-      { clear: successClear }
-    );
-    void captureLessonFromReply(root, task, run, replyBody).catch(() => {});
-    return turnResult(run.id, updated);
-  }
-
-  await updateTask(root, task.id, (current) => {
-    const { currentActivity: _activity, ...cleared } = current;
-    const nextPushedAt = pushedAt ?? current.pushedAt;
-    const nextCommitCount = commitCount ?? current.commitCount;
-    return {
-      ...cleared,
-      ...baseUpdates,
-      ...(nextPushedAt !== undefined ? { pushedAt: nextPushedAt } : {}),
-      ...(nextCommitCount !== undefined ? { commitCount: nextCommitCount } : {})
-    };
   });
-
-  // Run the inline check loop only on the implementation/authoring step.
-  // Conversation, reviewer, and git-handoff turns never reach this path (they
-  // return earlier above); among agent_turn steps, non-authoring turns (analysis,
-  // research, content) do not own the work the checks validate, so a failing
-  // project check must not hold them. stepModifiesRepo identifies the authoring
-  // step for both repo workspaces (repo-modifying step) and non-repo ones
-  // (pr-driven-execution). The loop then decides internally how the outcome gates
-  // each workspace type: a repo workspace on a repo-modifying step gets the full
-  // remediation gate; a non-repo workspace runs the detected checks once and
-  // blocks on failure (posting the outcome first), so a project with detected
-  // commands can never complete past a failure.
-  if (stepModifiesRepo(step)) {
-    const checksLoop = await runInlineChecksRemediationLoop({
-      root,
-      task,
-      workspace,
-      workflow,
-      step,
-      internal,
-      resolvedRunner,
-      run,
-      runDir,
-      baseUpdates,
-      baseClear,
-      completedAt,
-      onOutput,
-      onActivity,
-      onSessionId
-    });
-    if (!checksLoop.ok) {
-      return checksLoop.summary;
-    }
-    task = checksLoop.task;
-    if (task.turnCount !== undefined) {
-      baseUpdates.turnCount = task.turnCount;
-    }
-    const checksPassed = checksLoop.checks.skipped || checksLoop.checks.pass;
-    if ((task.checkRound || task.remediationStreak) && checksPassed) {
-      await updateTask(root, task.id, (current) => {
-        const {
-          lastCheckFailure: _failure,
-          remediationStreak: _streak,
-          lastRemediationFingerprint: _fp,
-          ...rest
-        } = current;
-        return { ...rest, checkRound: 0, updatedAt: now() };
-      });
-    }
-  }
-
-  if (scheduleReview) {
-    await patchTaskExecution(root, task.id, { blockedReason: null }, baseUpdates, { clear: baseClear });
-    return scheduleReviewerTurn(root, task.id, options);
-  }
-
-  const shouldAdvanceWorkflow =
-    (interactiveDone || pushedAt || looksLikeFinalAnswer(replyBody)) && !scheduleReview;
-  if (shouldAdvanceWorkflow) {
-    return advanceAuthorTurnWorkflow(root, {
-      task,
-      workflow,
-      run,
-      replyBody,
-      workspace,
-      ...(options !== undefined ? { options } : {}),
-      baseUpdates,
-      statusClear: successClear,
-      runId: run.id,
-      completedAt
-    });
-  }
-
-  const updated = await patchTaskExecution(root, task.id, { blockedReason: null }, baseUpdates, {
-    clear: baseClear
-  });
-  void captureLessonFromReply(root, task, run, replyBody).catch(() => {});
-  return turnResult(run.id, updated);
 }

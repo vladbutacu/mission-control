@@ -109,7 +109,12 @@ describe("operator interaction", () => {
   });
 
   it("auto-runs another turn when the operator replies on an awaiting_operator task", async () => {
-    const app = createServer({ root, runner: new DeterministicAgentRunner("codex"), testMode: true });
+    const runner = new DeterministicAgentRunner("codex");
+    runner.setReplies([
+      '{"outcome":"question","text":"Which response should the caller receive?"}',
+      "<proposed_plan>Cover the requested response.</proposed_plan>"
+    ]);
+    const app = createServer({ root, runner, testMode: true });
 
     const created = await request(app)
       .post("/api/tasks")

@@ -21,6 +21,8 @@ import {
 } from "../src/core/workflows/index.ts";
 import { assertWorkflowSkillReferences, stepSkillReferenceError } from "../src/core/workflows/skill-validation.ts";
 import { advanceWorkflowStep, createWorkflowRun } from "../src/core/workflows/run.ts";
+import { effectiveStepNeedsApproval, resolveReviewPolicy } from "../src/core/workflows/review-policy.ts";
+import { serializeWorkflow } from "../src/core/workflows/serialize.ts";
 import { buildResolvedStageAgents, stageOverrideKey } from "../src/core/agents/stage-agents.ts";
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 import type { ToolId } from "../src/core/types.ts";
@@ -57,6 +59,42 @@ describe("workflow types", () => {
     expect(codeFeature.steps['create_merge_request']?.next).toBe("resolve_conflicts");
     expect(codeFeature.steps['resolve_conflicts']?.kind).toBe("resolve_conflicts");
     expect(codeFeature.steps['resolve_conflicts']?.next).toBe("review");
+  });
+
+  it("round-trips the planning boundary on each bundled workflow", async () => {
+    await ensureHarnessRepository(root);
+    const workflows = await loadAllWorkflows(root);
+    const discretionary = new Set(["bugfix", "data-analysis", "seo-investigation", "ux-research"]);
+    for (const id of BUNDLED_WORKFLOW_IDS) {
+      const workflow = workflows.get(id)!;
+      const validated = validateWorkflow(parseYaml(serializeWorkflow(workflow)));
+      const policy = resolveReviewPolicy(validated, { version: 1, reviewPreference: "auto" });
+      expect(policy, id).toMatchObject({
+        mandatory: !discretionary.has(id),
+        mode: discretionary.has(id) ? "investigate" : "plan_and_final"
+      });
+    }
+  });
+
+  it("keeps previously ungated analysis work unblocked for existing runs", async () => {
+    await ensureHarnessRepository(root);
+    const workflow = await loadWorkflow(root, "data-analysis");
+    const work = workflow.steps["collect"]!;
+    expect(work.approval).toBe("discretionary");
+    expect(effectiveStepNeedsApproval(work, createWorkflowRun(workflow))).toBe(false);
+  });
+
+  it("reports when a custom workflow cannot offer an explicitly requested plan review", () => {
+    const workflow = validateWorkflow({
+      id: "custom", name: "Custom work", initial: "start",
+      steps: {
+        start: { kind: "agent_turn", next: "handoff" },
+        handoff: { kind: "terminal", agent: "none" }
+      }
+    });
+    expect(() => resolveReviewPolicy(workflow, { version: 1, reviewPreference: "plan_and_final" }))
+      .toThrow("Custom work does not declare a plan review step.");
+    expect(resolveReviewPolicy(workflow, { version: 1, reviewPreference: "auto" })).toBeUndefined();
   });
 
   it("initializes workflow runs from workflow definitions", async () => {

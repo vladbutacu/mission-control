@@ -55,6 +55,8 @@ export async function markMergeRequestReadyForRepo(options: {
   repoPath: string;
   provider: MergeRequestProviderId;
   number: number;
+  expectedHeadRevision?: string;
+  expectedUrl?: string;
   fetchImpl?: FetchLike;
   vault?: ConnectorVault;
 }): Promise<void> {
@@ -75,5 +77,10 @@ export async function markMergeRequestReadyForRepo(options: {
   });
   const provider = createMergeRequestProvider(providerId, options.fetchImpl);
 
-  return provider.markReady({ repo, number: options.number }, token);
+  return provider.markReady({
+    repo,
+    number: options.number,
+    ...(options.expectedHeadRevision ? { expectedHeadRevision: options.expectedHeadRevision } : {}),
+    ...(options.expectedUrl ? { expectedUrl: options.expectedUrl } : {})
+  }, token);
 }

@@ -13,6 +13,7 @@ import {
 import { stepModifiesRepo, stepUsesRepoWorkspace } from "../src/core/workflows/index.ts";
 import type { HarnessTask } from "../src/core/types.ts";
 import type { WorkflowStep } from "../src/core/workflows/index.ts";
+import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -141,6 +142,30 @@ describe("prepareStepWorkspace", () => {
     expect(workspace.cwd).toBe(expectedRepo);
     expect(workspace.cwd).not.toContain(path.join("data", "state", "scratch"));
     expect(workspace.cwd).not.toContain(path.join("data", "state", "worktrees"));
+  });
+
+  it("uses project context for a read-only follow-up and opens no worktree", async () => {
+    await ensureHarnessRepository(harnessRoot);
+    const repoPath = await realpath(destinationRepo);
+    const step: WorkflowStep = {
+      id: "investigate", kind: "agent_turn", agent: "author", modifiesRepo: false, approval: "none", next: "fix"
+    };
+    const task = makeTask({
+      id: "aaaaaaa1-bbbb-cccc-dddd-eeeeeeeeeeee",
+      workspacePath: repoPath,
+      repoPath,
+      turnCount: 1,
+      targets: [{ raw: `@${repoPath}`, path: repoPath, kind: "directory" }],
+      workflowRun: {
+        workflowId: "bugfix", currentStepId: step.id, completedSteps: [], stepApprovals: {},
+        executionPolicy: { version: 1, reviewPreference: "auto" }
+      }
+    });
+
+    await expect(prepareStepWorkspace(task, step, { harnessRoot })).resolves.toEqual({
+      cwd: repoPath, repoPath, created: false, isRepo: false
+    });
+    await expect(access(worktreePathFor(harnessRoot, task))).rejects.toThrow();
   });
 
   it("falls back to scratch only when the task has no project target", async () => {

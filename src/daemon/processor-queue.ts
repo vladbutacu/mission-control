@@ -1,3 +1,5 @@
+import { isProviderStillRunning } from "../core/bootstrap/steering-recovery.ts";
+import { usesStructuredExecution } from "../core/workflows/review-policy.ts";
 import {
   inspectPostTurnGit,
   prepareStepWorkspace
@@ -109,6 +111,19 @@ export async function resumeTask(
   const task = await getTask(root, taskId);
   if (!task) return null;
   if (!isTaskResumable(task)) return null;
+  let resumeSteering: Partial<HarnessTask> = {};
+  if (usesStructuredExecution(task.workflowRun) && task.runId) {
+    const last = (await listAllRuns(root)).find(({ id }) => id === task.runId);
+    if (last && isProviderStillRunning(last)) return null;
+    const active = task.activeSteeringAttempt;
+    if (last?.status === "paused" && last.observedAuthorEffect &&
+        active?.runId === last.id && active.stepId === task.workflowRun?.currentStepId && !active.scopeChange) {
+      resumeSteering = { activeSteeringAttempt: {
+        runId: last.id, stepId: active.stepId, phase: "followup", followups: 0,
+        repairReason: "Resume the paused implementation and verify any already-published work."
+      } };
+    }
+  }
   if (isTaskRunning(task, listInflightTaskIds())) return null;
   let workflow: Awaited<ReturnType<typeof loadWorkflow>> | undefined;
   if (task.workflowRun) {
@@ -141,7 +156,7 @@ export async function resumeTask(
       ? { resumeAttempts: attempts, resumeAttemptsStepId: currentStepId }
       : { resumeAttempts: attempts };
 
-  if (workflow && task.workflowRun) {
+  if (workflow && task.workflowRun && !usesStructuredExecution(task.workflowRun)) {
     const step = getCurrentStep(workflow, task.workflowRun);
     if (step.kind === "agent_turn" && stepModifiesRepo(step)) {
       const workspace = await prepareStepWorkspace(task, step, { harnessRoot: root });
@@ -170,7 +185,7 @@ export async function resumeTask(
     root,
     taskId,
     { pausedAt: null, interruptedAt: null, blockedReason: null, completedAt: null },
-    attemptUpdates
+    { ...attemptUpdates, ...resumeSteering }
   );
 
   return runTaskTurn(root, taskId, options);

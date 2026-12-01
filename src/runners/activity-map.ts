@@ -37,6 +37,7 @@ function describeGrokStreamingEvent(event: Record<string, unknown>): string | nu
 function describeClaudeEvent(event: Record<string, unknown>): string | null {
   const type = event["type"];
   if (type === "system") {
+    if (event["subtype"] === "api_retry") return "Waiting for a provider retry";
     return event["subtype"] === "init" ? "starting up" : null;
   }
   if (type === "assistant") {

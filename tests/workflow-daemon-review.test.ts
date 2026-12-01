@@ -24,6 +24,7 @@ import { isMergePending } from "../src/core/tasks/status.ts";
 import {
   createWorkflowDaemonRoot,
   execFileAsync,
+  persistLegacyWorkflowRun,
   waitForTask
 } from "./helpers/workflow-daemon-helpers.ts";
 
@@ -38,7 +39,7 @@ describe("workflow-driven daemon", () => {
     await rmRoot(root);
   });
 
-  it("approve-plan fast-forwards to the implement step", async () => {
+  it("versionless approve-plan continues existing Code Feature runs", async () => {
     const runner = new DeterministicAgentRunner("grok");
     runner.setReplies([
       "<proposed_plan>\n# Plan\nAdd tests/core.test.ts.\n## Acceptance Criteria\nTests exist.\n## Verification\nRun the suite.\n## Risks\nNone.\n</proposed_plan>",
@@ -53,6 +54,7 @@ describe("workflow-driven daemon", () => {
       links: []
     });
 
+    await persistLegacyWorkflowRun(root, task.id);
     await processNextApprovedTask(root, { runner, wait: true });
     let current = await getTask(root, task.id);
     expect(current?.workflowRun?.currentStepId).toBe("plan_gate");
@@ -113,7 +115,7 @@ describe("workflow-driven daemon", () => {
     expect(current?.turnCount).toBe(2);
   });
 
-  it("operator replies at plan_gate refine the plan via rewind", async () => {
+  it("versioned feedback at plan_gate refines the plan via rewind", async () => {
     const runner = new DeterministicAgentRunner("claude");
     runner.setReplies([
       "<proposed_plan>\n# Plan\nInitial plan.\n## Acceptance Criteria\nPlan accepted.\n## Verification\nReview.\n## Risks\nNone.\n</proposed_plan>",
@@ -135,9 +137,10 @@ describe("workflow-driven daemon", () => {
 
     const app = createServer({ root, runner, testMode: true });
     await request(app)
-      .post(`/api/tasks/${task.id}/messages`)
-      .send({ author: "operator", body: "Add templating and a language dictionary." })
-      .expect(201);
+      .post(`/api/tasks/${task.id}/request-plan-changes`)
+      .send({ version: 1, feedback: "Add templating and a language dictionary." })
+      .expect(200);
+    await processNextApprovedTask(root, { runner, wait: true });
 
     current = await waitForTask(root, task.id, (t) => (t.turnCount ?? 0) >= 2);
     expect(current?.workflowRun?.currentStepId).toBe("plan_gate");
@@ -146,7 +149,7 @@ describe("workflow-driven daemon", () => {
     expect(current?.turnCount).toBe(2);
   });
 
-  it("operator replies at implement pre-code rewinds to planning", async () => {
+  it("operator replies at implement pre-code rewind an existing run to planning", async () => {
     const runner = new DeterministicAgentRunner("claude");
     runner.setReplies([
       "<proposed_plan>\n# Plan\nInitial plan.\n## Acceptance Criteria\nPlan accepted.\n## Verification\nReview.\n## Risks\nNone.\n</proposed_plan>",
@@ -161,6 +164,7 @@ describe("workflow-driven daemon", () => {
       links: []
     });
 
+    await persistLegacyWorkflowRun(root, task.id);
     await processNextApprovedTask(root, { runner, wait: true });
     await approveTask(root, task.id);
     await runTaskTurn(root, task.id, { runner, wait: true });
@@ -265,6 +269,7 @@ describe("workflow-driven daemon", () => {
         targets: [{ raw: `@${repoDir}`, path: repoDir, kind: "directory" }]
       });
 
+      await persistLegacyWorkflowRun(root, task.id);
       await updateTask(root, task.id, (current) => ({
         ...current,
         workflowRun: {

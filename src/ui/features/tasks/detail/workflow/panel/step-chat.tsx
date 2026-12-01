@@ -15,8 +15,18 @@ interface StepChatSubmission {
     author: "operator";
     body: string;
     stepId: string;
+    targetRunId?: string;
+    commandId?: string;
+    requiresPlanReview?: true;
   };
   runAfterPost: boolean;
+}
+
+export function canShowStructuredSteeringChat(task: HarnessTask, stepId: string): boolean {
+  const attempt = task.activeSteeringAttempt;
+  return task.workflowRun?.executionPolicy?.version === 1 &&
+    attempt?.stepId === stepId &&
+    (attempt.phase === "open" || attempt.phase === "settling");
 }
 
 function stepLabel(stepId: string): string {
@@ -26,15 +36,24 @@ function stepLabel(stepId: string): string {
 export function stepChatSubmission(
   task: HarnessTask,
   stepId: string,
-  body: string
+  body: string,
+  commandId?: string,
+  requiresPlanReview = false
 ): StepChatSubmission {
-  const isActive = getActiveStepIds(task).includes(stepId);
+  const attempt = task.activeSteeringAttempt;
+  const steerable = Boolean(attempt && attempt.stepId === stepId && (attempt.phase === "open" || attempt.phase === "settling"));
+  const isActive = getActiveStepIds(task).includes(stepId) || steerable;
   return {
     runAfterPost: isActive,
     requestBody: {
       author: "operator",
       body,
-      stepId
+      stepId,
+      ...(steerable && attempt ? {
+        targetRunId: attempt.runId,
+        ...(commandId ? { commandId } : {}),
+        ...(requiresPlanReview ? { requiresPlanReview: true as const } : {})
+      } : {})
     }
   };
 }
@@ -52,15 +71,26 @@ export function StepChat({
 }) {
   const [attachments, setAttachments] = useState<HarnessAttachment[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [requiresPlanReview, setRequiresPlanReview] = useState(false);
+  const [pendingCommand, setPendingCommand] = useState<{ runId: string; body: string; id: string } | null>(null);
   const messages = messagesForStep(task.messages ?? [], stepId);
   const isRunning = taskIsRunning(task);
   const isActive = getActiveStepIds(task).includes(stepId);
+  const attempt = task.activeSteeringAttempt;
+  const steerable = Boolean(attempt && attempt.stepId === stepId && (attempt.phase === "open" || attempt.phase === "settling"));
+  const steeringCommands = (task.steeringCommands ?? []).filter((command) => command.stepId === stepId);
 
   async function postMessage(): Promise<void> {
     const text = draft.trim();
-    if (!text || uploading || !isActive) return;
+    if (!text || uploading || (!isActive && !steerable)) return;
+    const commandId = steerable && attempt
+      ? pendingCommand?.runId === attempt.runId && pendingCommand.body === text
+        ? pendingCommand.id
+        : crypto.randomUUID().toLowerCase()
+      : undefined;
+    if (commandId && attempt) setPendingCommand({ runId: attempt.runId, body: text, id: commandId });
     const requestBody = {
-      ...stepChatSubmission(task, stepId, text).requestBody,
+      ...stepChatSubmission(task, stepId, text, commandId, requiresPlanReview).requestBody,
       ...(attachments.length ? { attachmentIds: attachments.map((attachment) => attachment.id) } : {})
     };
     try {
@@ -72,9 +102,12 @@ export function StepChat({
       // clearing earlier orphans uploaded blobs on a transient failure.
       onDraftChange("");
       setAttachments([]);
+      setRequiresPlanReview(false);
+      setPendingCommand(null);
       requestRefresh();
     } catch (err) {
       errorToast((err as Error).message);
+      if ((err as Error).message.includes("Refresh to send a correction")) requestRefresh();
     }
   }
 
@@ -103,7 +136,18 @@ export function StepChat({
         ) : null}
       </div>
 
-      {isActive ? (
+      {steeringCommands.length ? (
+        <ul class="wf-steering-receipts" aria-label="Corrections sent to the active attempt">
+          {steeringCommands.map((command) => (
+            <li key={command.id}>
+              <span>{command.status === "acknowledged" ? "Correction acknowledged" : command.status === "sent" ? "Correction sent to process" : "Correction queued"}</span>
+              {command.receipt?.evidence ? <span class="muted">{command.receipt.evidence}</span> : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {isActive || steerable ? (
         <form
           class="wf-step-composer"
           onSubmit={(event) => {
@@ -126,6 +170,16 @@ export function StepChat({
             source="workflow"
             onUploadingChange={setUploading}
           />
+          {steerable && task.workflowRun?.reviewPolicy ? (
+            <label class="wf-plan-scope-change">
+              <input
+                type="checkbox"
+                checked={requiresPlanReview}
+                onChange={(event) => setRequiresPlanReview((event.currentTarget as HTMLInputElement).checked)}
+              />
+              This changes the approved plan
+            </label>
+          ) : null}
           <div class="wf-step-composer-foot">
             <span class="hint">
               Scoped to <b>{stepLabel(stepId)}</b>

@@ -1,4 +1,5 @@
 import { extractFinalPlan } from "../workflows/prompts.ts";
+import type { ExecutionPolicy, PlanArtifact, PlanDecision, ReviewPolicy } from "../workflows/review-policy.ts";
 /** Minimal task shape for browser-safe plan approval checks. */
 export interface PlanApprovalTask {
   description?: string;
@@ -6,6 +7,10 @@ export interface PlanApprovalTask {
   workflowRun?: {
     currentStepId: string;
     stepApprovals?: Record<string, { status: string }>;
+    executionPolicy?: ExecutionPolicy;
+    reviewPolicy?: ReviewPolicy;
+    planArtifacts?: PlanArtifact[];
+    planDecision?: PlanDecision;
   };
 }
 
@@ -33,6 +38,8 @@ function findImplementationStepId(workflow: WorkflowPlanApprovalLookup): string 
 
 /** Extract plan text from the latest agent message, then the description section. */
 export function extractPlanFromTask(task: PlanApprovalTask): string | undefined {
+  const saved = task.workflowRun?.planArtifacts?.at(-1);
+  if (saved) return saved.content;
   const lastAgent = (task.messages ?? []).filter((m) => m.author === "agent").at(-1);
   if (lastAgent) {
     const fromMessage = extractFinalPlan(lastAgent.body);
@@ -50,13 +57,23 @@ function hasPlanReady(task: PlanApprovalTask): boolean {
 }
 
 function isPlanGateStep(step: WorkflowPlanApprovalLookup["steps"][string] | undefined): boolean {
-  return step?.kind === "agent_turn" && step.agent === "none" && step.approval === "required";
+  return step?.kind === "agent_turn" && step.agent === "none" &&
+    (step.approval === "required" || step.approval === "discretionary");
 }
 
 /** True when the task has a plan ready and the operator can skip to implementation. */
 export function canApprovePlan(task: PlanApprovalTask, workflow: WorkflowPlanApprovalLookup): boolean {
   const run = task.workflowRun;
   if (!run) return false;
+  const policy = run.reviewPolicy;
+  if (policy) {
+    return run.currentStepId === policy.gateStepId &&
+      run.planDecision?.status === "pending" &&
+      run.planDecision.policyRevision === policy.revision &&
+      run.planDecision.version === run.planArtifacts?.filter((artifact) =>
+        artifact.stepId === policy.planningStepId).at(-1)?.version;
+  }
+  if (run.executionPolicy) return false;
 
   const implementationStepId = findImplementationStepId(workflow);
   if (!implementationStepId) return false;
@@ -77,7 +94,7 @@ export function canApprovePlan(task: PlanApprovalTask, workflow: WorkflowPlanApp
   }
 
   const approved = run.stepApprovals?.[run.currentStepId]?.status === "approved";
-  const needsApproval = step.approval === "required" && !approved;
+  const needsApproval = (step.approval === "required" || step.approval === "discretionary") && !approved;
 
   // Queued at plan_gate or legacy proposal-first approval step.
   if (needsApproval && step.kind === "agent_turn") {

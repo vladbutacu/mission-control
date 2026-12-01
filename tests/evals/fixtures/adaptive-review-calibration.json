@@ -1,0 +1,99 @@
+[
+  {
+    "id": "historical-bugfix",
+    "source": "historical_summary",
+    "input": {
+      "title": "Repair a production-facing state transition",
+      "description": "Reproduce a runtime failure, identify its root cause, add a regression test, and submit the smallest fix."
+    },
+    "workflowId": "bugfix",
+    "historicalOperatorLabel": "final_only",
+    "labelBasis": "retrospective_operator_label_on_anonymized_summary"
+  },
+  {
+    "id": "historical-feature",
+    "source": "historical_summary",
+    "input": {
+      "title": "Implement a scoped product feature",
+      "description": "Make a repository change with tests, checks, and an independently reviewed artifact."
+    },
+    "workflowId": "code-feature",
+    "historicalOperatorLabel": "investigate",
+    "labelBasis": "retrospective_operator_label_on_anonymized_summary"
+  },
+  {
+    "id": "historical-cross-cutting-feature",
+    "source": "historical_summary",
+    "input": {
+      "title": "Harden a cross-cutting application feature",
+      "description": "Implement a repository-scoped feature with explicit acceptance criteria and verification checks."
+    },
+    "workflowId": "code-feature",
+    "historicalOperatorLabel": "plan_and_final",
+    "labelBasis": "retrospective_operator_label_on_anonymized_summary"
+  },
+  {
+    "id": "historical-responsive-ui",
+    "source": "historical_summary",
+    "input": {
+      "title": "Adjust a responsive application surface",
+      "description": "Change a frontend surface while preserving narrow and wide viewport behavior and reviewing the rendered artifact."
+    },
+    "workflowId": "frontend-ui-change",
+    "historicalOperatorLabel": "final_only",
+    "labelBasis": "retrospective_operator_label_on_anonymized_summary"
+  },
+  {
+    "id": "historical-product-spec",
+    "source": "historical_summary",
+    "input": {
+      "title": "Define a product capability and its operating model",
+      "description": "Produce a decision-ready specification with scope, constraints, evidence, and acceptance criteria."
+    },
+    "workflowId": "product-spec",
+    "historicalOperatorLabel": "plan_and_final",
+    "labelBasis": "retrospective_operator_label_on_anonymized_summary"
+  },
+  {
+    "id": "derived-important-feature",
+    "source": "derived_policy_archetype",
+    "input": {
+      "title": "Implement an important feature",
+      "description": "The operator wants to review the plan before implementation because the work could consume substantial resources."
+    },
+    "workflowId": "code-feature",
+    "projectName": "anonymized project",
+    "targetPaths": ["src/target-1.ts"],
+    "classifierPreferenceExpected": "plan_and_final",
+    "effectivePolicyExpected": "plan_and_final",
+    "expectationBasis": "user_policy_category"
+  },
+  {
+    "id": "derived-quick-bugfix",
+    "source": "derived_policy_archetype",
+    "input": {
+      "title": "Fix a small, well-understood bug",
+      "description": "Proceed through completion and present the pull request for review."
+    },
+    "workflowId": "bugfix",
+    "projectName": "anonymized project",
+    "targetPaths": ["src/target-1.ts"],
+    "classifierPreferenceExpected": "final_only",
+    "effectivePolicyExpected": "final_only",
+    "expectationBasis": "user_policy_category"
+  },
+  {
+    "id": "derived-ambiguous-risk",
+    "source": "derived_policy_archetype",
+    "input": {
+      "title": "Resolve an unclear behavior with material consequences",
+      "description": "The expected outcome is uncertain. Gather read-only evidence and identify the unresolved decision before making changes."
+    },
+    "workflowId": "bugfix",
+    "projectName": "anonymized project",
+    "targetPaths": ["src/target-1.ts"],
+    "classifierPreferenceExpected": "investigate",
+    "effectivePolicyExpected": "investigate",
+    "expectationBasis": "design_recommendation"
+  }
+]

@@ -1,22 +1,63 @@
 import type { RuntimeAssetKind, RuntimeAssetsManifest } from "./types.ts";
 
-// Released v0.8.0 assets. Append hashes when a released bundled asset changes;
+// Previously released assets. Append hashes when a released bundled asset changes;
 // this is the trust anchor for installs created before the manifest existed.
 const RELEASED_BUNDLED_HASHES: Record<RuntimeAssetKind, Record<string, string[]>> = {
   workflow: {
-    "blog-post": ["7598b5d41cd6b03ceef3208ab517e7d80332e33cb8d36d550619a435d28608ce"],
-    bugfix: ["618a5cade4547ad22b03336ecfe3a7d4e38920f60a148aa0a5e30ce60e7302d4"],
-    "code-feature": ["e96d9825166178f4c9fad73a719d39224e505d632d8cdca8450f47a4a64f3bdc"],
-    "customer-support": ["7bbc982d62a80c98e6ad46d6cfaef46509ab3767b4d7ddbc9fcfd8fd07743b0a"],
-    "data-analysis": ["5654253787e1804ed5fa0adc3ab6f202a3eba046ae6b46f05962d491fdbfbe34"],
-    "docs-update": ["5bfb9c1414495000072e9d32f672351efe739f4175fada5714d0891f6d7b3a3e"],
-    "frontend-ui-change": ["1d0c836346558f5e37ec22401d5f88e697a1b1ccec1d82148b991dfd904aa86b"],
-    "incident-response": ["e485b35e16e03fb9476e14ecbb6c7b05b9a3be10359e0bafac67b754688cd3d7"],
-    "infrastructure-change": ["dfaf5f6342b5743a76334dff6f5d5b19672bf39c2bf722c1f7bc27d0c17999cf"],
-    "product-spec": ["de9481774f021412444f98c777ffcc9e7cf309e01ea14a7a235d715f887dd5ad"],
-    "seo-investigation": ["60a33d1b0d3e25b65ee9bb23b1016d32e99e1dd8732319a7d7ec8eac4aec77a1"],
-    "technical-debt": ["2f0665b873f733f188da4c47205e4f2d9c1321718ebe9a717feca55de1612899"],
-    "write-document": ["fbe61999d45a09814b389e0f9b38881c5140d8f95098f80f8a2a7c7ac3729c28"]
+    "blog-post": [
+      "7598b5d41cd6b03ceef3208ab517e7d80332e33cb8d36d550619a435d28608ce",
+      "68b55d2b52ca1e50179c691a329dfec66f6610607fe52904242efb404000b906"
+    ],
+    bugfix: [
+      "618a5cade4547ad22b03336ecfe3a7d4e38920f60a148aa0a5e30ce60e7302d4",
+      "b7d0f2673bef98cfea1af3a0daf517c3c43dfddd140119a0a39124835c2d23f1"
+    ],
+    "code-feature": [
+      "e96d9825166178f4c9fad73a719d39224e505d632d8cdca8450f47a4a64f3bdc",
+      "c2474b73f6e6c27c329edf69c6c0d2c1cddd3755062329b42150162d15c8696a"
+    ],
+    "customer-support": [
+      "7bbc982d62a80c98e6ad46d6cfaef46509ab3767b4d7ddbc9fcfd8fd07743b0a",
+      "e439ca342589418fdf41fd37b364b29258fbf33ece2809bfcbeb62ba72b60ccd"
+    ],
+    "data-analysis": [
+      "5654253787e1804ed5fa0adc3ab6f202a3eba046ae6b46f05962d491fdbfbe34",
+      "fa1dffaf6864cc23ea3f793f179602af873ab7998128797bc58f37fd20cea917"
+    ],
+    "docs-update": [
+      "5bfb9c1414495000072e9d32f672351efe739f4175fada5714d0891f6d7b3a3e",
+      "8c21e7a5952d61d73e5cb4b3e01725a25246686e0cb96c3397ffa8d56d20a8d2"
+    ],
+    "frontend-ui-change": [
+      "1d0c836346558f5e37ec22401d5f88e697a1b1ccec1d82148b991dfd904aa86b",
+      "f54059f8ff3b9e97faf6fe9504fbdac1c07f99c8f74192179b9ce5527bb306f9"
+    ],
+    "incident-response": [
+      "e485b35e16e03fb9476e14ecbb6c7b05b9a3be10359e0bafac67b754688cd3d7",
+      "17969aa65952ae6d450034f84fcdc396c42da2fbb284adb8d2c2d603c076588a"
+    ],
+    "infrastructure-change": [
+      "dfaf5f6342b5743a76334dff6f5d5b19672bf39c2bf722c1f7bc27d0c17999cf",
+      "1c99c1883866a1cfec544ecf646713a00afaa21bb2619a48295eae6010ae62bc"
+    ],
+    "marketing-asset": ["067383b0ff6dc966492bea6bcdd5c42ceb4f6cc341042c81b7a04c039f7200e4"],
+    "product-spec": [
+      "de9481774f021412444f98c777ffcc9e7cf309e01ea14a7a235d715f887dd5ad",
+      "fa4803089d8c1bb83c36e2552502acca02077f494b0c786b1d734fff242addb6"
+    ],
+    "seo-investigation": [
+      "60a33d1b0d3e25b65ee9bb23b1016d32e99e1dd8732319a7d7ec8eac4aec77a1",
+      "03beee3170191ca88898b263f98505fad5454d91145efdd3aa7826ac304da99e"
+    ],
+    "technical-debt": [
+      "2f0665b873f733f188da4c47205e4f2d9c1321718ebe9a717feca55de1612899",
+      "02be6a8a53353f20080e35b3ac1a5ef4a6612633806cef3e21b683de6d1a92df"
+    ],
+    "ux-research": ["bc17d5c24788950ebe3c73dd0a754883a51cf28db848b4ecbf68b95c1bf9bae4"],
+    "write-document": [
+      "fbe61999d45a09814b389e0f9b38881c5140d8f95098f80f8a2a7c7ac3729c28",
+      "4a1076533f0dde4eea7287019890b0d0d5bc89e362f0444325d4df70ee3cdba6"
+    ]
   },
   skill: {
     "harness-turn-loop": ["6057c838e26bdf8720de6b90355bb92bea223641468c3d08141e8ceecf77d5a5"]

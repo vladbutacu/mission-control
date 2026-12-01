@@ -5,6 +5,7 @@ import { inferAgentFailureReason } from "../core/agents/provider-failure.ts";
 import { writeLaunchExtensions } from "../mcp/launcher.ts";
 import type { ToolId, EffortLevel } from "../core/types.ts";
 import type { AgentToolConfig, ModelPoolConfig } from "../core/agents/config/types.ts";
+import { signalProvider } from "./provider-process.ts";
 import { buildLaunchArgs } from "./adapter.ts";
 import type { AgentRunner, AgentTurnRequest, AgentTurnResult } from "./types.ts";
 import { describeAgentEvent } from "./activity-map.ts";
@@ -61,6 +62,7 @@ export class HeadlessAgentRunner implements AgentRunner {
   private pool: ModelPoolConfig;
   private current: ChildProcessWithoutNullStreams | null = null;
   private aborted = false;
+  private trackedProcessGroup = false;
   /** True when this runner's agent can accept operator messages mid-turn. */
   private readonly live: boolean;
   /** True while a live turn's stdin is open and accepting messages. */
@@ -85,11 +87,24 @@ export class HeadlessAgentRunner implements AgentRunner {
    * (stream-json input) turn is currently running with an open stdin.
    */
   sendOperatorMessage(text: string): boolean {
+    return this.writeOperatorMessage(text);
+  }
+
+  sendTrackedOperatorMessage(text: string): Promise<boolean> {
+    return new Promise((resolve) => {
+      if (!this.writeOperatorMessage(text, resolve)) resolve(false);
+    });
+  }
+
+  private writeOperatorMessage(text: string, sent?: (accepted: boolean) => void): boolean {
     const child = this.current;
     if (!child || !this.liveStdinOpen || !child.stdin.writable) return false;
     try {
-      child.stdin.write(streamJsonUserMessage(text), "utf8");
-      this.currentOnEvent?.({ type: "operator_message", text });
+      const onEvent = this.currentOnEvent;
+      child.stdin.write(streamJsonUserMessage(text), "utf8", (error) => {
+        sent?.(!error);
+        if (!error) onEvent?.({ type: "operator_message", text });
+      });
       return true;
     } catch {
       // Process may have exited between the check and the write.
@@ -102,11 +117,12 @@ export class HeadlessAgentRunner implements AgentRunner {
     const child = this.current;
     if (!child) return;
     try {
-      child.kill("SIGTERM");
+      const group = this.trackedProcessGroup;
+      signalProvider(child, group, "SIGTERM");
       // Hard cap: if it doesn't go away in 2s, SIGKILL.
       setTimeout(() => {
-        if (!child.killed) {
-          try { child.kill("SIGKILL"); } catch { /* ignore */ }
+        if (child.exitCode === null && child.signalCode === null) {
+          try { signalProvider(child, group, "SIGKILL"); } catch { /* process already exited */ }
         }
       }, 2000).unref();
     } catch {
@@ -116,8 +132,16 @@ export class HeadlessAgentRunner implements AgentRunner {
 
   async runTurn(request: AgentTurnRequest): Promise<AgentTurnResult> {
     this.aborted = false;
+    const processGroup = Boolean(request.onProcessSpawn) && process.platform !== "win32";
+    this.trackedProcessGroup = processGroup;
     const probe = await probeAgentRuntime(this.tool, { cwd: request.cwd });
-    const launch = this.buildLaunch(request, probe.capabilities);
+    let launch;
+    try {
+      launch = this.buildLaunch(request, probe.capabilities);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      return { reply: "", exitCode: 1, command: this.tool.command, blockedReason: reason, rawLog: reason };
+    }
     const promptBudgetError = checkPromptBudget(this.tool, request.prompt);
     if (promptBudgetError) {
       return {
@@ -155,8 +179,8 @@ export class HeadlessAgentRunner implements AgentRunner {
       env: { ...launch.env, ...extraEnv }
     });
     const fullCommand = [plan.command, ...args].join(" ");
-    if (!plan.available) {
-      const reason = plan.diagnostics[0]?.message ?? `Failed to resolve ${this.agent}`;
+    if (!plan.available || this.aborted) {
+      const reason = this.aborted ? "Stopped by operator" : plan.diagnostics[0]?.message ?? `Failed to resolve ${this.agent}`;
       return { reply: "", exitCode: 1, command: fullCommand, blockedReason: reason, rawLog: reason };
     }
 
@@ -164,12 +188,14 @@ export class HeadlessAgentRunner implements AgentRunner {
       const child = spawn(plan.command, args, {
         cwd: request.cwd,
         env: plan.env,
-        stdio: ["pipe", "pipe", "pipe"]
+        stdio: ["pipe", "pipe", "pipe"],
+        detached: processGroup
       });
       this.current = child;
       const live = launch.inputStreamJson === true;
       const promptPlan = promptTransportForLaunch(this.tool, launch);
       this.currentOnEvent = request.onEvent;
+      child.stdin.on("error", () => { this.liveStdinOpen = false; });
       const endLiveStdin = (): void => {
         if (this.liveStdinOpen && child.stdin.writable) {
           try { child.stdin.end(); } catch { /* ignore */ }
@@ -181,6 +207,7 @@ export class HeadlessAgentRunner implements AgentRunner {
       let stdout = "";
       let stderr = "";
       let lineBuffer = "";
+      let startFailure: string | undefined;
 
       const emitActivity = (label: string): void => {
         request.onActivity?.({ label, at: nowIso() });
@@ -235,16 +262,17 @@ export class HeadlessAgentRunner implements AgentRunner {
       });
 
       child.on("close", (exitCode) => {
+        if (processGroup) signalProvider(child, processGroup, "SIGKILL");
         this.current = null;
         this.liveStdinOpen = false;
         this.currentOnEvent = undefined;
-        const code = typeof exitCode === "number" ? exitCode : 1;
+        const code = !startFailure && typeof exitCode === "number" ? exitCode : 1;
         const parsed = this.parseOutput(stdout, stderr);
-        const blockedReason = this.aborted
+        const blockedReason = startFailure ?? (this.aborted
           ? "Stopped by operator"
           : code === 0
           ? undefined
-          : parsed.errorReason ?? `${this.agent} exited with code ${code}`;
+          : parsed.errorReason ?? `${this.agent} exited with code ${code}`);
 
         if (code !== 0) {
           console.error(`[${this.agent}] exited ${code}: ${blockedReason}`);
@@ -263,15 +291,21 @@ export class HeadlessAgentRunner implements AgentRunner {
         });
       });
 
-      if (live) {
-        // Persistent stdin: send the initial prompt as a stream-json user
-        // message and keep stdin open for mid-turn operator messages. Closed
-        // on the terminal result event (endLiveStdin) or abort.
-        this.liveStdinOpen = true;
-        try { deliverPrompt(child.stdin, { ...promptPlan, keepOpen: true }, request.prompt); } catch { /* close/error handles */ }
-      } else {
-        try { deliverPrompt(child.stdin, promptPlan, request.prompt); } catch { /* close/error handles */ }
+      async function persistProvider(): Promise<void> {
+        if (child.pid !== undefined && request.onProcessSpawn) await request.onProcessSpawn(child.pid, processGroup);
       }
+      void persistProvider().then(() => {
+        if (this.aborted || this.current !== child) return;
+        if (live) {
+          this.liveStdinOpen = true;
+          deliverPrompt(child.stdin, { ...promptPlan, keepOpen: true }, request.prompt);
+        } else {
+          deliverPrompt(child.stdin, promptPlan, request.prompt);
+        }
+      }).catch(() => {
+        startFailure = "Unable to initialize the provider input.";
+        signalProvider(child, processGroup, "SIGKILL");
+      });
     });
   }
 

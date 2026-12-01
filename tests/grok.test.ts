@@ -65,15 +65,7 @@ describe("headless runner workspace args", () => {
       effort: "high",
       sessionId: "thread-abc-123"
     });
-    expect(codexResumeArgs.args).toEqual([
-      "exec",
-      "resume",
-      "thread-abc-123",
-      "--json",
-      "--skip-git-repo-check",
-      "-c",
-      "model_reasoning_effort=high"
-    ]);
+    expect(codexResumeArgs.args).toEqual(codexArgs.args);
 
     const claudeArgs = launch("claude", {
       mode: "plan",

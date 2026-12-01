@@ -26,6 +26,60 @@ export interface MergeRequestResult {
 export interface MergeRequestReadyInput {
   repo: RemoteRepoIdentity;
   number: number;
+  expectedHeadRevision?: string;
+  expectedUrl?: string;
+}
+
+export type MergeRequestReviewState = "approved" | "changes_requested";
+
+export interface MergeRequestHumanReview {
+  /** Forge review ID when the provider exposes one. */
+  id: string | null;
+  reviewerId: string;
+  state: MergeRequestReviewState;
+  /** SHA reviewed by the human, or null when the provider does not expose it. */
+  revision: string | null;
+  submittedAt?: string;
+  body?: string;
+}
+
+export interface MergeRequestReviewSnapshot {
+  provider: MergeRequestProviderId;
+  number: number;
+  url: string;
+  state: "open" | "merged" | "closed";
+  draft: boolean;
+  headRevision: string | null;
+  reviews: MergeRequestHumanReview[];
+  changesRequested: boolean;
+  checkedAt: string;
+}
+
+export interface ForgeReviewRecord {
+  provider: MergeRequestProviderId;
+  number: number;
+  url: string;
+  status: "ready" | "changes_requested" | "changes_requested_stale" | "changes_requested_unverified" | "not_ready" | "unknown";
+  headRevision: string | null;
+  draft: boolean | null;
+  checkedAt: string;
+  lastError?: string;
+  lastProcessedReviewId?: string;
+  processedReviewIds?: string[];
+  readiness?: {
+    revision: string;
+    validatedRunId: string;
+    automatedReviewRunId: string;
+    verifiedAt: string;
+  };
+  changesRequested?: {
+    reviewId?: string;
+    reviewerIds: string[];
+    revision: string | null;
+    revisionAttested: boolean;
+    observedAt: string;
+    body?: string;
+  };
 }
 
 export interface MergeRequestProvider {
@@ -37,4 +91,5 @@ export interface MergeRequestProvider {
    * MR/PR is already ready so the call is idempotent.
    */
   markReady(input: MergeRequestReadyInput, token: string): Promise<void>;
+  getReviewSnapshot(input: MergeRequestReadyInput, token: string): Promise<MergeRequestReviewSnapshot>;
 }

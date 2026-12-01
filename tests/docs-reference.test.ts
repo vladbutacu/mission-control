@@ -13,7 +13,7 @@ const REFERENCE_PATH = fileURLToPath(new URL("../docs/reference.md", import.meta
 /** The fields of an Express router layer that this test reads. */
 interface StackLayer {
   name: string;
-  route?: { path: string | RegExp; methods: Record<string, boolean> };
+  route?: { path: string | RegExp | Array<string | RegExp>; methods: Record<string, boolean> };
   handle?: { stack?: StackLayer[] };
   matchers?: Array<(pathname: string) => unknown>;
 }
@@ -39,10 +39,13 @@ function escapeRegExp(text: string): string {
 
 function routesOfLayer(layer: StackLayer, prefix: string): RouteEntry[] {
   if (!layer.route) return [];
-  const full = `${prefix}${displayPath(layer.route.path)}`;
-  return Object.entries(layer.route.methods)
-    .filter(([, enabled]) => enabled)
-    .map(([method]) => ({ method: method.toUpperCase(), path: full }));
+  const paths = Array.isArray(layer.route.path) ? layer.route.path : [layer.route.path];
+  return paths.flatMap((routePath) => {
+    const full = `${prefix}${displayPath(routePath)}`;
+    return Object.entries(layer.route!.methods)
+      .filter(([, enabled]) => enabled)
+      .map(([method]) => ({ method: method.toUpperCase(), path: full }));
+  });
 }
 
 /**

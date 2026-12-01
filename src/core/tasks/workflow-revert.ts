@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 
 import { updateTask, getTask } from "./tasks.ts";
 import { EntityNotFoundError } from "./errors.ts";
+import { PlanDecisionConflict } from "./plan-decisions.ts";
 import { requireAttachments } from "../attachments/store.ts";
 import {
   canRevertToStep,
@@ -54,7 +55,7 @@ function revertClearKeys(kinds: Set<string>): Array<keyof HarnessTask> {
     keys.push("mergeRequest");
   }
   if (kinds.has("review")) {
-    keys.push("reviewState", "reviewRounds");
+    keys.push("reviewState", "reviewRounds", "reviewRemediation");
   }
   if (kinds.has("agent_turn") || kinds.has("conversation")) {
     // Author/planning sessions and repo-push artifacts regenerate on re-run.
@@ -106,6 +107,9 @@ export async function revertTaskToWorkflowStep(
   const task = await getTask(root, taskId);
   if (!task) throw new EntityNotFoundError("task", taskId);
   if (!task.workflowRun) throw new Error(`Task ${taskId} has no workflow run.`);
+  if (task.workflowRun.reviewPolicy) {
+    throw new PlanDecisionConflict("Use the active plan or attempt controls for this task.");
+  }
 
   const workflow = await loadWorkflow(root, task.workflowRun.workflowId);
   if (!canRevertToStep(workflow, task, stepId)) {

@@ -1,5 +1,6 @@
 import { asRecord } from "../infra/record.ts";
 import type { IntakeConfidence, IntakeTicketDraft, IntakeWorkflowSuggestion } from "../types.ts";
+import { parseReviewRecommendation } from "../workflows/review-policy.ts";
 
 /** Programmatic intake agent output — validated before any ticket is created. */
 export interface IntakeAgentOutput {
@@ -38,6 +39,17 @@ export const INTAKE_OUTPUT_JSON_SCHEMA = {
         workflowId: { type: ["string", "null"] },
         confidence: { enum: ["high", "medium", "low"] },
         rationale: { type: "string" },
+        reviewRecommendation: {
+          type: ["object", "null"],
+          required: ["mode", "reason", "openDecision", "uncertainty"],
+          additionalProperties: false,
+          properties: {
+            mode: { enum: ["final_only", "plan_and_final", "investigate"] },
+            reason: { type: "string", minLength: 1 },
+            openDecision: { type: ["string", "null"] },
+            uncertainty: { type: ["string", "null"] }
+          }
+        },
         suggestNewWorkflow: {
           anyOf: [
             { type: "null" },
@@ -226,6 +238,11 @@ export function validateIntakeAgentOutput(
   }
 
   const rationale = trimmedString(ticketDoc["rationale"]);
+  const rawRecommendation = ticketDoc["reviewRecommendation"];
+  const reviewRecommendation = parseReviewRecommendation(rawRecommendation);
+  if (rawRecommendation != null && !reviewRecommendation) {
+    errors.push("ticket.reviewRecommendation needs a valid mode, a reason and consistent open decision and uncertainty fields.");
+  }
   const suggestNewWorkflow =
     parseWorkflowSuggestion(ticketDoc["suggestNewWorkflow"] ?? ticketDoc["proposeNewWorkflow"]) ?? null;
 
@@ -264,7 +281,8 @@ export function validateIntakeAgentOutput(
     workflowId: ready ? workflowId : null,
     confidence,
     rationale,
-    suggestNewWorkflow
+    suggestNewWorkflow,
+    ...(reviewRecommendation ? { reviewRecommendation } : {})
   };
 
   return {

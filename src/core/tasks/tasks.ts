@@ -1,12 +1,7 @@
 import crypto from "node:crypto";
-import path from "node:path";
 
-import { prepareDescriptionForMarkdown, sanitizeAgentMessageBody } from "../agents/output.ts";
-import { readJsonFile, writeJsonFile } from "../infra/fs.ts";
 import { spreadDefined } from "../infra/record.ts";
-import { ensureHarnessRepository } from "../bootstrap/repository.ts";
 import { extractTargets, homeRootForHarness } from "../paths/targets.ts";
-import { resolveTargetsForGitWorkflow } from "./repo-binding.ts";
 import { EntityNotFoundError } from "./errors.ts";
 import { clearAgentSession } from "../agents/session.ts";
 import {
@@ -23,38 +18,29 @@ import {
   fastForwardToImplementStep,
   getCurrentStep,
   markStepApproved,
-  normalizeTaskWorkflowRun,
   routeWorkflowToImplementation,
   routeWorkflowToMergeRequest
 } from "../workflows/run.ts";
 import {
   applyOverrideClearing,
-  isAwaitingOperator,
-  migrateLegacyTaskStatus
+  isAwaitingOperator
 } from "./status.ts";
-import { loadHarnessSettings } from "../settings.ts";
 import { stepIsReadOnlyInvestigation } from "../workflows/graph.ts";
 import {
   assertValidWorkflowStep,
   DEFAULT_WORKFLOW_ID,
   findImplementationStepId,
-  loadAllWorkflows,
   loadWorkflow,
   stepSupportsEffort
 } from "../workflows/index.ts";
-import { captureFromOperatorMessage, captureProjectContextFromTask } from "../../memory/auto-capture.ts";
+import { captureFromOperatorMessage } from "../../memory/auto-capture.ts";
 import { requireAttachments } from "../attachments/store.ts";
-import { normalizeLegacyProposalTicket } from "../proposals/ticket.ts";
 import {
-  emitStateChange,
-  taskActivityScope,
   taskMessagesScope,
-  taskScopes,
-  type StateScope
+  taskScopes
 } from "../infra/state-bus.ts";
 import type {
   ToolId,
-  CreateTaskInput,
   EffortLevel,
   HarnessMessage,
   HarnessTask,
@@ -64,69 +50,16 @@ import type {
   TaskStatus
 } from "../types.ts";
 import { isEffortLevel } from "../types.ts";
-import { isMergePending, isTaskRunning } from "./status.ts";
-
-function tasksPath(root: string): string {
-  return path.join(root, "data", "state", "tasks.json");
-}
+import { isMergePending } from "./status.ts";
+import { getTask, updateTask } from "./store.ts";
+import { approveVersionedPlan, PlanDecisionConflict } from "./plan-decisions.ts";
+import { effectiveStepNeedsApproval, isVersionedPlanStep } from "../workflows/review-policy.ts";
+export { createTask } from "./create.ts";
+export { updateTaskFields } from "./plan-decisions.ts";
+export { deleteTask, deleteTasks, getTask, listTasks, repointProjectTasks, updateTask, updateTaskActivity } from "./store.ts";
 
 function now(): string {
   return new Date().toISOString();
-}
-
-function repairTaskContent(task: HarnessTask): { task: HarnessTask; changed: boolean } {
-  const description = task.description
-    ? prepareDescriptionForMarkdown(task.description)
-    : task.description;
-  const messages = task.messages
-    ?.map((message) => {
-      const body = sanitizeAgentMessageBody(message.body).trim();
-      return body === message.body ? message : { ...message, body };
-    })
-    .filter((message) => message.body.length > 0);
-  const descriptionChanged = description !== task.description;
-  const messagesChanged =
-    (messages?.length ?? 0) !== (task.messages?.length ?? 0) ||
-    (messages?.some((m, i) => m.body !== task.messages?.[i]?.body) ?? false);
-  if (!descriptionChanged && !messagesChanged) {
-    return { task, changed: false };
-  }
-  return {
-    task: {
-      ...task,
-      ...(descriptionChanged ? { description } : {}),
-      ...(messagesChanged ? { messages } : {})
-    },
-    changed: true
-  };
-}
-
-async function normalizeTasks(tasks: HarnessTask[], root: string): Promise<HarnessTask[]> {
-  const workflows = await loadAllWorkflows(root);
-  let changed = false;
-  const normalized = tasks.map((task) => {
-    const legacy = normalizeLegacyProposalTicket(task);
-    if (legacy.changed) changed = true;
-    const withWorkflow = migrateLegacyTaskStatus(normalizeTaskWorkflowRun(legacy.task, workflows));
-    const repaired = repairTaskContent(withWorkflow);
-    if (repaired.changed) changed = true;
-    return repaired.task;
-  });
-  if (changed) {
-    await writeJsonFile(root, tasksPath(root), normalized);
-  }
-  return normalized;
-}
-
-export async function listTasks(root: string): Promise<HarnessTask[]> {
-  await ensureHarnessRepository(root);
-  const tasks = await readJsonFile<HarnessTask[]>(root, tasksPath(root), []);
-  return normalizeTasks(tasks, root);
-}
-
-export async function getTask(root: string, taskId: string): Promise<HarnessTask | undefined> {
-  const tasks = await listTasks(root);
-  return tasks.find((task) => task.id === taskId);
 }
 
 /** Backfill targets from description paths when intake omitted @-tags. */
@@ -144,47 +77,6 @@ export async function rehydrateTaskTargets(root: string, task: HarnessTask): Pro
     targets: extracted,
     updatedAt: now()
   }));
-}
-
-export async function createTask(root: string, input: CreateTaskInput): Promise<HarnessTask> {
-  const tasks = await listTasks(root);
-  const timestamp = now();
-  const workflowId = input.workflowId?.trim() || DEFAULT_WORKFLOW_ID;
-  const [workflow, settings] = await Promise.all([loadWorkflow(root, workflowId), loadHarnessSettings(root)]);
-  const homeRoot = homeRootForHarness(root);
-  const extractedTargets = await extractTargets(`${input.title}\n${input.description}`, {
-    ...(homeRoot !== undefined ? { homeRoot } : {})
-  });
-  const resolvedTargets = await resolveTargetsForGitWorkflow(root, workflow, extractedTargets);
-  const workflowRun = createWorkflowRun(workflow);
-  const attachments = input.attachmentIds?.length
-    ? await requireAttachments(root, input.attachmentIds)
-    : [];
-  const task: HarnessTask = {
-    id: crypto.randomUUID(),
-    title: input.title.trim(),
-    description: input.description.trim(),
-    agent: settings.defaultAgent,
-    source: input.source,
-    links: input.links ?? [],
-    targets: input.targets ?? resolvedTargets,
-    messages: [],
-    ...(attachments.length ? { attachments } : {}),
-    workflowRun,
-    createdAt: timestamp,
-    updatedAt: timestamp,
-    ...spreadDefined({ projectId: input.projectId, repoPath: input.repoPath }),
-    ...(input.effort !== undefined ? { effort: input.effort } : {})
-  };
-
-  if (!task.title || !task.description) {
-    throw new Error("Task title and description are required.");
-  }
-
-  await writeJsonFile(root, tasksPath(root), [task, ...tasks]);
-  emitStateChange(taskScopes(task.id));
-  void captureProjectContextFromTask(root, task).catch(() => {});
-  return task;
 }
 
 export async function addTaskMessage(
@@ -224,12 +116,15 @@ export async function approveTask(root: string, taskId: string): Promise<Harness
   if (!task.workflowRun) throw new Error(`Task ${taskId} has no workflow run.`);
 
   const workflow = await loadWorkflow(root, task.workflowRun.workflowId);
-  const step = getCurrentStep(workflow, task.workflowRun);
-  const workflowRun =
-    step.approval === "required" ? markStepApproved(task.workflowRun, step.id) : task.workflowRun;
   const timestamp = now();
-  return updateTask(root, taskId, (current) =>
-    applyOverrideClearing(
+  return updateTask(root, taskId, (current) => {
+    const run = current.workflowRun!;
+    const step = getCurrentStep(workflow, run);
+    if (isVersionedPlanStep(run, step.id)) {
+      throw new PlanDecisionConflict("This step requires a versioned plan decision.");
+    }
+    const workflowRun = effectiveStepNeedsApproval(step, run) ? markStepApproved(run, step.id) : run;
+    return applyOverrideClearing(
       {
         ...current,
         workflowRun,
@@ -237,13 +132,13 @@ export async function approveTask(root: string, taskId: string): Promise<Harness
         updatedAt: timestamp
       },
       workflow
-    )
-  );
+    );
+  });
 }
 
 export async function preparePlanRefinementTurn(root: string, taskId: string): Promise<HarnessTask | null> {
   const task = await getTask(root, taskId);
-  if (!task?.workflowRun) return null;
+  if (!task?.workflowRun || task.workflowRun.reviewPolicy) return null;
 
   const workflow = await loadWorkflow(root, task.workflowRun.workflowId);
   if (!canRefinePlan(task, workflow)) return null;
@@ -266,11 +161,15 @@ export async function preparePlanRefinementTurn(root: string, taskId: string): P
   }));
 }
 
-export async function approvePlanForImplementation(root: string, taskId: string): Promise<HarnessTask> {
+export async function approvePlanForImplementation(root: string, taskId: string, version?: number): Promise<HarnessTask> {
   const task = await getTask(root, taskId);
   if (!task?.workflowRun) throw new EntityNotFoundError("task", taskId);
 
   const workflow = await loadWorkflow(root, task.workflowRun.workflowId);
+  if (task.workflowRun.reviewPolicy) return approveVersionedPlan(root, taskId, workflow, version);
+  if (task.workflowRun.executionPolicy) {
+    throw new PlanDecisionConflict(`${workflow.name} does not declare a plan review step.`);
+  }
   if (!canApprovePlan(task, workflow)) {
     throw new Error("Task is not on a planning step with a plan ready for approval.");
   }
@@ -419,6 +318,9 @@ export async function routeTaskToMergeRequestStep(
 export async function requeueTask(root: string, taskId: string): Promise<HarnessTask> {
   const task = await getTask(root, taskId);
   if (!task) throw new EntityNotFoundError("task", taskId);
+  if (task.workflowRun?.reviewPolicy) {
+    throw new PlanDecisionConflict("Use the active plan or attempt controls for this task.");
+  }
   const workflowId = task.workflowRun?.workflowId ?? DEFAULT_WORKFLOW_ID;
   const workflow = await loadWorkflow(root, workflowId);
   const workflowRun = createWorkflowRun(workflow);
@@ -430,6 +332,7 @@ export async function requeueTask(root: string, taskId: string): Promise<Harness
       blockedReason: _blockedReason,
       runId: _runId,
       reviewState: _reviewState,
+      reviewRemediation: _reviewRemediation,
       workspacePath: _workspacePath,
       repoPath: _repoPath,
       branch: _branch,
@@ -441,30 +344,6 @@ export async function requeueTask(root: string, taskId: string): Promise<Harness
       workflowRun,
       turnCount: 0,
       reviewRounds: 0,
-      updatedAt: now()
-    };
-  });
-}
-
-export async function updateTaskFields(
-  root: string,
-  taskId: string,
-  updates: Partial<Pick<HarnessTask, "title" | "description" | "agent" | "effort" | "statusOverride">>
-): Promise<HarnessTask> {
-  return updateTask(root, taskId, (task) => {
-    if (isTaskRunning(task)) {
-      throw new Error("Cannot edit a running task. Stop it first.");
-    }
-    if (updates.agent !== undefined) {
-      throw new Error(
-        "Per-task agent is no longer supported. Configure agents per workflow step instead."
-      );
-    }
-    return {
-      ...task,
-      ...updates,
-      title: updates.title?.trim() || task.title,
-      description: updates.description?.trim() || task.description,
       updatedAt: now()
     };
   });
@@ -888,135 +767,4 @@ export async function pauseTask(
   updates: Partial<HarnessTask> = {}
 ): Promise<HarnessTask> {
   return markTaskPaused(root, taskId, updates);
-}
-
-export async function deleteTask(root: string, taskId: string): Promise<HarnessTask> {
-  const tasks = await listTasks(root);
-  const index = tasks.findIndex((task) => task.id === taskId);
-  if (index === -1) {
-    throw new EntityNotFoundError("task", taskId);
-  }
-  const [deleted] = tasks.splice(index, 1);
-  await writeJsonFile(root, tasksPath(root), tasks);
-  emitStateChange(["chrome", "tasks"]);
-  return deleted!;
-}
-
-export async function deleteTasks(root: string, taskIds: string[]): Promise<{ deleted: number }> {
-  const ids = new Set(taskIds);
-  const tasks = await listTasks(root);
-  const remaining = tasks.filter((task) => !ids.has(task.id));
-  await writeJsonFile(root, tasksPath(root), remaining);
-  emitStateChange(["chrome", "tasks"]);
-  return { deleted: tasks.length - remaining.length };
-}
-
-/**
- * Rewrite a path that is exactly the old project root, or nested beneath it, to
- * the new root. Returns the original value when it is unrelated, so unrelated
- * targets and other projects' paths are left untouched.
- */
-function repointPath(value: string | undefined, oldPath: string, newPath: string): string | undefined {
-  if (!value) return value;
-  if (value === oldPath) return newPath;
-  if (value.startsWith(oldPath + path.sep)) return newPath + value.slice(oldPath.length);
-  return value;
-}
-
-/**
- * Cascade a project repoint onto its tasks: rewrite each task's `repoPath` and
- * any `targets[].path` that sits at or under the old root to the new root.
- * Keyed by `projectId` (every task carries one), so it never touches another
- * project's tasks. Idempotent: a second run with the same arguments writes nothing.
- */
-export async function repointProjectTasks(
-  root: string,
-  projectId: string,
-  oldPath: string,
-  newPath: string
-): Promise<void> {
-  const tasks = await listTasks(root);
-  const changedScopes: StateScope[] = [];
-  let changed = false;
-
-  const next = tasks.map((task) => {
-    if (task.projectId !== projectId) return task;
-
-    const repoPath = repointPath(task.repoPath, oldPath, newPath);
-    const repoChanged = repoPath !== task.repoPath;
-
-    let targets = task.targets;
-    let targetsChanged = false;
-    for (let i = 0; i < task.targets.length; i += 1) {
-      const current = task.targets[i]!;
-      const rewritten = repointPath(current.path, oldPath, newPath);
-      if (rewritten !== current.path) {
-        if (!targetsChanged) {
-          targets = task.targets.slice();
-          targetsChanged = true;
-        }
-        targets[i] = { ...current, path: rewritten! };
-      }
-    }
-
-    if (!repoChanged && !targetsChanged) return task;
-
-    changed = true;
-    changedScopes.push(...taskScopes(task.id));
-    return {
-      ...task,
-      targets,
-      ...(repoChanged ? { repoPath: repoPath! } : {}),
-      updatedAt: now()
-    };
-  });
-
-  if (changed) {
-    await writeJsonFile(root, tasksPath(root), next);
-    emitStateChange(changedScopes);
-  }
-}
-
-export async function updateTask(
-  root: string,
-  taskId: string,
-  updater: (task: HarnessTask) => HarnessTask,
-  options?: { scopes?: StateScope[]; silent?: boolean }
-): Promise<HarnessTask> {
-  const tasks = await listTasks(root);
-  const index = tasks.findIndex((task) => task.id === taskId);
-  if (index === -1) {
-    throw new EntityNotFoundError("task", taskId);
-  }
-  const updated = updater(tasks[index]!);
-  tasks[index] = updated;
-  await writeJsonFile(root, tasksPath(root), tasks);
-  if (!options?.silent) {
-    emitStateChange(options?.scopes ?? taskScopes(taskId));
-  }
-  return updated;
-}
-
-export async function updateTaskActivity(
-  root: string,
-  taskId: string,
-  activity: { currentActivity?: string; lastProgressAt?: string }
-): Promise<void> {
-  const tasks = await listTasks(root);
-  const index = tasks.findIndex((task) => task.id === taskId);
-  if (index === -1) return;
-  const current = tasks[index]!;
-  const nextActivity = activity.currentActivity ?? current.currentActivity;
-  const nextProgress = activity.lastProgressAt ?? current.lastProgressAt;
-  if (nextActivity === current.currentActivity && nextProgress === current.lastProgressAt) {
-    return;
-  }
-  tasks[index] = {
-    ...current,
-    ...(nextActivity !== undefined ? { currentActivity: nextActivity } : {}),
-    ...(nextProgress !== undefined ? { lastProgressAt: nextProgress } : {}),
-    updatedAt: now()
-  };
-  await writeJsonFile(root, tasksPath(root), tasks);
-  emitStateChange([taskActivityScope(taskId)]);
 }

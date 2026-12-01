@@ -8,6 +8,7 @@ import { createTask, getTask, updateTask } from "../src/core/tasks/tasks.ts";
 import { runTaskTurn } from "../src/daemon/processor.ts";
 import { loadWorkflow } from "../src/core/workflows/index.ts";
 import { DeterministicAgentRunner } from "./helpers/deterministic-runner.ts";
+import { persistLegacyWorkflowRun } from "./helpers/workflow-daemon-helpers.ts";
 
 describe("create_merge_request workflow step", () => {
   let root: string;
@@ -74,6 +75,7 @@ describe("create_merge_request workflow step", () => {
         targets: [{ raw: `@${repoDir}`, path: repoDir, kind: "directory" }]
       });
 
+      await persistLegacyWorkflowRun(root, task.id);
       await updateTask(root, task.id, (current) => ({
         ...current,
         workflowRun: {
@@ -149,6 +151,7 @@ describe("create_merge_request workflow step", () => {
         targets: [{ raw: `@${repoDir}`, path: repoDir, kind: "directory" }]
       });
 
+      await persistLegacyWorkflowRun(root, task.id);
       await updateTask(root, task.id, (current) => ({
         ...current,
         workflowRun: {
@@ -229,6 +232,7 @@ describe("create_merge_request workflow step", () => {
         targets: [{ raw: `@${repoDir}`, path: repoDir, kind: "directory" }]
       });
 
+      await persistLegacyWorkflowRun(root, task.id);
       await updateTask(root, task.id, (current) => ({
         ...current,
         workflowRun: {
@@ -310,6 +314,7 @@ describe("create_merge_request workflow step", () => {
       });
 
       const approvedAt = new Date().toISOString();
+      await persistLegacyWorkflowRun(root, task.id);
       await updateTask(root, task.id, (current) => ({
         ...current,
         repoPath: repoDir,

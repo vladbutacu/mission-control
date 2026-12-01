@@ -54,6 +54,8 @@ export interface AgentTurnRequest {
   onEvent?: (event: RunEventInput) => void;
   /** Run as a live bidirectional turn (persistent stdin) when the runner supports it. */
   live?: boolean;
+  /** Persist provider identity before sending an autonomous attempt's prompt. */
+  onProcessSpawn?: (pid: number, processGroup: boolean) => Promise<void>;
 }
 
 export interface AgentTurnResult {
@@ -91,6 +93,7 @@ export interface LiveAgentRunner extends AgentRunner {
   readonly supportsMidTurnInput: boolean;
   /** Deliver an operator message into the live turn. Returns true if accepted. */
   sendOperatorMessage(text: string): boolean;
+  sendTrackedOperatorMessage?(text: string): Promise<boolean>;
 }
 
 export function isLiveRunner(runner: AgentRunner): runner is LiveAgentRunner {

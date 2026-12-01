@@ -2,6 +2,8 @@ import type { HarnessTask, WorkflowRun } from "../types.ts";
 import { findRepoRemediationStepId } from "./git-pipeline.ts";
 import { DEFAULT_WORKFLOW_ID, findImplementationStepId, findMergeRequestStepId, getStep, type WorkflowDefinition } from "./index.ts";
 import { advanceCompletedToken } from "./parallel.ts";
+import { effectiveStepNeedsApproval, usesStructuredExecution } from "./review-policy.ts";
+import { stepIsReadOnlyInvestigation } from "./graph.ts";
 
 export function createWorkflowRun(workflow: WorkflowDefinition): WorkflowRun {
   return {
@@ -21,10 +23,6 @@ export function getActiveSteps(_workflow: WorkflowDefinition, run: WorkflowRun):
 export function getCurrentStep(workflow: WorkflowDefinition, run: WorkflowRun) {
   const [stepId] = getActiveSteps(workflow, run);
   return getStep(workflow, stepId ?? run.currentStepId);
-}
-
-function isStepApproved(run: WorkflowRun, stepId: string): boolean {
-  return run.stepApprovals[stepId]?.status === "approved";
 }
 
 export function markStepApproved(run: WorkflowRun, stepId: string): WorkflowRun {
@@ -75,7 +73,7 @@ export function routeWorkflowToImplementation(
   const currentStep = getCurrentStep(workflow, run);
   const approveRemediationStep = (nextRun: WorkflowRun): WorkflowRun => {
     const remediationStep = getStep(workflow, remediationStepId);
-    return remediationStep.approval === "required" && !isStepApproved(nextRun, remediationStepId)
+    return !usesStructuredExecution(nextRun) && effectiveStepNeedsApproval(remediationStep, nextRun)
       ? markStepApproved(nextRun, remediationStepId)
       : nextRun;
   };
@@ -131,19 +129,23 @@ export function fastForwardToImplementStep(
   run: WorkflowRun
 ): WorkflowRun | null {
   const implementationStepId = findImplementationStepId(workflow);
-  if (!implementationStepId) return null;
+  if (!implementationStepId || usesStructuredExecution(run)) return null;
 
   let current = run;
   for (let guard = 0; guard < 12; guard++) {
     const step = getCurrentStep(workflow, current);
     if (step.id === implementationStepId) {
-      return step.approval === "required" && !isStepApproved(current, step.id)
+      return effectiveStepNeedsApproval(step, current)
         ? markStepApproved(current, step.id)
         : current;
     }
-    if (step.kind === "terminal") return null;
-
-    if (step.approval === "required" && !isStepApproved(current, step.id)) {
+    const planning = step.kind === "conversation" || stepIsReadOnlyInvestigation(step);
+    const planGate = step.kind === "agent_turn" &&
+      (step.agent === "none" || step.skill === "proposal-first") &&
+      step.next === implementationStepId && step.approval !== "none";
+    if (!planning && !planGate) return null;
+    if (effectiveStepNeedsApproval(step, current)) {
+      if (!planGate) return null;
       current = markStepApproved(current, step.id);
     }
 
@@ -185,8 +187,7 @@ export function advanceWorkflowStep(
 }
 
 export function currentStepNeedsApproval(workflow: WorkflowDefinition, run: WorkflowRun): boolean {
-  const step = getCurrentStep(workflow, run);
-  return step.approval === "required" && !isStepApproved(run, step.id);
+  return effectiveStepNeedsApproval(getCurrentStep(workflow, run), run);
 }
 
 export function normalizeTaskWorkflowRun(task: HarnessTask, workflows: Map<string, WorkflowDefinition>): HarnessTask {

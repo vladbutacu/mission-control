@@ -5,7 +5,7 @@ import { isLiveRunner } from "../runners/types.ts";
  * Tracks the agent runner for any task that currently has a turn in flight.
  * Keyed by taskId so it survives across runId changes (each turn gets a new run).
  */
-const inflight = new Map<string, { runner: AgentRunner; runId?: string }>();
+const inflight = new Map<string, { runner: AgentRunner; runId?: string; interrupting?: boolean }>();
 
 export function registerInflightTurn(taskId: string, runner: AgentRunner, runId?: string): void {
   inflight.set(taskId, { runner, ...(runId !== undefined ? { runId } : {}) });
@@ -19,11 +19,13 @@ export function clearInflightTurn(taskId: string, runId?: string): void {
   inflight.delete(taskId);
 }
 
-export function abortInflightTurn(taskId: string): boolean {
+export function abortInflightTurn(taskId: string, runId?: string, keepRegistered = false): boolean {
   const current = inflight.get(taskId);
-  if (!current) return false;
+  if (!current || (runId !== undefined && current.runId !== runId)) return false;
+  if (current.interrupting) return true;
+  current.interrupting = true;
   current.runner.abort();
-  inflight.delete(taskId);
+  if (!keepRegistered) inflight.delete(taskId);
   return true;
 }
 
@@ -45,10 +47,19 @@ export function listInflightTaskIds(): string[] {
  */
 export function deliverOperatorMessageToLiveTurn(
   taskId: string,
-  text: string
+  text: string,
+  runId?: string
 ): { delivered: boolean; runId?: string } {
   const current = inflight.get(taskId);
-  if (!current || !isLiveRunner(current.runner)) return { delivered: false };
+  if (!current || current.interrupting || (runId !== undefined && current.runId !== runId) || !isLiveRunner(current.runner)) {
+    return { delivered: false };
+  }
   const delivered = current.runner.sendOperatorMessage(text);
   return { delivered, ...(current.runId !== undefined ? { runId: current.runId } : {}) };
+}
+
+export async function deliverTrackedOperatorMessage(taskId: string, runId: string, text: string): Promise<boolean> {
+  const current = inflight.get(taskId);
+  if (current?.runId !== runId || current.interrupting || !isLiveRunner(current.runner)) return false;
+  return current.runner.sendTrackedOperatorMessage?.(text) ?? current.runner.sendOperatorMessage(text);
 }

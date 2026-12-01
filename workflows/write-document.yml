@@ -1,6 +1,10 @@
 id: write-document
 name: Write Document
 initial: scope
+plan_review:
+  planning_step: outline
+  gate_step: draft
+  implementation_step: draft
 
 defaults:
   agents:

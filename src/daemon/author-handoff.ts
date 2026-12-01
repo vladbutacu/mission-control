@@ -2,7 +2,6 @@ import type { HarnessTask } from "../core/types.ts";
 import { addTaskMessage, markTaskBlocked, markTaskRunning, updateTask } from "../core/tasks/tasks.ts";
 import { deriveExecution } from "../core/tasks/status.ts";
 import type { PostTurnGitState } from "../core/worktrees/worktrees.ts";
-import { markMergeRequestReadyForRepo } from "../core/merge-request/index.ts";
 import { scheduleAuthorRerun } from "./agent-turn.ts";
 import { now, type RunTurnInternal, type TurnSummary } from "./types.ts";
 
@@ -10,43 +9,6 @@ const MAX_AUTHOR_HANDOFF_ROUNDS = 3;
 
 function turnResult(runId: string, task: HarnessTask): TurnSummary {
   return { runId, execution: deriveExecution(task) };
-}
-
-/**
- * Remove the draft flag from the task's merge request at the final handoff,
- * after review has accepted the work. This is the ONLY point at which an MR/PR
- * becomes ready; creation always opens it as a draft, and a review that returns
- * the ticket to implementation never reaches here.
- *
- * Best-effort: a forge API failure must not block task completion, so errors are
- * surfaced as a system message (the operator can mark the MR ready manually)
- * rather than thrown. Silent on success because readiness is the expected state
- * at handoff and operators watch the forge UI, not the message log, for it.
- */
-export async function markMergeRequestReadyAtHandoff(
-  root: string,
-  task: HarnessTask,
-  repoPath: string | undefined,
-  stepId: string
-): Promise<void> {
-  const mergeRequest = task.mergeRequest;
-  if (!mergeRequest || !repoPath) return;
-
-  try {
-    await markMergeRequestReadyForRepo({
-      root,
-      repoPath,
-      provider: mergeRequest.provider,
-      number: mergeRequest.number
-    });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    await addTaskMessage(root, task.id, {
-      author: "system",
-      body: `Could not mark the merge request ready for review at handoff; it may still be a draft. Mark it ready manually in the forge.\n\n${message}`,
-      stepId
-    });
-  }
 }
 
 export function describeAuthorGitHandoffFailure(

@@ -1,6 +1,10 @@
 id: data-analysis
 name: Data Analysis
 initial: question
+plan_review:
+  planning_step: question
+  gate_step: collect
+  implementation_step: collect
 
 defaults:
   agents:
@@ -22,7 +26,8 @@ steps:
     agent: author
     effort: medium
     skill: data-analysis
-    approval: none
+    approval: discretionary
+    approval_fallback: none
     next: analyze
 
   analyze:

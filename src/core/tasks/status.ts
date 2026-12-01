@@ -3,6 +3,8 @@ import { extractPlanFromTask } from "../prompts/plan-approval.ts";
 import { currentStepNeedsApproval, getActiveSteps, getCurrentStep } from "../workflows/run.ts";
 import type { WorkflowDefinition } from "../workflows/index.ts";
 import { stepIsReadOnlyInvestigation } from "../workflows/graph.ts";
+import { hasOperatorReplySinceLastAgentTurn } from "../workflows/prompts.ts";
+import { isWorkflowPlanningStep, usesStructuredExecution } from "../workflows/review-policy.ts";
 
 export type ExecutionState = "idle" | "running" | "blocked" | "paused";
 
@@ -75,8 +77,8 @@ export function deriveExecution(
   options?: { inflight?: boolean; activeRunCount?: number }
 ): ExecutionState {
   if (task.resolution) return "idle";
-  if (task.blockedReason) return "blocked";
   if (task.pausedAt) return "paused";
+  if (task.blockedReason) return "blocked";
   if (options?.inflight) return "running";
   return "idle";
 }
@@ -121,6 +123,9 @@ export function isAwaitingOperator(task: HarnessTask, workflow: WorkflowDefiniti
   const run = task.workflowRun;
   if (!run) return false;
   const step = getCurrentStep(workflow, run);
+  if (usesStructuredExecution(run) && isWorkflowPlanningStep(step, run)) {
+    return Boolean(run.planQuestion);
+  }
   const agentTurns = (task.messages ?? []).filter((m) => m.author === "agent").length;
   if (agentTurns === 0) return false;
   if (step.kind === "conversation") return true;
@@ -140,7 +145,12 @@ export function isDaemonQueueCandidate(task: HarnessTask, workflow: WorkflowDefi
   if (!run) return false;
   if (task.resolution || task.blockedReason || task.pausedAt || task.interruptedAt) return false;
   if (currentStepNeedsApproval(workflow, run)) return false;
-  if (isAwaitingOperator(task, workflow) || isAwaitingReview(task, workflow)) return false;
+  const planningResponse = Boolean(run.planQuestion && hasOperatorReplySinceLastAgentTurn(task));
+  const attempt = task.activeSteeringAttempt;
+  const sameStep = attempt?.stepId === run.currentStepId;
+  if (sameStep && attempt.phase === "settling") return false;
+  if (!(sameStep && attempt.phase === "followup") &&
+      ((isAwaitingOperator(task, workflow) && !planningResponse) || isAwaitingReview(task, workflow))) return false;
   if (isTaskRunning(task)) return false;
   if (isTaskTerminal(task, workflow)) return false;
   return true;
@@ -156,14 +166,8 @@ export function isTaskQueuedForApproval(task: HarnessTask, workflow: WorkflowDef
 export function isTaskRunnable(task: HarnessTask, workflow: WorkflowDefinition): boolean {
   if (task.resolution || task.blockedReason) return false;
   if (isTaskTerminal(task, workflow)) return false;
-  if (currentStepNeedsApproval(workflow, task.workflowRun!)) return false;
-  if (task.pausedAt || task.interruptedAt) return true;
-  if (isAwaitingOperator(task, workflow) || isAwaitingReview(task, workflow)) return true;
-  if (task.approvedAt) return true;
   const run = task.workflowRun;
-  if (!run) return false;
-  const step = getCurrentStep(workflow, run);
-  return step.approval !== "required" || run.stepApprovals[step.id]?.status === "approved";
+  return Boolean(run && !currentStepNeedsApproval(workflow, run));
 }
 
 /** Maps the three-axis model to legacy status strings for transitional APIs. */
@@ -191,12 +195,6 @@ export function deriveLegacyStatus(
   if (!task.approvedAt) {
     if (isAwaitingOperator(task, workflow)) return "awaiting_operator";
     return "queued";
-  }
-
-  const step = getCurrentStep(workflow, run);
-  if (step.approval === "required") {
-    const approved = run.stepApprovals[step.id]?.status === "approved";
-    if (!approved) return "approved";
   }
 
   return "approved";

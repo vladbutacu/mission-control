@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import request from "supertest";
+import { vi } from "vitest";
 
 import { processNextApprovedTask, runTaskTurn } from "../src/daemon/processor.ts";
 import { createServer } from "../src/server/app.ts";
@@ -79,7 +80,9 @@ describe("workflow-driven daemon", () => {
       links: []
     });
 
-    await processNextApprovedTask(root, { runner: new DeterministicAgentRunner("codex"), wait: true });
+    const runner = new DeterministicAgentRunner("codex");
+    runner.setReplies(['{"outcome":"question","text":"Which response should the caller receive?"}']);
+    await processNextApprovedTask(root, { runner, wait: true });
     const updated = await getTask(root, task.id);
     expect(updated && (await taskLegacyStatus(root, updated))).toBe("awaiting_operator");
     expect(updated?.turnCount).toBe(1);
@@ -106,7 +109,12 @@ describe("workflow-driven daemon", () => {
   });
 
   it("operator reply from awaiting_operator starts the next turn", async () => {
-    const app = createServer({ root, runner: new DeterministicAgentRunner("claude"), testMode: true });
+    const runner = new DeterministicAgentRunner("claude");
+    runner.setReplies([
+      '{"outcome":"question","text":"Which behavior should the tests cover?"}',
+      "<proposed_plan>Cover the requested behavior.</proposed_plan>"
+    ]);
+    const app = createServer({ root, runner, testMode: true });
     const created = await request(app)
       .post("/api/tasks")
       .send({
@@ -128,6 +136,10 @@ describe("workflow-driven daemon", () => {
     expect(message.body.turn).toBeTruthy();
     const settled = await waitForTask(root, created.body.id, (t) => (t.turnCount ?? 0) >= 2);
     expect(settled?.turnCount).toBe(2);
+    await vi.waitFor(async () => {
+      expect((await listRuns(root)).filter((run) => run.taskId === created.body.id && run.status === "completed"))
+        .toHaveLength(2);
+    });
   });
 
   it("conversation steps support interactive turn-based questions", async () => {

@@ -28,7 +28,7 @@ export type WorkflowStepKind =
   | "resolve_conflicts"
   | "review"
   | "terminal";
-export type WorkflowStepApproval = "required" | "none";
+export type WorkflowStepApproval = "required" | "discretionary" | "none";
 export type WorkflowStepAgent = "none" | "author" | "reviewer" | ToolId;
 
 export interface WorkflowAgentDefaults {
@@ -60,6 +60,7 @@ export interface WorkflowStep {
   /** Extension ids to enable for agent turns on this step. */
   extensions?: string[];
   approval: WorkflowStepApproval;
+  approvalFallback?: "required" | "none";
   /** When true, the harness prepares an isolated git worktree (and branch) for this step. */
   modifiesRepo?: boolean;
   /** Reasoning effort for agent turns on this step. */
@@ -87,12 +88,18 @@ export interface WorkflowDefinition {
   initial: string;
   defaults: WorkflowAgentDefaults;
   steps: Record<string, WorkflowStep>;
+  planReview?: {
+    planningStepId: string;
+    gateStepId: string;
+    implementationStepId: string;
+  };
 }
 
 export interface WorkflowSummary {
   id: string;
   name: string;
   initial: string;
+  planReview?: WorkflowDefinition["planReview"];
   stepIds: string[];
   steps: Record<
     string,
@@ -100,6 +107,7 @@ export interface WorkflowSummary {
       kind: string;
       agent: string;
       approval: string;
+      approvalFallback?: "required" | "none";
       skill?: string;
       extensions?: string[];
       effort?: string;
@@ -120,6 +128,7 @@ export interface WorkflowMetadata {
   id: string;
   name: string;
   initial: string;
+  planReview?: WorkflowDefinition["planReview"];
   defaults: WorkflowAgentDefaults;
   steps: Record<
     string,
@@ -128,6 +137,7 @@ export interface WorkflowMetadata {
       agent: string;
       skill?: string;
       approval: string;
+      approvalFallback?: "required" | "none";
       effort?: string;
       next?: string;
       branch?: Record<string, string>;
@@ -152,7 +162,7 @@ export const VALID_KINDS = new Set<WorkflowStepKind>([
   "review",
   "terminal"
 ]);
-export const VALID_APPROVALS = new Set<WorkflowStepApproval>(["required", "none"]);
+export const VALID_APPROVALS = new Set<WorkflowStepApproval>(["required", "discretionary", "none"]);
 export const VALID_EFFORT_LEVELS = new Set<EffortLevel>(["low", "medium", "high", "xhigh", "max"]);
 
 export const VALID_REVIEW_PROFILE_IDS = new Set<ReviewProfileId>(REVIEW_PROFILE_IDS);

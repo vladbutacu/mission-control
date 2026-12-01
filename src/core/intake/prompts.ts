@@ -75,6 +75,7 @@ ${transcript || "(no messages yet)"}
 4. When ready to create a ticket, set ticket.ready to true with a crisp title and a scoped problem statement. Include target paths and operator constraints, but do not include implementation steps, test plans, or workflow-stage plans.
 5. If no workflow fits, set workflowId to null and populate suggestNewWorkflow with a concrete suggested workflow (id, name, rationale, step outline).
 6. Prefer high confidence only when category and outcome are explicit; otherwise keep asking or use medium/low.
+7. For ready tickets include a reviewRecommendation independently of workflow confidence. Final review is of the deliverable the workflow produces. Use final_only for tightly scoped, reversible work with clear verification and no material uncertainty or open decision. Use plan_and_final if the operator asks to review the plan or the scope, consequences, verification, or cost of a wrong outcome warrant a decision. Use investigate when read-only evidence is needed first. Record the reason, the open decision and material uncertainty. Use null for fields that do not apply. If the operator asks for plan review, recommend plan_and_final.
 
 ## Response format (strict)
 

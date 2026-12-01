@@ -1,11 +1,13 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 
 import { resolveGbrainLauncher } from "../../mcp/launcher.ts";
 import type { AgentToolConfig, ModelPoolConfig } from "../../core/agents/config/types.ts";
 import type { ToolId } from "../../core/types.ts";
+import { containedPath } from "../../core/paths/contained.ts";
 import type { AgentRunner, AgentTurnRequest, AgentTurnResult } from "../types.ts";
+import { signalProvider } from "../provider-process.ts";
 import { AcpConnection, AcpResponseError } from "./client.ts";
 import { runEventsFromAcpNotification, runEventsFromAcpUpdate } from "./events.ts";
 import { resolveAgentLaunchPlan } from "../../core/agents/runtime/launch.ts";
@@ -29,6 +31,8 @@ export class AcpAgentRunner implements AgentRunner {
   private readonly tool: AgentToolConfig;
   private readonly pool: ModelPoolConfig;
   private connection: AcpConnection | null = null;
+  private child: ChildProcessWithoutNullStreams | null = null;
+  private trackedProcessGroup = false;
   private sessionId: string | undefined;
   private aborted = false;
 
@@ -44,11 +48,15 @@ export class AcpAgentRunner implements AgentRunner {
       this.connection.notify("session/cancel", { sessionId: this.sessionId });
     }
     this.connection?.close();
+    if (this.child) signalProvider(this.child, this.trackedProcessGroup, "SIGTERM");
   }
 
   async runTurn(request: AgentTurnRequest): Promise<AgentTurnResult> {
     this.aborted = false;
-    const planMode = request.mode === "plan";
+    this.sessionId = undefined;
+    const processGroup = Boolean(request.onProcessSpawn) && process.platform !== "win32";
+    this.trackedProcessGroup = processGroup;
+    const planMode = request.mode === "plan" || request.mode === "classify";
     const args = ["acp", ...this.pool.modelArgs];
     const plan = await resolveAgentLaunchPlan(this.tool, this.pool, {
       cwd: request.cwd,
@@ -56,18 +64,23 @@ export class AcpAgentRunner implements AgentRunner {
       env: this.pool.modelEnv
     });
     const fullCommand = [plan.command, ...args].join(" ");
-    if (!plan.available) {
-      const reason = plan.diagnostics[0]?.message ?? `Failed to resolve ${this.agent}`;
+    if (!plan.available || this.aborted) {
+      const reason = this.aborted ? "Stopped by operator" : plan.diagnostics[0]?.message ?? `Failed to resolve ${this.agent}`;
       return { reply: "", exitCode: 1, command: fullCommand, blockedReason: reason, rawLog: reason };
     }
 
     const child = spawn(plan.command, args, {
       cwd: request.cwd,
       env: plan.env,
-      stdio: ["pipe", "pipe", "pipe"]
+      stdio: ["pipe", "pipe", "pipe"],
+      detached: processGroup
     });
     const connection = new AcpConnection(child);
     this.connection = connection;
+    this.child = child;
+    const exited = new Promise<void>((resolve) => child.once("close", resolve));
+    child.on("error", () => { /* The close event rejects pending requests. */ });
+    child.stdin.on("error", () => { /* The process was stopped before the write completed. */ });
 
     let stderr = "";
     child.stderr.setEncoding("utf8");
@@ -75,7 +88,13 @@ export class AcpAgentRunner implements AgentRunner {
       stderr += chunk;
     });
 
-    this.registerClientHandlers(connection, request.cwd, planMode);
+    let permissionFailure: string | undefined;
+    this.registerClientHandlers(connection, request.cwd, planMode, () => {
+      permissionFailure = "Read-only mode could not reject an unrecognized ACP tool.";
+      if (this.sessionId) connection.notify("session/cancel", { sessionId: this.sessionId });
+      connection.close();
+      signalProvider(child, processGroup, "SIGTERM");
+    });
 
     let reply = "";
     connection.onNotification((method, params) => {
@@ -95,6 +114,8 @@ export class AcpAgentRunner implements AgentRunner {
     });
 
     try {
+      if (request.onProcessSpawn && child.pid !== undefined) await request.onProcessSpawn(child.pid, processGroup);
+      if (this.aborted) throw new Error("Stopped by operator");
       await connection.request("initialize", {
         protocolVersion: 1,
         clientCapabilities: { fs: { readTextFile: true, writeTextFile: true } }
@@ -116,10 +137,11 @@ export class AcpAgentRunner implements AgentRunner {
       })) as { stopReason?: string };
 
       connection.close();
+      if (permissionFailure) throw new Error(permissionFailure);
       return this.buildResult(reply, result?.stopReason, fullCommand, stderr);
     } catch (err) {
       connection.close();
-      const reason = this.aborted ? "Stopped by operator" : formatAcpError(err);
+      const reason = permissionFailure ?? (this.aborted ? "Stopped by operator" : formatAcpError(err));
       return {
         reply: reply.trim(),
         ...(this.sessionId !== undefined ? { sessionId: this.sessionId } : {}),
@@ -129,6 +151,17 @@ export class AcpAgentRunner implements AgentRunner {
         rawLog: stderr
       };
     } finally {
+      if (request.onProcessSpawn || this.aborted) {
+        const timer = setTimeout(() => signalProvider(child, processGroup, "SIGKILL"), 2000);
+        timer.unref();
+        try {
+          await exited;
+          if (processGroup) signalProvider(child, processGroup, "SIGKILL");
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      this.child = null;
       this.connection = null;
     }
   }
@@ -155,7 +188,12 @@ export class AcpAgentRunner implements AgentRunner {
     };
   }
 
-  private registerClientHandlers(connection: AcpConnection, cwd: string, planMode: boolean): void {
+  private registerClientHandlers(
+    connection: AcpConnection,
+    cwd: string,
+    planMode: boolean,
+    onUnsafePermission: () => void
+  ): void {
     connection.setRequestHandler("session/request_permission", (params) => {
       // ACP semantics (schema v1): the `cancelled` outcome means the entire
       // prompt turn was cancelled, and a client MUST only send it in response
@@ -167,13 +205,15 @@ export class AcpAgentRunner implements AgentRunner {
 
       // Plan mode is read-only, not no-tools: scoping turns must still call the
       // harness read tools (read_skill, gbrain_read, ...) and inspect the repo.
-      // Reject only mutating tools (edit/delete/move/execute); allow the rest.
-      const decision = planMode && isMutatingToolCall(params) ? "reject" : "allow";
+      // Unknown tools are unsafe in read-only turns unless their identity is known to be read-only.
+      const decision = planMode && !isKnownReadToolCall(params) ? "reject" : "allow";
       const optionId = pickOption(params, decision);
       if (optionId) return { outcome: { outcome: "selected", optionId } };
-      // No matching option offered. Falling back to `cancelled` would abort the
-      // turn, so prefer any reject option, then any allow, before giving up.
-      const fallback = pickOption(params, "reject") ?? pickOption(params, "allow");
+      if (decision === "reject") {
+        onUnsafePermission();
+        return { outcome: { outcome: "cancelled" } };
+      }
+      const fallback = pickOption(params, "reject");
       return fallback
         ? { outcome: { outcome: "selected", optionId: fallback } }
         : { outcome: { outcome: "cancelled" } };
@@ -204,27 +244,42 @@ function formatAcpError(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-/** Resolve a file path and reject anything escaping the turn's working dir. */
+/** Resolve a file path and reject lexical or symlink escapes from the turn's working dir. */
 function resolveWithin(cwd: string, rawPath: unknown): string {
   if (typeof rawPath !== "string" || !rawPath) throw new Error("path is required");
-  const base = path.resolve(cwd);
-  const resolved = path.resolve(base, rawPath);
-  if (resolved !== base && !resolved.startsWith(`${base}${path.sep}`)) {
-    throw new Error(`Path is outside the workspace: ${rawPath}`);
-  }
+  const resolved = containedPath(cwd, rawPath);
+  if (!resolved) throw new Error(`Path is outside the workspace: ${rawPath}`);
   return resolved;
 }
 
-/** True for tool calls that change state and should be denied in plan mode. */
-function isMutatingToolCall(params: Record<string, unknown>): boolean {
+/** Only explicitly read-only ACP tool calls may proceed in a read-only turn. */
+function isKnownReadToolCall(params: Record<string, unknown>): boolean {
   const toolCall = params["toolCall"];
   if (!toolCall || typeof toolCall !== "object") return false;
-  const kind = (toolCall as Record<string, unknown>)["kind"];
-  if (typeof kind !== "string") return false;
-  return MUTATING_KINDS.has(kind.toLowerCase());
+  const details = toolCall as Record<string, unknown>;
+  const kind = typeof details["kind"] === "string" ? details["kind"].toLowerCase() : undefined;
+  if (kind && MUTATING_KINDS.has(kind)) return false;
+  if (kind === "read") return true;
+  const title = typeof details["title"] === "string" ? details["title"].trim().toLowerCase() : "";
+  return READ_ONLY_TOOL_NAMES.has(title);
 }
 
 const MUTATING_KINDS = new Set(["edit", "delete", "move", "execute"]);
+const READ_ONLY_TOOL_NAMES = new Set([
+  "gbrain_search",
+  "gbrain_index_search",
+  "gbrain_read",
+  "gbrain_list",
+  "kernel_read",
+  "list_skills",
+  "read_skill",
+  "list_hooks",
+  "validate_project_job",
+  "list_runs",
+  "read_run",
+  "list_tasks",
+  "read_task"
+]);
 
 /**
  * Select a permission option by intent. Prefers a one-time choice over a

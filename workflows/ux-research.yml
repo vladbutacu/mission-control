@@ -1,6 +1,10 @@
 id: ux-research
 name: UX Research
 initial: define_question
+plan_review:
+  planning_step: define_question
+  gate_step: collect_context
+  implementation_step: collect_context
 
 defaults:
   agents:
@@ -22,7 +26,8 @@ steps:
     agent: author
     effort: medium
     skill: data-analysis
-    approval: none
+    approval: discretionary
+    approval_fallback: none
     next: synthesize_findings
 
   synthesize_findings:

@@ -51,6 +51,8 @@ import {
   loadWorkflow
 } from "../core/workflows/index.ts";
 import type { HarnessTask } from "../core/types.ts";
+import { isWorkflowPlanningStep, usesStructuredExecution } from "../core/workflows/review-policy.ts";
+import { assertPublishedRevision } from "./author-attempt.ts";
 import { listInflightTaskIds } from "../runtime/sessions.ts";
 import { createRunnerForRouting } from "../runners/index.ts";
 import type { ResolvedRouting } from "../core/agents/stage-agents.ts";
@@ -71,6 +73,8 @@ export {
   runOperatorFollowupTurn,
   shouldAutoRunAuthorForOperatorFollowup
 } from "./processor-queue.ts";
+
+const openingMergeRequests = new Set<string>();
 
 async function executionRoutingContext(
   root: string,
@@ -136,10 +140,14 @@ export async function runTaskTurn(
   const task = await getTask(root, taskId);
   if (!task || !task.workflowRun) return null;
   if (isTaskRunning(task, listInflightTaskIds())) return null;
+  if (task.activeSteeringAttempt?.phase === "settling" &&
+      task.activeSteeringAttempt.stepId === task.workflowRun.currentStepId) return null;
   if (await hasPersistedRunningRun(root, task.id)) return null;
 
   const workflow = await loadWorkflow(root, task.workflowRun.workflowId);
   const step = getCurrentStep(workflow, task.workflowRun);
+  const structured = usesStructuredExecution(task.workflowRun);
+  if (structured && task.workflowRun.planQuestion && !hasOperatorReplySinceLastAgentTurn(task)) return null;
   if (step.kind === "terminal") return null;
   if (currentStepNeedsApproval(workflow, task.workflowRun)) return null;
   if (!isTaskRunnable(task, workflow)) return null;
@@ -155,6 +163,7 @@ export async function runTaskTurn(
 
   const implementationStepId = findImplementationStepId(workflow);
   if (
+    !usesStructuredExecution(task.workflowRun) &&
     implementationStepId &&
     task.workflowRun.currentStepId === implementationStepId &&
     task.pushedAt &&
@@ -247,6 +256,17 @@ export async function runTaskTurn(
       return runTaskTurn(root, taskId, options);
     }
 
+    const expected = structured && workspace.isRepo ? refreshed.validatedAuthorRevision : undefined;
+    if (structured && workspace.isRepo && refreshed.mergeRequest) {
+      try {
+        if (!expected) throw new Error("No validated author revision is available for review.");
+        await assertPublishedRevision(workspace, expected);
+      } catch (error) {
+        const blocked = await markTaskBlocked(root, refreshed.id, (error as Error).message);
+        return { runId: blocked.runId ?? blocked.id, execution: "blocked" };
+      }
+    }
+
     const authorStepId = findArtifactProducingStepId(workflow, step.id) ?? step.id;
     const reviewerResult = await resolveTurnAgent(root, refreshed, step.id);
     if ("execution" in reviewerResult) return reviewerResult;
@@ -312,13 +332,23 @@ export async function runTaskTurn(
       turnNumber: refreshed.turnCount ?? 0,
       isFirstTurn: false,
       step,
-      reviewer: { round: (refreshed.reviewRounds ?? 0) + 1 },
+      reviewer: { round: (refreshed.reviewRounds ?? 0) + 1, ...(expected ? { revision: expected.revision } : {}) },
       enabledExtensionIds: reviewerRouting.extensions,
       extensionEntries: reviewerRouting.extensionEntries,
       ...(reviewerRoutingContext ? { routingContext: reviewerRoutingContext } : {})
     });
   } else if (step.kind === "create_merge_request") {
-    const mrSummary = await executeCreateMergeRequestStep(root, refreshed, workspace, step, options);
+    const key = root + "\0" + taskId;
+    if (openingMergeRequests.has(key)) return null;
+    openingMergeRequests.add(key);
+    let mrSummary: TurnSummary;
+    try {
+      const current = await getTask(root, taskId);
+      if (!current || current.workflowRun?.currentStepId !== step.id || !isTaskRunnable(current, workflow)) return null;
+      mrSummary = await executeCreateMergeRequestStep(root, current, workspace, step, options);
+    } finally {
+      openingMergeRequests.delete(key);
+    }
     const afterMr = (await getTask(root, taskId))!;
     if (afterMr.workflowRun) {
       const afterStep = getCurrentStep(workflow, afterMr.workflowRun);
@@ -379,12 +409,32 @@ export async function runTaskTurn(
   const resolvedRunner =
     options?.runner ??
     (await createRunnerForRouting(root, routing!, {
+      ...(structured ? { interactive: false } : {}),
       stepContext: {
         stepKind: step.kind,
         reviewer: false,
         checksRemediation: false
       }
     }));
+  if (structured) {
+    const planning = isWorkflowPlanningStep(step, refreshed.workflowRun);
+    const artifacts = refreshed.workflowRun?.planArtifacts ?? [];
+    if (artifacts.length) {
+      const recentByStep = new Map(artifacts.map((artifact) => [artifact.stepId, artifact]));
+      prompt += [...recentByStep.values()].map((artifact) =>
+        `\n\n## Saved plan from ${artifact.stepId}, version ${artifact.version}\n\n${artifact.content}`
+      ).join("");
+    }
+    if (planning) {
+      const decision = refreshed.workflowRun?.reviewPolicy?.openDecision;
+      if (decision) prompt += `\n\n## Decision to address\n\n${decision}`;
+      if (refreshed.workflowRun?.planRepairAttempts) {
+        prompt += "\n\nYour previous result lacked a usable plan or blocking question. Return one now.";
+      }
+      prompt += '\n\nReturn a JSON object with outcome "plan", Markdown content, non-empty references identifying supporting evidence, scope "unchanged" or "changed", and openDecision (a string or null). If you need a decision before preparing that plan, return {"outcome":"question","text":"Your question"}. If you cannot complete the step, return {"outcome":"failure","text":"Specific reason"}.';
+      prompt += '\n\nWhen the investigation establishes whether unattended work is appropriate, include reviewRecommendation with mode "final_only", "plan_and_final", or "investigate", a reason, openDecision, and uncertainty. Any unresolved decision or material uncertainty requires review.';
+    }
+  }
   const executionTask = (await getTask(root, refreshed.id))!;
   const routingContext = await executionRoutingContext(root, executionTask, step.id, workspace.cwd);
   return executeAgentTurn(root, {

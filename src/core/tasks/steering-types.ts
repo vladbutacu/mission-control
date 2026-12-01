@@ -1,0 +1,37 @@
+export interface SteeringCommand {
+  id: string;
+  stepId: string;
+  targetRunId: string;
+  actor: "operator" | "forge";
+  text: string;
+  createdAt: string;
+  status: "queued" | "sent" | "acknowledged";
+  requiresPlanReview?: true;
+  receipt?: {
+    runId: string;
+    evidence: string;
+    acknowledgedAt: string;
+  };
+}
+
+export interface SteeringAttempt {
+  runId: string;
+  stepId: string;
+  phase: "open" | "settling" | "followup" | "finished";
+  followups: number;
+  pauseRequestedAt?: string;
+  scopeChange?: string;
+  repairReason?: string;
+}
+
+export interface AuthorAttemptBaseline {
+  branch: string;
+  revision: string;
+  remoteRevision: string | null;
+}
+
+export interface AuthorAttemptResult {
+  branch: string;
+  revision: string;
+  checks: string;
+}

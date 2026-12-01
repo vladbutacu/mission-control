@@ -15,6 +15,8 @@ export interface ProcessOptions {
   wait?: boolean;
   /** Internal deterministic eval hook; skips forge/conflict side effects. */
   replayExternalSteps?: boolean;
+  /** Override the autonomous attempt's provider deadline for deterministic tests. */
+  attemptTimeoutMs?: number;
 }
 
 export interface TurnSummary {
@@ -36,7 +38,7 @@ export interface RunTurnInternal {
   step: WorkflowStep;
   enabledExtensionIds?: string[];
   extensionEntries?: ToolExtension[];
-  reviewer?: { round: number };
+  reviewer?: { round: number; revision?: string };
   checksRemediation?: { round: number };
   conversation?: boolean;
   routingContext?: {
@@ -57,6 +59,7 @@ export interface AdvanceAuthorTurnContext {
   statusClear?: Array<keyof HarnessTask>;
   runId: string;
   completedAt: string;
+  advancedTask?: HarnessTask;
 }
 
 export const MAX_RESUME_ATTEMPTS = 3;

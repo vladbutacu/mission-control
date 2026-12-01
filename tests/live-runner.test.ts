@@ -482,6 +482,25 @@ describe("structured-stream adapters (codex / opencode)", () => {
     expect(spec.args.slice(0, 3)).toEqual(["exec", "resume", "sess-9"]);
   });
 
+  it("uses a fresh sandboxed Codex session for read-only mode", () => {
+    const spec = buildLaunchArgs(structuredTool("codex"), poolFor("codex"), {
+      mode: "plan",
+      prompt: "Inspect this repository.",
+      cwd: "/repo",
+      sessionId: "previous-writable-session"
+    });
+    expect(spec.args).toContain("read-only");
+    expect(spec.args).not.toContain("resume");
+  });
+
+  it("requires an explicit read-only configuration for OpenCode", () => {
+    expect(() => buildLaunchArgs(structuredTool("opencode"), poolFor("opencode"), {
+      mode: "plan",
+      prompt: "Inspect this repository.",
+      cwd: "/repo"
+    })).toThrow("OpenCode cannot enforce read-only plan mode: configure tool.readOnlyCommandTemplate");
+  });
+
   it("opencode resumes a prior session", () => {
     const spec = buildLaunchArgs(structuredTool("opencode"), poolFor("opencode"), {
       mode: "execute",

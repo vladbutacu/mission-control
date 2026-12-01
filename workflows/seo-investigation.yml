@@ -1,6 +1,10 @@
 id: seo-investigation
 name: SEO Investigation
 initial: define_hypothesis
+plan_review:
+  planning_step: define_hypothesis
+  gate_step: collect_evidence
+  implementation_step: collect_evidence
 
 defaults:
   agents:
@@ -23,7 +27,8 @@ steps:
     effort: medium
     skill: data-analysis
     modifies_repo: false
-    approval: none
+    approval: discretionary
+    approval_fallback: none
     next: root_cause
 
   root_cause:

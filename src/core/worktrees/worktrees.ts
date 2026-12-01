@@ -7,6 +7,7 @@ import { safeExec, safeGit } from "../infra/git.ts";
 import { ensureDir } from "../infra/fs.ts";
 import type { HarnessTask } from "../types.ts";
 import { stepUsesRepoWorkspace, type WorkflowStep } from "../workflows/index.ts";
+import { isWorkflowPlanningStep, usesStructuredExecution } from "../workflows/review-policy.ts";
 
 const execFileAsync = promisify(execFile);
 const prepareLocks = new Map<string, Promise<void>>();
@@ -273,7 +274,7 @@ export async function prepareWorkspace(
   }
 
   const worktreeDir = worktreePathFor(options.harnessRoot, task);
-  const branch = branchNameFor(task);
+  const branch = (usesStructuredExecution(task.workflowRun) ? task.branch : undefined) ?? branchNameFor(task);
   return withPrepareLock(worktreeDir, async () => {
     const alreadyExists = await worktreeExists(repoPath, worktreeDir);
     if (alreadyExists) {
@@ -316,6 +317,14 @@ export async function prepareStepWorkspace(
   step: WorkflowStep,
   options: PrepareWorkspaceOptions
 ): Promise<PreparedWorkspace> {
+  if (usesStructuredExecution(task.workflowRun) && isWorkflowPlanningStep(step, task.workflowRun)) {
+    const cwd = worktreePathFor(options.harnessRoot, task);
+    if (task.repoPath && task.branch && await worktreeExists(task.repoPath, cwd) &&
+        await safeGit(cwd, ["branch", "--show-current"]) === task.branch) {
+      return { cwd, repoPath: task.repoPath, created: false, isRepo: false };
+    }
+    return prepareProjectContextWorkspace(task, options.harnessRoot);
+  }
   if (!stepUsesRepoWorkspace(step, task)) {
     return prepareProjectContextWorkspace(task, options.harnessRoot);
   }

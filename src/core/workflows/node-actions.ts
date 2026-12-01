@@ -6,6 +6,7 @@ import {
 } from "./run.ts";
 import type { WorkflowDefinition } from "./index.ts";
 import type { HarnessTask, WorkflowRun } from "../types.ts";
+import { effectiveStepNeedsApproval, isVersionedPlanStep } from "./review-policy.ts";
 
 export type WorkflowNodeAction = "approve" | "jump" | "rollback" | "skip";
 
@@ -15,7 +16,7 @@ export function approveWorkflowStep(
   stepId: string
 ): WorkflowRun {
   const step = workflow.steps[stepId];
-  if (!step || step.approval !== "required") return run;
+  if (!step || isVersionedPlanStep(run, stepId) || !effectiveStepNeedsApproval(step, run)) return run;
   return markStepApproved(run, stepId);
 }
 
@@ -88,7 +89,7 @@ export function applyWorkflowNodeAction(
   action: WorkflowNodeAction
 ): WorkflowRun | null {
   const run = task.workflowRun;
-  if (!run) return null;
+  if (!run || !nodeActionAllowed(workflow, task, stepId, action)) return null;
 
   switch (action) {
     case "approve":
@@ -124,16 +125,17 @@ export function nodeActionAllowed(
       // idle. Allowing it on an unreached gate pre-approves a future step, and
       // allowing it mid-turn races the agent; both break phase order.
       return (
-        step.approval === "required" &&
-        run.stepApprovals[stepId]?.status !== "approved" &&
+        !isVersionedPlanStep(run, stepId) && effectiveStepNeedsApproval(step, run) &&
         getActiveSteps(workflow, run).includes(stepId) &&
         !options?.running
       );
     case "jump":
     case "rollback":
-      return getActiveSteps(workflow, run).includes(stepId) || run.completedSteps.includes(stepId);
+      return !run.reviewPolicy && (getActiveSteps(workflow, run).includes(stepId) || run.completedSteps.includes(stepId));
     case "skip":
-      return getActiveSteps(workflow, run).includes(stepId) && step.kind !== "terminal";
+      return getActiveSteps(workflow, run).includes(stepId) && step.kind !== "terminal" &&
+        stepId !== run.reviewPolicy?.planningStepId && !isVersionedPlanStep(run, stepId) &&
+        !effectiveStepNeedsApproval(step, run);
     default:
       return false;
   }

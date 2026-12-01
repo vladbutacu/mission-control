@@ -1,5 +1,6 @@
 import { asRecord } from "../infra/record.ts";
 import type { ToolId, EffortLevel } from "../types.ts";
+import { stepModifiesRepo } from "./graph.ts";
 import {
   VALID_APPROVALS,
   VALID_EFFORT_LEVELS,
@@ -21,6 +22,24 @@ function parseEffortLevel(value: unknown, label: string): EffortLevel | undefine
     throw new Error(`${label} has invalid effort "${String(value)}".`);
   }
   return effort as EffortLevel;
+}
+
+function parsePlanReview(raw: unknown, steps: Record<string, WorkflowStep>): WorkflowDefinition["planReview"] {
+  if (raw === undefined) return undefined;
+  const record = asRecord(raw, "Workflow plan_review")!;
+  const planning = steps[String(record["planning_step"] ?? "")];
+  const gate = steps[String(record["gate_step"] ?? "")];
+  const implementation = steps[String(record["implementation_step"] ?? "")];
+  if (!planning || !gate || !implementation || planning.agent === "none" ||
+      (planning.kind !== "conversation" && (planning.kind !== "agent_turn" || stepModifiesRepo(planning))) ||
+      planning.next !== gate.id || planning.parallel || planning.branch || planning.join ||
+      gate.approval === "none" || gate.kind !== "agent_turn" ||
+      implementation.kind !== "agent_turn" || implementation.agent === "none" ||
+      (gate.id !== implementation.id && (gate.agent !== "none" || gate.next !== implementation.id ||
+        gate.parallel || gate.branch || gate.join))) {
+    throw new Error("plan_review must connect a read-only planning step through an approval gate to its assigned work step.");
+  }
+  return { planningStepId: planning.id, gateStepId: gate.id, implementationStepId: implementation.id };
 }
 
 export function validateWorkflow(raw: unknown): WorkflowDefinition {
@@ -52,6 +71,11 @@ export function validateWorkflow(raw: unknown): WorkflowDefinition {
       typeof step["approval"] === "string" ? (step["approval"].trim() as WorkflowStepApproval) : "none";
     if (!VALID_APPROVALS.has(approval)) {
       throw new Error(`Workflow step "${stepId}" has invalid approval "${String(step["approval"])}".`);
+    }
+    const approvalFallback = step["approval_fallback"];
+    if (approvalFallback !== undefined && (approval !== "discretionary" ||
+      (approvalFallback !== "required" && approvalFallback !== "none"))) {
+      throw new Error(`Workflow step "${stepId}" can set approval_fallback to required or none for discretionary approval.`);
     }
     const skill = typeof step["skill"] === "string" ? step["skill"].trim() || undefined : undefined;
     const objective = typeof step["objective"] === "string" ? step["objective"].trim() || undefined : undefined;
@@ -164,6 +188,7 @@ export function validateWorkflow(raw: unknown): WorkflowDefinition {
       kind,
       agent,
       approval,
+      ...(approvalFallback !== undefined ? { approvalFallback } : {}),
       ...(skill !== undefined ? { skill } : {}),
       ...(objective !== undefined ? { objective } : {}),
       ...(requiredArtifact !== undefined ? { requiredArtifact } : {}),
@@ -232,6 +257,7 @@ export function validateWorkflow(raw: unknown): WorkflowDefinition {
   }
 
   const defaultEffort = parseEffortLevel(defaultsRaw["effort"], "Workflow defaults.effort");
+  const planReview = parsePlanReview(doc["plan_review"], steps);
 
   return {
     id,
@@ -242,6 +268,7 @@ export function validateWorkflow(raw: unknown): WorkflowDefinition {
       reviewer: reviewerDefault as ToolId,
       ...(defaultEffort ? { effort: defaultEffort } : {})
     },
-    steps
+    steps,
+    ...(planReview ? { planReview } : {})
   };
 }

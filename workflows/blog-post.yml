@@ -1,6 +1,10 @@
 id: blog-post
 name: Blog Post
 initial: angle
+plan_review:
+  planning_step: outline
+  gate_step: draft
+  implementation_step: draft
 
 defaults:
   agents:

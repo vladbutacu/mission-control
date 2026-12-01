@@ -13,6 +13,7 @@ export async function listWorkflowSummaries(root: string): Promise<WorkflowSumma
         id: workflow.id,
         name: workflow.name,
         initial: workflow.initial,
+        ...(workflow.planReview ? { planReview: workflow.planReview } : {}),
         stepIds: orderedStepIds(workflow),
         steps: Object.fromEntries(
           Object.entries(workflow.steps).map(([id, step]) => [
@@ -21,6 +22,7 @@ export async function listWorkflowSummaries(root: string): Promise<WorkflowSumma
               kind: step.kind,
               agent: step.agent,
               approval: step.approval,
+              ...(step.approvalFallback ? { approvalFallback: step.approvalFallback } : {}),
               ...(step.skill ? { skill: step.skill } : {}),
               ...(step.effort ? { effort: step.effort } : {}),
               ...(step.next ? { next: step.next } : {}),
@@ -62,6 +64,7 @@ export async function toWorkflowMetadata(
     id: workflow.id,
     name: workflow.name,
     initial: workflow.initial,
+    ...(workflow.planReview ? { planReview: workflow.planReview } : {}),
     defaults: workflow.defaults,
     steps: Object.fromEntries(
       Object.entries(workflow.steps).map(([id, step]) => [
@@ -72,6 +75,7 @@ export async function toWorkflowMetadata(
           ...(step.skill ? { skill: step.skill } : {}),
           ...(step.effort ? { effort: step.effort } : {}),
           approval: step.approval,
+          ...(step.approvalFallback ? { approvalFallback: step.approvalFallback } : {}),
           ...(step.next ? { next: step.next } : {}),
           ...(step.branch ? { branch: step.branch } : {})
         }

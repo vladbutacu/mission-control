@@ -6,46 +6,8 @@
 import { repairStreamedTables } from "../infra/markdown-tables.ts";
 import { extractPlanBody, hasPlanMarker } from "../prompts/plan-markers.ts";
 import { inferAgentFailureReason } from "./provider-failure.ts";
-
-function tryJson(line: string): unknown {
-  try {
-    return JSON.parse(line);
-  } catch {
-    return null;
-  }
-}
-
-function firstString(obj: unknown, keys: string[]): string | undefined {
-  if (!obj || typeof obj !== "object") return undefined;
-  const record = obj as Record<string, unknown>;
-  for (const key of keys) {
-    const value = record[key];
-    if (typeof value === "string" && value) return value;
-  }
-  return undefined;
-}
-
-/**
- * Codex (and some upstream APIs) double-encode the failure as a JSON string
- * inside the message field, e.g. {"message": "{\"error\":{\"message\":\"...\"}}"}.
- * Unwrap one level so the blockedReason shows the human text, not raw JSON.
- */
-function unwrapErrorMessage(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return trimmed;
-  const parsed = tryJson(trimmed);
-  if (!parsed || typeof parsed !== "object") return trimmed;
-  const record = parsed as Record<string, unknown>;
-  const direct = firstString(record, ["message"]);
-  if (direct) return direct;
-  const err = record["error"];
-  if (err && typeof err === "object") {
-    const inner = firstString(err as Record<string, unknown>, ["message"]);
-    if (inner) return inner;
-  }
-  if (typeof err === "string") return err;
-  return trimmed;
-}
+import { firstString, normalizeAgentReply, normalizeEscapedNewlines, tryJson, unwrapErrorMessage } from "./output-utils.ts";
+export { normalizeEscapedNewlines } from "./output-utils.ts";
 
 function textFromContent(content: unknown): string | undefined {
   if (Array.isArray(content)) {
@@ -110,14 +72,6 @@ function extractCodexAssistantMessage(event: unknown): string | undefined {
     firstString(inner, ["message", "content", "text", "last_message", "result"]) ?? undefined;
   if (message) return message;
   return textFromContent(inner["content"]);
-}
-
-/** Convert literal \\n / \\t sequences (from leaked JSON strings) into real whitespace. */
-export function normalizeEscapedNewlines(text: string): string {
-  if (!text.includes("\\n")) return text;
-  const literalCount = (text.match(/\\n/g) ?? []).length;
-  if (literalCount < 2) return text;
-  return text.replace(/\\n/g, "\n").replace(/\\t/g, "\t");
 }
 
 function looksLikeNdjsonStream(content: string): boolean {
@@ -463,7 +417,7 @@ export function parseAgentOutput(stdout: string, agent: string): ParsedAgentOutp
     const assistantReply = assistantTexts.join("\n\n");
     const fallbackReply = sawStructuredEvent ? "" : stdout.trim();
     const replyText = resultReply ?? (assistantReply || fallbackReply);
-    const reply = normalizeEscapedNewlines(replyText.trim());
+    const reply = normalizeAgentReply(replyText);
     const errorReason = inferAgentFailureReason(stdout, "", agent);
     return {
       reply,
@@ -505,7 +459,7 @@ export function parseAgentOutput(stdout: string, agent: string): ParsedAgentOutp
   const errorReason = terminalError ?? topLevelError;
   const reply = codexTexts.join("\n\n") || (sawStructuredEvent ? "" : stdout.trim());
   return {
-    reply: normalizeEscapedNewlines(reply.trim()),
+    reply: normalizeAgentReply(reply),
     ...(sessionId !== undefined ? { sessionId } : {}),
     ...(errorReason !== undefined ? { errorReason: unwrapErrorMessage(errorReason) } : {})
   };
