@@ -1,6 +1,6 @@
 import type { ToolId, ModelPoolId } from "../core/types.ts";
 import type { WorkflowStep } from "../core/workflows/index.ts";
-import { resolveLaunchByIds, resolveRunnerLaunch } from "../core/agents/config/launch.ts";
+import { resolveLaunchByIds } from "../core/agents/config/launch.ts";
 import { HeadlessAgentRunner, type RunnerLaunchContext } from "./headless.ts";
 import { AcpAgentRunner } from "./acp/runner.ts";
 import { InteractiveAgentRunner } from "./interactive.ts";
@@ -58,25 +58,6 @@ export function createAgentRunner(
 ): AgentRunner {
   if (!launch) {
     throw new Error(`A launch context (tool + model pool) is required to run "${agent}".`);
-  }
-  return realRunner(agent, launch, options);
-}
-
-/**
- * Create a runner whose launch is resolved from the agent config (tool + best
- * model pool for the role). Used by callers without a routing decision (intake,
- * quality-gate generation). Step execution uses createRunnerForRouting instead,
- * which honors the routing's chosen pool (no-arg default or an explicit pin).
- */
-export async function createRunnerForTool(
-  root: string,
-  agent: ToolId,
-  role: string,
-  options: CreateRunnerOptions = {}
-): Promise<AgentRunner> {
-  const launch = await resolveRunnerLaunch(root, agent, role);
-  if (!launch) {
-    throw new Error(`No eligible model pool for tool "${agent}" (role "${role}").`);
   }
   return realRunner(agent, launch, options);
 }

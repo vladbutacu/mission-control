@@ -1,6 +1,8 @@
 import { Router } from "express";
 import path from "node:path";
 
+import { effectiveAiPreference, parseAiPreference } from "../../core/agents/config/preferences.ts";
+import { loadHarnessSettings } from "../../core/settings.ts";
 import { loadAgentConfig } from "../../core/agents/config/store.ts";
 import { getTask } from "../../core/tasks/tasks.ts";
 import { buildInteractiveLaunch, buildShellLaunch } from "../../terminal/interactive-launch.ts";
@@ -12,6 +14,7 @@ interface CreateBody {
   kind?: "shell" | "agent";
   toolId?: string;
   modelPoolId?: string;
+  effort?: unknown;
   taskId?: string;
   cwd?: string;
   cols?: number;
@@ -93,22 +96,26 @@ export function createTerminalRouter(options: ServerOptions): Router {
         env = buildPtyEnvironment(launch.env);
         label = label ?? "shell";
       } else {
-        const toolId = typeof body.toolId === "string" ? body.toolId : "";
-        if (!toolId) {
-          res.status(400).json({ error: "toolId is required for kind=agent." });
-          return;
-        }
-        const config = await loadAgentConfig(options.root);
-        const tool = config.tools.find((t) => t.id === toolId && t.enabled);
+        const overrides = parseAiPreference({ toolId: body.toolId, modelPoolId: body.modelPoolId, effort: body.effort });
+        const [config, settings] = await Promise.all([loadAgentConfig(options.root), loadHarnessSettings(options.root)]);
+        const choice = effectiveAiPreference(settings, config, "terminal", overrides);
+        const toolId = choice.toolId;
+        const tool = config.tools.find((entry) => entry.id === toolId && entry.enabled);
         if (!tool) {
           res.status(404).json({ error: `Unknown or disabled tool: ${toolId}` });
           return;
         }
-        const pool =
-          (body.modelPoolId
-            ? config.pools.find((p) => p.id === body.modelPoolId)
-            : config.pools.find((p) => p.toolId === tool.id && p.enabled)) ?? null;
-        const launch = buildInteractiveLaunch(tool, pool, cwd);
+        if (overrides.effort && !tool.supportsEffort) {
+          res.status(400).json({ error: `Tool "${toolId}" does not support reasoning effort.` });
+          return;
+        }
+        const pools = config.pools.filter((pool) => pool.toolId === toolId && pool.enabled);
+        const pool = (choice.modelPoolId ? pools.find((entry) => entry.id === choice.modelPoolId) : pools[0]) ?? null;
+        if (choice.modelPoolId && !pool) {
+          res.status(400).json({ error: `Model "${choice.modelPoolId}" is unavailable for "${toolId}". Check Settings → Agents.` });
+          return;
+        }
+        const launch = buildInteractiveLaunch(tool, pool, cwd, choice.effort ? { effort: choice.effort } : {});
         if (!launch) {
           res.status(400).json({
             error: `Tool "${toolId}" has no interactive TUI mode (adapter: ${tool.adapter}).`

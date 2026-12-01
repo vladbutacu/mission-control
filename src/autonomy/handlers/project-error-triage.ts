@@ -69,6 +69,7 @@ End with a short summary of what you triaged and which debt items you captured. 
 
   const spec = {
     taskId: `autonomy:project:${project.id}:operational-triage`,
+    jobId: "project-operational-triage",
     taskTitle: `Operational triage: ${project.name}`,
     projectId: project.id,
     repoPath: project.repoPath,

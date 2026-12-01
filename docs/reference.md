@@ -57,6 +57,7 @@ Every route below is served under `/api`, except the browser devtools probe in t
 | PUT | `/api/skills/:name` | path `name`; body `content` string, required | Written skill record | 400 invalid name or non-string content; 404 not found |
 | GET | `/api/kernel/:section` | path `section` | `{ name, content }` | 404 not found. Rate limited (60/min) |
 | PATCH | `/api/settings` | body: any of `defaultAgent` (configured tool id), `theme` (`dark` or `light`), `projectsRoot` (string), `activityThresholds` (`staleMs` at least 30000, `longRunMs` at least 60000) | Updated settings | 400 on invalid values |
+| PUT | `/api/settings/ai/:key` | Replace one AI preference with optional `toolId`, `modelPoolId`, and `effort`. Use an empty object to inherit. Keys include `default`, `intake`, `quickstarts`, `quality-gate`, `merge-request`, `terminal`, `autonomy:<projectId>:<jobId>`, and `workflow:<workflowId>:<stepId>`. The default tool uses PATCH settings. Workflow keys accept effort only. | Updated settings | 400 invalid key or preference |
 | POST | `/api/settings/stage-agents/:stage` | path `stage`; body `agent` (configured tool id), required; `workflowId` string, optional (default `code-feature`) | Updated stage-agent overrides | 400 agent not configured |
 | DELETE | `/api/settings/stage-agents/:stage` | path `stage`; query `workflowId`, optional (default `code-feature`) | Updated stage-agent overrides | — |
 | POST | `/api/settings/stage-agents/:stage/adopt-legacy` | path `stage`; body `workflowId`, required | Updated stage-agent overrides | 400 missing workflowId |
@@ -205,7 +206,7 @@ Every route below is served under `/api`, except the browser devtools probe in t
 | --- | --- | --- | --- | --- |
 | GET | `/api/terminal/sessions` | none | `{ sessions }` | 400 |
 | GET | `/api/terminal/sessions/:id` | path `id` | Session record | 404 not found |
-| POST | `/api/terminal/sessions` | body `kind` (`shell` or `agent`, default `shell`); for agents `toolId` required, `modelPoolId` optional; `taskId`, `cwd`, `label` optional; `cols`, `rows` numbers, optional | 201 with the session. 200 with the existing session when the task already has a live terminal | 400 agent has no interactive mode; 404 task or tool not found; 500 spawn failed |
+| POST | `/api/terminal/sessions` | body `kind` (`shell` or `agent`, default `shell`); for agents `toolId`, `modelPoolId`, and `effort` optionally override the agent terminal settings; `taskId`, `cwd`, `label` optional; `cols`, `rows` numbers, optional | 201 with the session. 200 with the existing session when the task already has a live terminal | 400 agent has no interactive mode; 404 task or tool not found; 500 spawn failed |
 | DELETE | `/api/terminal/sessions/:id` | path `id` | 204 with no body | 404 not found |
 
 ### Attachments

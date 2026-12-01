@@ -180,6 +180,37 @@ describe("project autonomy", () => {
     expect(prompt).toContain("failing");
   });
 
+  it("uses the saved model and effort for a specific AI job", async () => {
+    const { saveAiPreference } = await import("../src/server/routes/ai-preferences.ts");
+    const { listAllRuns } = await import("../src/core/tasks/runs.ts");
+    const definition = await defineProjectJob(tmp, projectId, {
+      id: "quality-review",
+      title: "Quality review",
+      description: "Review project quality.",
+      schedule: "every-1d",
+      runMode: "manual",
+      approvalPolicy: "read-only",
+      instructions: "Review project quality."
+    });
+    expect(definition.ok).toBe(true);
+    await saveAiPreference(tmp, `autonomy:${projectId}:quality-review`, {
+      toolId: "codex", modelPoolId: "codex-default", effort: "high"
+    });
+    const runTurn = vi.fn(async (_request: AgentTurnRequest) => ({
+      reply: "Reviewed.", command: "fixture", exitCode: 0, rawLog: ""
+    }));
+    const result = await runProjectJob(tmp, projectId, "quality-review", {
+      runner: { agent: "codex", runTurn, abort() {} }
+    });
+    expect(result.status).toBe("completed");
+    expect(runTurn.mock.calls[0]?.[0]).toMatchObject({
+      mode: "plan", task: { agent: "codex", effort: "high" }
+    });
+    expect(await listAllRuns(tmp)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ agent: "codex", modelPoolId: "codex-default", effort: "high" })
+    ]));
+  });
+
   it("records a blocked run in history when a custom-job agent turn throws (mirrors runAutonomyJob)", async () => {
     // Custom jobs route through runCustomProjectJob -> runAutonomyAgentTurn. A throw
     // there must become a recorded blocked run rather than escape runProjectJob to

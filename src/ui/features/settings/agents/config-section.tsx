@@ -14,6 +14,7 @@ import { INLINE_MODEL_PREVIEW, sortPoolsForDisplay } from "./model-list.js";
 import { PoolRow } from "./model-pools.js";
 import { ModelsModal } from "./models-modal.js";
 import { toolSetupActions, type ToolRuntimePresence, type ToolSetupMode } from "./tool-setup.js";
+import { AiPreferences } from "./ai-preferences.js";
 import { WorkflowDefaults } from "./workflow-defaults.js";
 
 function refresh(): void {
@@ -363,6 +364,7 @@ export function AgentConfigSection() {
 
   return (
     <section class="settings-section" data-settings-panel="agent-config">
+      <AiPreferences config={config} />
       <WorkflowDefaults config={config} />
       <div class="catalog-section-label">
         Tools &amp; models

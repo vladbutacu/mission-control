@@ -1,3 +1,4 @@
+import { appModelPoolForTool, workflowEffortKey } from "../../core/agents/config/preferences.ts";
 import type { TaskFilter } from "@ui/features/tasks/filters.js";
 import { taskIsRunning } from "./task-status.js";
 import type { AppState, HarnessRun, HarnessTask, WorkflowSummary } from "./types.js";
@@ -160,11 +161,14 @@ function resolvedStepEffort(task: HarnessTask, stepId?: string): string | null {
   const summary = workflowForTask(task);
   const step = summary?.steps[stage];
   if (!step || step.agent === "none") return null;
-  return step.effort ?? summary?.defaults.effort ?? null;
+  const preferences = ui.data?.settings?.aiPreferences;
+  const saved = summary ? preferences?.[workflowEffortKey(summary.id, stage)]?.effort : undefined;
+  return saved ?? step.effort ?? summary?.defaults.effort ?? preferences?.["default"]?.effort ?? null;
 }
 
 export function effectiveTaskEffort(task: HarnessTask, stepId?: string): string | null {
-  const stageOverride = stepId ? task.stageEffortOverrides?.[stepId] : undefined;
+  const stage = stepId ?? task.workflowRun?.currentStepId;
+  const stageOverride = stage ? task.stageEffortOverrides?.[stage] : undefined;
   return stageOverride ?? task.effort ?? resolvedStepEffort(task, stepId);
 }
 
@@ -208,11 +212,12 @@ export function preferredStepModelPool(task: HarnessTask, stepId?: string): stri
   const taskOverride = task.stageModelPoolOverrides?.[stage];
   if (taskOverride) return taskOverride;
   const workflowId = task.workflowRun?.workflowId;
-  if (workflowId) {
-    const override = ui.data?.stageModelPoolOverrides?.[`${workflowId}:${stage}`];
-    if (override) return override;
-  }
-  return undefined;
+  const config = ui.data?.agentConfig;
+  const toolId = preferredStepAgent(task, stage);
+  const override = workflowId ? ui.data?.stageModelPoolOverrides?.[`${workflowId}:${stage}`] : undefined;
+  if (override && (!config || config.pools.some((pool) => pool.id === override && pool.toolId === toolId))) return override;
+  const settings = ui.data?.settings;
+  return settings && config && toolId ? appModelPoolForTool(settings, config, toolId) : undefined;
 }
 
 export function resolvedStepAgent(task: HarnessTask, stepId?: string): string | null {

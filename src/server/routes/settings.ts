@@ -36,6 +36,7 @@ import { listTasks } from "../../core/tasks/tasks.ts";
 import { listInflightTaskIds } from "../../runtime/sessions.ts";
 import { listInteractiveWaits } from "../../terminal/interactive-control.ts";
 import { asyncRoute, param, type ServerOptions } from "./helpers.ts";
+import { saveAiPreference } from "./ai-preferences.ts";
 import { createRouteRateLimiter } from "../rate-limit.ts";
 
 export function createSettingsRouter(options: ServerOptions): Router {
@@ -213,10 +214,17 @@ export function createSettingsRouter(options: ServerOptions): Router {
     })
   );
 
+  router.put(
+    "/settings/ai/:key",
+    asyncRoute(async (req, res) => {
+      res.json(await saveAiPreference(options.root, param(req.params["key"], "key"), req.body));
+    })
+  );
+
   router.patch(
     "/settings",
     asyncRoute(async (req, res) => {
-      const body = req.body as Partial<HarnessSettings>;
+      const { aiPreferences: _aiPreferences, ...body } = req.body as Partial<HarnessSettings>;
       if (body.defaultAgent !== undefined) {
         const config = await loadAgentConfig(options.root);
         if (!config.tools.some((tool) => tool.id === body.defaultAgent)) {

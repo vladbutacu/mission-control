@@ -1,3 +1,4 @@
+import { resolveWorkflowStepEffort } from "../core/agents/workflow-effort.ts";
 import crypto from "node:crypto";
 
 import { sanitizeAgentMessageBody } from "../core/agents/output.ts";
@@ -10,7 +11,6 @@ import {
 } from "../core/review/checks.ts";
 import { runProjectChecks } from "../core/projects/project-checks.ts";
 import {
-  effortForRunner,
   stepModifiesRepo,
   type WorkflowDefinition,
   type WorkflowStep
@@ -85,12 +85,10 @@ export async function runInlineRemediationTurn(params: InlineRemediationParams):
   let task = params.task;
   const turnNumber = (task.turnCount ?? 0) + 1;
   const effort = internal.supportsEffort
-    ? effortForRunner(params.workflow, step.id, {
-        ...(task.stageEffortOverrides?.[step.id] ? { stageOverride: task.stageEffortOverrides[step.id] } : {}),
-        ...(task.effort ? { taskEffort: task.effort } : {})
-      })
+    ? await resolveWorkflowStepEffort(root, params.workflow, step.id, task)
     : undefined;
-  const runnerTask: HarnessTask = effort ? { ...task, effort } : task;
+  const { effort: _taskEffort, ...taskWithoutEffort } = task;
+  const runnerTask: HarnessTask = effort ? { ...task, effort } : taskWithoutEffort;
 
   if (effort) {
     await updateRun(root, run.id, { effort });

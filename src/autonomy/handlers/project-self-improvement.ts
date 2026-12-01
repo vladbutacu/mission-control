@@ -95,6 +95,7 @@ export async function runProjectSelfImprovement(
 
   const spec = {
     taskId: `autonomy:project:${project.id}:self-improvement`,
+    jobId: "project-self-improvement",
     taskTitle: `Self-improvement: ${project.name}`,
     projectId: project.id,
     repoPath: project.repoPath,

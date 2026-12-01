@@ -1,22 +1,14 @@
-import { buildIntakeCorrectionPrompt, buildIntakePrompt } from "./prompts.ts";
-import {
-  parseAndValidateIntakeReply,
-  type IntakeAgentOutput
-} from "./schema.ts";
+import { runValidatedIntakeAgentTurn, type RunIntakeOptions } from "./classifier.ts";
 import { resolveWorkspaceFromText } from "../paths/targets.ts";
 import { getProject, type ProjectRecord } from "../projects/registry.ts";
 import type {
   HarnessMessage,
-  HarnessTarget,
   HarnessTask,
   IntakeScope,
   IntakeQueueItem,
   IntakeSession
 } from "../types.ts";
-import { listWorkflowSummaries } from "../workflows/index.ts";
 import type { ReviewPreference } from "../workflows/review-policy.ts";
-import type { AgentRunner } from "../../runners/types.ts";
-import { createRunnerForTool } from "../../runners/index.ts";
 import {
   createTaskFromDraft,
   draftFromLastAgentMessage,
@@ -100,87 +92,7 @@ export async function addIntakeMessage(
 export { repairJsonStringLiterals } from "./schema.ts";
 export { parseIntakeReply };
 
-const INTAKE_OUTPUT_MAX_ATTEMPTS = 3;
-const DEFAULT_INTAKE_TIMEOUT_MS = 5 * 60 * 1000;
 const activeQueueDrains = new Set<string>();
-
-async function runValidatedIntakeAgentTurn(
-  root: string,
-  session: IntakeSession,
-  options: RunIntakeOptions | undefined,
-  workflowIds: ReadonlySet<string>,
-  project?: ProjectRecord
-): Promise<{ output: IntakeAgentOutput; sessionId?: string }> {
-  const workspaceText = session.messages.map((message) => message.body).join("\n\n") || "harness intake";
-  const workspace = project
-    ? { cwd: project.repoPath, targets: projectRepoTargets(project) }
-    : await resolveWorkspaceFromText(workspaceText, { fallbackRoot: root, harnessRoot: root });
-  const runner = options?.runner ?? (await createRunnerForTool(root, session.agent, "author"));
-  const workflows = await listWorkflowSummaries(root);
-  const timestamp = intakeTimestamp();
-  const stubTask: HarnessTask = {
-    id: crypto.randomUUID(),
-    title: "Harness intake",
-    description: "Harness intake validation",
-    agent: session.agent,
-    source: "intake",
-    links: [],
-    targets: workspace.targets,
-    messages: [],
-    createdAt: timestamp,
-    updatedAt: timestamp
-  };
-
-  let lastErrors: string[] = [];
-  let sessionId = session.agentSessionId;
-
-  for (let attempt = 1; attempt <= INTAKE_OUTPUT_MAX_ATTEMPTS; attempt++) {
-    const agentTurns = session.messages.filter((message) => message.author === "agent").length + attempt - 1;
-    const prompt =
-      attempt === 1
-        ? buildIntakePrompt(session, workflows, {
-          scope: session.scope,
-          cwd: workspace.cwd,
-          ...(project ? { project } : {})
-        })
-        : buildIntakeCorrectionPrompt(lastErrors);
-
-    const result = await runAgentTurnWithTimeout(
-      runner,
-      {
-        mode: "classify",
-        task: stubTask,
-        prompt,
-        cwd: workspace.cwd,
-        turnNumber: agentTurns + 1,
-        ...(options?.onActivity ? { onActivity: options.onActivity } : {}),
-        ...(options?.onSessionId ? { onSessionId: options.onSessionId } : {}),
-        ...(sessionId !== undefined ? { sessionId } : {})
-      },
-      options?.intakeTimeoutMs ?? DEFAULT_INTAKE_TIMEOUT_MS
-    );
-
-    sessionId = result.sessionId ?? sessionId;
-    const rawReply = result.reply.trim();
-    if (!rawReply) {
-      lastErrors = ["Response was empty."];
-      continue;
-    }
-
-    const validation = parseAndValidateIntakeReply(rawReply, workflowIds);
-    if (validation.ok) {
-      return { output: validation.output, ...(sessionId !== undefined ? { sessionId } : {}) };
-    }
-
-    lastErrors = validation.errors;
-  }
-
-  throw new Error(`Intake agent returned invalid output: ${lastErrors.join("; ")}`);
-}
-
-function projectRepoTargets(project: ProjectRecord): HarnessTarget[] {
-  return [{ raw: `@${project.repoPath}`, path: project.repoPath, kind: "directory" }];
-}
 
 async function projectForScope(root: string, scope: IntakeScope): Promise<ProjectRecord | undefined> {
   if (scope.kind !== "project") return undefined;
@@ -194,38 +106,9 @@ async function projectForScope(root: string, scope: IntakeScope): Promise<Projec
   return project;
 }
 
-async function runAgentTurnWithTimeout(
-  runner: AgentRunner,
-  request: Parameters<AgentRunner["runTurn"]>[0],
-  timeoutMs: number
-): ReturnType<AgentRunner["runTurn"]> {
-  let timer: NodeJS.Timeout | undefined;
-  try {
-    return await Promise.race([
-      runner.runTurn(request),
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => {
-          runner.abort();
-          reject(new Error(`Intake classification timed out after ${Math.round(timeoutMs / 1000)} seconds.`));
-        }, timeoutMs);
-      })
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-
 export interface IntakeTurnResult {
   reply: string;
   task?: HarnessTask;
-}
-
-export interface RunIntakeOptions {
-  runner?: AgentRunner;
-  intakeTimeoutMs?: number;
-  scope?: IntakeScope;
-  onActivity?: Parameters<AgentRunner["runTurn"]>[0]["onActivity"];
-  onSessionId?: Parameters<AgentRunner["runTurn"]>[0]["onSessionId"];
 }
 
 export async function runIntakeTurn(root: string, options?: RunIntakeOptions): Promise<IntakeTurnResult> {
@@ -236,8 +119,7 @@ export async function runIntakeTurn(root: string, options?: RunIntakeOptions): P
     throw new Error("Intake session is not active.");
   }
 
-  const workflowIds = new Set((await listWorkflowSummaries(root)).map((workflow) => workflow.id));
-  const { output, sessionId } = await runValidatedIntakeAgentTurn(root, session, options, workflowIds, project);
+  const { output, agent, modelPoolId, sessionId } = await runValidatedIntakeAgentTurn(root, session, options, project);
 
   await addIntakeMessage(root, { author: "agent", body: output.reply }, scope);
 
@@ -267,11 +149,13 @@ export async function runIntakeTurn(root: string, options?: RunIntakeOptions): P
   }
 
   await updateIntakeSession(root, scope, (current) => {
-    const nextSessionId = sessionId ?? current.agentSessionId;
+    const { agentSessionId: _previousSessionId, agentSessionModelPool: _previousPool, ...rest } = current;
     return {
-      ...current,
+      ...rest,
+      agent,
       ...(draft !== undefined ? { pendingDraft: draft } : {}),
-      ...(nextSessionId !== undefined ? { agentSessionId: nextSessionId } : {}),
+      ...(sessionId !== undefined ? { agentSessionId: sessionId } : {}),
+      ...(sessionId && modelPoolId ? { agentSessionModelPool: modelPoolId } : {}),
       updatedAt: intakeTimestamp()
     };
   });
@@ -410,7 +294,6 @@ async function processQueueItem(
       ...sessionWithoutDraft,
       messages: [message]
     };
-    const workflowIds = new Set((await listWorkflowSummaries(root)).map((workflow) => workflow.id));
     const workspace = project
       ? undefined
       : await resolveWorkspaceFromText(message.body, { fallbackRoot: root, harnessRoot: root });
@@ -427,7 +310,6 @@ async function processQueueItem(
           options?.onActivity?.(activity);
         }
       },
-      workflowIds,
       project
     );
 

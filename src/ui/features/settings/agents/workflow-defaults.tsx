@@ -1,4 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
+import { appModelPoolForTool, workflowEffortKey } from "../../../../core/agents/config/preferences.ts";
+import { EFFORT_LEVELS } from "../../../../core/types.ts";
 import type { AgentConfigBundle } from "../../../../core/agents/config/types.ts";
 import { api } from "@ui/data/api.js";
 import { ui } from "@ui/app/state.js";
@@ -23,6 +25,11 @@ export function WorkflowDefaults({ config }: { config: AgentConfigBundle }) {
   const selectedKey = workflow && stepId ? `${workflow.id}:${stepId}` : "";
   const selectedStep = workflow?.steps[stepId];
   const selectedAgent = selectedKey ? ui.data?.stageAgentOverrides?.[selectedKey] ?? "" : "";
+  const settings = ui.data?.settings;
+  const effortKey = workflow && stepId ? workflowEffortKey(workflow.id, stepId) : "";
+  const selectedEffort = settings?.aiPreferences?.[effortKey]?.effort ?? "";
+  const inheritedEffort = selectedStep?.effort ?? workflow?.defaults.effort ?? settings?.aiPreferences?.["default"]?.effort;
+  const [savingEffort, setSavingEffort] = useState(false);
   const selectedPool = selectedKey ? ui.data?.stageModelPoolOverrides?.[selectedKey] ?? "" : "";
   const ambiguousAgents = ui.data?.ambiguousStageAgentOverrides ?? {};
   const ambiguousPools = ui.data?.ambiguousStageModelPoolOverrides ?? {};
@@ -31,6 +38,10 @@ export function WorkflowDefaults({ config }: { config: AgentConfigBundle }) {
     : selectedStep?.agent === "reviewer"
       ? workflow?.defaults.reviewer
       : selectedStep?.agent);
+  const inheritedPoolId = settings && effectiveAgent ? appModelPoolForTool(settings, config, effectiveAgent) : undefined;
+  const inheritedPool = config.pools.find((pool) => pool.id === inheritedPoolId)?.displayName ?? inheritedPoolId;
+  const canSetEffort = selectedStep?.kind !== "create_merge_request" && selectedStep?.kind !== "terminal" &&
+    config.tools.some((tool) => tool.id === effectiveAgent && tool.supportsEffort);
   const capability = selectedStep?.agent === "reviewer" || selectedStep?.kind === "review" ? "reviewer" : "author";
   const pools = config.pools.filter((pool) =>
     pool.id === selectedPool || (pool.enabled && pool.toolId === effectiveAgent && pool.capabilities.includes(capability))
@@ -43,6 +54,21 @@ export function WorkflowDefaults({ config }: { config: AgentConfigBundle }) {
   useEffect(() => {
     if (!steps.some(([id]) => id === stepId)) setStepId(steps[0]?.[0] ?? "");
   }, [stepId, workflowId]);
+
+  async function saveEffort(effort: string): Promise<void> {
+    setSavingEffort(true);
+    try {
+      await api(`/api/settings/ai/${encodeURIComponent(effortKey)}`, {
+        method: "PUT", body: JSON.stringify(effort ? { effort } : {})
+      });
+      refresh();
+      toast("Workflow effort saved.", { tone: "success" });
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Could not save workflow effort.", { tone: "error" });
+    } finally {
+      setSavingEffort(false);
+    }
+  }
 
   async function save(poolId: string): Promise<void> {
     if (!workflow || !stepId) return;
@@ -129,7 +155,7 @@ export function WorkflowDefaults({ config }: { config: AgentConfigBundle }) {
   return (
     <section class="settings-section" data-settings-panel="workflow-defaults">
       <div class="catalog-section-label">Workflow defaults</div>
-      <p class="settings-note">Choose persistent agent and model defaults for each workflow step. Task overrides remain separate.</p>
+      <p class="settings-note">Set the tool, model and reasoning effort for a workflow step.</p>
       <div class="settings-row">
         <div class="settings-row-copy">
           <div class="settings-row-label">Workflow step</div>
@@ -151,7 +177,7 @@ export function WorkflowDefaults({ config }: { config: AgentConfigBundle }) {
         </div>
         <div class="settings-row-control">
           <select class="select settings-control" value={selectedAgent} onChange={(event) => void (event.currentTarget.value ? saveAgent(event.currentTarget.value) : clearAgent())}>
-            <option value="">Workflow default</option>
+            <option value="">Workflow default ({effectiveAgent && !selectedAgent ? effectiveAgent : selectedStep?.agent})</option>
             {config.tools.map((tool) => <option key={tool.id} value={tool.id} disabled={!tool.enabled}>{tool.displayName} ({tool.id})</option>)}
           </select>
           <button class="btn btn-sm btn-ghost" type="button" disabled={!selectedAgent} onClick={() => void clearAgent()}>Clear</button>
@@ -164,12 +190,26 @@ export function WorkflowDefaults({ config }: { config: AgentConfigBundle }) {
         </div>
         <div class="settings-row-control">
           <select class="select settings-control" value={selectedPool} onChange={(event) => void (event.currentTarget.value ? save(event.currentTarget.value) : clear())}>
-            <option value="">No override</option>
+            <option value="">{inheritedPool ? `App default (${inheritedPool})` : "Automatic model"}</option>
             {pools.map((pool) => <option key={pool.id} value={pool.id} disabled={!pool.enabled || pool.toolId !== effectiveAgent || !pool.capabilities.includes(capability)}>{pool.displayName} ({pool.id})</option>)}
           </select>
           <button class="btn btn-sm btn-ghost" type="button" disabled={!selectedPool} onClick={() => void clear()}>Clear</button>
         </div>
       </div>
+      {canSetEffort || selectedEffort ? (
+        <div class="settings-row">
+          <div class="settings-row-copy">
+            <div class="settings-row-label">Reasoning effort</div>
+          </div>
+          <div class="settings-row-control">
+            <select class="select settings-control" aria-label="Workflow step reasoning effort" value={selectedEffort}
+              disabled={savingEffort} onChange={(event) => void saveEffort(event.currentTarget.value)}>
+              <option value="">{canSetEffort ? `Inherit (${inheritedEffort ?? "provider default"})` : "Effort unavailable for this tool"}</option>
+              {EFFORT_LEVELS.map((effort) => <option value={effort} key={effort} disabled={!canSetEffort}>{effort}</option>)}
+            </select>
+          </div>
+        </div>
+      ) : null}
       {Object.entries(ambiguousAgents).map(([step, agent]) => (
         <div class="settings-row" key={`agent:${step}`}>
           <div class="settings-row-copy">

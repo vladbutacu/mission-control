@@ -1561,6 +1561,14 @@ describe("ui project surfaces", () => {
     );
   });
 
+  it("wraps AI preference controls and stacks their settings rows through 1080px", async () => {
+    const css = await readFile(path.join(process.cwd(), "src/ui/styles/settings.css"), "utf8");
+    expect(css).toMatch(/\.ai-preference-controls\s*\{[^}]*flex-wrap:\s*wrap/);
+    expect(css).toMatch(
+      /@media \(max-width: 1080px\)\s*\{\s*\.settings-row\.ai-preference-row\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/
+    );
+  });
+
   it("stacks Settings section rail above detail despite max-content desktop columns", async () => {
     const settingsCss = await readFile(path.join(process.cwd(), "src/ui/styles/settings.css"), "utf8");
     // Desktop-only max-content columns — must not be unconditional or they beat

@@ -90,6 +90,7 @@ export async function runProjectDocGardening(
 
   const result = await runAutonomyAgentTurn(root, {
     taskId: projectDocGardeningTaskId(project.id),
+    jobId: "doc-gardening",
     taskTitle: `Doc gardening: ${project.name}`,
     projectId: project.id,
     repoPath: project.repoPath,

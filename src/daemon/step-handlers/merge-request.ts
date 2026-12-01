@@ -17,7 +17,7 @@ import {
   type PreparedWorkspace
 } from "../../core/worktrees/worktrees.ts";
 import type { HarnessTask } from "../../core/types.ts";
-import { createRunnerForTool } from "../../runners/index.ts";
+import { createOperationRunner } from "../../runners/operation-runner.ts";
 import { now, type ProcessOptions, type TurnSummary } from "../types.ts";
 import { assertPublishedRevision } from "../author-attempt.ts";
 
@@ -65,9 +65,11 @@ export async function executeCreateMergeRequestStep(
 
   try {
     const workflow = await loadWorkflow(root, task.workflowRun!.workflowId);
-    const authorAgent = workflow.defaults.author;
-    const composeRunner =
-      options?.runner ?? (await createRunnerForTool(root, authorAgent, "author"));
+    const composer = step.mergeRequestTitle?.trim() ? undefined : await createOperationRunner(root, "merge-request", {
+      ...(options?.runner ? { runner: options.runner } : {}),
+      legacy: { toolId: workflow.defaults.author, effort: "low" },
+      cwd: workspace.repoPath
+    });
     const targetBranch = await defaultBaseBranch(workspace.repoPath);
     const composed = await composeMergeRequestContent(
       {
@@ -80,7 +82,7 @@ export async function executeCreateMergeRequestStep(
           ...(step.mergeRequestDescription !== undefined ? { description: step.mergeRequestDescription } : {})
         }
       },
-      { runner: composeRunner }
+      composer
     );
 
     const result = await createMergeRequestForRepo({

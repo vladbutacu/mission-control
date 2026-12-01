@@ -1,7 +1,6 @@
 import crypto from "node:crypto";
 
-import { loadHarnessSettings } from "../settings.ts";
-import { createRunnerForTool } from "../../runners/index.ts";
+import { createOperationRunner } from "../../runners/operation-runner.ts";
 import type { AgentRunner } from "../../runners/types.ts";
 import type { HarnessTarget, HarnessTask, ToolId } from "../types.ts";
 import { gatherProjectIntel, type ProjectIntel } from "./intel.ts";
@@ -235,14 +234,18 @@ export async function generateProjectQualityGate(
   let lastErrors: string[] = ["No response."];
   let lastTurnLog = "";
   try {
-    const agent = options?.agent ?? (await loadHarnessSettings(root)).defaultAgent;
-    const runner = options?.runner ?? (await createRunnerForTool(root, agent, "author"));
+    const { runner, effort } = await createOperationRunner(root, "quality-gate", {
+      ...(options?.agent ? { toolId: options.agent } : {}),
+      ...(options?.runner ? { runner: options.runner } : {}),
+      cwd: project.repoPath
+    });
     const timestamp = now();
     const stubTask: HarnessTask = {
       id: crypto.randomUUID(),
       title: `Quality gate for ${project.name}`,
       description: "Generate a project-specific quality-gate config",
-      agent,
+      agent: runner.agent,
+      ...(effort ? { effort } : {}),
       source: "autonomy",
       links: [],
       targets: projectRepoTargets(project),
