@@ -39,7 +39,7 @@ describe("review profile replay", () => {
       const results = await Promise.all(
         cases.map((entry) => replayEvalCase(entry!, runtimeDefinitions, root, templateRoot))
       );
-      expect(results.every((result) => result.passed)).toBe(true);
+      expect(results.filter((result) => !result.passed)).toEqual([]);
       expect(results.map((result) => result.runtime?.reviewerDecisions[0])).toEqual([
         "approved",
         "approved",

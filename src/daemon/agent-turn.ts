@@ -3,19 +3,8 @@ import path from "node:path";
 
 import { ensureDir } from "../core/infra/fs.ts";
 import { runHooks } from "../core/review/hooks.ts";
-import { claimRunForTask, updateRun } from "../core/tasks/runs.ts";
+import { claimRunForTask, listAllRuns, updateRun } from "../core/tasks/runs.ts";
 import { resolveRunIdentityFromRouting } from "../core/agents/config/run-identity.ts";
-import { loadAgentConfig } from "../core/agents/config/store.ts";
-import { loadUsageSnapshots } from "../core/agents/config/usage-store.ts";
-import {
-  buildRoutingDecisionRecord,
-  type RoutingDecisionRecord
-} from "../core/runs/routing-decision.ts";
-import {
-  quotaStateForPool,
-  resolveStepRoutingContext,
-  type StepRoutingContext
-} from "../core/runs/routing-inspect.ts";
 import { EntityNotFoundError } from "../core/tasks/errors.ts";
 import { HEARTBEAT_INTERVAL_MS } from "../core/tasks/activity.ts";
 import {
@@ -57,19 +46,13 @@ import {
   type RunTurnInternal,
   type TurnSummary
 } from "./types.ts";
-import { roleCapability } from "../core/agents/stage-routing.ts";
-
-async function refreshRunningTask(
-  root: string,
-  taskId: string,
-  updates: Partial<HarnessTask>
-): Promise<void> {
-  await updateTask(root, taskId, (current) => ({
-    ...current,
-    ...updates,
-    updatedAt: now()
-  }));
-}
+import { currentStepNeedsApproval } from "../core/workflows/run.ts";
+import { isWorkflowPlanningStep, usesStructuredExecution } from "../core/workflows/review-policy.ts";
+import { stepModifiesRepo } from "../core/workflows/graph.ts";
+import { finishSteeringAttempt } from "../runtime/steering.ts";
+import { buildSteeringPrompt, hasSteeringFollowup, matchesPreparedPlan } from "./steering-result.ts";
+import { inspectAuthorAttempt } from "./author-attempt.ts";
+import { routingDecisionForTurn } from "./turn-routing.ts";
 
 export class AgentCapacityError extends Error {
   constructor(message: string) {
@@ -132,63 +115,27 @@ export async function resolveTurnAgent(
   }
 }
 
-async function routingDecisionForTurn(
-  root: string,
-  internal: RunTurnInternal
-): Promise<RoutingDecisionRecord | undefined> {
-  const task = internal.task;
-  if (!task.workflowRun) return undefined;
-
-  const identity = await resolveRunIdentityFromRouting(root, internal.agent, internal.modelPoolId);
-  if (!identity) return undefined;
-
-  const [bundle, usage] = await Promise.all([loadAgentConfig(root), loadUsageSnapshots(root)]);
-
-  if (internal.routingContext) {
-    const capability =
-      internal.routingContext.explanation?.capability ?? roleCapability(internal.step.agent);
-    return buildRoutingDecisionRecord({
-      harness: internal.agent,
-      modelPoolId: internal.modelPoolId,
-      capability,
-      source: internal.routingContext.routing.source,
-      reason: internal.routingContext.routing.routeReason ?? internal.routingContext.routing.source,
-      identity,
-      quotaState: quotaStateForPool(bundle, usage, internal.agent, internal.modelPoolId),
-      explanation: internal.routingContext.explanation
-    });
-  }
-
-  const context: StepRoutingContext | null = await resolveStepRoutingContext(
-    root,
-    task.workflowRun.workflowId,
-    internal.step.id,
-    task.stageAgentOverrides,
-    task.stageModelPoolOverrides,
-    internal.workspace.cwd
-  );
-  if (!context) return undefined;
-
-  const capability =
-    context.explanation?.capability ?? roleCapability(internal.step.agent);
-
-  return buildRoutingDecisionRecord({
-    harness: internal.agent,
-    modelPoolId: internal.modelPoolId,
-    capability,
-    source: context.routing.source,
-    reason: context.routing.routeReason ?? context.routing.source,
-    identity,
-    quotaState: quotaStateForPool(bundle, usage, internal.agent, internal.modelPoolId),
-    explanation: context.explanation
-  });
-}
-
 export async function executeAgentTurn(root: string, internal: RunTurnInternal): Promise<TurnSummary | null> {
-  const { task, prompt, workspace, resolvedRunner, options } = internal;
+  const { task, workspace, resolvedRunner, options, step } = internal;
   const startedAt = now();
   const workflow = await loadWorkflow(root, task.workflowRun!.workflowId);
 
+  const structured = usesStructuredExecution(task.workflowRun);
+  const continuing = structured && hasSteeringFollowup(task);
+  const previous = continuing
+    ? (await listAllRuns(root)).find(({ id }) => id === task.activeSteeringAttempt?.runId)
+    : undefined;
+  let authorBaseline = previous?.authorBaseline;
+  if (structured && !authorBaseline && workspace.isRepo && !internal.reviewer && stepModifiesRepo(step)) {
+    try {
+      authorBaseline = await inspectAuthorAttempt(workspace);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      const blocked = await markTaskBlocked(root, task.id, reason);
+      return { runId: task.runId ?? task.id, execution: deriveExecution(blocked) };
+    }
+  }
+  const prompt = structured ? await buildSteeringPrompt(root, internal) : internal.prompt;
   const resolvedIdentity = await resolveRunIdentityFromRouting(root, internal.agent, internal.modelPoolId);
   const routingDecision = await routingDecisionForTurn(root, internal);
 
@@ -201,19 +148,40 @@ export async function executeAgentTurn(root: string, internal: RunTurnInternal):
     startedAt,
     artifacts: ["prompt.md", "log.txt"],
     modelPoolId: internal.modelPoolId,
-    stepId: internal.step.id,
+    stepId: step.id,
+    ...(authorBaseline ? { authorBaseline } : {}),
+    ...(internal.reviewer?.revision ? { reviewTargetRevision: internal.reviewer.revision } : {}),
     ...(resolvedIdentity ? { resolvedIdentity } : {}),
     ...(routingDecision ? { routingDecision } : {})
   });
   if (!run) return null;
 
-  await refreshRunningTask(root, task.id, {
-    startedAt: task.startedAt ?? startedAt,
-    runId: run.id,
-    agent: internal.agent,
-    lastProgressAt: startedAt,
-    currentActivity: "starting up"
+  const launched = await updateTask(root, task.id, (current) => {
+    const active = current.workflowRun;
+    if (structured && (!active || current.resolution || current.pausedAt || current.interruptedAt ||
+        active.currentStepId !== step.id || currentStepNeedsApproval(workflow, active) ||
+        !matchesPreparedPlan(task.workflowRun, active) ||
+        (current.activeSteeringAttempt?.stepId === step.id && current.activeSteeringAttempt.phase === "settling"))) {
+      return current;
+    }
+    return {
+      ...current,
+      startedAt: current.startedAt ?? startedAt,
+      updatedAt: startedAt,
+      runId: run.id,
+      agent: internal.agent,
+      lastProgressAt: startedAt,
+      currentActivity: "starting up",
+      ...(structured ? { activeSteeringAttempt: {
+        stepId: step.id, runId: run.id, phase: "open",
+        followups: continuing ? (current.activeSteeringAttempt?.followups ?? 0) + 1 : 0
+      } } : {})
+    };
   });
+  if (launched.runId !== run.id) {
+    await updateRun(root, run.id, { status: "interrupted", completedAt: now(), blockedReason: "The workflow changed before dispatch." });
+    return null;
+  }
 
   const runDir = path.join(root, "data", "runs", run.id);
   await ensureDir(root, runDir);
@@ -229,17 +197,20 @@ export async function executeAgentTurn(root: string, internal: RunTurnInternal):
   });
   const launchInternal: RunTurnInternal = {
     ...internal,
+    prompt,
     enabledExtensionIds: extensionLaunch.enabledIds,
     extensionEntries: extensionLaunch.entries
   };
 
-  const hookBlockStart = await runHooks(workspace.cwd, "on_turn_start", {
+  const hookBlockStart = structured && (internal.reviewer || isWorkflowPlanningStep(step, task.workflowRun))
+    ? null : await runHooks(workspace.cwd, "on_turn_start", {
     task: { id: task.id, title: task.title, description: task.description, agent: internal.agent },
     runId: run.id,
     prompt,
     workspace: { cwd: workspace.cwd, isRepo: workspace.isRepo }
   });
   if (hookBlockStart) {
+    if (structured) await finishSteeringAttempt(root, task.id, run.id);
     await updateRun(root, run.id, { status: "blocked", completedAt: now(), blockedReason: hookBlockStart.reason });
     const blocked = await markTaskBlocked(root, task.id, hookBlockStart.reason, {
       completedAt: now(),
@@ -248,17 +219,25 @@ export async function executeAgentTurn(root: string, internal: RunTurnInternal):
     return { runId: run.id, execution: deriveExecution(blocked) };
   }
 
+  const current = structured ? await getTask(root, task.id) : launched;
+  if (!current || (structured && (current.runId !== run.id || current.resolution ||
+      current.workflowRun?.currentStepId !== step.id || currentStepNeedsApproval(workflow, current.workflowRun) ||
+      !matchesPreparedPlan(task.workflowRun, current.workflowRun)))) {
+    await updateRun(root, run.id, { status: "interrupted", completedAt: now(), blockedReason: "The workflow changed before dispatch." });
+    if (structured && current) await finishSteeringAttempt(root, task.id, run.id);
+    return null;
+  }
   registerInflightTurn(task.id, resolvedRunner, run.id);
 
   let sessionPersisted = false;
   const onSessionId = (sessionId: string): void => {
     if (sessionPersisted) return;
     sessionPersisted = true;
-    void updateTask(root, task.id, (current) => ({
-      ...current,
+    void updateTask(root, task.id, (latest) => latest.runId !== run.id ? latest : {
+      ...latest,
       agentSessionId: sessionId,
       updatedAt: now()
-    })).catch(() => {});
+    }).catch(() => {});
   };
 
   let latestActivity: AgentActivity = { label: "starting up", at: startedAt };
@@ -288,6 +267,10 @@ export async function executeAgentTurn(root: string, internal: RunTurnInternal):
     heartbeat,
     onActivity,
     onSessionId
+  }).finally(async () => {
+    clearInflightTurn(task.id, run.id);
+    clearInterval(heartbeat);
+    if (structured && await getTask(root, task.id)) await finishSteeringAttempt(root, task.id, run.id);
   });
 
   if (options?.wait) {
@@ -295,8 +278,6 @@ export async function executeAgentTurn(root: string, internal: RunTurnInternal):
   }
 
   completion.catch(async (err) => {
-    clearInflightTurn(task.id, run.id);
-    clearInterval(heartbeat);
     const reason = err instanceof Error ? err.message : String(err);
     await updateRun(root, run.id, {
       status: "blocked",
@@ -335,6 +316,7 @@ export async function scheduleAuthorRerun(
   const resolvedRunner =
     options?.runner ??
     (await createRunnerForRouting(root, routing, {
+      ...(usesStructuredExecution(task.workflowRun) ? { interactive: false } : {}),
       stepContext: {
         stepKind: step.kind,
         reviewer: false,
@@ -371,10 +353,11 @@ export async function advanceAuthorTurnWorkflow(
     baseUpdates,
     runId,
     completedAt,
-    statusClear = []
+    statusClear = [],
+    advancedTask
   } = context;
 
-  const advanced = await advanceTaskWorkflowStep(root, task.id);
+  const advanced = advancedTask ?? await advanceTaskWorkflowStep(root, task.id);
   const nextStep = getCurrentStep(workflow, advanced.workflowRun!);
 
   if (nextStep.kind === "create_merge_request") {

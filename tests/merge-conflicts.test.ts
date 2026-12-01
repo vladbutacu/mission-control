@@ -91,6 +91,9 @@ describe("executeResolveConflictsStep", () => {
     await ensureHarnessRepository(root);
     repoDir = await mkdtemp(path.join(tmpdir(), "harness-rc-repo-"));
     await initRepo(repoDir);
+    const origin = path.join(root, "origin.git");
+    await git(root, ["init", "--bare", "-b", "main", origin]);
+    await git(repoDir, ["remote", "add", "origin", origin]);
     await git(repoDir, ["checkout", "-b", "harness/test"]);
   });
 
@@ -100,6 +103,8 @@ describe("executeResolveConflictsStep", () => {
   });
 
   async function makeTaskOnResolveStep(): Promise<string> {
+    await git(repoDir, ["push", "origin", "main", "harness/test"]);
+    const { stdout } = await exec("git", ["rev-parse", "HEAD"], { cwd: repoDir });
     const task = await createTask(root, {
       title: "Resolve conflicts task",
       description: "Needs a mergeable branch.",
@@ -113,7 +118,8 @@ describe("executeResolveConflictsStep", () => {
       repoPath: repoDir,
       branch: "harness/test",
       workspacePath: repoDir,
-      pushedAt: new Date().toISOString()
+      pushedAt: new Date().toISOString(),
+      validatedAuthorRevision: { branch: "harness/test", revision: stdout.trim(), checks: "Passed", runId: "author-run" }
     }));
     return task.id;
   }

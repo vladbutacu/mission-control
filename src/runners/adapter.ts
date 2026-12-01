@@ -97,7 +97,7 @@ function codexArgs(tool: AgentToolConfig, pool: ModelPoolConfig, request: Launch
   const effortConfig =
     cli.effortConfigKey && request.effort ? [`-c`, `${cli.effortConfigKey}=${request.effort}`] : [];
   const outputArgs = ["--json", "--skip-git-repo-check"];
-  if (request.sessionId) {
+  if (request.sessionId && !isReadOnly) {
     // `exec resume` rejects -C/-s; cwd is pinned by the spawn cwd.
     return {
       args: ["exec", "resume", request.sessionId, ...outputArgs, ...effortConfig, ...pool.modelArgs],
@@ -113,7 +113,14 @@ function codexArgs(tool: AgentToolConfig, pool: ModelPoolConfig, request: Launch
 }
 
 function opencodeArgs(tool: AgentToolConfig, pool: ModelPoolConfig, request: LaunchRequest): LaunchSpec {
-  const isReadOnly = request.mode !== "execute";
+  if (request.mode !== "execute") {
+    if (!tool.readOnlyCommandTemplate?.length) {
+      throw new Error(
+        `OpenCode cannot enforce read-only ${request.mode} mode: configure tool.readOnlyCommandTemplate or select an agent with verified read-only support.`
+      );
+    }
+    return genericArgs(tool, pool, request);
+  }
   const cli = tool.cli;
   const args = [
     "run",
@@ -123,10 +130,8 @@ function opencodeArgs(tool: AgentToolConfig, pool: ModelPoolConfig, request: Lau
     request.cwd,
     ...pool.modelArgs
   ];
-  if (!isReadOnly) {
-    args.push("--dangerously-skip-permissions");
-  }
-  if (request.effort && cli.effortFlag && !isReadOnly) args.push(cli.effortFlag, request.effort);
+  args.push("--dangerously-skip-permissions");
+  if (request.effort && cli.effortFlag) args.push(cli.effortFlag, request.effort);
   if (request.sessionId) args.push("--session", request.sessionId);
   return { args, env: { ...pool.modelEnv }, promptOnStdin: true };
 }

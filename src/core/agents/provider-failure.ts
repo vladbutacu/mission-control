@@ -110,6 +110,9 @@ function extractStructuredError(record: Record<string, unknown>, agent: string):
   }
 
   if (agent === "claude" || agent === "opencode") {
+    if (type === "system" && record["subtype"] === "api_retry" && typeof record["error_status"] === "number") {
+      return `Claude API retry (HTTP ${record["error_status"]}).`;
+    }
     if (type === "result" || type === "final") {
       return extractClaudeResultError(record);
     }

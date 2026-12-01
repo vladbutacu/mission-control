@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
 
@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { runEventsFromAcpUpdate } from "../src/runners/acp/events.ts";
 import { AcpAgentRunner } from "../src/runners/acp/runner.ts";
+import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 import type { AgentToolConfig, ModelPoolConfig } from "../src/core/agents/config/types.ts";
 import type { HarnessTask } from "../src/core/types.ts";
 
@@ -110,7 +111,15 @@ process.stdin.on("data", async (chunk) => {
       let permKind = "edit"; let permTitle = "Edit";
       if (text.includes("READTOOL")) { permKind = "read"; permTitle = "Read"; }
       if (text.includes("GENERICKIND")) { permKind = "other"; permTitle = "gbrain_read"; }
-      const perm = await clientRequest("session/request_permission", { toolCall: { kind: permKind, title: permTitle }, options: [{ optionId: "allow-1", kind: "allow_once" }, { optionId: "deny-1", kind: "reject_once" }] });
+      if (text.includes("UNKNOWNKIND")) { permKind = "other"; permTitle = "Unrecognized tool"; }
+      if (text.includes("MISSINGKIND")) { permKind = undefined; permTitle = "Unrecognized tool"; }
+      if (text.includes("SYMLINKWRITE")) {
+        const symlinkResp = await clientRequest("fs/write_text_file", { path: "escape/evil.txt", content: "x" });
+        update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: symlinkResp.error ? "symlink-rejected " : "symlink-ok " } });
+      }
+      const options = [{ optionId: "allow-1", kind: "allow_once" }];
+      if (!text.includes("ALLOWONLY")) options.push({ optionId: "deny-1", kind: "reject_once" });
+      const perm = await clientRequest("session/request_permission", { toolCall: { kind: permKind, title: permTitle }, options });
       const out = perm.result && perm.result.outcome;
       let decision = "cancelled";
       if (out && out.outcome === "selected") decision = out.optionId === "deny-1" ? "denied" : "approved";
@@ -159,6 +168,7 @@ describe("AcpAgentRunner (fake ACP server)", () => {
 
   beforeEach(async () => {
     root = await mkdtemp(path.join(tmpdir(), "harness-acp-"));
+    await ensureHarnessRepository(root);
     script = path.join(root, "fake-acp.mjs");
     await writeFile(script, FAKE_ACP_SERVER, "utf8");
     await chmod(script, 0o755);
@@ -233,10 +243,49 @@ describe("AcpAgentRunner (fake ACP server)", () => {
     expect(result.reply).toContain("fs-rejected"); // writes still blocked in plan mode
   });
 
-  it("approves non-mutating tools with a generic kind in plan mode", async () => {
+  it("fails safely when a plan-mode write offers only allow", async () => {
+    const runner = new AcpAgentRunner("kiro", { tool: kiroTool(script), pool: kiroPool() });
+    const result = await runner.runTurn(request({ mode: "plan", prompt: "ALLOWONLY" }));
+    expect(result.exitCode).toBe(1);
+    expect(result.blockedReason).toMatch(/read.only|plan mode/i);
+    expect(result.reply).not.toContain("approved");
+  });
+
+  it("approves an explicitly named read tool with an unknown kind in plan mode", async () => {
     const runner = new AcpAgentRunner("kiro", { tool: kiroTool(script), pool: kiroPool() });
     const result = await runner.runTurn(request({ mode: "plan", prompt: "GENERICKIND please" }));
     expect(result.reply).toContain("approved");
+  });
+
+  it("rejects an unknown ACP tool kind in plan mode", async () => {
+    const runner = new AcpAgentRunner("kiro", { tool: kiroTool(script), pool: kiroPool() });
+    const result = await runner.runTurn(request({ mode: "plan", prompt: "UNKNOWNKIND" }));
+
+    expect(result.reply).toContain("denied");
+    expect(result.reply).not.toContain("approved");
+  });
+
+  it("rejects a missing ACP tool kind in classify mode", async () => {
+    const runner = new AcpAgentRunner("kiro", { tool: kiroTool(script), pool: kiroPool() });
+    const result = await runner.runTurn(request({ mode: "classify", prompt: "MISSINGKIND" }));
+
+    expect(result.reply).toContain("denied");
+    expect(result.reply).not.toContain("approved");
+  });
+
+  it("rejects symlinked file requests that escape the workspace", async () => {
+    const outside = await mkdtemp(path.join(tmpdir(), "harness-acp-outside-"));
+    try {
+      await writeFile(path.join(outside, "sentinel.txt"), "safe", "utf8");
+      await symlink(outside, path.join(root, "escape"), "dir");
+      const runner = new AcpAgentRunner("kiro", { tool: kiroTool(script), pool: kiroPool() });
+      const result = await runner.runTurn(request({ prompt: "SYMLINKWRITE" }));
+
+      expect(result.reply).toContain("symlink-rejected");
+      expect(await readFile(path.join(outside, "sentinel.txt"), "utf8")).toBe("safe");
+    } finally {
+      await rm(outside, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    }
   });
 
   it("registers the gbrain MCP server when the turn carries harness root + run id", async () => {

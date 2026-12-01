@@ -1,5 +1,5 @@
 import type { EffortLevel } from "../../../core/types.ts";
-import type { WorkflowStep, WorkflowStepApproval, WorkflowStepKind } from "../../../core/workflows/types.ts";
+import type { WorkflowDefinition, WorkflowStep, WorkflowStepApproval, WorkflowStepKind } from "../../../core/workflows/types.ts";
 
 /**
  * A partial step update where a value of `undefined` means "clear this field".
@@ -7,6 +7,30 @@ import type { WorkflowStep, WorkflowStepApproval, WorkflowStepKind } from "../..
  * Partial<WorkflowStep> rejects `{ effort: undefined }`.
  */
 export type StepPatch = { [K in keyof WorkflowStep]?: WorkflowStep[K] | undefined };
+
+export interface PlanReviewSelection {
+  planningStepId: string;
+  gateStepId: string;
+  implementationStepId: string;
+}
+
+export function approvalChangePatch(
+  current: WorkflowStepApproval,
+  next: WorkflowStepApproval
+): StepPatch {
+  return {
+    approval: next,
+    ...(current === "discretionary" && next !== "discretionary" ? { approvalFallback: undefined } : {})
+  };
+}
+
+export function planReviewDeclaration(
+  selection: PlanReviewSelection
+): WorkflowDefinition["planReview"] {
+  const { planningStepId, gateStepId, implementationStepId } = selection;
+  if (!planningStepId || !gateStepId || !implementationStepId) return undefined;
+  return { planningStepId, gateStepId, implementationStepId };
+}
 
 export const WORKFLOW_KINDS: readonly WorkflowStepKind[] = [
   "conversation",
@@ -17,7 +41,7 @@ export const WORKFLOW_KINDS: readonly WorkflowStepKind[] = [
   "terminal"
 ];
 
-export const APPROVAL_OPTIONS: readonly WorkflowStepApproval[] = ["required", "none"];
+export const APPROVAL_OPTIONS: readonly WorkflowStepApproval[] = ["required", "discretionary", "none"];
 
 export const EFFORT_OPTIONS: readonly EffortLevel[] = ["low", "medium", "high", "xhigh", "max"];
 

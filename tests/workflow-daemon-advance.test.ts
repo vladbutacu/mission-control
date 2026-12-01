@@ -20,7 +20,7 @@ import { parseReviewerVerdict } from "../src/core/review/code-review.ts";
 import { DeterministicAgentRunner } from "./helpers/deterministic-runner.ts";
 import { taskLegacyStatus } from "./helpers/task-status.ts";
 import { rmRoot } from "./helpers/rm-root.ts";
-import { createWorkflowDaemonRoot, waitForTask } from "./helpers/workflow-daemon-helpers.ts";
+import { createWorkflowDaemonRoot, persistLegacyWorkflowRun, waitForTask } from "./helpers/workflow-daemon-helpers.ts";
 
 describe("workflow-driven daemon", () => {
   let root: string;
@@ -33,7 +33,7 @@ describe("workflow-driven daemon", () => {
     await rmRoot(root);
   });
 
-  it("approval-required steps pause correctly", async () => {
+  it("existing approval-required steps pause and accept the legacy approval", async () => {
     const runner = new DeterministicAgentRunner("codex");
     runner.setReplies([
       "<proposed_plan>\n# Plan\nFix the crash.\n## Reproduction\nReproduce locally.\n## Root Cause\nNull deref.\n## Evidence\nStack trace.\n## Affected Surface\nhandler.\n## Test Strategy\nRegression test.\n## Confidence\nhigh\n</proposed_plan>"
@@ -47,6 +47,7 @@ describe("workflow-driven daemon", () => {
       links: []
     });
 
+    await persistLegacyWorkflowRun(root, task.id);
     expect(await taskLegacyStatus(root, task)).toBe("approved");
     await processNextApprovedTask(root, { runner, wait: true });
     const queued = await getTask(root, task.id);
@@ -58,7 +59,7 @@ describe("workflow-driven daemon", () => {
     expect(approved.workflowRun?.stepApprovals['plan_gate']?.status).toBe("approved");
   });
 
-  it("bugfix advances from investigate through plan gate", async () => {
+  it("bugfix repairs missing evidence before advancing to the plan gate", async () => {
     const runner = new DeterministicAgentRunner("claude");
     runner.setReplies([
       "Reproduced the crash in test env. Investigating root cause.",
@@ -73,20 +74,19 @@ describe("workflow-driven daemon", () => {
       links: []
     });
 
-    const app = createServer({ root, runner, testMode: true });
     await processNextApprovedTask(root, { runner, wait: true });
     let current = await getTask(root, task.id);
     expect(current?.workflowRun?.currentStepId).toBe("investigate");
-    expect(current && (await taskLegacyStatus(root, current))).toBe("awaiting_operator");
+    expect(current?.workflowRun?.planRepairAttempts).toBe(1);
 
-    await request(app).post(`/api/tasks/${task.id}/turn`).expect(200);
+    await processNextApprovedTask(root, { runner, wait: true });
     current = await waitForTask(root, task.id, (t) => t.workflowRun?.currentStepId === "plan_gate");
     expect(current?.workflowRun?.currentStepId).toBe("plan_gate");
     expect(current && (await taskLegacyStatus(root, current))).toBe("queued");
     expect(current?.messages?.some((m) => m.body.includes("Null pointer in handler"))).toBe(true);
   });
 
-  it("approve-plan fast-forwards bugfix to the fix step", async () => {
+  it("versionless approve-plan continues existing bugfix runs", async () => {
     const runner = new DeterministicAgentRunner("grok");
     runner.setReplies([
       "Reproduced the crash in test env.",
@@ -102,6 +102,7 @@ describe("workflow-driven daemon", () => {
       links: []
     });
 
+    await persistLegacyWorkflowRun(root, task.id);
     const app = createServer({ root, runner, testMode: true });
     await processNextApprovedTask(root, { runner, wait: true });
     await request(app).post(`/api/tasks/${task.id}/turn`).expect(200);

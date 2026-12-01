@@ -2,6 +2,7 @@ import type { ProjectRecord } from "../projects/registry.ts";
 import { createTask } from "../tasks/tasks.ts";
 import type { HarnessTarget, HarnessTask, IntakeTicketDraft } from "../types.ts";
 import { DEFAULT_WORKFLOW_ID, listWorkflowSummaries, loadWorkflow } from "../workflows/index.ts";
+import type { ReviewPreference } from "../workflows/review-policy.ts";
 import {
   parseAndValidateIntakeReply,
   type IntakeValidationResult
@@ -14,6 +15,7 @@ export interface ParsedIntakeReply {
 
 export interface IntakeTaskContext {
   project?: ProjectRecord;
+  reviewPreference?: ReviewPreference;
 }
 
 function validationToParsed(result: IntakeValidationResult): ParsedIntakeReply | null {
@@ -108,6 +110,8 @@ export async function createTaskFromDraft(
     links: [],
     ...(projectTargets !== undefined ? { targets: projectTargets } : {}),
     ...(context.project ? { projectId: context.project.id, repoPath: context.project.repoPath } : {}),
+    ...(draft.reviewRecommendation ? { reviewRecommendation: draft.reviewRecommendation } : {}),
+    ...(context.reviewPreference ? { reviewPreference: context.reviewPreference } : {}),
     ...(attachmentIds && attachmentIds.length > 0 ? { attachmentIds } : {})
   });
 }

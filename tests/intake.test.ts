@@ -400,14 +400,17 @@ describe("intake", () => {
         workflowId: "bugfix",
         confidence: "high",
         rationale: "Clear defect in selected project.",
-        suggestNewWorkflow: null
+        suggestNewWorkflow: null,
+        reviewRecommendation: {
+          mode: "final_only", reason: "A regression test covers the change.", openDecision: null, uncertainty: null
+        }
       })
     ]);
     const app = createServer({ root, runner, testMode: true });
 
     const message = await request(app)
       .post(`/api/projects/${project.id}/intake/messages`)
-      .send({ body: "Fix the selected project bug." })
+      .send({ body: "Fix the selected project bug.", reviewPreference: "plan_and_final" })
       .expect(202);
     expect(message.body.session?.scope).toEqual({ kind: "project", projectId: project.id });
 
@@ -416,6 +419,8 @@ describe("intake", () => {
     expect(task?.projectId).toBe(project.id);
     expect(task?.repoPath).toBe(project.repoPath);
     expect(task?.targets[0]?.path).toBe(project.repoPath);
+    expect(task?.workflowRun?.executionPolicy?.recommendation?.mode).toBe("final_only");
+    expect(task?.workflowRun?.reviewPolicy).toMatchObject({ mode: "plan_and_final", source: "operator" });
   });
 
   it("project intake prompt treats the selected project as the target repository", () => {

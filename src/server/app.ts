@@ -20,6 +20,7 @@ import { createVersionRouter } from "./routes/version.ts";
 import { createWorkflowsRouter } from "./routes/workflows.ts";
 import { createTerminalRouter } from "./routes/terminal.ts";
 import type { ServerOptions } from "./routes/helpers.ts";
+import { PlanDecisionConflict } from "../core/tasks/plan-decisions.ts";
 
 export type { ServerOptions } from "./routes/helpers.ts";
 
@@ -81,7 +82,7 @@ export function createServer(options: ServerOptions): express.Express {
 
   app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     const message = error instanceof Error ? error.message : "Unexpected error";
-    res.status(400).json({ error: message });
+    res.status(error instanceof PlanDecisionConflict ? 409 : 400).json({ error: message });
   });
 
   return app;

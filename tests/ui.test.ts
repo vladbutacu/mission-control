@@ -2342,3 +2342,12 @@ describe("ui maintenance view", () => {
     expect(runsPage).toContain("export function RunGroupList");
   });
 });
+
+describe("project intake review preference layout", () => {
+  it("allows the intake toolbar to wrap at narrow widths", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const css = await readFile(new URL("../src/ui/styles/home.css", import.meta.url), "utf8");
+    expect(css).toMatch(/\.intake-composer-bar\s*\{[^}]*flex-wrap:\s*wrap/s);
+    expect(css).toMatch(/\.intake-review-choice\s+\.select\s*\{[^}]*max-width:/s);
+  });
+});

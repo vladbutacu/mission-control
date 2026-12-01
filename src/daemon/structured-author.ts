@@ -1,0 +1,121 @@
+import { runProjectChecks } from "../core/projects/project-checks.ts";
+import { describeChecksOutcome } from "../core/review/checks.ts";
+import { updateRun } from "../core/tasks/runs.ts";
+import { addTaskMessage, getTask, markTaskBlocked, patchTaskExecution, updateTask } from "../core/tasks/tasks.ts";
+import type { HarnessRun, HarnessTask } from "../core/types.ts";
+import { stepModifiesRepo, type WorkflowDefinition } from "../core/workflows/index.ts";
+import { advanceWorkflowStep, currentStepNeedsApproval } from "../core/workflows/run.ts";
+import { applySteeringReceipts } from "../runtime/steering.ts";
+import { artifactHandoffForRun } from "../core/tasks/final-artifacts.ts";
+import type { AgentTurnResult } from "../runners/types.ts";
+import { advanceAuthorTurnWorkflow } from "./agent-turn.ts";
+import { verifyAuthorAttempt, verifyNoChangeAttempt } from "./author-attempt.ts";
+import { repairStructuredAttempt } from "./steering-completion.ts";
+import { matchesPreparedPlan } from "./steering-result.ts";
+import type { StructuredTurnOutcome } from "./structured-outcome.ts";
+import type { RunTurnInternal, TurnSummary } from "./types.ts";
+
+interface AuthorOutcomeContext {
+  root: string;
+  internal: RunTurnInternal;
+  workflow: WorkflowDefinition;
+  run: HarnessRun;
+  task: HarnessTask;
+  result: AgentTurnResult;
+  replyBody: string;
+  turnSucceeded: boolean;
+  baseUpdates: Partial<HarnessTask>;
+  completedAt: string;
+  onOutput: (chunk: string) => void;
+  outcome: StructuredTurnOutcome;
+}
+
+export async function completeStructuredAuthor(context: AuthorOutcomeContext): Promise<TurnSummary> {
+  const {
+    root, internal, workflow, run, task, result, replyBody, turnSucceeded, baseUpdates, completedAt, onOutput, outcome
+  } = context;
+  const { workspace, step, options } = internal;
+  const explicit = outcome.stepOutcome;
+  const noChange = explicit?.kind === "no_change";
+  const repoAuthor = workspace.isRepo && stepModifiesRepo(step);
+  if (explicit?.kind === "interrupted") {
+    await patchTaskExecution(root, task.id, { interruptedAt: completedAt, blockedReason: explicit.text }, baseUpdates);
+    return { runId: run.id, execution: "blocked" };
+  }
+  if (explicit && explicit.kind !== "artifact" && !noChange) {
+    await markTaskBlocked(root, task.id, explicit.text, { ...baseUpdates, completedAt });
+    return { runId: run.id, execution: "blocked" };
+  }
+  if (!turnSucceeded) {
+    return repairStructuredAttempt(context, result.blockedReason ?? "The provider did not complete the author step.");
+  }
+  if (noChange && (!repoAuthor || !step.branch?.["no_change"] || task.mergeRequest ||
+      task.pushedAt || task.validatedAuthorRevision || task.reviewState === "changes_requested")) {
+    return repairStructuredAttempt(context, "A no-change result is unavailable for this step or rework attempt.");
+  }
+
+  let authorResult: HarnessRun["authorResult"];
+  if (repoAuthor) {
+    if (!run.authorBaseline) return repairStructuredAttempt(context, "The author attempt did not record its starting revision.");
+    try {
+      if (noChange) await verifyNoChangeAttempt(workspace, run.authorBaseline);
+      const first = noChange ? undefined : await verifyAuthorAttempt(workspace, run.authorBaseline);
+      const checks = await runProjectChecks(root, task.projectId, workspace.cwd, onOutput);
+      const checksMessage = describeChecksOutcome(checks);
+      await addTaskMessage(root, task.id, { author: "system", body: checksMessage, stepId: step.id });
+      if (noChange) {
+        if (checks.outcome !== "validated" || checks.results.some(({ status }) => status !== "passed")) {
+          return repairStructuredAttempt(context, "The no-change result requires all configured checks to run and pass.");
+        }
+        await verifyNoChangeAttempt(workspace, run.authorBaseline);
+      } else {
+        if (!checks.pass) return repairStructuredAttempt(context, checksMessage);
+        const afterChecks = await verifyAuthorAttempt(workspace, run.authorBaseline);
+        if (first?.revision !== afterChecks.revision) {
+          return repairStructuredAttempt(context, "The published revision changed while the checks were running.");
+        }
+        authorResult = { branch: afterChecks.branch, revision: afterChecks.revision, checks: checksMessage };
+      }
+    } catch (error) {
+      return repairStructuredAttempt(context, error instanceof Error ? error.message : String(error));
+    }
+  } else if (!outcome.validForSteering) {
+    return repairStructuredAttempt(context, "This step did not produce its deliverable or a blocking question.");
+  }
+
+  const current = await getTask(root, task.id);
+  if (!current?.workflowRun || current.resolution || current.runId !== run.id ||
+      current.workflowRun.currentStepId !== step.id || currentStepNeedsApproval(workflow, current.workflowRun) ||
+      !matchesPreparedPlan(task.workflowRun, current.workflowRun)) {
+    return { runId: run.id, execution: "idle" };
+  }
+  const completedRun = await updateRun(root, run.id, {
+    ...(authorResult ? { authorResult } : {}),
+    stepArtifact: { file: "summary.md", completedAt }
+  });
+  let advanced = false;
+  const updated = await updateTask(root, task.id, (latest) => {
+    if (!latest.workflowRun || latest.resolution || latest.runId !== run.id ||
+        latest.workflowRun.currentStepId !== step.id || currentStepNeedsApproval(workflow, latest.workflowRun) ||
+        !matchesPreparedPlan(task.workflowRun, latest.workflowRun)) return latest;
+    const accepted = applySteeringReceipts(latest, run.id, outcome.receipts);
+    const artifactHandoff = explicit?.kind === "artifact" && !repoAuthor
+      ? artifactHandoffForRun(latest, completedRun, step.id, completedAt)
+      : undefined;
+    const { currentActivity: _activity, blockedReason: _block, completedAt: _completed, ...rest } = accepted;
+    advanced = true;
+    return {
+      ...rest,
+      ...baseUpdates,
+      workflowRun: advanceWorkflowStep(workflow, latest.workflowRun, noChange ? "no_change" : undefined, step.id).run,
+      ...(artifactHandoff ? { artifactHandoff } : {}),
+      ...(authorResult ? { pushedAt: completedAt, validatedAuthorRevision: { ...authorResult, runId: run.id } } : {})
+    };
+  });
+  if (!advanced) return { runId: run.id, execution: "idle" };
+  return advanceAuthorTurnWorkflow(root, {
+    task: updated, workflow, run, replyBody, workspace,
+    ...(options !== undefined ? { options } : {}),
+    baseUpdates, statusClear: ["currentActivity", "blockedReason"], runId: run.id, completedAt, advancedTask: updated
+  });
+}

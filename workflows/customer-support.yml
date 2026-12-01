@@ -1,6 +1,10 @@
 id: customer-support
 name: Customer Support
 initial: triage
+plan_review:
+  planning_step: investigate
+  gate_step: draft_response
+  implementation_step: draft_response
 
 defaults:
   agents:

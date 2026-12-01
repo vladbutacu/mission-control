@@ -1,15 +1,17 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { looksLikeFinalAnswer, processAllApprovedTasks, processNextApprovedTask } from "../src/daemon/processor.ts";
 import { DeterministicAgentRunner } from "./helpers/deterministic-runner.ts";
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
-import { approveTask, createTask, getTask, setTaskStatus, updateTask } from "../src/core/tasks/tasks.ts";
+import { approveTask, createTask, getTask, updateTask } from "../src/core/tasks/tasks.ts";
 import { cleanRuns, createRun, listRuns } from "../src/core/tasks/runs.ts";
+import { HEARTBEAT_INTERVAL_MS } from "../src/core/tasks/activity.ts";
 import { resolveStepRouting } from "../src/core/agents/stage-agents.ts";
 import { loadAgentConfig } from "../src/core/agents/config/store.ts";
 import { taskLegacyStatus } from "./helpers/task-status.ts";
+import { rmRoot } from "./helpers/rm-root.ts";
 import type { AgentActivity, AgentRunner, AgentTurnRequest, AgentTurnResult } from "../src/runners/types.ts";
 
 /**
@@ -39,7 +41,7 @@ describe("daemon processor", () => {
   });
 
   afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
+    await rmRoot(root);
   });
 
   it("runs one approved task with a deterministic runner and records artifacts", async () => {
@@ -158,16 +160,21 @@ describe("daemon processor", () => {
     const summary = await processNextApprovedTask(root, { runner, wait: false });
     expect(summary?.execution).toBe("running");
 
-    const midFlight = await getTask(root, task.id);
-    expect(midFlight && (await taskLegacyStatus(root, midFlight))).toBe("running");
-    expect(midFlight?.runId).toBe(summary?.runId);
-
-    release();
+    try {
+      const midFlight = await waitForTask(
+        root, task.id, (t) => t.currentActivity === "running tests", HEARTBEAT_INTERVAL_MS * 2
+      );
+      expect(midFlight && (await taskLegacyStatus(root, midFlight))).toBe("running");
+      expect(midFlight?.runId).toBe(summary?.runId);
+      expect(midFlight?.currentActivity).toBe("running tests");
+    } finally {
+      release();
+    }
 
     // The turn completes asynchronously (fire-and-forget). Poll until the
     // final state is persisted instead of guessing at a fixed delay: turnCount
     // and the cleared currentActivity are written together in the same update.
-    const finished = await waitForTask(root, task.id, (t) => t.turnCount === 1);
+    const finished = await waitForTask(root, task.id, (t) => t.activeSteeringAttempt?.phase === "finished");
     expect(finished?.runId).toBe(summary?.runId);
     expect(finished?.currentActivity).toBeUndefined();
     expect(finished?.turnCount).toBe(1);
@@ -205,13 +212,15 @@ describe("daemon processor", () => {
     const summary = await processNextApprovedTask(root, { runner, wait: false });
     expect(summary?.execution).toBe("running");
 
-    const clean = await cleanRuns(root);
-    expect(clean.deleted).toBe(0);
-    expect((await listRuns(root)).map((run) => run.id)).toContain(summary!.runId);
+    try {
+      const clean = await cleanRuns(root);
+      expect(clean.deleted).toBe(0);
+      expect((await listRuns(root)).map((run) => run.id)).toContain(summary!.runId);
+    } finally {
+      release();
+    }
 
-    release();
-
-    const finished = await waitForTask(root, task.id, (t) => t.turnCount === 1);
+    const finished = await waitForTask(root, task.id, (t) => t.activeSteeringAttempt?.phase === "finished");
     expect(finished?.runId).toBe(summary?.runId);
     expect(finished?.turnCount).toBe(1);
   });
@@ -259,8 +268,9 @@ describe("daemon processor", () => {
       links: []
     });
     await approveTask(root, task.id);
-    // Run one turn so the task lands in awaiting_operator.
-    await processNextApprovedTask(root, { runner: new DeterministicAgentRunner("codex"), wait: true });
+    const runner = new DeterministicAgentRunner("codex");
+    runner.setReplies(['{"outcome":"question","text":"Which response should the caller receive?"}']);
+    await processNextApprovedTask(root, { runner, wait: true });
 
     const afterFirstTurn = await getTask(root, task.id);
     expect(afterFirstTurn && (await taskLegacyStatus(root, afterFirstTurn))).toBe("awaiting_operator");
@@ -278,14 +288,19 @@ describe("daemon processor", () => {
     const task = await createTask(root, {
       title: "Under review",
       description: "Should not be re-picked by the daemon.",
+      workflowId: "code-feature",
       agent: "codex",
       source: "manual",
       links: []
     });
     await approveTask(root, task.id);
-    // Simulate a task that landed in awaiting_review.
-    await processNextApprovedTask(root, { runner: new DeterministicAgentRunner("codex"), wait: true });
-    await setTaskStatus(root, task.id, "awaiting_review");
+    const underReview = await updateTask(root, task.id, (current) => ({
+      ...current,
+      turnCount: 1,
+      reviewState: "none",
+      workflowRun: { ...current.workflowRun!, currentStepId: "review" }
+    }));
+    expect(await taskLegacyStatus(root, underReview)).toBe("awaiting_review");
 
     const result = await processNextApprovedTask(root, { runner: new DeterministicAgentRunner("codex"), wait: true });
     expect(result).toBeNull();
@@ -301,7 +316,9 @@ describe("daemon processor", () => {
       links: []
     });
     await approveTask(root, task.id);
-    await processNextApprovedTask(root, { runner: new DeterministicAgentRunner("codex"), wait: true });
+    const runner = new DeterministicAgentRunner("codex");
+    runner.setReplies(['{"outcome":"question","text":"Which response should the caller receive?"}']);
+    await processNextApprovedTask(root, { runner, wait: true });
 
     const afterFirstTurn = await getTask(root, task.id);
     expect(afterFirstTurn && (await taskLegacyStatus(root, afterFirstTurn))).toBe("awaiting_operator");

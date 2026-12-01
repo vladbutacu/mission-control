@@ -162,11 +162,24 @@ describe("opencode runner adapter", () => {
     expect(spec.args[sessionIdx + 1]).toBe("sess-42");
   });
 
-  it("drops --dangerously-skip-permissions in plan mode", () => {
+  it("fails closed with an actionable message when read-only mode has no template", () => {
     const bundle = builtinAgentConfigBundle();
     const tool = bundle.tools.find((t) => t.id === "opencode")!;
     const pool = bundle.pools.find((p) => p.id === "opencode-default")!;
-    const spec = buildLaunchArgs(tool, pool, { ...request, mode: "plan" });
+
+    expect(() => buildLaunchArgs(tool, pool, { ...request, mode: "plan" })).toThrow(
+      /OpenCode.*tool\.readOnlyCommandTemplate.*read-only support/i
+    );
+  });
+
+  it("uses the explicit read-only launch template and strips execute-only flags", () => {
+    const bundle = builtinAgentConfigBundle();
+    const tool = bundle.tools.find((t) => t.id === "opencode")!;
+    const pool = bundle.pools.find((p) => p.id === "opencode-default")!;
+    const spec = buildLaunchArgs({
+      ...tool, readOnlyCommandTemplate: ["read-only-wrapper", "--dangerously-skip-permissions", "{cwd}"]
+    }, pool, { ...request, mode: "plan" });
+    expect(spec.args.slice(0, 2)).toEqual(["read-only-wrapper", "/work"]);
     expect(spec.args).not.toContain("--dangerously-skip-permissions");
     expect(spec.args).not.toContain("--variant");
   });

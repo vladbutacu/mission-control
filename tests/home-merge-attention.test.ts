@@ -102,7 +102,13 @@ describe("home attention sections", () => {
   });
 
   it("maps app-bar filters to focus section ids", () => {
-    expect([...attentionFocusIds("awaiting")].sort()).toEqual(["awaiting", "merge"]);
+    expect([...attentionFocusIds("awaiting")].sort()).toEqual([
+      "artifact_review",
+      "awaiting",
+      "forge_review",
+      "merge",
+      "plan_review"
+    ]);
     expect([...attentionFocusIds("running")].sort()).toEqual(["running", "stalled"]);
     expect([...attentionFocusIds("all")]).toEqual([]);
   });

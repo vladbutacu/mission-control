@@ -15,6 +15,7 @@ import { loadWorkflow } from "../src/core/workflows/index.ts";
 import { runWorkflowReconcileSweep } from "../src/autonomy/handlers/workflow-reconcile-sweep.ts";
 import { runAutonomyJob } from "../src/autonomy/jobs.ts";
 import { DeterministicAgentRunner } from "./helpers/deterministic-runner.ts";
+import { persistLegacyWorkflowRun } from "./helpers/workflow-daemon-helpers.ts";
 
 describe("reconcileStuckPushedTasks", () => {
   let root: string;
@@ -109,7 +110,7 @@ describe("reconcileStuckPushedTasks", () => {
     ).toBe(false);
   });
 
-  it("chains workflow for stuck pushed tasks on pre-review steps", async () => {
+  it("chains persisted workflows stuck on pre-review steps with a legacy push receipt", async () => {
     await connectWithToken(root, "github", "ghp_testtoken", {
       fetchImpl: async (url) => {
         if (url === "https://api.github.com/user") {
@@ -155,6 +156,7 @@ describe("reconcileStuckPushedTasks", () => {
         targets: [{ raw: `@${repoDir}`, path: repoDir, kind: "directory" }]
       });
 
+      await persistLegacyWorkflowRun(root, task.id);
       await updateTask(root, task.id, (current) => ({
         ...current,
         pushedAt: new Date().toISOString(),

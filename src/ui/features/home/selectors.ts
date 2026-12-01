@@ -4,6 +4,9 @@ import type { TaskFilter } from "@ui/features/tasks/filters.js";
 import type { HarnessTask } from "@ui/app/types.js";
 
 export type AttentionSectionId =
+  | "artifact_review"
+  | "plan_review"
+  | "forge_review"
   | "merge"
   | "awaiting"
   | "blocked"
@@ -51,8 +54,27 @@ function byUpdatedDesc(a: HarnessTask, b: HarnessTask): number {
  * section (priority: merge → blocked → stalled → awaiting → resumable → running).
  */
 export function attentionSections(tasks: HarnessTask[]): AttentionSection[] {
-  const merge = awaitingMergeTasks(tasks);
-  const claimed = new Set(merge.map((task) => task.id));
+  const artifactReview = tasks.filter((task) =>
+    task.resolution === "completed" && !task.mergeRequest && task.artifactHandoff?.status === "pending"
+  );
+  const claimed = new Set(artifactReview.map((task) => task.id));
+
+  const planReview = tasks.filter((task) => task.workflowRun?.planDecision?.status === "pending");
+  for (const task of planReview) claimed.add(task.id);
+
+  const forgeReview = tasks.filter((task) =>
+    !claimed.has(task.id) && (
+      task.forgeReview?.status === "ready" ||
+      task.forgeReview?.status === "changes_requested" ||
+      task.forgeReview?.status === "changes_requested_stale" ||
+      task.forgeReview?.status === "changes_requested_unverified" ||
+      task.forgeReview?.status === "unknown"
+    )
+  );
+  for (const task of forgeReview) claimed.add(task.id);
+
+  const merge = awaitingMergeTasks(tasks).filter((task) => !claimed.has(task.id));
+  for (const task of merge) claimed.add(task.id);
 
   const take = (predicate: (task: HarnessTask) => boolean): HarnessTask[] =>
     tasks.filter((task) => !claimed.has(task.id) && predicate(task)).sort(byUpdatedDesc);
@@ -81,6 +103,24 @@ export function attentionSections(tasks: HarnessTask[]): AttentionSection[] {
   const running = take((task) => uiLegacyStatus(task) === "running");
 
   const sections: AttentionSection[] = [
+    {
+      id: "artifact_review",
+      title: "Deliverables to review",
+      filters: ["awaiting"],
+      tasks: artifactReview
+    },
+    {
+      id: "plan_review",
+      title: "Plan review",
+      filters: ["awaiting"],
+      tasks: planReview
+    },
+    {
+      id: "forge_review",
+      title: "Forge review",
+      filters: ["awaiting"],
+      tasks: forgeReview
+    },
     {
       id: "merge",
       title: "Needs merge",
@@ -125,7 +165,7 @@ export function attentionSections(tasks: HarnessTask[]): AttentionSection[] {
 export function attentionFocusIds(filter: TaskFilter): Set<AttentionSectionId> {
   switch (filter) {
     case "awaiting":
-      return new Set(["merge", "awaiting"]);
+      return new Set(["artifact_review", "plan_review", "forge_review", "merge", "awaiting"]);
     case "blocked":
       return new Set(["blocked"]);
     case "running":

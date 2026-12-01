@@ -21,6 +21,7 @@ import {
 import { userIsEditing } from "@ui/shell/focus.js";
 import type { AppState, MemoryPage } from "@ui/app/types.js";
 import { VIEW_REGISTRY } from "./registry.js";
+import { browserNotificationController } from "@ui/features/home/browser-notifications.js";
 
 parseHash();
 restoreRailWidthEarly();
@@ -31,6 +32,7 @@ let debounceTimer: number | null = null;
 
 function applyState(data: AppState): void {
   ui.data = data;
+  void browserNotificationController.sync(data.tasks);
   setWorkflowChoices((data.workflows ?? []).map((w) => ({ id: w.id, name: w.name })));
   const theme = data.settings?.theme;
   if (theme === "dark" || theme === "light") {
@@ -149,8 +151,17 @@ document.addEventListener("harness:open-memory", (event) => {
   openMemoryPreview((event as CustomEvent<MemoryPage>).detail);
 });
 
+document.addEventListener("harness:open-task", (event) => {
+  const detail = (event as CustomEvent<{ taskId?: string }>).detail;
+  if (detail?.taskId) navigate("task", detail.taskId);
+});
+
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && !userIsEditing()) void refresh(["all"]);
+  if (document.hidden) {
+    void browserNotificationController.sync(ui.data?.tasks ?? []);
+  } else if (!userIsEditing()) {
+    void refresh(["all"]);
+  }
 });
 
 let goPrefix = false;

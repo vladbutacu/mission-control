@@ -2,6 +2,10 @@
 id: frontend-ui-change
 name: Frontend UI Change
 initial: ux_scope
+plan_review:
+  planning_step: implementation_plan
+  gate_step: implement_ui
+  implementation_step: implement_ui
 defaults:
   agents:
     author: kiro

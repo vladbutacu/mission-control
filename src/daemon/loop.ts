@@ -1,8 +1,10 @@
 import { pickDueAutomaticJob, runAutonomyJob } from "../autonomy/jobs.ts";
 import { reconcileStuckPushedTasks } from "../core/bootstrap/reconciliation.ts";
+import { recoverStoppedStructuredAttempts } from "../core/bootstrap/steering-recovery.ts";
 import { reconcileStaleQualityGates } from "../core/projects/quality-gate-generation.ts";
 import { processAllApprovedTasks } from "./processor.ts";
 import { pickDueProjectJob, runProjectJob } from "../core/projects/scoped-autonomy.ts";
+import { refreshForgeReviews } from "../core/tasks/forge-review.ts";
 
 export interface DaemonHandle {
   /** Stop the loop. Idempotent. Resolves once the in-flight tick completes. */
@@ -33,11 +35,12 @@ export function startDaemonLoop(options: DaemonOptions): DaemonHandle {
   const onError = options.onError ?? ((err: unknown) => console.error(err));
 
   let stopped = false;
-  let inflightTick: Promise<void> = Promise.resolve();
+  let inflightTick: Promise<void> | undefined;
 
   async function tickReconciliation(): Promise<void> {
     if (stopped) return;
     try {
+      await recoverStoppedStructuredAttempts(options.root);
       const result = await reconcileStuckPushedTasks(options.root);
       if (result.reconciled > 0) {
         log(`daemon: reconciled ${result.reconciled} stuck pushed task(s)`);
@@ -62,6 +65,11 @@ export function startDaemonLoop(options: DaemonOptions): DaemonHandle {
   async function tickTasks(): Promise<void> {
     if (stopped) return;
     try {
+      const forge = await refreshForgeReviews(options.root);
+      if (forge.ready || forge.changesRequested || forge.staleOrUnverified || forge.failed) {
+        log(`daemon: forge review refresh -> ${forge.ready} ready, ${forge.changesRequested} changes requested, ${forge.staleOrUnverified} stale or unverified, ${forge.failed} failed`);
+      }
+      if (stopped) return;
       const launched = await processAllApprovedTasks(options.root);
       for (const result of launched) {
         log(`daemon: ran turn -> run ${result.runId} (${result.execution})`);
@@ -94,21 +102,23 @@ export function startDaemonLoop(options: DaemonOptions): DaemonHandle {
     }
   }
 
-  function tick(): Promise<void> {
+  function tick(): void {
+    if (stopped || inflightTick) return;
     inflightTick = (async () => {
       await tickReconciliation();
       await tickQualityGateRecovery();
       await tickTasks();
       await tickAutonomy();
-    })();
-    return inflightTick;
+    })().catch(() => {
+      // Stages report failures through onError. A failing error handler must not stop future ticks.
+    }).finally(() => { inflightTick = undefined; });
   }
 
   // Fire once immediately so a freshly started server doesn't wait `interval`
   // ms before processing approved tasks. Don't await — the server boot must
   // not block on this.
-  void tick();
-  const handle = setInterval(() => void tick(), interval);
+  tick();
+  const handle = setInterval(tick, interval);
   // Don't keep the event loop alive purely for the loop. We always have the
   // http server keeping it alive when this is in-process; for the standalone
   // daemon, SIGINT clears the interval.
@@ -118,10 +128,9 @@ export function startDaemonLoop(options: DaemonOptions): DaemonHandle {
 
   return {
     async stop() {
-      if (stopped) return;
       stopped = true;
       clearInterval(handle);
-      await inflightTick.catch(() => {/* ignore */});
+      await inflightTick;
     }
   };
 }

@@ -64,7 +64,7 @@ if (reconciled.reconciled > 0) {
 
 const stuckPushed = await reconcileStuckPushedTasks(root);
 if (stuckPushed.reconciled > 0) {
-  console.log(`Reconciled ${stuckPushed.reconciled} stuck pushed task(s) on pre-review steps.`);
+  console.log(`Reconciled ${stuckPushed.reconciled} stalled post-push task(s).`);
 }
 
 const app = createServer({ root, staticDir, packageRoot });

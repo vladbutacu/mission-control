@@ -10,7 +10,7 @@ import type { AgentRunner, AgentTurnRequest, AgentTurnResult } from "../src/runn
 import type { ToolId } from "../src/core/types.ts";
 import { createProposal } from "../src/core/proposals/proposals.ts";
 import { createRun } from "../src/core/tasks/runs.ts";
-import { approveTask, setTaskStatus } from "../src/core/tasks/tasks.ts";
+import { approveTask, setTaskStatus, updateTask } from "../src/core/tasks/tasks.ts";
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 import type { HarnessTask } from "../src/core/types.ts";
 import { taskLegacyStatus } from "./helpers/task-status.ts";
@@ -151,7 +151,7 @@ describe("mission-control API", () => {
     expect((await request(app).get("/api/state").expect(200)).body.runs).toHaveLength(0);
   });
 
-  it("stops a running task immediately when the run kill endpoint is called", async () => {
+  it("waits for the running attempt to stop after accepting a pause", async () => {
     const runner = new HoldingRunner();
     const app = createServer({ root, runner });
     const task = await request(app)
@@ -163,7 +163,8 @@ describe("mission-control API", () => {
     const run = await request(app).post(`/api/tasks/${task.body.id}/turn`).expect(200);
     expect(run.body.execution).toBe("running");
 
-    await request(app).post(`/api/runs/${run.body.runId}/kill`).expect(200);
+    const pause = await request(app).post(`/api/runs/${run.body.runId}/kill`).expect(202);
+    expect(pause.body.pauseRequested).toBe(true);
 
     expect(runner.aborted).toBe(true);
 
@@ -189,6 +190,10 @@ describe("mission-control API", () => {
       .send({ title: "Stale", description: "Was running before a server restart.", agent: "codex", source: "manual", links: [] })
       .expect(201);
     await approveTask(root, task.body.id);
+    await updateTask(root, task.body.id, (current) => {
+      const { executionPolicy: _executionPolicy, ...workflowRun } = current.workflowRun!;
+      return { ...current, workflowRun };
+    });
     await setTaskStatus(root, task.body.id, "running");
     const run = await createRun(root, {
       taskId: task.body.id,

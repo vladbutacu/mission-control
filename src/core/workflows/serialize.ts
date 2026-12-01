@@ -19,6 +19,7 @@ const STEP_FIELDS: ReadonlyArray<readonly [yamlKey: string, field: keyof Workflo
   ["extensions", "extensions"],
   ["modifies_repo", "modifiesRepo"],
   ["approval", "approval"],
+  ["approval_fallback", "approvalFallback"],
   ["next", "next"],
   ["parallel", "parallel"],
   ["branch", "branch"],
@@ -54,6 +55,11 @@ export function serializeWorkflow(def: WorkflowDefinition): string {
       agents: { author: def.defaults.author, reviewer: def.defaults.reviewer },
       ...(def.defaults.effort !== undefined ? { effort: def.defaults.effort } : {})
     },
+    ...(def.planReview ? { plan_review: {
+      planning_step: def.planReview.planningStepId,
+      gate_step: def.planReview.gateStepId,
+      implementation_step: def.planReview.implementationStepId
+    } } : {}),
     steps: Object.fromEntries(
       Object.entries(def.steps).map(([id, step]) => [id, serializeStep(step)])
     )

@@ -1,5 +1,8 @@
 import type { ResolvedModelIdentity } from "./agents/identity-types.ts";
 import type { RoutingDecisionRecord } from "./runs/routing-decision.ts";
+import type { AuthorAttemptBaseline, AuthorAttemptResult, SteeringAttempt, SteeringCommand } from "./tasks/steering-types.ts";
+import type { ExecutionPolicy, PlanArtifact, PlanDecision, ReviewPolicy, ReviewPreference, ReviewRecommendation } from "./workflows/review-policy.ts";
+import type { ForgeReviewRecord } from "./merge-request/types.ts";
 
 /** Identity of a configurable CLI tool. Open set; validated against agent-config.json. */
 export type ToolId = string;
@@ -53,6 +56,14 @@ export interface WorkflowRun {
   completedSteps: string[];
   stepApprovals: Record<string, WorkflowStepApprovalState>;
   stepRuns?: Record<string, string[]>;
+  executionPolicy?: ExecutionPolicy;
+  reviewPolicy?: ReviewPolicy;
+  planArtifacts?: PlanArtifact[];
+  planDecision?: PlanDecision;
+  planDecisionHistory?: PlanDecision[];
+  planQuestion?: string;
+  planRepairAttempts?: number;
+  lastPlanningRunId?: string;
 }
 
 export interface HarnessLink {
@@ -114,6 +125,21 @@ export interface HarnessTask {
   links: HarnessLink[];
   targets: HarnessTarget[];
   messages: HarnessMessage[];
+  activeSteeringAttempt?: SteeringAttempt;
+  steeringCommands?: SteeringCommand[];
+  validatedAuthorRevision?: AuthorAttemptResult & { runId: string };
+  automatedReviewRevision?: { revision: string; runId: string; decision: "approved" | "changes_requested" };
+  pendingForgeHandoffRunId?: string;
+  forgeReview?: ForgeReviewRecord;
+  artifactHandoff?: {
+    version: number;
+    runId: string;
+    stepId: string;
+    file: "summary.md";
+    status: "pending" | "acknowledged";
+    createdAt: string;
+    acknowledgedAt?: string;
+  };
   /** Ticket-level attachments (intake uploads and imported ClickUp attachments). */
   attachments?: HarnessAttachment[];
   /** Operator override for PM status; cleared when workflow outranks it. */
@@ -169,6 +195,7 @@ export interface HarnessTask {
   reviewRounds?: number;
   /** Latest reviewer verdict. */
   reviewState?: ReviewState;
+  reviewRemediation?: { authorStepId: string; reviewStepId: string; findings: string };
   /** Open merge request / pull request created by the harness after push. */
   mergeRequest?: {
     provider: "github" | "gitlab";
@@ -225,6 +252,8 @@ export interface CreateTaskInput {
   effort?: EffortLevel;
   /** Resolved attachment ids to embed on the created ticket. */
   attachmentIds?: string[];
+  reviewRecommendation?: ReviewRecommendation;
+  reviewPreference?: ReviewPreference;
 }
 
 export interface HarnessRun {
@@ -251,6 +280,13 @@ export interface HarnessRun {
   effort?: EffortLevel;
   /** Routing audit captured at run start for operator transparency. */
   routingDecision?: RoutingDecisionRecord;
+  authorBaseline?: AuthorAttemptBaseline;
+  authorResult?: AuthorAttemptResult;
+  observedAuthorEffect?: AuthorAttemptBaseline;
+  stepArtifact?: { file: "summary.md"; completedAt: string };
+  reviewTargetRevision?: string;
+  providerPid?: number;
+  providerProcessGroup?: boolean;
 }
 
 export interface HarnessProposal {
@@ -361,6 +397,7 @@ export interface IntakeTicketDraft {
   confidence: IntakeConfidence;
   rationale: string;
   suggestNewWorkflow?: IntakeWorkflowSuggestion | null;
+  reviewRecommendation?: ReviewRecommendation;
 }
 
 export type IntakeSessionStatus = "active" | "task_created" | "archived";
@@ -383,6 +420,7 @@ export interface IntakeQueueItem {
   taskId?: string;
   /** Attachment ids the operator uploaded with this intake message; carried to the task. */
   attachmentIds?: string[];
+  reviewPreference?: ReviewPreference;
   error?: string;
 }
 

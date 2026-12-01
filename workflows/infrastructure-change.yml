@@ -1,6 +1,10 @@
 id: infrastructure-change
 name: Infrastructure Change
 initial: risk_assessment
+plan_review:
+  planning_step: implementation_plan
+  gate_step: plan_gate
+  implementation_step: apply_change
 
 defaults:
   agents:

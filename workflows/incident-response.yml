@@ -2,6 +2,10 @@
 id: incident-response
 name: Incident Response
 initial: intake
+plan_review:
+  planning_step: investigate
+  gate_step: mitigate
+  implementation_step: mitigate
 defaults:
   agents:
     author: claude

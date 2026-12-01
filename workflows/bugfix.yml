@@ -1,6 +1,10 @@
 id: bugfix
 name: Bugfix
 initial: investigate
+plan_review:
+  planning_step: investigate
+  gate_step: plan_gate
+  implementation_step: fix
 
 defaults:
   agents:
@@ -21,7 +25,7 @@ steps:
   plan_gate:
     kind: agent_turn
     agent: none
-    approval: required
+    approval: discretionary
     next: fix
 
   fix:
@@ -29,7 +33,7 @@ steps:
     agent: claude
     effort: high
     skill: pr-driven-execution
-    approval: required
+    approval: discretionary
     next: create_merge_request
 
   create_merge_request:

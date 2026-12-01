@@ -19,8 +19,11 @@ import {
   EFFORT_OPTIONS,
   STEP_AGENT_ROLES,
   WORKFLOW_KINDS,
+  approvalChangePatch,
   kindLabel,
+  planReviewDeclaration,
   type AgentOption,
+  type PlanReviewSelection,
   type StepPatch
 } from "./options.js";
 import { WorkflowCanvas } from "../tasks/detail/workflow/canvas.js";
@@ -57,6 +60,12 @@ export function WorkflowEditor({ initial, isNew, onClose, onSaved }: EditorProps
   const [yamlError, setYamlError] = useState<string | null>(null);
   const [selectedStepId, setSelectedStepId] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [planReviewEnabled, setPlanReviewEnabled] = useState(Boolean(initial.planReview));
+  const [planReviewSelection, setPlanReviewSelection] = useState<PlanReviewSelection>(initial.planReview ?? {
+    planningStepId: "",
+    gateStepId: "",
+    implementationStepId: ""
+  });
   const agents: AgentOption[] = (ui.data?.agents ?? []) as AgentOption[];
   const registryExtensions: ToolExtension[] = ui.data?.agentExtensions?.extensions ?? [];
 
@@ -195,6 +204,12 @@ export function WorkflowEditor({ initial, isNew, onClose, onSaved }: EditorProps
       });
       if (result?.workflow) {
         setDraft(result.workflow);
+        setPlanReviewEnabled(Boolean(result.workflow.planReview));
+        setPlanReviewSelection(result.workflow.planReview ?? {
+          planningStepId: "",
+          gateStepId: "",
+          implementationStepId: ""
+        });
         setSelectedStepId(null);
         setShowSettings(false);
         setYamlError(null);
@@ -207,6 +222,10 @@ export function WorkflowEditor({ initial, isNew, onClose, onSaved }: EditorProps
   }
 
   async function save(event: Event): Promise<void> {
+    if (planReviewEnabled && !planReviewDeclaration(planReviewSelection)) {
+      errorToast("Choose a planning, approval, and implementation step for plan review.");
+      return;
+    }
     await withPending(event.currentTarget as HTMLButtonElement, async () => {
       try {
         if (isNew) {
@@ -221,6 +240,30 @@ export function WorkflowEditor({ initial, isNew, onClose, onSaved }: EditorProps
         errorToast((err as Error).message);
       }
     });
+  }
+
+  function updatePlanReviewSelection(next: PlanReviewSelection): void {
+    setPlanReviewSelection(next);
+    const declaration = planReviewDeclaration(next);
+    if (declaration) {
+      setDraft({ ...draft, planReview: declaration });
+    } else {
+      const { planReview: _planReview, ...rest } = draft;
+      void _planReview;
+      setDraft(rest);
+    }
+  }
+
+  function togglePlanReview(enabled: boolean): void {
+    setPlanReviewEnabled(enabled);
+    if (!enabled) {
+      const { planReview: _planReview, ...rest } = draft;
+      void _planReview;
+      setDraft(rest);
+      return;
+    }
+    const declaration = planReviewDeclaration(planReviewSelection);
+    if (declaration) setDraft({ ...draft, planReview: declaration });
   }
 
   async function remove(): Promise<void> {
@@ -335,6 +378,10 @@ export function WorkflowEditor({ initial, isNew, onClose, onSaved }: EditorProps
                     stepIds={stepIds}
                     agents={agents}
                     isNew={isNew}
+                    planReviewEnabled={planReviewEnabled}
+                    planReviewSelection={planReviewSelection}
+                    onPlanReviewEnabled={togglePlanReview}
+                    onPlanReviewSelection={updatePlanReviewSelection}
                   />
                 ) : panelMode === "step" && selectedStep && selectedStepId ? (
                   <StepRow
@@ -469,7 +516,7 @@ function StepRow({
           <select
             class="select"
             value={step.approval}
-            onChange={(e) => onPatch({ approval: (e.currentTarget as HTMLSelectElement).value as WorkflowStepApproval })}
+            onChange={(e) => onPatch(approvalChangePatch(step.approval, (e.currentTarget as HTMLSelectElement).value as WorkflowStepApproval))}
           >
             {APPROVAL_OPTIONS.map((level) => (
               <option key={level} value={level}>
@@ -478,6 +525,19 @@ function StepRow({
             ))}
           </select>
         </label>
+        {step.approval === "discretionary" ? (
+          <label class="wf-field">
+            <span>Fallback approval</span>
+            <select
+              class="select"
+              value={step.approvalFallback ?? "required"}
+              onChange={(e) => onPatch({ approvalFallback: (e.currentTarget as HTMLSelectElement).value as "required" | "none" })}
+            >
+              <option value="required">Keep required</option>
+              <option value="none">Allow workflow policy</option>
+            </select>
+          </label>
+        ) : null}
         <label class="wf-field">
           <span>Effort</span>
           <select
@@ -588,9 +648,16 @@ interface WorkflowSettingsProps {
   stepIds: string[];
   agents: AgentOption[];
   isNew: boolean;
+  planReviewEnabled: boolean;
+  planReviewSelection: PlanReviewSelection;
+  onPlanReviewEnabled: (enabled: boolean) => void;
+  onPlanReviewSelection: (selection: PlanReviewSelection) => void;
 }
 
-function WorkflowSettings({ draft, setDraft, stepIds, agents, isNew }: WorkflowSettingsProps) {
+function WorkflowSettings({
+  draft, setDraft, stepIds, agents, isNew, planReviewEnabled, planReviewSelection,
+  onPlanReviewEnabled, onPlanReviewSelection
+}: WorkflowSettingsProps) {
   return (
     <div class="wf-settings">
       <div class="wf-grid-2">
@@ -683,6 +750,44 @@ function WorkflowSettings({ draft, setDraft, stepIds, agents, isNew }: WorkflowS
           </select>
         </label>
       </div>
+
+      <section class="wf-plan-review" aria-labelledby="wf-plan-review-title">
+        <label class="wf-field wf-plan-review-toggle">
+          <span id="wf-plan-review-title">Plan review</span>
+          <input
+            type="checkbox"
+            checked={planReviewEnabled}
+            onChange={(event) => onPlanReviewEnabled((event.currentTarget as HTMLInputElement).checked)}
+          />
+        </label>
+        {planReviewEnabled ? (
+          <div class="wf-grid-3">
+            {([
+              ["planningStepId", "Planning step"],
+              ["gateStepId", "Approval gate"],
+              ["implementationStepId", "Implementation step"]
+            ] as const).map(([field, label]) => (
+              <label class="wf-field" key={field}>
+                <span>{label}</span>
+                <select
+                  class="select"
+                  value={planReviewSelection[field]}
+                  onChange={(event) => onPlanReviewSelection({
+                    ...planReviewSelection,
+                    [field]: (event.currentTarget as HTMLSelectElement).value
+                  })}
+                >
+                  <option value="">Choose a step</option>
+                  {stepIds.map((id) => <option key={id} value={id}>{id}</option>)}
+                </select>
+              </label>
+            ))}
+            {!planReviewDeclaration(planReviewSelection) ? (
+              <p class="muted wf-plan-review-hint">Choose all three steps before saving this declaration.</p>
+            ) : null}
+          </div>
+        ) : null}
+      </section>
     </div>
   );
 }

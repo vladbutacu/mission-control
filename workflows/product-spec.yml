@@ -1,6 +1,10 @@
 id: product-spec
 name: Product Spec
 initial: discover
+plan_review:
+  planning_step: research_context
+  gate_step: write_spec
+  implementation_step: write_spec
 
 defaults:
   agents:

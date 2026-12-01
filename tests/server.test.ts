@@ -13,7 +13,7 @@ import {
 import { emitStateChange, taskScopes } from "../src/core/infra/state-bus.ts";
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 import { createRun } from "../src/core/tasks/runs.ts";
-import { approveTask, setTaskStatus } from "../src/core/tasks/tasks.ts";
+import { approveTask, setTaskStatus, updateTask } from "../src/core/tasks/tasks.ts";
 import type { AgentRunner } from "../src/runners/types.ts";
 
 class MockRunner implements AgentRunner {
@@ -144,6 +144,10 @@ describe("server routes", () => {
       .expect(201);
 
     await approveTask(root, task.body.id);
+    await updateTask(root, task.body.id, (current) => {
+      const { executionPolicy: _executionPolicy, ...workflowRun } = current.workflowRun!;
+      return { ...current, workflowRun };
+    });
     await setTaskStatus(root, task.body.id, "running");
     const run = await createRun(root, {
       taskId: task.body.id,

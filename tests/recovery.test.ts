@@ -267,13 +267,14 @@ describe("task recovery: interrupted, paused, resume", () => {
       (t) => t.agentSessionId === "mid-turn-session-123",
       2000
     );
-    expect(midTurn?.agentSessionId).toBe("mid-turn-session-123");
-    // Task should still be running (gate not released yet).
-    expect(midTurn && (await taskLegacyStatus(root, midTurn))).toBe("running");
+    try {
+      expect(midTurn?.agentSessionId).toBe("mid-turn-session-123");
+      expect(midTurn && (await taskLegacyStatus(root, midTurn))).toBe("running");
+    } finally {
+      release();
+    }
 
-    release();
-
-    const finished = await waitForTask(root, task.id, (t) => t.turnCount === 1);
+    const finished = await waitForTask(root, task.id, (t) => t.activeSteeringAttempt?.phase === "finished");
     expect(finished?.turnCount).toBe(1);
   });
 });

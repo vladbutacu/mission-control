@@ -68,12 +68,14 @@ Every route below is served under `/api`, except the browser devtools probe in t
 
 | Method | Path | Input | Response | Errors |
 | --- | --- | --- | --- | --- |
-| POST | `/api/tasks` | body: `CreateTaskInput`; `attachmentIds` string array, optional | 201 with the created task | 400 |
+| POST | `/api/tasks` | body: `CreateTaskInput`; `attachmentIds` string array, optional; `reviewPreference` (`auto` or `plan_and_final`), optional | 201 with the created task | 400 |
 | POST | `/api/tasks/delete` | body `ids` string array | Result of the bulk delete | 400 |
 | PATCH | `/api/tasks/:id` | path `id`; body: any of `title`, `description`, `agent`, `effort`, `statusOverride` | Updated task | 400 |
 | DELETE | `/api/tasks/:id` | path `id` | Result of the delete | 400 |
 | POST | `/api/tasks/:id/approve` | path `id` | Approved task | 400 |
-| POST | `/api/tasks/:id/approve-plan` | path `id` | `{ task, turn }` | 400; 409 if the implement turn cannot start |
+| POST | `/api/tasks/:id/approve-plan` | path `id`; body `version` number, required for versioned plan review | `{ task, turn }` | 400; 409 if the plan changed or the implement turn cannot start |
+| POST | `/api/tasks/:id/request-plan-changes` | path `id`; body `version` number and `feedback` string, required | `{ task }` | 400; 409 if the plan changed |
+| POST | `/api/tasks/:id/acknowledge-artifact` | path `id`; body `version` number, required | Updated task with the artifact handoff acknowledged | 400; 409 if the artifact version changed or is no longer awaiting review |
 | POST | `/api/tasks/:id/cancel` | path `id` | Cancelled task | 404 not found; 400 |
 | POST | `/api/tasks/:id/requeue` | path `id` | Requeued task | 400 |
 | POST | `/api/tasks/:id/resume` | path `id` | Resume result | 409 if the task cannot be resumed; 400 |
@@ -83,7 +85,7 @@ Every route below is served under `/api`, except the browser devtools probe in t
 | POST | `/api/tasks/:id/open-in-editor` | path `id`; body `editor` (`vscode`, `cursor`, `codex` or `kiro`), required | `{ ok, editor, worktreePath }` | 400 invalid editor; 404 not found; 409 if the editor fails to launch |
 | POST | `/api/tasks/:id/workflow-step` | path `id`; body `stepId` string and `action` (`approve`, `jump`, `rollback` or `skip`), required | Updated task | 400 invalid input; 404 no workflow run; 409 action not allowed |
 | POST | `/api/tasks/:id/revert-step` | path `id`; body `stepId` required; `message` string, `attachmentIds`, optional; `run` boolean, optional (false skips the turn) | `{ task, turn }` | 400 missing stepId; 404 not found; 409 while running or if the revert fails |
-| POST | `/api/tasks/:id/messages` | path `id`; body `author` (`operator`, `agent` or `system`, default `operator`), `body` string, `stepId` string, `noteOnly` boolean, `attachmentIds`, all optional | 201 with `{ message, turn }`. `turn` is `null` for agent or note-only messages; `execution: "running"` when delivered into a live turn | 400 |
+| POST | `/api/tasks/:id/messages` | path `id`; body `author` (`operator`, `agent` or `system`, default `operator`), `body` string, `stepId` string, `noteOnly` boolean, `attachmentIds`, `targetRunId`, `commandId`, `requiresPlanReview`, all optional | 201 with `{ message, turn, steering }` for a correction to a structured active run; otherwise `{ message, turn }` | 400; 409 stale attempt or command conflict |
 | GET | `/api/tasks/:id/steps/:stepId/routing` | path `id`, `stepId` | Routing decision view | 404 task or decision not found |
 | POST | `/api/tasks/:id/stage-agents/:stage` | path `id`, `stage`; body `agent`, a registered agent id, required | Updated task | 400 unregistered agent |
 | DELETE | `/api/tasks/:id/stage-agents/:stage` | path `id`, `stage` | Updated task | 400 |
@@ -101,7 +103,7 @@ Every route below is served under `/api`, except the browser devtools probe in t
 | --- | --- | --- | --- | --- |
 | POST | `/api/runs/:runId/kill` | path `runId` (UUID) | `{ killed: true, aborted }` | 400 invalid run id |
 | POST | `/api/runs/:runId/cancel` | path `runId` (UUID) | `{ killed: true, aborted }`. Same behaviour as kill | 400 invalid run id |
-| POST | `/api/runs/:runId/input` | path `runId`; body `text` string, required | `{ delivered: true }` | 400 empty text; 404 run not found; 409 run not accepting input |
+| POST | `/api/runs/:runId/input` | path `runId`; body `text` string and `commandId` UUID, required for structured steering | `{ delivered, steering }` for structured runs; `{ delivered: true }` for legacy live input | 400 invalid input; 404 run not found; 409 stale attempt or command conflict |
 | POST | `/api/runs/clean` | query `projectId` string, optional | Result of the clean | 400 |
 | GET | `/api/runs/:runId/events` | path `runId`; query `since` number, optional (default 0) | Server-Sent Events: replays events after `since`, then streams live (`event: run-event`) | 400 invalid run id |
 | GET | `/api/runs/:runId/tail` | path `runId`; query `since` byte offset, optional (default 0) | `{ size, chunk, endOfFile }`. `chunk` holds the log text after `since`; `size` is 0 if no log exists. Rate limited (600/min) | 400; 404 read error |
@@ -130,9 +132,9 @@ Every route below is served under `/api`, except the browser devtools probe in t
 | DELETE | `/api/projects/:id` | path `id` | `{ deleted: true }` | 400 |
 | GET | `/api/projects/:id/intake/session` | path `id` | Intake session | 400 project not found |
 | POST | `/api/projects/:id/intake/reset` | path `id` | Intake session | 400 project not found |
-| POST | `/api/projects/:id/intake/confirm` | path `id` | 201 with `{ turn }` | 400 project not found |
+| POST | `/api/projects/:id/intake/confirm` | path `id`; body `reviewPreference` (`auto` or `plan_and_final`), optional | 201 with `{ turn }` | 400 project not found |
 | POST | `/api/projects/:id/intake/draft/dismiss` | path `id` | Intake session | 400 project not found |
-| POST | `/api/projects/:id/intake/messages` | path `id`; body `body` string and `attachmentIds`, optional | 202 with `{ message, session }` | 400 project not found |
+| POST | `/api/projects/:id/intake/messages` | path `id`; body `body` string, `attachmentIds`, and `reviewPreference` (`auto` or `plan_and_final`), optional | 202 with `{ message, session }` | 400 project not found |
 | POST | `/api/projects/:id/intake/queue/:itemId/retry` | path `id`, `itemId` | `{ session }` | 400 project not found |
 | POST | `/api/projects/:id/jobs/:jobName/run` | path `id`, `jobName` | Job run result | 400 |
 | POST | `/api/projects/:id/jobs/:jobName/run-mode` | path `id`, `jobName`; body `runMode`, optional (default `manual`) | Updated job | 400 |

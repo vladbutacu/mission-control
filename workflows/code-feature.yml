@@ -2,6 +2,10 @@
 id: code-feature
 name: Code Feature
 initial: plan
+plan_review:
+  planning_step: plan
+  gate_step: plan_gate
+  implementation_step: implement
 defaults:
   agents:
     author: claude

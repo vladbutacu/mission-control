@@ -288,8 +288,11 @@ describe("bugfix investigation daemon replay", () => {
 
     expect(runner.modes[0]).toBe("plan");
     expect(current?.workflowRun?.currentStepId).toBe("plan_gate");
-    expect(current?.description).toContain("## Plan");
-    expect(current?.description).toContain("Null payload reaches JSON.parse");
+    expect(current?.workflowRun?.planArtifacts?.at(-1)).toMatchObject({
+      stepId: "investigate",
+      version: 1,
+      content: expect.stringContaining("Null payload reaches JSON.parse")
+    });
     expect(current && (await taskLegacyStatus(root, current))).toBe("queued");
   });
 
@@ -309,7 +312,7 @@ describe("bugfix investigation daemon replay", () => {
     const current = await getTask(root, task.id);
 
     expect(current?.workflowRun?.currentStepId).toBe("investigate");
-    expect(current?.description).not.toContain("## Plan");
+    expect(current?.workflowRun?.planArtifacts).toBeUndefined();
   });
 
   it("replaces a stale investigation plan after refinement rewind", async () => {
@@ -376,24 +379,26 @@ describe("bugfix investigation daemon replay", () => {
     await processNextApprovedTask(root, { runner, wait: true });
     let current = await getTask(root, task.id);
     expect(current?.workflowRun?.currentStepId).toBe("plan_gate");
-    expect(current?.description).toContain("JSON.parse in webhook handler");
+    expect(current?.workflowRun?.planArtifacts?.at(-1)?.content).toContain("JSON.parse in webhook handler");
 
     const app = createServer({ root, runner, testMode: true });
     await request(app)
-      .post(`/api/tasks/${task.id}/messages`)
-      .send({ author: "operator", body: "Check the validation layer first." })
-      .expect(201);
+      .post(`/api/tasks/${task.id}/request-plan-changes`)
+      .send({ version: 1, feedback: "Check the validation layer first." })
+      .expect(200);
+    await processNextApprovedTask(root, { runner, wait: true });
 
     current = await waitForTask(
       root,
       task.id,
       (t) =>
         (t.turnCount ?? 0) >= 2 &&
-        (t.description?.includes("Validation layer rejects empty bodies") ?? false)
+        t.workflowRun?.planArtifacts?.at(-1)?.version === 2
     );
 
     expect(current?.workflowRun?.currentStepId).toBe("plan_gate");
-    expect(current?.description).toContain("Validation layer rejects empty bodies");
-    expect(current?.description).not.toContain("JSON.parse in webhook handler");
+    expect(current?.workflowRun?.planArtifacts?.at(-1)?.content).toContain("Validation layer rejects empty bodies");
+    expect(current?.workflowRun?.planArtifacts?.at(-1)?.content).not.toContain("JSON.parse in webhook handler");
+    expect(current?.workflowRun?.planDecision).toMatchObject({ version: 2, status: "pending" });
   });
 });

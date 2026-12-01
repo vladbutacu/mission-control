@@ -16,7 +16,7 @@ import {
   ui,
   workflowStepAgent
 } from "@ui/app/state.js";
-import { StepChat } from "./step-chat.js";
+import { canShowStructuredSteeringChat, StepChat } from "./step-chat.js";
 import { StepSettingMenu, type StepSettingOption } from "./step-setting-menu.js";
 import { agentVisual, effortBarSpec, type AgentVisual } from "./step-setting-visual.js";
 import { AgentLogo, isKnownAgentLogo } from "./agent-logo.js";
@@ -26,6 +26,8 @@ import { MergeRequestChip } from "@ui/shared/components/task-chips.js";
 import { AttachmentChips } from "@ui/shared/components/attachments.js";
 import { TerminalPane } from "@ui/shared/components/terminal-pane.js";
 import { RoutingDecisionPanel } from "./routing-panel.js";
+import { PlanReviewPanel } from "./plan-review.js";
+import { FinalArtifactPanel } from "./final-artifact.js";
 import type { AgentSummary, HarnessTask, WorkflowSummary } from "@ui/app/types.js";
 
 function settingSwatch(visual: AgentVisual) {
@@ -279,6 +281,7 @@ export function WorkflowStepPanel({
   const showModelMenu = hasAgent && (stepModelPools.length > 0 || Boolean(selectedModelPool));
   const stepRun = stepRunForStep(task, stepId);
   const interactiveStep = hasAgent && (step.kind === "agent_turn" || step.kind === "conversation");
+  const showStructuredSteeringChat = canShowStructuredSteeringChat(task, stepId);
   const interactiveSessionId = (ui.data?.interactiveSessions ?? []).find((s) => s.taskId === task.id)
     ?.terminalSessionId;
   const showInteractiveComplete = interactiveStep && isActive && Boolean(interactiveSessionId);
@@ -471,6 +474,8 @@ export function WorkflowStepPanel({
           stepId={stepId}
           {...(stepRun ? { run: stepRun } : {})}
         />
+        <PlanReviewPanel task={task} stepId={stepId} />
+        <FinalArtifactPanel task={task} />
       </div>
 
       {interactiveStep ? (
@@ -478,9 +483,10 @@ export function WorkflowStepPanel({
           {...(interactiveSessionId ? { sessionId: interactiveSessionId } : {})}
           active={isActive && isRunning}
         />
-      ) : (
+      ) : null}
+      {!interactiveStep || showStructuredSteeringChat ? (
         <StepChat task={task} stepId={stepId} draft={draft} onDraftChange={setDraft} />
-      )}
+      ) : null}
     </div>
   );
 }

@@ -5,7 +5,8 @@ import {
   listProjects,
   onboardProject,
   updateProject,
-  removeProject
+  removeProject,
+  type UpdateProjectInput
 } from "../../core/projects/registry.ts";
 import {
   setProjectJobRunMode,
@@ -43,6 +44,7 @@ import {
 import { asyncRoute, asStringArray, param, turnOptions, type ServerOptions } from "./helpers.ts";
 import type { AutonomyRunMode } from "../../autonomy/job-types.ts";
 import type { IntakeScope } from "../../core/types.ts";
+import { parseReviewPreference } from "../../core/workflows/review-policy.ts";
 
 function projectScope(projectId: string): IntakeScope {
   return { kind: "project", projectId };
@@ -114,8 +116,8 @@ export function createProjectsRouter(options: ServerOptions): Router {
     "/projects/:id",
     asyncRoute(async (req, res) => {
       const projectId = param(req.params["id"], "id");
-      const body = req.body as { name?: string; status?: "active" | "paused"; repoPath?: string };
-      const input: { name?: string; status?: "active" | "paused"; repoPath?: string } = {};
+      const body = req.body as UpdateProjectInput;
+      const input: UpdateProjectInput = {};
       if (body.name?.trim()) {
         input.name = body.name.trim();
       }
@@ -173,7 +175,8 @@ export function createProjectsRouter(options: ServerOptions): Router {
     asyncRoute(async (req, res) => {
       const projectId = param(req.params["id"], "id");
       await requireProject(options.root, projectId);
-      const turn = await confirmIntakeDraft(options.root, projectScope(projectId));
+      const preference = parseReviewPreference((req.body as { reviewPreference?: unknown } | undefined)?.reviewPreference);
+      const turn = await confirmIntakeDraft(options.root, projectScope(projectId), preference);
       res.status(201).json({ turn });
     })
   );
@@ -193,12 +196,14 @@ export function createProjectsRouter(options: ServerOptions): Router {
       const projectId = param(req.params["id"], "id");
       await requireProject(options.root, projectId);
       const scope = projectScope(projectId);
-      const body = req.body as { body?: string; attachmentIds?: unknown };
+      const body = req.body as { body?: string; attachmentIds?: unknown; reviewPreference?: unknown };
       const attachmentIds = asStringArray(body.attachmentIds);
+      const reviewPreference = parseReviewPreference(body.reviewPreference);
       const message = await addIntakeMessage(options.root, {
         author: "operator",
         body: body.body ?? "",
-        ...(attachmentIds ? { attachmentIds } : {})
+        ...(attachmentIds ? { attachmentIds } : {}),
+        ...(reviewPreference ? { reviewPreference } : {})
       }, scope);
       startIntakeQueue(options.root, { ...turnOptions(options), scope });
       res.status(202).json({ message, session: await getIntakeSession(options.root, scope) });

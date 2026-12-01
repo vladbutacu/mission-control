@@ -327,13 +327,14 @@ export function formatReviewFinding(finding: ReviewFinding): string {
   return `${severity}${location} — ${title}${rationale}${evidence}${fix}`;
 }
 
-export function formatReviewRemediation(verdict: ReviewVerdict): string {
+export function formatReviewRemediation(verdict: ReviewVerdict, instruction = "Fix the issues, commit, and push again."): string {
   const details =
     verdict.comments.length > 0
       ? verdict.comments.map((comment) => `- ${formatReviewFinding(comment)}`).join("\n")
       : "- (see summary)";
 
-  return `Reviewer requested changes:\n\n${verdict.summary}\n\nFindings:\n${details}\n\nFix the issues, commit, and push again.`;
+  const feedback = `Reviewer requested changes:\n\n${verdict.summary}\n\nFindings:\n${details}`;
+  return instruction ? `${feedback}\n\n${instruction}` : feedback;
 }
 
 function parseReviewerVerdictJson(candidate: string): { json: unknown } | { error: string } {

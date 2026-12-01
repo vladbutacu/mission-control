@@ -76,6 +76,7 @@ export class AcpConnection {
   }
 
   private write(message: Json): void {
+    if (this.closed) return;
     try {
       this.child.stdin.write(`${JSON.stringify(message)}\n`);
     } catch {

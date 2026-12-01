@@ -1,6 +1,10 @@
 id: technical-debt
 name: Technical Debt
 initial: triage
+plan_review:
+  planning_step: plan
+  gate_step: implement
+  implementation_step: implement
 
 defaults:
   agents:

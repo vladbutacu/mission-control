@@ -14,6 +14,7 @@ import type {
   IntakeSession
 } from "../types.ts";
 import { listWorkflowSummaries } from "../workflows/index.ts";
+import type { ReviewPreference } from "../workflows/review-policy.ts";
 import type { AgentRunner } from "../../runners/types.ts";
 import { createRunnerForTool } from "../../runners/index.ts";
 import {
@@ -76,7 +77,7 @@ async function updateIntakeSession(
 
 export async function addIntakeMessage(
   root: string,
-  input: Pick<HarnessMessage, "author" | "body"> & { attachmentIds?: string[] },
+  input: Pick<HarnessMessage, "author" | "body"> & { attachmentIds?: string[]; reviewPreference?: ReviewPreference },
   scope?: IntakeScope
 ): Promise<HarnessMessage> {
   const message = makeIntakeMessage(input.author, input.body);
@@ -89,7 +90,7 @@ export async function addIntakeMessage(
     ...session,
     messages: [...session.messages, message],
     ...(message.author === "operator"
-      ? { queue: [...(session.queue ?? []), queueItemForMessage(message, attachmentIds)] }
+      ? { queue: [...(session.queue ?? []), queueItemForMessage(message, attachmentIds, input.reviewPreference)] }
       : {}),
     updatedAt: intakeTimestamp()
   }));
@@ -285,7 +286,9 @@ export async function dismissIntakeDraft(root: string, scope?: IntakeScope): Pro
   });
 }
 
-export async function confirmIntakeDraft(root: string, scope?: IntakeScope): Promise<IntakeTurnResult> {
+export async function confirmIntakeDraft(
+  root: string, scope?: IntakeScope, reviewPreference?: ReviewPreference
+): Promise<IntakeTurnResult> {
   const normalizedScope = normalizeIntakeScope(scope);
   const project = await projectForScope(root, normalizedScope);
   const session = await getIntakeSession(root, normalizedScope);
@@ -296,7 +299,10 @@ export async function confirmIntakeDraft(root: string, scope?: IntakeScope): Pro
 
   draft = await validateDraftWorkflow(root, draft);
 
-  const task = await createTaskFromDraft(root, draft, { ...(project ? { project } : {}) });
+  const task = await createTaskFromDraft(root, draft, {
+    ...(project ? { project } : {}),
+    ...(reviewPreference ? { reviewPreference } : {})
+  });
   const archived = await readIntakeSessionFile(root, normalizedScope);
   if (archived) {
     const { pendingDraft: _confirmDraft, ...archivedWithoutDraft } = archived;
@@ -311,13 +317,16 @@ export async function confirmIntakeDraft(root: string, scope?: IntakeScope): Pro
   return { reply: `Opened ticket: ${task.title}`, task };
 }
 
-function queueItemForMessage(message: HarnessMessage, attachmentIds?: string[]): IntakeQueueItem {
+function queueItemForMessage(
+  message: HarnessMessage, attachmentIds?: string[], reviewPreference?: ReviewPreference
+): IntakeQueueItem {
   return {
     id: globalThis.crypto.randomUUID(),
     messageId: message.id,
     status: "pending",
     createdAt: intakeTimestamp(),
-    ...(attachmentIds ? { attachmentIds } : {})
+    ...(attachmentIds ? { attachmentIds } : {}),
+    ...(reviewPreference ? { reviewPreference } : {})
   };
 }
 
@@ -429,7 +438,8 @@ async function processQueueItem(
       const task = await createTaskFromDraft(
         root,
         draft,
-        { ...(project ? { project } : {}) },
+        { ...(project ? { project } : {}),
+          ...(item.reviewPreference ? { reviewPreference: item.reviewPreference } : {}) },
         workspace?.targets,
         pendingAttachmentIds(session, item)
       );

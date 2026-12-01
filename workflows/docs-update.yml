@@ -1,6 +1,10 @@
 id: docs-update
 name: Docs Update
 initial: docs_scope
+plan_review:
+  planning_step: docs_scope
+  gate_step: draft_docs
+  implementation_step: draft_docs
 
 defaults:
   agents:

@@ -10,6 +10,7 @@ import {
   updateTask
 } from "../../core/tasks/tasks.ts";
 import { loadWorkflow, type WorkflowStep } from "../../core/workflows/index.ts";
+import { usesStructuredExecution } from "../../core/workflows/review-policy.ts";
 import {
   defaultBaseBranch,
   inspectPostTurnGit,
@@ -18,6 +19,7 @@ import {
 import type { HarnessTask } from "../../core/types.ts";
 import { createRunnerForTool } from "../../runners/index.ts";
 import { now, type ProcessOptions, type TurnSummary } from "../types.ts";
+import { assertPublishedRevision } from "../author-attempt.ts";
 
 export async function executeCreateMergeRequestStep(
   root: string,
@@ -27,6 +29,17 @@ export async function executeCreateMergeRequestStep(
   options?: ProcessOptions
 ): Promise<TurnSummary> {
   const runId = task.runId ?? task.id;
+
+  if (usesStructuredExecution(task.workflowRun)) {
+    try {
+      if (!workspace.isRepo || !workspace.repoPath) throw new Error(REPO_BINDING_BLOCKED_REASON);
+      if (!task.validatedAuthorRevision) throw new Error("Merge request creation requires a validated author revision.");
+      await assertPublishedRevision(workspace, task.validatedAuthorRevision);
+    } catch (error) {
+      await markTaskBlocked(root, task.id, (error as Error).message, { completedAt: now() });
+      return { runId, execution: "blocked" };
+    }
+  }
 
   if (task.mergeRequest) {
     await advanceTaskWorkflowStep(root, task.id);

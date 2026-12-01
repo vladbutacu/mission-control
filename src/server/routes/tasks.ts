@@ -1,17 +1,14 @@
 import { Router } from "express";
+import { createTaskTurnsRouter } from "./task-turns.ts";
 
 import {
-  processNextApprovedTask,
   resumeTask,
-  runOperatorFollowupTurn,
   runTaskTurn
 } from "../../daemon/processor.ts";
 import { bindTaskRepoTarget } from "../../core/tasks/repo-binding.ts";
 import {
-  addTaskMessage,
   approvePlanForImplementation,
   approveTask,
-  preparePlanRefinementTurn,
   cancelTask,
   createTask,
   deleteTask,
@@ -29,22 +26,23 @@ import {
   updateTaskFields
 } from "../../core/tasks/tasks.ts";
 import { revertTaskToWorkflowStep } from "../../core/tasks/workflow-revert.ts";
+import { PlanDecisionConflict, requestVersionedPlanChanges } from "../../core/tasks/plan-decisions.ts";
+import { acknowledgeFinalArtifact, FinalArtifactConflict } from "../../core/tasks/final-artifacts.ts";
 import { launchEditorForTask } from "../../core/editors/launch.ts";
 import { isEditorId } from "../../core/editors/registry.ts";
-import { withAttachmentReferences } from "../../core/attachments/store.ts";
 import {
   applyWorkflowNodeAction,
   nodeActionAllowed,
   type WorkflowNodeAction
 } from "../../core/workflows/node-actions.ts";
-import { isAwaitingOperator, isTaskRunning } from "../../core/tasks/status.ts";
+import { isTaskRunning } from "../../core/tasks/status.ts";
 import { loadWorkflow } from "../../core/workflows/index.ts";
 import { isRegisteredAgent, isRegisteredModelPool, unregisteredAgentMessage, unregisteredModelPoolMessage } from "../../core/agents/stage-agents.ts";
 import {
   inspectStepRoutingDecision,
   previewTaskStageModelPoolPin
 } from "../../core/runs/routing-inspect.ts";
-import { abortInflightTurn, deliverOperatorMessageToLiveTurn, listInflightTaskIds } from "../../runtime/sessions.ts";
+import { abortInflightTurn, listInflightTaskIds } from "../../runtime/sessions.ts";
 import {
   completeInteractiveTurn,
   getInteractiveWait,
@@ -90,13 +88,41 @@ export function createTasksRouter(options: ServerOptions): Router {
     "/tasks/:id/approve-plan",
     asyncRoute(async (req, res) => {
       const id = param(req.params["id"], "id");
-      const task = await approvePlanForImplementation(options.root, id);
+      const version = (req.body as { version?: number } | undefined)?.version;
+      const task = await approvePlanForImplementation(options.root, id, version);
+      if (task.workflowRun?.reviewPolicy) {
+        res.json({ task, turn: null });
+        return;
+      }
       const turn = await runTaskTurn(options.root, id, runTurnOptions);
       if (!turn) {
         res.status(409).json({ error: "Task could not start the implement turn.", task });
         return;
       }
       res.json({ task: (await getTask(options.root, id)) ?? task, turn });
+    })
+  );
+
+  router.post(
+    "/tasks/:id/request-plan-changes",
+    asyncRoute(async (req, res) => {
+      const id = param(req.params["id"], "id");
+      const body = req.body as { version?: number; feedback?: string } | undefined;
+      const task = await requestVersionedPlanChanges(options.root, id, body?.version, body?.feedback ?? "");
+      res.json({ task });
+    })
+  );
+
+  router.post(
+    "/tasks/:id/acknowledge-artifact",
+    asyncRoute(async (req, res) => {
+      const version = (req.body as { version?: number } | undefined)?.version;
+      try {
+        res.json(await acknowledgeFinalArtifact(options.root, param(req.params["id"], "id"), version));
+      } catch (error) {
+        if (!(error instanceof FinalArtifactConflict)) throw error;
+        res.status(409).json({ error: error.message });
+      }
     })
   );
 
@@ -254,20 +280,15 @@ export function createTasksRouter(options: ServerOptions): Router {
         return;
       }
       const workflow = await loadWorkflow(options.root, task.workflowRun.workflowId);
-      if (!nodeActionAllowed(workflow, task, stepId, action, { running: isTaskRunning(task, listInflightTaskIds()) })) {
-        res.status(409).json({ error: `Action ${action} is not allowed on step ${stepId}.` });
-        return;
-      }
-      const nextRun = applyWorkflowNodeAction(workflow, task, stepId, action);
-      if (!nextRun) {
-        res.status(409).json({ error: "Could not apply workflow action." });
-        return;
-      }
-      const updated = await updateTask(options.root, id, (current) => ({
-        ...current,
-        workflowRun: nextRun,
-        updatedAt: new Date().toISOString()
-      }));
+      const updated = await updateTask(options.root, id, (current) => {
+        const running = isTaskRunning(current, listInflightTaskIds());
+        const nextRun = nodeActionAllowed(workflow, current, stepId, action, { running })
+          ? applyWorkflowNodeAction(workflow, current, stepId, action) : null;
+        if (!nextRun) {
+          throw new PlanDecisionConflict(`Action ${action} is not allowed on step ${stepId}.`);
+        }
+        return { ...current, workflowRun: nextRun, updatedAt: new Date().toISOString() };
+      });
       res.json(updated);
     })
   );
@@ -470,83 +491,7 @@ export function createTasksRouter(options: ServerOptions): Router {
     })
   );
 
-  router.post(
-    "/tasks/:id/messages",
-    asyncRoute(async (req, res) => {
-      const id = param(req.params["id"], "id");
-      const body = req.body as {
-        author?: "operator" | "agent" | "system";
-        body?: string;
-        stepId?: string;
-        noteOnly?: boolean;
-        attachmentIds?: unknown;
-      };
-      const stepId = body.stepId?.trim() || undefined;
-      const attachmentIds = asStringArray(body.attachmentIds);
-      const message = await addTaskMessage(options.root, id, {
-        author: body.author ?? "operator",
-        body: body.body ?? "",
-        ...(stepId ? { stepId } : {}),
-        ...(attachmentIds ? { attachmentIds } : {})
-      });
-
-      let turn: { runId: string; execution: string } | null = null;
-      const task = await getTask(options.root, id);
-      if (task && message.author === "operator" && !body.noteOnly) {
-        // If a live turn is active and accepts mid-turn input, route the message
-        // into the running process instead of scheduling a new turn. Include
-        // attachment references so the agent can read the operator's files.
-        const live = deliverOperatorMessageToLiveTurn(
-          id,
-          withAttachmentReferences(body.body ?? "", options.root, message.attachments)
-        );
-        if (live.delivered) {
-          turn = { runId: live.runId ?? "", execution: "running" };
-        } else {
-          const prepared = await preparePlanRefinementTurn(options.root, id);
-          if (prepared) {
-            turn = await runTaskTurn(options.root, id, runTurnOptions);
-          } else if (task.workflowRun) {
-            const workflow = await loadWorkflow(options.root, task.workflowRun.workflowId);
-            if (isAwaitingOperator(task, workflow)) {
-              turn = await runTaskTurn(options.root, id, runTurnOptions);
-            } else {
-              turn = await runOperatorFollowupTurn(options.root, id, runTurnOptions);
-            }
-          } else {
-            turn = await runOperatorFollowupTurn(options.root, id, runTurnOptions);
-          }
-        }
-      }
-
-      res.status(201).json({ message, turn });
-    })
-  );
-
-  router.post(
-    "/tasks/:id/turn",
-    asyncRoute(async (req, res) => {
-      const id = param(req.params["id"], "id");
-      const result = await runTaskTurn(options.root, id, runTurnOptions);
-      if (!result) {
-        res.status(409).json({ error: "Task is not in a state where a turn can be run." });
-        return;
-      }
-      res.json(result);
-    })
-  );
-
-  router.post(
-    "/daemon/process-one",
-    asyncRoute(async (_req, res) => {
-      const result = await processNextApprovedTask(options.root, runTurnOptions);
-      if (!result) {
-        res.status(204).send();
-        return;
-      }
-      res.json(result);
-    })
-  );
+  router.use(createTaskTurnsRouter(options));
 
   return router;
 }

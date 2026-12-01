@@ -13,6 +13,7 @@ import { AutonomyPanel } from "@ui/features/autonomy/page.js";
 import { MemoryPanel } from "@ui/features/memory/page.js";
 import { QualityGatePanel } from "@ui/features/quality/gate-panel.js";
 import { RunsPanel } from "@ui/features/runs/page.js";
+import { intakeMessagePayload, type IntakeReviewPreference } from "@ui/features/projects/intake-review.js";
 import {
   DEFAULT_TICKET_FILTER,
   filterProjectTickets,
@@ -53,6 +54,7 @@ function ProjectIntake({ project }: { project: ProjectSummary }) {
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [attachments, setAttachments] = useState<HarnessAttachment[]>([]);
+  const [reviewPreference, setReviewPreference] = useState<IntakeReviewPreference>("auto");
   const [quickstarts, setQuickstarts] = useState<QuickstartsFile | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const notified = useRef<Set<string>>(new Set());
@@ -92,6 +94,7 @@ function ProjectIntake({ project }: { project: ProjectSummary }) {
   useEffect(() => {
     notified.current = new Set();
     primed.current = false;
+    setReviewPreference("auto");
     setQuickstarts(null);
     void loadSession();
     void loadQuickstarts();
@@ -127,8 +130,7 @@ function ProjectIntake({ project }: { project: ProjectSummary }) {
         {
           method: "POST",
           body: JSON.stringify({
-            body: text,
-            ...(attachmentIds.length ? { attachmentIds } : {})
+            ...intakeMessagePayload(text, attachmentIds, reviewPreference)
           })
         }
       );
@@ -136,6 +138,7 @@ function ProjectIntake({ project }: { project: ProjectSummary }) {
       // clearing earlier orphans uploaded blobs on a transient failure.
       setDraft("");
       setAttachments([]);
+      setReviewPreference("auto");
       if (result?.session) {
         notifyQueue(result.session.queue ?? []);
         setSession(result.session);
@@ -250,6 +253,18 @@ function ProjectIntake({ project }: { project: ProjectSummary }) {
             source="intake"
             onUploadingChange={setUploading}
           />
+          <label class="intake-review-choice">
+            <span class="intake-composer-hint">Plan review</span>
+            <select
+              class="select"
+              aria-label="Plan review preference"
+              value={reviewPreference}
+              onChange={(event) => setReviewPreference((event.currentTarget as HTMLSelectElement).value as IntakeReviewPreference)}
+            >
+              <option value="auto">Automatic</option>
+              <option value="plan_and_final">Plan and final</option>
+            </select>
+          </label>
           <div class="intake-composer-actions">
             <span class="intake-composer-hint">
               <kbd>↵</kbd> to send

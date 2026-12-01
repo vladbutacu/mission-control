@@ -2,11 +2,14 @@ import path from "node:path";
 import { Router } from "express";
 
 import { cleanRuns, listAllRuns } from "../../core/tasks/runs.ts";
+import { getTask } from "../../core/tasks/tasks.ts";
 import { parseRunId } from "../../core/tasks/run-id.ts";
 import { readRunEvents, subscribeRunEvents } from "../../core/runs/events.ts";
 import { inspectRunRoutingDecision } from "../../core/runs/routing-inspect.ts";
 import { containedPath } from "../../core/paths/contained.ts";
+import { usesStructuredExecution } from "../../core/workflows/review-policy.ts";
 import { deliverOperatorMessageToLiveTurn } from "../../runtime/sessions.ts";
+import { requestSteeringPause, SteeringConflictError, submitSteeringCommand } from "../../runtime/steering.ts";
 import { asyncRoute, param, type ServerOptions } from "./helpers.ts";
 import { stopRun } from "./run-control.ts";
 import { createRouteRateLimiter } from "../rate-limit.ts";
@@ -17,9 +20,22 @@ export function createRunsRouter(options: ServerOptions): Router {
   const artifactLimiter = createRouteRateLimiter(60);
 
   router.post(
-    "/runs/:runId/kill",
+    ["/runs/:runId/kill", "/runs/:runId/cancel"],
     asyncRoute(async (req, res) => {
-      res.json(await stopRun(options.root, parseRunId(param(req.params["runId"], "runId"))));
+      const runId = parseRunId(param(req.params["runId"], "runId"));
+      const run = (await listAllRuns(options.root)).find((candidate) => candidate.id === runId);
+      const task = run && await getTask(options.root, run.taskId);
+      if (!task || !usesStructuredExecution(task.workflowRun)) {
+        res.json(await stopRun(options.root, runId));
+        return;
+      }
+      try {
+        const aborted = await requestSteeringPause(options.root, task.id, runId);
+        res.status(202).json({ killed: false, aborted, pauseRequested: true });
+      } catch (error) {
+        if (!(error instanceof SteeringConflictError)) throw error;
+        res.status(409).json({ error: error.message, code: error.code });
+      }
     })
   );
 
@@ -27,7 +43,8 @@ export function createRunsRouter(options: ServerOptions): Router {
     "/runs/:runId/input",
     asyncRoute(async (req, res) => {
       const runId = parseRunId(param(req.params["runId"], "runId"));
-      const text = ((req.body as { text?: string }).text ?? "").trim();
+      const body = (req.body ?? {}) as { text?: unknown; commandId?: unknown };
+      const text = typeof body.text === "string" ? body.text.trim() : "";
       if (!text) {
         res.status(400).json({ error: "text is required." });
         return;
@@ -37,19 +54,26 @@ export function createRunsRouter(options: ServerOptions): Router {
         res.status(404).json({ error: "Run not found." });
         return;
       }
-      const result = deliverOperatorMessageToLiveTurn(run.taskId, text);
+      const task = await getTask(options.root, run.taskId);
+      if (usesStructuredExecution(task?.workflowRun)) {
+        try {
+          const { steering } = await submitSteeringCommand({
+            root: options.root, taskId: run.taskId, targetRunId: runId, commandId: body.commandId, text
+          });
+          const delivered = steering.status !== "queued";
+          res.status(delivered ? 200 : 202).json({ delivered, steering });
+        } catch (error) {
+          if (!(error instanceof SteeringConflictError)) throw error;
+          res.status(409).json({ delivered: false, error: error.message, code: error.code });
+        }
+        return;
+      }
+      const result = deliverOperatorMessageToLiveTurn(run.taskId, text, runId);
       if (!result.delivered) {
         res.status(409).json({ delivered: false, error: "Run is not accepting mid-turn input." });
         return;
       }
       res.json({ delivered: true });
-    })
-  );
-
-  router.post(
-    "/runs/:runId/cancel",
-    asyncRoute(async (req, res) => {
-      res.json(await stopRun(options.root, parseRunId(param(req.params["runId"], "runId"))));
     })
   );
 

@@ -1,0 +1,55 @@
+import crypto from "node:crypto";
+import { captureProjectContextFromTask } from "../../memory/auto-capture.ts";
+import { requireAttachments } from "../attachments/store.ts";
+import { spreadDefined } from "../infra/record.ts";
+import { extractTargets, homeRootForHarness } from "../paths/targets.ts";
+import { loadHarnessSettings } from "../settings.ts";
+import type { CreateTaskInput, HarnessTask } from "../types.ts";
+import { DEFAULT_WORKFLOW_ID, loadWorkflow } from "../workflows/index.ts";
+import { parseReviewPreference, parseReviewRecommendation, resolveReviewPolicy } from "../workflows/review-policy.ts";
+import { createWorkflowRun } from "../workflows/run.ts";
+import { resolveTargetsForGitWorkflow } from "./repo-binding.ts";
+import { insertTask } from "./store.ts";
+
+export async function createTask(root: string, input: CreateTaskInput): Promise<HarnessTask> {
+  const timestamp = new Date().toISOString();
+  const workflowId = input.workflowId?.trim() || DEFAULT_WORKFLOW_ID;
+  const [workflow, settings] = await Promise.all([loadWorkflow(root, workflowId), loadHarnessSettings(root)]);
+  const recommendation = parseReviewRecommendation(input.reviewRecommendation);
+  const homeRoot = homeRootForHarness(root);
+  const extractedTargets = await extractTargets(`${input.title}\n${input.description}`, {
+    ...(homeRoot !== undefined ? { homeRoot } : {})
+  });
+  const resolvedTargets = await resolveTargetsForGitWorkflow(root, workflow, extractedTargets);
+  const workflowRun = createWorkflowRun(workflow);
+  workflowRun.executionPolicy = {
+    version: 1,
+    reviewPreference: parseReviewPreference(input.reviewPreference) ?? "auto",
+    ...(recommendation ? { recommendation } : {})
+  };
+  const reviewPolicy = resolveReviewPolicy(workflow, workflowRun.executionPolicy);
+  if (reviewPolicy) workflowRun.reviewPolicy = reviewPolicy;
+  const attachments = input.attachmentIds?.length
+    ? await requireAttachments(root, input.attachmentIds)
+    : [];
+  const task: HarnessTask = {
+    id: crypto.randomUUID(),
+    title: input.title.trim(),
+    description: input.description.trim(),
+    agent: settings.defaultAgent,
+    source: input.source,
+    links: input.links ?? [],
+    targets: input.targets ?? resolvedTargets,
+    messages: [],
+    ...(attachments.length ? { attachments } : {}),
+    workflowRun,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    ...spreadDefined({ projectId: input.projectId, repoPath: input.repoPath }),
+    ...(input.effort !== undefined ? { effort: input.effort } : {})
+  };
+  if (!task.title || !task.description) throw new Error("Task title and description are required.");
+  await insertTask(root, task);
+  void captureProjectContextFromTask(root, task).catch(() => {});
+  return task;
+}

@@ -19,6 +19,22 @@ function intakePayload(ticketOverrides: Record<string, unknown> = {}) {
 }
 
 describe("intake schema validation", () => {
+  it("validates the review recommendation independently of workflow confidence", () => {
+    const reviewRecommendation = {
+      mode: "investigate",
+      reason: "Two billing contracts could apply.",
+      uncertainty: "Current billing owner is unknown.",
+      openDecision: "Confirm the current billing contract."
+    };
+    const valid = validateIntakeAgentOutput(intakePayload({ reviewRecommendation }), WORKFLOWS);
+    expect(valid).toMatchObject({ ok: true, output: { ticket: { confidence: "high", reviewRecommendation } } });
+
+    const contradictory = validateIntakeAgentOutput(intakePayload({
+      reviewRecommendation: { ...reviewRecommendation, mode: "final_only" }
+    }), WORKFLOWS);
+    expect(contradictory).toMatchObject({ ok: false });
+  });
+
   it("accepts programmatic raw JSON output", () => {
     const result = parseAndValidateIntakeReply(JSON.stringify(intakePayload()), WORKFLOWS);
     expect(result.ok).toBe(true);

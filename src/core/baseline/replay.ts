@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 
 import type { AgentRunner, AgentTurnRequest, AgentTurnResult } from "../../runners/types.ts";
-import { createTask, getTask, updateTask } from "../tasks/tasks.ts";
+import { approvePlanForImplementation, createTask, getTask, updateTask } from "../tasks/tasks.ts";
 import { listAllRuns } from "../tasks/runs.ts";
 import { ensureHarnessRepository } from "../bootstrap/repository.ts";
 import { advanceTaskWorkflowStep } from "../tasks/tasks.ts";
@@ -15,6 +15,7 @@ import { runChecks } from "../review/checks.ts";
 import { parseReviewerVerdict } from "../review/code-review.ts";
 import { findArtifactProducingStepId } from "../workflows/graph.ts";
 import { resetWorkflowCache } from "../workflows/cache.ts";
+import { isWorkflowPlanningStep } from "../workflows/review-policy.ts";
 import type { WorkflowDefinition } from "../workflows/types.ts";
 import type {
   CorpusReplayReport,
@@ -69,6 +70,7 @@ class DeterministicReplayRunner implements AgentRunner {
 
   constructor(
     private readonly evalCase: EvalCase,
+    private readonly workflow: WorkflowDefinition,
     private readonly artifactStepIds: ReadonlySet<string>,
     private readonly reviewerReply?: string
   ) {
@@ -84,6 +86,7 @@ class DeterministicReplayRunner implements AgentRunner {
       promptLength: request.prompt.length
     });
     const stepId = request.task.workflowRun?.currentStepId;
+    const step = stepId ? this.workflow.steps[stepId] : undefined;
     for (const relative of stepId && this.artifactStepIds.has(stepId) ? this.artifactPaths : []) {
       const cwd = path.resolve(request.cwd);
       const file = path.resolve(cwd, relative);
@@ -100,9 +103,9 @@ class DeterministicReplayRunner implements AgentRunner {
     const isReview = /Review profile:|You are the \*reviewer\*/i.test(request.prompt);
     const reply = isReview
       ? this.reviewerReplyForRequest(request.prompt)
-      : request.mode === "plan"
+      : step && isWorkflowPlanningStep(step, request.task.workflowRun)
         ? `<proposed_plan>\n# Replay investigation\n\nEvidence and next steps.\n\n## Acceptance Criteria\nReplay artifact is accepted by the reviewer.\n## Verification\nReviewer verdict is "approve".\n## Risks\nNone.\n## Reproduction\nReplay workflow run.\n## Root Cause\nReplay investigation root cause.\n## Evidence\nReplay artifact evidence recorded.\n## Affected Surface\nReplay workspace.\n## Test Strategy\nReviewer approves the artifact.\n## Confidence\nhigh\n</proposed_plan>`
-        : "**Completed.** Replay execution evidence recorded.";
+        : JSON.stringify({ outcome: "artifact", content: "Replay execution evidence recorded." });
     return {
       reply,
       sessionId: `replay-${request.task.id}`,
@@ -213,7 +216,7 @@ async function runtimeReplay(
       .filter((stepId): stepId is string => Boolean(stepId))
   );
   if (!artifactStepIds.size) artifactStepIds.add(workflow.initial);
-  const runner = new DeterministicReplayRunner(evalCase, artifactStepIds, await replayReviewerReply(evalCase));
+  const runner = new DeterministicReplayRunner(evalCase, workflow, artifactStepIds, await replayReviewerReply(evalCase));
   const errors: string[] = [];
   try {
     const workspace = await prepareReplayWorkspace(replayRoot, evalCase);
@@ -232,6 +235,11 @@ async function runtimeReplay(
       if (!current || !stepId) break;
       const step = workflow.steps[stepId];
       if (!step || step.kind === "terminal") break;
+      const decision = current.workflowRun?.planDecision;
+      if (stepId === current.workflowRun?.reviewPolicy?.gateStepId && decision?.status === "pending") {
+        await approvePlanForImplementation(replayRoot, task.id, decision.version);
+        continue;
+      }
       if (step.kind === "create_merge_request") {
         await updateTask(replayRoot, task.id, (current) => ({
           ...current,
