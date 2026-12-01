@@ -53,6 +53,7 @@ interface SubmitSteeringInput {
   targetRunId: string;
   commandId: unknown;
   text: string;
+  actor?: "operator" | "forge" | "unknown";
   stepId?: string;
   attachmentIds?: string[];
   requiresPlanReview?: boolean;
@@ -63,6 +64,7 @@ export async function submitSteeringCommand(input: SubmitSteeringInput): Promise
   message: HarnessMessage;
 }> {
   const { root, taskId, targetRunId, commandId, stepId, attachmentIds, requiresPlanReview } = input;
+  const actor = input.actor ?? "unknown";
   const text = input.text.trim();
   if (!isRunId(commandId)) throw new Error("A commandId UUID is required.");
   if (!text || text.length > 8000) throw new Error("Enter a correction of up to 8,000 characters.");
@@ -88,7 +90,7 @@ export async function submitSteeringCommand(input: SubmitSteeringInput): Promise
       throw new Error("This step has no plan review to reopen.");
     }
     const command: SteeringCommand = {
-      id: commandId, stepId: attempt.stepId, targetRunId, actor: "operator", text, createdAt, status: "queued",
+      id: commandId, stepId: attempt.stepId, targetRunId, actor, text, createdAt, status: "queued",
       ...(requiresPlanReview ? { requiresPlanReview: true } : {})
     };
     const message: HarnessMessage = {
@@ -103,7 +105,21 @@ export async function submitSteeringCommand(input: SubmitSteeringInput): Promise
       steeringCommands: [...(current.steeringCommands ?? []), command],
       ...(requiresPlanReview ? { activeSteeringAttempt: { ...attempt, scopeChange: text } } : {})
     };
-  }, { scopes: [...taskScopes(taskId), taskMessagesScope(taskId)] });
+  }, {
+    scopes: [...taskScopes(taskId), taskMessagesScope(taskId)],
+    history: (_previous, next) => created ? ({
+      id: `${taskId}:steering:${commandId}`,
+      eventTime: createdAt,
+      actor,
+      action: "steering_submitted",
+      outcome: "queued",
+      summary: "Submitted a correction to the active attempt.",
+      taskId: next.id,
+      taskTitle: next.title,
+      ...(next.projectId ? { projectId: next.projectId } : {}),
+      runId: targetRunId
+    }) : undefined
+  });
   const steering = task.steeringCommands!.find(({ id }) => id === commandId)!;
   const message = task.messages.find(({ id }) => id === commandId)!;
   if (!created) return { steering, message };

@@ -660,3 +660,146 @@
 .home-notification-control .muted {
   font-size: var(--t-xs);
 }
+
+.home-review-inbox {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  margin-top: var(--s-5);
+}
+
+.home-review-inbox-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+
+.home-review-inbox-head h2,
+.home-review-inbox-head p {
+  margin: 0;
+}
+
+.home-review-inbox-head p {
+  margin-top: var(--s-1);
+}
+
+.home-review-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.home-review-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  min-width: 0;
+  padding: var(--s-3);
+  border: 1px solid var(--hairline);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.home-review-entry.is-read {
+  border-left-color: var(--hairline-strong);
+}
+
+.home-review-entry-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  min-width: 0;
+}
+
+.home-review-entry-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  color: var(--ink-muted);
+  font-size: var(--t-sm);
+}
+
+.home-review-summary {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.operational-history-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--s-3);
+  margin: var(--s-4) 0;
+}
+
+.operational-history-filters label {
+  display: grid;
+  flex: 1 1 12rem;
+  min-width: 0;
+  gap: var(--s-1);
+  color: var(--ink-muted);
+  font-size: var(--t-sm);
+}
+
+.operational-history-filters input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+.operational-history-sources {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.home-review-task-link,
+.home-review-mark-read {
+  width: fit-content;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.home-review-mark-read {
+  flex: 0 0 auto;
+  text-decoration: none;
+}
+
+.home-review-deleted-task,
+.home-review-read-label {
+  color: var(--ink-muted);
+  font-size: var(--t-sm);
+}
+
+.home-review-empty {
+  padding: var(--s-3);
+  text-align: left;
+}
+
+.home-review-load-more {
+  align-self: flex-start;
+}
+
+@media (max-width: 640px) {
+  .home-review-entry {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

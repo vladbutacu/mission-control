@@ -5,6 +5,8 @@ import { reconcileStaleQualityGates } from "../core/projects/quality-gate-genera
 import { processAllApprovedTasks } from "./processor.ts";
 import { pickDueProjectJob, runProjectJob } from "../core/projects/scoped-autonomy.ts";
 import { refreshForgeReviews } from "../core/tasks/forge-review.ts";
+import { withStateWriteLease } from "../core/backup/archive.ts";
+import { startBackupScheduler } from "../core/backup/schedule.ts";
 
 export interface DaemonHandle {
   /** Stop the loop. Idempotent. Resolves once the in-flight tick completes. */
@@ -36,6 +38,7 @@ export function startDaemonLoop(options: DaemonOptions): DaemonHandle {
 
   let stopped = false;
   let inflightTick: Promise<void> | undefined;
+  const backupScheduler = startBackupScheduler(options.root, { onError });
 
   async function tickReconciliation(): Promise<void> {
     if (stopped) return;
@@ -104,13 +107,15 @@ export function startDaemonLoop(options: DaemonOptions): DaemonHandle {
 
   function tick(): void {
     if (stopped || inflightTick) return;
-    inflightTick = (async () => {
+    inflightTick = withStateWriteLease(options.root, "daemon tick", async () => {
       await tickReconciliation();
       await tickQualityGateRecovery();
       await tickTasks();
       await tickAutonomy();
-    })().catch(() => {
+    }).catch((error: unknown) => {
+      if (error instanceof Error && error.message.includes("backup or restore is in progress")) return;
       // Stages report failures through onError. A failing error handler must not stop future ticks.
+      onError(error);
     }).finally(() => { inflightTick = undefined; });
   }
 
@@ -130,6 +135,7 @@ export function startDaemonLoop(options: DaemonOptions): DaemonHandle {
     async stop() {
       stopped = true;
       clearInterval(handle);
+      await backupScheduler.stop();
       await inflightTick;
     }
   };

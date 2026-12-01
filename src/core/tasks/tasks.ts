@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import { spreadDefined } from "../infra/record.ts";
 import { extractTargets, homeRootForHarness } from "../paths/targets.ts";
 import { EntityNotFoundError } from "./errors.ts";
+import type { OperationalHistoryInput } from "./history.ts";
 import { clearAgentSession } from "../agents/session.ts";
 import {
   isRegisteredAgent,
@@ -110,7 +111,7 @@ export async function addTaskMessage(
   return message;
 }
 
-export async function approveTask(root: string, taskId: string): Promise<HarnessTask> {
+export async function approveTask(root: string, taskId: string, actor = "unknown"): Promise<HarnessTask> {
   const task = await getTask(root, taskId);
   if (!task) throw new EntityNotFoundError("task", taskId);
   if (!task.workflowRun) throw new Error(`Task ${taskId} has no workflow run.`);
@@ -133,7 +134,20 @@ export async function approveTask(root: string, taskId: string): Promise<Harness
       },
       workflow
     );
-  });
+  }, { history: (previous, next) => {
+    const stepId = previous.workflowRun?.currentStepId ?? "unknown";
+    return {
+      id: `${taskId}:approval:${stepId}:${crypto.randomUUID()}`,
+      eventTime: timestamp,
+      actor,
+      action: "step_approved",
+      outcome: "success",
+      summary: `Approved workflow step ${stepId}.`,
+      taskId: next.id,
+      taskTitle: next.title,
+      ...(next.projectId ? { projectId: next.projectId } : {})
+    };
+  } });
 }
 
 export async function preparePlanRefinementTurn(root: string, taskId: string): Promise<HarnessTask | null> {
@@ -161,12 +175,14 @@ export async function preparePlanRefinementTurn(root: string, taskId: string): P
   }));
 }
 
-export async function approvePlanForImplementation(root: string, taskId: string, version?: number): Promise<HarnessTask> {
+export async function approvePlanForImplementation(
+  root: string, taskId: string, version?: number, actor = "unknown"
+): Promise<HarnessTask> {
   const task = await getTask(root, taskId);
   if (!task?.workflowRun) throw new EntityNotFoundError("task", taskId);
 
   const workflow = await loadWorkflow(root, task.workflowRun.workflowId);
-  if (task.workflowRun.reviewPolicy) return approveVersionedPlan(root, taskId, workflow, version);
+  if (task.workflowRun.reviewPolicy) return approveVersionedPlan(root, taskId, workflow, version, actor);
   if (task.workflowRun.executionPolicy) {
     throw new PlanDecisionConflict(`${workflow.name} does not declare a plan review step.`);
   }
@@ -205,7 +221,18 @@ export async function approvePlanForImplementation(root: string, taskId: string,
         updatedAt: timestamp
       },
       workflow
-    )
+    ),
+    { history: (_previous, next) => ({
+      id: `${taskId}:plan-approved:${crypto.randomUUID()}`,
+      eventTime: timestamp,
+      actor,
+      action: "plan_approved",
+      outcome: "success",
+      summary: "Approved the implementation plan.",
+      taskId: next.id,
+      taskTitle: next.title,
+      ...(next.projectId ? { projectId: next.projectId } : {})
+    }) }
   );
 }
 
@@ -315,7 +342,7 @@ export async function routeTaskToMergeRequestStep(
   });
 }
 
-export async function requeueTask(root: string, taskId: string): Promise<HarnessTask> {
+export async function requeueTask(root: string, taskId: string, actor = "unknown"): Promise<HarnessTask> {
   const task = await getTask(root, taskId);
   if (!task) throw new EntityNotFoundError("task", taskId);
   if (task.workflowRun?.reviewPolicy) {
@@ -323,8 +350,14 @@ export async function requeueTask(root: string, taskId: string): Promise<Harness
   }
   const workflowId = task.workflowRun?.workflowId ?? DEFAULT_WORKFLOW_ID;
   const workflow = await loadWorkflow(root, workflowId);
-  const workflowRun = createWorkflowRun(workflow);
+  const requeueAttemptId = crypto.randomUUID();
+  const workflowRun = { ...createWorkflowRun(workflow), requeueAttemptId };
   return updateTask(root, taskId, (current) => {
+    if (
+      current.workflowRun?.requeueAttemptId &&
+      !current.runId && !current.startedAt && !current.completedAt && !current.blockedReason &&
+      !current.pausedAt && !current.interruptedAt && !current.resolution
+    ) return current;
     const {
       approvedAt: _approvedAt,
       startedAt: _startedAt,
@@ -346,7 +379,17 @@ export async function requeueTask(root: string, taskId: string): Promise<Harness
       reviewRounds: 0,
       updatedAt: now()
     };
-  });
+  }, { history: (_previous, next) => next.workflowRun?.requeueAttemptId === requeueAttemptId ? ({
+    id: `${taskId}:requeued:${requeueAttemptId}`,
+    eventTime: next.updatedAt,
+    actor,
+    action: "task_requeued",
+    outcome: "success",
+    summary: "Queued the task for a new attempt.",
+    taskId: next.id,
+    taskTitle: next.title,
+    ...(next.projectId ? { projectId: next.projectId } : {})
+  }) : undefined });
 }
 
 function omitTaskKeys(task: HarnessTask, keys: Array<keyof HarnessTask>): HarnessTask {
@@ -371,7 +414,10 @@ export async function patchTaskExecution(
   taskId: string,
   patch: TaskExecutionPatch,
   updates: Partial<HarnessTask> = {},
-  options?: { clear?: Array<keyof HarnessTask> }
+  options?: {
+    clear?: Array<keyof HarnessTask>;
+    history?: (previous: HarnessTask, next: HarnessTask) => OperationalHistoryInput | undefined;
+  }
 ): Promise<HarnessTask> {
   const updated = await updateTask(root, taskId, (task) => {
     const merged: HarnessTask = {
@@ -392,7 +438,7 @@ export async function patchTaskExecution(
     if (patch.runId === null) delete merged.runId;
     else if (patch.runId !== undefined) merged.runId = patch.runId;
     return merged;
-  });
+  }, { ...(options?.history ? { history: options.history } : {}) });
   if (updated.blockedReason) {
     const { captureOperationalError } = await import("../operations/error-ledger.ts");
     void captureOperationalError(root, {

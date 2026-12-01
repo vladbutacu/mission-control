@@ -47,6 +47,7 @@ describe("daemon loop", () => {
 
     try {
       await vi.advanceTimersByTimeAsync(350);
+      await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
       expect(refresh).toHaveBeenCalledOnce();
       expect(processAllApprovedTasks).not.toHaveBeenCalled();
 
@@ -54,6 +55,7 @@ describe("daemon loop", () => {
       rejectFirst(error);
       await vi.advanceTimersByTimeAsync(50);
       expect(onError).toHaveBeenCalledExactlyOnceWith(error);
+      await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
       expect(refresh).toHaveBeenCalledTimes(2);
 
       const stopped = vi.fn();

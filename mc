@@ -5,6 +5,7 @@
 #   ./mc --build    Build the browser UI (after changing client/ files).
 #   ./mc --test     Run the test suite.
 #   ./mc --check    Lint, typecheck, test, knip, and build (full CI gate).
+#   ./mc backup ... Create or restore a verified state archive.
 #
 # Env: PORT, HARNESS_RUNNER_MODE, HARNESS_AUTONOMY (default 1), HARNESS_ROOT
 
@@ -21,6 +22,9 @@ NODE_FLAGS=(--experimental-strip-types --experimental-transform-types --disable-
 export HARNESS_AUTONOMY="${HARNESS_AUTONOMY:-1}"
 
 case "${1:-}" in
+  backup)
+    exec ./node_modules/.bin/tsx src/server/index.ts backup "${@:2}"
+    ;;
   --build)
     exec npx vite build -c vite.config.client.ts
     ;;
@@ -44,7 +48,7 @@ case "${1:-}" in
     HARNESS_RUNNER_MODE="${HARNESS_RUNNER_MODE:-real}" exec node "${NODE_FLAGS[@]}" src/server/index.ts
     ;;
   *)
-    echo "Usage: ./mc [--fake|--build|--test|--check]"
+    echo "Usage: ./mc [--fake|--build|--test|--check|backup create|restore ...]"
     exit 1
     ;;
 esac

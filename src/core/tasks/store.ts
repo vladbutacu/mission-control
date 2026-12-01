@@ -1,7 +1,7 @@
 import path from "node:path";
 import { prepareDescriptionForMarkdown, sanitizeAgentMessageBody } from "../agents/output.ts";
 import { ensureHarnessRepository } from "../bootstrap/repository.ts";
-import { readJsonFile, updateJsonFile } from "../infra/fs.ts";
+import { readJsonFileLocked, updateJsonFile, updateJsonFileWithCommit } from "../infra/fs.ts";
 import { emitStateChange, taskActivityScope, taskScopes, type StateScope } from "../infra/state-bus.ts";
 import { normalizeLegacyProposalTicket } from "../proposals/ticket.ts";
 import type { HarnessTask } from "../types.ts";
@@ -9,6 +9,9 @@ import { loadAllWorkflows, type WorkflowDefinition } from "../workflows/index.ts
 import { normalizeTaskWorkflowRun } from "../workflows/run.ts";
 import { EntityNotFoundError } from "./errors.ts";
 import { migrateLegacyTaskStatus } from "./status.ts";
+import { flushReviewTaskTransitions, queueReviewTaskTransition } from "./review-inbox.ts";
+import { reviewRequestsForTask } from "./review-identity.ts";
+import { flushOperationalTaskEvents, queueOperationalTaskEvent, type OperationalHistoryInput } from "./history.ts";
 
 function tasksPath(root: string): string {
   return path.join(root, "data", "state", "tasks.json");
@@ -64,8 +67,15 @@ function normalizeTasks(tasks: HarnessTask[], workflows: Map<string, WorkflowDef
 export async function listTasks(root: string): Promise<HarnessTask[]> {
   await ensureHarnessRepository(root);
   const workflows = await loadAllWorkflows(root);
-  const tasks = await readJsonFile<HarnessTask[]>(root, tasksPath(root), []);
-  const normalized = normalizeTasks(tasks, workflows);
+  const normalized = await readJsonFileLocked<HarnessTask[], ReturnType<typeof normalizeTasks>>(
+    root,
+    tasksPath(root),
+    [],
+    async (tasks) => {
+      await flushOperationalTaskEvents(root, tasks);
+      return normalizeTasks(tasks, workflows);
+    }
+  );
   if (!normalized.changed) return normalized.tasks;
   return updateJsonFile<HarnessTask[]>(root, tasksPath(root), [], (current) => normalizeTasks(current, workflows).tasks);
 }
@@ -77,24 +87,40 @@ export async function getTask(root: string, taskId: string): Promise<HarnessTask
 
 async function mutateTasks(
   root: string,
-  updater: (tasks: HarnessTask[]) => HarnessTask[]
+  updater: (tasks: HarnessTask[]) => HarnessTask[] | Promise<HarnessTask[]>
 ): Promise<HarnessTask[]> {
   await ensureHarnessRepository(root);
   const workflows = await loadAllWorkflows(root);
-  return updateJsonFile<HarnessTask[]>(root, tasksPath(root), [], (current) => updater(normalizeTasks(current, workflows).tasks));
+  return updateJsonFileWithCommit<HarnessTask[]>(
+    root,
+    tasksPath(root),
+    [],
+    async (current) => {
+      await flushOperationalTaskEvents(root, current);
+      return updater(normalizeTasks(current, workflows).tasks);
+    },
+    async (tasks) => {
+      await flushReviewTaskTransitions(root, tasks);
+      await flushOperationalTaskEvents(root, tasks);
+    }
+  );
 }
 
 export async function insertTask(root: string, task: HarnessTask): Promise<void> {
-  await mutateTasks(root, (tasks) => [task, ...tasks]);
+  await mutateTasks(root, async (tasks) => {
+    await queueReviewTaskTransition(root, undefined, task);
+    return [task, ...tasks];
+  });
   emitStateChange(taskScopes(task.id));
 }
 
 export async function deleteTask(root: string, taskId: string): Promise<HarnessTask> {
   let deleted: HarnessTask | undefined;
-  await mutateTasks(root, (tasks) => {
+  await mutateTasks(root, async (tasks) => {
     const index = tasks.findIndex((task) => task.id === taskId);
     if (index === -1) throw new EntityNotFoundError("task", taskId);
     [deleted] = tasks.splice(index, 1);
+    await queueReviewTaskTransition(root, deleted, undefined);
     return tasks;
   });
   emitStateChange(["chrome", "tasks"]);
@@ -104,9 +130,13 @@ export async function deleteTask(root: string, taskId: string): Promise<HarnessT
 export async function deleteTasks(root: string, taskIds: string[]): Promise<{ deleted: number }> {
   const ids = new Set(taskIds);
   let deleted = 0;
-  await mutateTasks(root, (tasks) => {
+  await mutateTasks(root, async (tasks) => {
     const remaining = tasks.filter((task) => !ids.has(task.id));
     deleted = tasks.length - remaining.length;
+    const remainingIds = new Set(remaining.map((task) => task.id));
+    for (const task of tasks) {
+      if (!remainingIds.has(task.id)) await queueReviewTaskTransition(root, task, undefined);
+    }
     return remaining;
   });
   emitStateChange(["chrome", "tasks"]);
@@ -176,16 +206,29 @@ export async function updateTask(
   root: string,
   taskId: string,
   updater: (task: HarnessTask) => HarnessTask,
-  options?: { scopes?: StateScope[]; silent?: boolean }
+  options?: {
+    scopes?: StateScope[];
+    silent?: boolean;
+    history?: (previous: HarnessTask, next: HarnessTask) => OperationalHistoryInput | undefined;
+  }
 ): Promise<HarnessTask> {
-  const tasks = await mutateTasks(root, (current) => {
+  let reviewChanged = false;
+  const tasks = await mutateTasks(root, async (current) => {
     const index = current.findIndex((task) => task.id === taskId);
     if (index === -1) throw new EntityNotFoundError("task", taskId);
-    current[index] = updater(current[index]!);
+    const previous = current[index]!;
+    const next = updater(previous);
+    const historyEvent = options?.history?.(previous, next);
+    if (historyEvent) await queueOperationalTaskEvent(root, next, historyEvent);
+    reviewChanged = reviewRequestsForTask(previous).length > 0 || reviewRequestsForTask(next).length > 0;
+    await queueReviewTaskTransition(root, previous, next);
+    current[index] = next;
     return current;
   });
   if (!options?.silent) {
     emitStateChange(options?.scopes ?? taskScopes(taskId));
+  } else if (reviewChanged) {
+    emitStateChange(["tasks"]);
   }
   return tasks.find((task) => task.id === taskId)!;
 }

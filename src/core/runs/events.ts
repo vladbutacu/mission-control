@@ -1,6 +1,8 @@
 import { EventEmitter } from "node:events";
 import { appendFile, readFile } from "node:fs/promises";
+import { createReadStream } from "node:fs";
 import path from "node:path";
+import { createInterface } from "node:readline";
 
 import { ensureDir } from "../infra/fs.ts";
 import { containedPath } from "../paths/contained.ts";
@@ -88,6 +90,24 @@ export async function readRunEvents(root: string, runId: string, since = 0): Pro
     }
   }
   return events;
+}
+
+/** Stream persisted events for bounded-memory consumers such as task usage reports. */
+export async function* streamRunEvents(root: string, runId: string): AsyncGenerator<RunEvent> {
+  try {
+    const lines = createInterface({ input: createReadStream(runEventsPath(root, runId)), crlfDelay: Infinity });
+    for await (const line of lines) {
+      try {
+        const event = JSON.parse(line) as RunEvent;
+        if (typeof event.seq === "number") yield event;
+      } catch {
+        /* skip malformed line */
+      }
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
 }
 
 async function nextSeq(root: string, runId: string): Promise<number> {

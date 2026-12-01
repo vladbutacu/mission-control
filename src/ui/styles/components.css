@@ -515,6 +515,33 @@
   }
 }
 
+.backup-schedule-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+
+.backup-schedule-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  color: var(--ink);
+}
+
+.backup-schedule-status {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  color: var(--ink-faint);
+  font-size: var(--t-sm);
+  overflow-wrap: anywhere;
+}
+
+.backup-schedule-error {
+  margin: 0;
+  color: var(--status-blocked);
+}
+
 .runtime-assets-panel .runtime-asset-list {
   display: flex;
   flex-direction: column;

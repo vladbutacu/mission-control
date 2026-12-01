@@ -43,7 +43,7 @@ export function createTaskTurnsRouter(options: ServerOptions): Router {
         }
         try {
           const result = await submitSteeringCommand({
-            root: options.root, taskId: id, targetRunId: body.targetRunId, commandId: body.commandId,
+            root: options.root, taskId: id, targetRunId: body.targetRunId, commandId: body.commandId, actor: "operator",
             text: typeof body.body === "string" ? body.body : "",
             ...(stepId ? { stepId } : {}),
             ...(attachmentIds ? { attachmentIds } : {}),

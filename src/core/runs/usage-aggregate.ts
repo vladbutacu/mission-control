@@ -64,3 +64,38 @@ export function aggregateUsageEvents(events: RunEvent[]): NormalizedUsage {
   const state = { lastCumulative: emptyUsage() };
   return events.reduce((acc, event) => foldUsageEvent(acc, state, event), emptyUsage());
 }
+
+/** Aggregate a run without retaining its event history in memory. */
+export async function aggregateUsageEventStream(events: AsyncIterable<RunEvent>): Promise<NormalizedUsage> {
+  const state = { lastCumulative: emptyUsage() };
+  let totals = emptyUsage();
+  for await (const event of events) totals = foldUsageEvent(totals, state, event);
+  return totals;
+}
+
+export interface TaskUsageRun {
+  runId: string;
+  usage: NormalizedUsage;
+}
+
+export interface TaskUsageMetricTotal {
+  value: number | null;
+  reportingRuns: number;
+  totalRuns: number;
+}
+
+export interface TaskUsageReport {
+  runs: TaskUsageRun[];
+  totals: Record<"inputTokens" | "outputTokens" | "cachedInputTokens", TaskUsageMetricTotal>;
+}
+
+/** Combine already-folded run summaries and preserve metric-level coverage. */
+export function summarizeTaskUsage(runs: TaskUsageRun[]): TaskUsageReport {
+  const keys = ["inputTokens", "outputTokens", "cachedInputTokens"] as const;
+  const totals = Object.fromEntries(keys.map((key) => {
+    const reportingRuns = runs.filter((run) => run.usage[key] !== undefined).length;
+    const value = runs.reduce((sum, run) => sum + (run.usage[key] ?? 0), 0);
+    return [key, { value: reportingRuns === 0 ? null : value, reportingRuns, totalRuns: runs.length }];
+  })) as TaskUsageReport["totals"];
+  return { runs, totals };
+}

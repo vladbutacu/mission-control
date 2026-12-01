@@ -237,7 +237,7 @@ async function runtimeReplay(
       if (!step || step.kind === "terminal") break;
       const decision = current.workflowRun?.planDecision;
       if (stepId === current.workflowRun?.reviewPolicy?.gateStepId && decision?.status === "pending") {
-        await approvePlanForImplementation(replayRoot, task.id, decision.version);
+        await approvePlanForImplementation(replayRoot, task.id, decision.version, "automation");
         continue;
       }
       if (step.kind === "create_merge_request") {

@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { createTaskTurnsRouter } from "./task-turns.ts";
+import { createTaskUsageRouter } from "./task-usage.ts";
 
 import {
   resumeTask,
@@ -80,7 +81,7 @@ export function createTasksRouter(options: ServerOptions): Router {
   router.post(
     "/tasks/:id/approve",
     asyncRoute(async (req, res) => {
-      res.json(await approveTask(options.root, param(req.params["id"], "id")));
+      res.json(await approveTask(options.root, param(req.params["id"], "id"), "operator"));
     })
   );
 
@@ -89,7 +90,7 @@ export function createTasksRouter(options: ServerOptions): Router {
     asyncRoute(async (req, res) => {
       const id = param(req.params["id"], "id");
       const version = (req.body as { version?: number } | undefined)?.version;
-      const task = await approvePlanForImplementation(options.root, id, version);
+      const task = await approvePlanForImplementation(options.root, id, version, "operator");
       if (task.workflowRun?.reviewPolicy) {
         res.json({ task, turn: null });
         return;
@@ -108,7 +109,7 @@ export function createTasksRouter(options: ServerOptions): Router {
     asyncRoute(async (req, res) => {
       const id = param(req.params["id"], "id");
       const body = req.body as { version?: number; feedback?: string } | undefined;
-      const task = await requestVersionedPlanChanges(options.root, id, body?.version, body?.feedback ?? "");
+      const task = await requestVersionedPlanChanges(options.root, id, body?.version, body?.feedback ?? "", "operator");
       res.json({ task });
     })
   );
@@ -179,7 +180,7 @@ export function createTasksRouter(options: ServerOptions): Router {
   router.post(
     "/tasks/:id/requeue",
     asyncRoute(async (req, res) => {
-      res.json(await requeueTask(options.root, param(req.params["id"], "id")));
+      res.json(await requeueTask(options.root, param(req.params["id"], "id"), "operator"));
     })
   );
 
@@ -492,6 +493,7 @@ export function createTasksRouter(options: ServerOptions): Router {
   );
 
   router.use(createTaskTurnsRouter(options));
+  router.use(createTaskUsageRouter(options));
 
   return router;
 }

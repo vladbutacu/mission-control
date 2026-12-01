@@ -58,7 +58,7 @@ export function createRunsRouter(options: ServerOptions): Router {
       if (usesStructuredExecution(task?.workflowRun)) {
         try {
           const { steering } = await submitSteeringCommand({
-            root: options.root, taskId: run.taskId, targetRunId: runId, commandId: body.commandId, text
+            root: options.root, taskId: run.taskId, targetRunId: runId, commandId: body.commandId, text, actor: "operator"
           });
           const delivered = steering.status !== "queued";
           res.status(delivered ? 200 : 202).json({ delivered, steering });

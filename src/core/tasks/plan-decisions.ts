@@ -28,8 +28,9 @@ function assertPendingPlan(task: HarnessTask, version: number | undefined): {
 }
 
 export function approveVersionedPlan(
-  root: string, taskId: string, workflow: WorkflowDefinition, version: number | undefined
+  root: string, taskId: string, workflow: WorkflowDefinition, version: number | undefined, actor = "unknown"
 ): Promise<HarnessTask> {
+  const timestamp = new Date().toISOString();
   return updateTask(root, taskId, (task) => {
     const { run, decision } = assertPendingPlan(task, version);
     const advanced = run.reviewPolicy?.gateStepId === run.reviewPolicy?.implementationStepId
@@ -37,7 +38,6 @@ export function approveVersionedPlan(
     if (getCurrentStep(workflow, advanced).id !== run.reviewPolicy?.implementationStepId) {
       throw new PlanDecisionConflict("The workflow no longer leads to the planned implementation step.");
     }
-    const timestamp = new Date().toISOString();
     return {
       ...task,
       ...clearAgentSession(),
@@ -48,7 +48,17 @@ export function approveVersionedPlan(
       approvedAt: task.approvedAt ?? timestamp,
       updatedAt: timestamp
     };
-  });
+  }, { history: (_previous, next) => ({
+    id: `${taskId}:plan-approved:${version ?? "unknown"}:${timestamp}`,
+    eventTime: timestamp,
+    actor,
+    action: "plan_approved",
+    outcome: "success",
+    summary: "Approved the implementation plan.",
+    taskId: next.id,
+    taskTitle: next.title,
+    ...(next.projectId ? { projectId: next.projectId } : {})
+  }) });
 }
 
 function reopenPlan(
@@ -99,7 +109,7 @@ function reopenForScopeChange(
 }
 
 export function requestVersionedPlanChanges(
-  root: string, taskId: string, version: number | undefined, feedback: string
+  root: string, taskId: string, version: number | undefined, feedback: string, actor = "unknown"
 ): Promise<HarnessTask> {
   const text = feedback.trim();
   if (!text) throw new Error("Plan change feedback is required.");
@@ -109,7 +119,20 @@ export function requestVersionedPlanChanges(
       ...run,
       planDecision: { ...decision, status: "changes_requested", feedback: text, resolvedAt: new Date().toISOString() }
     }, planningStepId, text, "operator");
-  }, { scopes: [...taskScopes(taskId), taskMessagesScope(taskId)] });
+  }, {
+    scopes: [...taskScopes(taskId), taskMessagesScope(taskId)],
+    history: (_previous, next) => ({
+      id: `${taskId}:plan-changes:${version ?? "unknown"}`,
+      eventTime: next.updatedAt,
+      actor,
+      action: "plan_changes_requested",
+      outcome: "success",
+      summary: "Requested changes to the implementation plan.",
+      taskId: next.id,
+      taskTitle: next.title,
+      ...(next.projectId ? { projectId: next.projectId } : {})
+    })
+  });
 }
 
 export function reopenPlanReview(

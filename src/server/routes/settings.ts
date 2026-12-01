@@ -38,6 +38,7 @@ import { listInteractiveWaits } from "../../terminal/interactive-control.ts";
 import { asyncRoute, param, type ServerOptions } from "./helpers.ts";
 import { saveAiPreference } from "./ai-preferences.ts";
 import { createRouteRateLimiter } from "../rate-limit.ts";
+import { getBackupSchedule } from "../../core/backup/schedule.ts";
 
 export function createSettingsRouter(options: ServerOptions): Router {
   const router = Router();
@@ -47,7 +48,7 @@ export function createSettingsRouter(options: ServerOptions): Router {
     "/state",
     asyncRoute(async (_req, res) => {
       await ensureHarnessRepository(options.root);
-      const [tasks, runs, memoryPages, autonomyJobList, workflows, intakeSession, settings, agentConfig, agentUsageSnapshots, agentExtensions] =
+      const [tasks, runs, memoryPages, autonomyJobList, workflows, intakeSession, settings, agentConfig, agentUsageSnapshots, agentExtensions, backupSchedule] =
         await Promise.all([
           listTasks(options.root),
           listAllRuns(options.root),
@@ -58,7 +59,8 @@ export function createSettingsRouter(options: ServerOptions): Router {
           loadHarnessSettings(options.root),
           loadAgentConfig(options.root),
           loadUsageSnapshots(options.root),
-          loadAllMergedExtensions(options.root, { testMode: options.testMode === true })
+          loadAllMergedExtensions(options.root, { testMode: options.testMode === true }),
+          getBackupSchedule(options.root)
         ]);
       const agents = agentConfig.tools.map((tool) => ({
         id: tool.id,
@@ -126,7 +128,8 @@ export function createSettingsRouter(options: ServerOptions): Router {
         agents,
         agentConfig,
         agentUsageSnapshots,
-        agentExtensions
+        agentExtensions,
+        backupSchedule
       });
     })
   );

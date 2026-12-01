@@ -1,4 +1,4 @@
-import { forgeReviewIsInactive } from "../../../core/merge-request/review-lifecycle.ts";
+import { reviewRequestsForTask } from "../../../core/tasks/review-identity.ts";
 import type { HarnessTask } from "@ui/app/types.js";
 
 export type BrowserNotificationPermission = "default" | "granted" | "denied" | "unsupported";
@@ -62,42 +62,13 @@ export function dispatchNotificationTask(taskId: string): void {
 }
 
 export function notificationRequestsFor(tasks: HarnessTask[]): NotificationRequest[] {
-  const requests: NotificationRequest[] = [];
-  for (const task of tasks) {
-    const decision = task.workflowRun?.planDecision;
-    if (decision?.status === "pending") {
-      requests.push({
-        id: `${task.id}:plan:${decision.version}`,
-        taskId: task.id,
-        kind: "plan",
-        title: `Plan v${decision.version} needs review`,
-        body: task.title
-      });
-    }
-
-    const forge = task.forgeReview;
-    if (forge?.status === "ready" && forge.headRevision && !forgeReviewIsInactive(task)) {
-      requests.push({
-        id: `${task.id}:forge:${forge.headRevision}`,
-        taskId: task.id,
-        kind: "forge",
-        title: `Pull request #${forge.number} is ready for review`,
-        body: task.title
-      });
-    }
-
-    const artifact = task.artifactHandoff;
-    if (task.resolution === "completed" && !task.mergeRequest && artifact?.status === "pending") {
-      requests.push({
-        id: `${task.id}:artifact:${artifact.version}`,
-        taskId: task.id,
-        kind: "artifact",
-        title: `Deliverable v${artifact.version} needs review`,
-        body: task.title
-      });
-    }
-  }
-  return requests;
+  return tasks.flatMap((task) => reviewRequestsForTask(task).map((request) => ({
+    id: request.id,
+    taskId: request.taskId,
+    kind: request.kind,
+    title: request.summary,
+    body: request.taskTitle
+  })));
 }
 
 export function createBrowserNotificationController(
