@@ -13,6 +13,7 @@ import {
   stopAllWork,
   type ApplyContext
 } from "../../core/system/update.ts";
+import { createRouteRateLimiter } from "../rate-limit.ts";
 import { asyncRoute, type ServerOptions } from "./helpers.ts";
 
 /**
@@ -44,17 +45,31 @@ export function createVersionRouter(options: ServerOptions): Router {
     return ctx;
   }
 
-  router.get(
-    "/version",
+  async function versionStatus(refresh = false) {
+    const packageRoot = resolvePackageRoot();
+    const meta = await readPackageMeta(packageRoot);
+    const status = await getVersionStatus({
+      packageRoot,
+      packageName: meta.name,
+      installed: meta.version,
+      refresh
+    });
+    return { ...status, lastUpdate: await readUpdateOutcome(options.root) };
+  }
+
+  router.get("/version", asyncRoute(async (_req, res) => {
+    res.json(await versionStatus());
+  }));
+
+  router.post(
+    "/version/check",
+    createRouteRateLimiter(10),
     asyncRoute(async (_req, res) => {
-      const packageRoot = resolvePackageRoot();
-      const meta = await readPackageMeta(packageRoot);
-      const status = await getVersionStatus({
-        packageRoot,
-        packageName: meta.name,
-        installed: meta.version
-      });
-      res.json({ ...status, lastUpdate: await readUpdateOutcome(options.root) });
+      try {
+        res.json(await versionStatus(true));
+      } catch (error) {
+        res.status(502).json({ error: error instanceof Error ? error.message : "Version check failed." });
+      }
     })
   );
 

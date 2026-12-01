@@ -85,6 +85,33 @@ describe("version + update routes", () => {
     expect(res.body).toMatchObject({ installed: "0.1.4", behind: false });
   });
 
+  it("checks npm immediately and refreshes the normal version cache without installing", async () => {
+    const updateSpawn = vi.fn(() => true);
+    const api = request(app({ updateSpawn }));
+    registryLatest("0.1.3");
+    await api.get("/api/version").expect(200).expect((res) => expect(res.body.latest).toBe("0.1.3"));
+    registryLatest("0.1.4");
+    await api.get("/api/version").expect(200).expect((res) => expect(res.body.latest).toBe("0.1.3"));
+
+    await api.post("/api/version/check").expect(200).expect((res) => {
+      expect(res.body).toMatchObject({ installed: "0.1.3", latest: "0.1.4", behind: true });
+    });
+    await api.get("/api/version").expect(200).expect((res) => expect(res.body.latest).toBe("0.1.4"));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(updateSpawn).not.toHaveBeenCalled();
+    expect(hasQueuedIdleUpdate()).toBe(false);
+  });
+
+  it("reports a failed manual check while preserving the previous version status", async () => {
+    const api = request(app());
+    await api.get("/api/version").expect(200);
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
+    await api.post("/api/version/check").expect(502).expect((res) => {
+      expect(res.body.error).toContain("npm");
+    });
+    await api.get("/api/version").expect(200).expect((res) => expect(res.body.latest).toBe("0.1.4"));
+  });
+
   it("rejects an unknown apply mode", async () => {
     const res = await request(app()).post("/api/update/apply").send({ mode: "bogus" });
     expect(res.status).toBe(400);

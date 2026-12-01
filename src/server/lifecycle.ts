@@ -136,3 +136,9 @@ export async function gracefulShutdown(reason: string): Promise<ShutdownResult> 
   }
   return runShutdownTeardown();
 }
+
+
+/** Web retries are idempotent. Force exit is reserved for repeated OS signals. */
+export async function requestWebShutdown(): Promise<void> {
+  if (beginShutdown("Settings")) await runShutdownTeardown();
+}
