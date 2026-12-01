@@ -71,6 +71,7 @@ End with a short summary: how many runs reviewed, which patterns found, which de
 
   const spec = {
     taskId: `autonomy:project:${project.id}:turn-evolution-review`,
+    jobId: "turn-evolution-review",
     taskTitle: `Evolution review: ${project.name}`,
     projectId: project.id,
     repoPath: project.repoPath,

@@ -1,3 +1,4 @@
+import { appModelPoolForTool } from "./config/preferences.ts";
 import path from "node:path";
 
 import { readJsonFile, writeJsonFile } from "../infra/fs.ts";
@@ -347,15 +348,6 @@ export async function resolveStepRouting(
     return pinRouting(taskModelPoolOverrides[stepId]!, "pin", `pinned ${capability} → ${preferred}/${taskModelPoolOverrides[stepId]}`);
   }
 
-  if (sessionPoolHint && sessionPoolHint.agent === preferred) {
-    const resumed = pinRouting(
-      sessionPoolHint.modelPoolId,
-      "preferred",
-      `resume session pool → ${preferred}/${sessionPoolHint.modelPoolId}`
-    );
-    if (resumed) return resumed;
-  }
-
   const workflowPoolId = lookupStageModelPoolOverride(modelPoolOverrides, workflowId, stepId);
   if (workflowPoolId && !taskModelPoolOverrides?.[stepId]) {
     const pool = bundle.pools.find((entry) => entry.id === workflowPoolId);
@@ -368,6 +360,20 @@ export async function resolveStepRouting(
     }
   }
 
+  const appPoolId = appModelPoolForTool(settings, bundle, preferred);
+  if (appPoolId) {
+    return pinRouting(appPoolId, "preferred", `app default → ${preferred}/${appPoolId}`);
+  }
+
+  if (sessionPoolHint && sessionPoolHint.agent === preferred) {
+    const resumed = pinRouting(
+      sessionPoolHint.modelPoolId,
+      "preferred",
+      `resume session pool → ${preferred}/${sessionPoolHint.modelPoolId}`
+    );
+    if (resumed) return resumed;
+  }
+
   const routed = routeAgent(bundle, usage, routeRequest);
   if (!routed) return null;
   return routingFromResult(
@@ -377,32 +383,6 @@ export async function resolveStepRouting(
     resolvedExtensions.enabledIds,
     resolvedExtensions.entries,
     routed.toolId === preferred ? "preferred" : "optimizer-fallback"
-  );
-}
-
-export async function resolveHarnessDefaultRouting(root: string): Promise<ResolvedRouting | null> {
-  const [settings, bundle, usage] = await Promise.all([
-    loadHarnessSettings(root),
-    loadAgentConfig(root),
-    loadUsageSnapshots(root)
-  ]);
-  const resolvedExtensions = await resolveStepExtensions({ root, toolId: settings.defaultAgent });
-  const routeRequest = await enrichRouteRequest(
-    root,
-    bundle,
-    buildRouteRequest("author", "code-feature", undefined, settings.defaultAgent),
-    undefined,
-    { includeInstalledToolIds: false }
-  );
-  const routed = routeAgent(bundle, usage, routeRequest);
-  if (!routed) return null;
-  return routingFromResult(
-    bundle,
-    settings.defaultAgent,
-    routed,
-    resolvedExtensions.enabledIds,
-    resolvedExtensions.entries,
-    routed.toolId === settings.defaultAgent ? "preferred" : "optimizer-fallback"
   );
 }
 
@@ -434,21 +414,14 @@ export async function formatStepNoRouteMessage(
     undefined,
     { includeInstalledToolIds: false }
   );
-  const overridePoolId =
-    taskModelPoolOverrides?.[stepId] ??
-    lookupStageModelPoolOverride(modelPoolOverrides, workflowId, stepId);
-  if (taskModelPoolOverrides?.[stepId]) {
-    const validation = validatePinnedPool(bundle, usage, routeRequest, preferred, taskModelPoolOverrides[stepId]!);
+  const workflowPoolId = lookupStageModelPoolOverride(modelPoolOverrides, workflowId, stepId);
+  const workflowPool = bundle.pools.find((entry) => entry.id === workflowPoolId && entry.toolId === preferred);
+  const overridePoolId = taskModelPoolOverrides?.[stepId] ?? workflowPool?.id ??
+    appModelPoolForTool(settings, bundle, preferred);
+  if (overridePoolId) {
+    const validation = validatePinnedPool(bundle, usage, routeRequest, preferred, overridePoolId);
     if (!validation.ok) {
-      return formatPinRouteFailure(preferred, taskModelPoolOverrides[stepId]!, validation);
-    }
-  } else if (overridePoolId) {
-    const pool = bundle.pools.find((entry) => entry.id === overridePoolId);
-    if (pool?.toolId === preferred) {
-      const validation = validatePinnedPool(bundle, usage, routeRequest, preferred, overridePoolId);
-      if (!validation.ok) {
-        return formatPinRouteFailure(preferred, overridePoolId, validation);
-      }
+      return formatPinRouteFailure(preferred, overridePoolId, validation);
     }
   }
   return formatNoRouteMessage(bundle, capability);

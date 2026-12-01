@@ -347,6 +347,7 @@ async function runCustomProjectJob(
   const prompt = `${job.instructions}\n\n## Project context\n\n${context}`;
   const result = await runAutonomyAgentTurn(root, {
     taskId: `autonomy:project:${project.id}:${job.id}`,
+    jobId: job.id,
     taskTitle: `${job.title}: ${project.name}`,
     projectId: project.id,
     repoPath: project.repoPath,

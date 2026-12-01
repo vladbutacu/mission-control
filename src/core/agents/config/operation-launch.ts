@@ -1,0 +1,43 @@
+import { loadHarnessSettings } from "../../settings.ts";
+import type { EffortLevel } from "../../types.ts";
+import { enrichRouteRequest } from "../stage-routing.ts";
+import { loadAgentConfig } from "./store.ts";
+import { loadUsageSnapshots } from "./usage-store.ts";
+import { formatNoRouteMessage, routeAgent, validatePinnedPool } from "./optimizer.ts";
+import { effectiveAiPreference, type AiPreference } from "./preferences.ts";
+import type { ResolvedLaunch } from "./launch.ts";
+
+export async function resolveOperationLaunch(
+  root: string,
+  operation: string,
+  options?: { legacy?: AiPreference; launch?: AiPreference; autoFallback?: boolean; cwd?: string }
+): Promise<ResolvedLaunch & { effort?: EffortLevel }> {
+  const [settings, bundle, usage] = await Promise.all([
+    loadHarnessSettings(root), loadAgentConfig(root), loadUsageSnapshots(root)
+  ]);
+  const choice = effectiveAiPreference(settings, bundle, operation, options?.launch, options?.legacy);
+  const preferredToolId = choice.toolId;
+  const allowFallback = options?.autoFallback && !options.launch?.toolId &&
+    !settings.aiPreferences?.[operation]?.toolId && !choice.modelPoolId && !choice.effort;
+  const request = await enrichRouteRequest(root, bundle, {
+    role: "author", capability: "author", preferredToolId
+  }, options?.cwd, allowFallback ? { includeInstalledToolIds: false } : {});
+  const routed = choice.modelPoolId ? undefined : routeAgent(bundle, usage, request);
+  const toolId = routed && allowFallback ? routed.toolId : preferredToolId;
+  const tool = bundle.tools.find((entry) => entry.id === toolId);
+  let pool;
+  if (choice.modelPoolId) {
+    const validation = validatePinnedPool(bundle, usage, request, toolId, choice.modelPoolId);
+    if (!validation.ok) {
+      throw new Error(`${validation.detail} Check Settings → Agents for "${operation}".`);
+    }
+    pool = validation.pool;
+  } else if (routed?.toolId === toolId) {
+    pool = bundle.pools.find((entry) => entry.id === routed.modelPoolId);
+  }
+  if (!tool || !pool) {
+    if (allowFallback) throw new Error(formatNoRouteMessage(bundle, "author"));
+    throw new Error(`No eligible model pool for tool "${toolId}" (role "author"). Check Settings → Agents for "${operation}".`);
+  }
+  return { tool, pool, ...(choice.effort && tool.supportsEffort ? { effort: choice.effort } : {}) };
+}

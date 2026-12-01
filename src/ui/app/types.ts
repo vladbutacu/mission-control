@@ -171,6 +171,7 @@ export interface WorkflowSummary {
 
 export interface AutonomyJob {
   id: string;
+  instructions?: string;
   title: string;
   description: string;
   schedule: string;

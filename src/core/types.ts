@@ -435,6 +435,7 @@ export interface IntakeSession {
   pendingDraft?: IntakeTicketDraft;
   createdTaskId?: string;
   agentSessionId?: string;
+  agentSessionModelPool?: ModelPoolId;
   createdAt: string;
   updatedAt: string;
 }

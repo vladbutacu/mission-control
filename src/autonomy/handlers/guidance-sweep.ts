@@ -21,6 +21,7 @@ export async function runGuidanceSweep(
 
   const result = await runAutonomyAgentTurn(root, {
     taskId: `autonomy:project:${project.id}:guidance-sweep`,
+    jobId: "guidance-sweep",
     taskTitle: `Guidance sweep: ${project.name}`,
     projectId: project.id,
     repoPath: project.repoPath,

@@ -4,12 +4,10 @@ import path from "node:path";
 import { ensureDir, readJsonFile, writeJsonFile } from "../core/infra/fs.ts";
 import { listProposalTasks } from "../core/proposals/proposals.ts";
 import { createRun, listAllRuns, updateRun } from "../core/tasks/runs.ts";
-import { resolveHarnessDefaultRouting } from "../core/agents/stage-agents.ts";
-import { loadAgentConfig } from "../core/agents/config/store.ts";
-import { resolveLaunchByIds } from "../core/agents/config/launch.ts";
+import { resolveOperationLaunch } from "../core/agents/config/operation-launch.ts";
+import { resolveStepExtensions } from "../core/agents/extensions/launch.ts";
 import { resolveRunIdentityFromRouting } from "../core/agents/config/run-identity.ts";
 import { markPoolExhaustedFromFailure } from "../core/agents/config/usage-store.ts";
-import { formatNoRouteMessage } from "../core/agents/config/optimizer.ts";
 import type { ModelPoolId, ToolId, HarnessTask } from "../core/types.ts";
 import { clearInflightTurn, registerInflightTurn } from "../runtime/sessions.ts";
 import { createAgentRunner } from "../runners/index.ts";
@@ -40,6 +38,7 @@ export interface AutonomyAgentTurnResult {
 
 export interface AutonomyAgentJobSpec {
   taskId: string;
+  jobId?: string;
   taskTitle: string;
   projectId?: string;
   repoPath?: string;
@@ -137,23 +136,23 @@ export async function runAutonomyAgentTurn(
       }
     }
 
-    const routing = await resolveHarnessDefaultRouting(root);
-    if (!routing) {
-      return {
-        runId: "",
-        status: "blocked",
-        proposalsCreated: 0,
-        summary: formatNoRouteMessage(await loadAgentConfig(root), "author")
-      };
+    const operation = spec.projectId && spec.jobId
+      ? `autonomy:${spec.projectId}:${spec.jobId}` : spec.taskId;
+    let launch;
+    try {
+      launch = await resolveOperationLaunch(root, operation, { autoFallback: true });
+    } catch (error) {
+      return { runId: "", status: "blocked", proposalsCreated: 0, summary: (error as Error).message };
     }
-    const agent = routing.toolId;
+    const agent = launch.tool.id;
+    const extensions = await resolveStepExtensions({ root, toolId: agent });
     const state = await readState(root, spec.stateFileName);
     const proposalsBefore = (await listProposalTasks(root)).length;
     const context = await spec.buildContext(root);
     const prompt = spec.buildPrompt(context);
     const startedAt = now();
     const turnNumber = (state.turnCount ?? 0) + 1;
-    const modelPool: ModelPoolId = routing.modelPoolId;
+    const modelPool: ModelPoolId = launch.pool.id;
     console.log(`autonomy: ${spec.taskId} -> ${agent}/${modelPool} (turn ${turnNumber})`);
 
     const resolvedIdentity = await resolveRunIdentityFromRouting(root, agent, modelPool);
@@ -167,6 +166,7 @@ export async function runAutonomyAgentTurn(
       startedAt,
       artifacts: ["prompt.md", "summary.md", "log.txt"],
       modelPoolId: modelPool,
+      ...(launch.effort ? { effort: launch.effort } : {}),
       ...(resolvedIdentity ? { resolvedIdentity } : {})
     });
 
@@ -181,6 +181,7 @@ export async function runAutonomyAgentTurn(
       title: spec.taskTitle,
       description: prompt,
       agent,
+      ...(launch.effort ? { effort: launch.effort } : {}),
       source: "autonomy",
       links: [],
       targets: [],
@@ -193,8 +194,7 @@ export async function runAutonomyAgentTurn(
       ...(spec.repoPath !== undefined ? { repoPath: spec.repoPath } : {})
     };
 
-    const launch = await resolveLaunchByIds(root, agent, modelPool);
-    const runner = options?.runner ?? createAgentRunner(agent, launch ?? undefined);
+    const runner = options?.runner ?? createAgentRunner(agent, launch);
     const canResume =
       state.sessionAgent === agent &&
       (state.sessionModelPool ?? undefined) === modelPool &&
@@ -212,8 +212,8 @@ export async function runAutonomyAgentTurn(
       harnessRoot: root,
       runId: run.id,
       runDir,
-      enabledExtensionIds: routing.extensions,
-      extensionEntries: routing.extensionEntries,
+      enabledExtensionIds: extensions.enabledIds,
+      extensionEntries: extensions.entries,
       onOutput: (chunk) => {
         void appendFile(logPath, chunk).catch(() => {});
       }

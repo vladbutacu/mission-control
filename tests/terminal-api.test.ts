@@ -66,4 +66,25 @@ describe("terminal REST API", () => {
     await request(app).delete(`/api/terminal/sessions/${created.body.id}`).expect(204);
     await request(app).get(`/api/terminal/sessions/${created.body.id}`).expect(404);
   });
+  it("launches an agent with default model and per-launch effort", async () => {
+    const { loadAgentConfig, saveAgentConfig } = await import("../src/core/agents/config/store.ts");
+    const config = await loadAgentConfig(root);
+    await saveAgentConfig(root, {
+      ...config,
+      tools: config.tools.map((tool) => tool.id === "codex"
+        ? { ...tool, command: process.execPath, builtin: false } : tool),
+      pools: config.pools.map((pool) => pool.id === "codex-default"
+        ? { ...pool, modelArgs: ["--model", "fixture"] } : pool)
+    });
+    const spawn = vi.fn(fakeSpawn);
+    setTerminalSessionManagerForTests(createSessionManager({ spawn }));
+    const api = request(createServer({ root }));
+    await api.patch("/api/settings").send({ defaultAgent: "codex" }).expect(200);
+    await api.put("/api/settings/ai/terminal").send({ modelPoolId: "codex-default", effort: "medium" }).expect(200);
+    await api.post("/api/terminal/sessions").send({ kind: "agent", cwd: root, effort: "high" }).expect(201);
+    expect(spawn.mock.calls[0]?.[0].args).toEqual(["-c", "model_reasoning_effort=high", "--model", "fixture"]);
+    await api.post("/api/terminal/sessions").send({
+      kind: "agent", cwd: root, toolId: "claude", modelPoolId: "codex-default"
+    }).expect(400);
+  });
 });

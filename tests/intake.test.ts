@@ -18,6 +18,7 @@ import { buildIntakePrompt } from "../src/core/intake/prompts.ts";
 import { createServer } from "../src/server/app.ts";
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 import { saveUploadedAttachment } from "../src/core/attachments/store.ts";
+import { loadAgentConfig, saveAgentConfig } from "../src/core/agents/config/store.ts";
 import { onboardProject } from "../src/core/projects/registry.ts";
 import { listTasks } from "../src/core/tasks/tasks.ts";
 import { DeterministicAgentRunner } from "./helpers/deterministic-runner.ts";
@@ -308,6 +309,83 @@ describe("intake", () => {
     expect(completed.queue?.[0]?.taskId).toBeTruthy();
   });
 
+  it.each(["submission", "retry", "override"])("uses the current default agent for project intake %s", async (action) => {
+    const repoDir = path.join(rootBase, "repos", "provider-project");
+    await mkdir(repoDir, { recursive: true });
+    const { execSync } = await import("node:child_process");
+    execSync("git init", { cwd: repoDir });
+    const project = await onboardProject(root, { repoPath: repoDir, name: "Provider Project" });
+    const scope = { kind: "project" as const, projectId: project.id };
+    const app = createServer({ root });
+    const intakePath = `/api/projects/${project.id}/intake`;
+    const settings = (defaultAgent: string) => request(app).patch("/api/settings").send({ defaultAgent }).expect(200);
+    const submit = () => request(app).post(`${intakePath}/messages`).send({ body: "Fix the login bug." }).expect(202);
+
+    const reply = intakeJson("Filed by the Codex fixture.", {
+      ready: true,
+      title: "Fix login with Codex",
+      description: "Patch the login redirect loop.",
+      workflowId: "bugfix",
+      confidence: "high",
+      rationale: "Clear defect.",
+      suggestNewWorkflow: null
+    });
+    const output = JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: reply } });
+    const config = await loadAgentConfig(root);
+    await saveAgentConfig(root, {
+      ...config,
+      tools: config.tools.map((tool) => tool.id === "codex" ? {
+        ...tool,
+        builtin: false,
+        command: process.execPath,
+        adapter: "generic",
+        readOnlyCommandTemplate: ["-e", action === "override"
+          ? `if (process.argv.slice(1).join(" ") === "high fixture-model") process.stdout.write(${JSON.stringify(output)})`
+          : `process.stdout.write(${JSON.stringify(output)})`, "{effort}", "{model}"]
+      } : tool),
+      pools: config.pools.map((pool) => pool.toolId === "claude" ? { ...pool, enabled: false } : pool)
+        .concat(action === "override" ? [{
+          ...config.pools.find((pool) => pool.id === "codex-default")!,
+          id: "codex-fixture", modelArgs: ["fixture-model"], builtin: false
+        }] : [])
+    });
+
+    await settings("claude");
+    const original = await getIntakeSession(root, scope);
+    let failedItemId: string | undefined;
+    if (action !== "submission") {
+      await submit();
+      const failed = await waitFor(() => getIntakeSession(root, scope), (session) => session.queue?.[0]?.status === "failed");
+      expect(failed.queue?.[0]?.error).toContain('No eligible model pool for tool "claude"');
+      failedItemId = failed.queue?.[0]?.id;
+      expect(failedItemId).toBeDefined();
+    }
+
+    if (action === "override") {
+      await request(app).put("/api/settings/ai/intake").send({
+        toolId: "codex", modelPoolId: "codex-fixture", effort: "high"
+      }).expect(200);
+    } else {
+      await settings("codex");
+    }
+    if (failedItemId) {
+      await request(app).post(`${intakePath}/queue/${failedItemId}/retry`).expect(200);
+    } else {
+      await submit();
+    }
+
+    const finished = await waitFor(() => getIntakeSession(root, scope), (session) => {
+      const status = session.queue?.[0]?.status;
+      return status === "completed" || status === "failed";
+    });
+    expect(finished.queue?.[0]?.error).toBeUndefined();
+    expect(finished.queue?.[0]?.status).toBe("completed");
+    if (failedItemId) expect(finished.queue?.[0]?.id).toBe(failedItemId);
+    expect(finished.id).toBe(original.id);
+    expect(finished.messages.filter((message) => message.author === "operator")).toHaveLength(1);
+    expect(await listTasks(root)).toMatchObject([{ title: "Fix login with Codex", projectId: project.id }]);
+  });
+
   it("rejects retrying an intake item that is not failed", async () => {
     const repoDir = path.join(rootBase, "repos", "retry-guard-project");
     await mkdir(repoDir, { recursive: true });
@@ -372,6 +450,38 @@ describe("intake", () => {
     expect(result.reply).toContain("legal-review");
     expect(session.messages.some((message) => message.author === "agent")).toBe(true);
     expect(result.task).toBeUndefined();
+  });
+
+  it("resumes a conversational provider session only with the agent that owns it", async () => {
+    const reply = intakeJson("Which screen is affected?", {
+      ready: false,
+      title: "",
+      description: "",
+      workflowId: null,
+      confidence: "low",
+      rationale: "Need the affected screen.",
+      suggestNewWorkflow: null
+    });
+    const claude = new DeterministicAgentRunner("claude");
+    const codex = new DeterministicAgentRunner("codex");
+    claude.setReplies([reply]);
+    codex.setReplies([reply, reply]);
+    const codexTurn = vi.spyOn(codex, "runTurn");
+
+    await addIntakeMessage(root, { author: "operator", body: "Fix the button." });
+    await runIntakeTurn(root, { runner: claude });
+    const previous = await getIntakeSession(root);
+    expect(previous.agentSessionId).toBeDefined();
+
+    await runIntakeTurn(root, { runner: codex });
+    expect(codexTurn.mock.calls[0]?.[0].sessionId).toBeUndefined();
+    const current = await getIntakeSession(root);
+    expect(current.agent).toBe("codex");
+    expect(current.agentSessionId).toBeDefined();
+    expect(current.agentSessionId).not.toBe(previous.agentSessionId);
+
+    await runIntakeTurn(root, { runner: codex });
+    expect(codexTurn.mock.calls[1]?.[0].sessionId).toBe(current.agentSessionId);
   });
 
   it("rejects global intake API submissions because tickets require a project", async () => {

@@ -2,8 +2,9 @@ import os from "node:os";
 import path from "node:path";
 
 import { ACTIVITY_THRESHOLDS, type ActivityThresholds } from "./tasks/activity.ts";
-import { readJsonFile, writeJsonFile } from "./infra/fs.ts";
+import { readJsonFile, updateJsonFile } from "./infra/fs.ts";
 import { ensureHarnessRepository } from "./bootstrap/repository.ts";
+import type { AiPreference } from "./agents/config/preferences.ts";
 import type { ToolId } from "./types.ts";
 
 export type HarnessTheme = "dark" | "light";
@@ -11,6 +12,7 @@ export type HarnessTheme = "dark" | "light";
 export interface HarnessSettings {
   /** Agent used for all automated harness turns unless a per-stage override is set. */
   defaultAgent: ToolId;
+  aiPreferences?: Record<string, AiPreference>;
   /** UI stall / long-run warning thresholds. */
   activityThresholds: ActivityThresholds;
   /** UI color theme. */
@@ -79,6 +81,7 @@ function normalizeSettings(raw: Partial<HarnessSettings> | null | undefined): Ha
 
   return {
     defaultAgent: agent,
+    ...(raw?.aiPreferences ? { aiPreferences: raw.aiPreferences } : {}),
     activityThresholds: normalizeActivityThresholds(raw?.activityThresholds),
     theme,
     projectsRoot
@@ -92,22 +95,34 @@ export async function loadHarnessSettings(root: string): Promise<HarnessSettings
   return normalizeSettings(stored);
 }
 
-async function saveHarnessSettings(root: string, settings: HarnessSettings): Promise<HarnessSettings> {
-  const normalized = normalizeSettings(settings);
-  await writeJsonFile(root, settingsPath(root), normalized);
-  return normalized;
+export async function changeHarnessSettings(
+  root: string,
+  change: (current: HarnessSettings) => HarnessSettings | Promise<HarnessSettings>
+): Promise<HarnessSettings> {
+  await ensureHarnessRepository(root);
+  return updateJsonFile(root, settingsPath(root), DEFAULT_HARNESS_SETTINGS, async (stored) =>
+    normalizeSettings(await change(normalizeSettings(stored)))
+  );
 }
 
 export async function updateHarnessSettings(
   root: string,
   patch: Partial<HarnessSettings>
 ): Promise<HarnessSettings> {
-  const current = await loadHarnessSettings(root);
-  return saveHarnessSettings(root, {
-    ...current,
-    ...patch,
-    activityThresholds: patch.activityThresholds
-      ? normalizeActivityThresholds({ ...current.activityThresholds, ...patch.activityThresholds })
-      : current.activityThresholds
+  return changeHarnessSettings(root, (current) => {
+    const aiPreferences = { ...current.aiPreferences };
+    const defaults = aiPreferences["default"];
+    if (defaults?.modelPoolId && patch.defaultAgent && patch.defaultAgent !== current.defaultAgent) {
+      if (defaults.effort) aiPreferences["default"] = { effort: defaults.effort };
+      else delete aiPreferences["default"];
+    }
+    return {
+      ...current,
+      ...patch,
+      ...(current.aiPreferences ? { aiPreferences } : {}),
+      activityThresholds: patch.activityThresholds
+        ? normalizeActivityThresholds({ ...current.activityThresholds, ...patch.activityThresholds })
+        : current.activityThresholds
+    };
   });
 }

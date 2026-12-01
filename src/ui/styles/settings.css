@@ -308,6 +308,26 @@
   align-items: center;
 }
 
+.settings-row.ai-preference-row {
+  grid-template-columns: minmax(9rem, 1fr) minmax(0, 3fr);
+}
+
+.ai-preference-controls {
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.ai-preference-controls .settings-control {
+  max-width: 100%;
+}
+
+@media (max-width: 1080px) {
+  .settings-row.ai-preference-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .settings-control {
   min-width: 148px;
 }

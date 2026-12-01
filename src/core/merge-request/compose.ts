@@ -317,7 +317,7 @@ function parseAgentJson(body: string): { title?: string; description?: string } 
 
 export async function composeMergeRequestContent(
   input: MergeRequestComposeInput,
-  options?: { runner?: AgentRunner }
+  options?: { runner?: AgentRunner; effort?: HarnessTask["effort"] }
 ): Promise<MergeRequestComposeResult> {
   const base = await composeBaseMergeRequestContent(input, options);
   const description = await attachVisualReview(base.description, input);
@@ -326,7 +326,7 @@ export async function composeMergeRequestContent(
 
 async function composeBaseMergeRequestContent(
   input: MergeRequestComposeInput,
-  options?: { runner?: AgentRunner }
+  options?: { runner?: AgentRunner; effort?: HarnessTask["effort"] }
 ): Promise<MergeRequestComposeResult> {
   if (input.overrides?.title?.trim() && input.overrides?.description?.trim()) {
     return {
@@ -349,8 +349,9 @@ async function composeBaseMergeRequestContent(
 
   if (options?.runner) {
     try {
+      const { effort: _taskEffort, ...task } = input.task;
       const result = await options.runner.runTurn({
-        task: { ...input.task, effort: "low" },
+        task: { ...task, agent: options.runner.agent, ...(options.effort ? { effort: options.effort } : {}) },
         prompt: buildComposePrompt(context),
         cwd: input.task.workspacePath ?? input.repoPath,
         turnNumber: (input.task.turnCount ?? 0) + 1

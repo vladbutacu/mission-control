@@ -4,8 +4,7 @@ import path from "node:path";
 import { asRecord } from "../infra/record.ts";
 import { ensureDir, readJsonFile, writeJsonFile } from "../infra/fs.ts";
 import { emitStateChange } from "../infra/state-bus.ts";
-import { loadHarnessSettings } from "../settings.ts";
-import { createRunnerForTool } from "../../runners/index.ts";
+import { createOperationRunner } from "../../runners/operation-runner.ts";
 import type { AgentRunner } from "../../runners/types.ts";
 import type { HarnessTarget, HarnessTask, ToolId } from "../types.ts";
 import { projectDir, type ProjectRecord } from "./registry.ts";
@@ -239,14 +238,18 @@ export async function generateProjectQuickstarts(
   await writeQuickstarts(root, project.id, { ...existing, status: "generating" });
 
   try {
-    const agent = options?.agent ?? (await loadHarnessSettings(root)).defaultAgent;
-    const runner = options?.runner ?? (await createRunnerForTool(root, agent, "author"));
+    const { runner, effort } = await createOperationRunner(root, "quickstarts", {
+      ...(options?.agent ? { toolId: options.agent } : {}),
+      ...(options?.runner ? { runner: options.runner } : {}),
+      cwd: project.repoPath
+    });
     const timestamp = now();
     const stubTask: HarnessTask = {
       id: crypto.randomUUID(),
       title: `Quick starts for ${project.name}`,
       description: "Generate project-specific quick starts",
-      agent,
+      agent: runner.agent,
+      ...(effort ? { effort } : {}),
       source: "autonomy",
       links: [],
       targets: projectRepoTargets(project),

@@ -351,7 +351,7 @@ function SettingsView() {
                   <div class="settings-group">
                     <SettingsRow
                       label="Default agent"
-                      description="Used for every automated step unless a per-stage override is set."
+                      description="Inherited by AI operations and workflow steps that use the app default."
                     >
                       <DefaultAgentSelect settings={settings} applyPatch={applyPatch} />
                     </SettingsRow>

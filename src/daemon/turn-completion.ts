@@ -1,3 +1,4 @@
+import { resolveWorkflowStepEffort } from "../core/agents/workflow-effort.ts";
 import { appendFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -33,7 +34,6 @@ import { sanitizeAgentMessageBody } from "../core/agents/output.ts";
 import { inferAgentFailureReason } from "../core/agents/provider-failure.ts";
 import { isWorkflowPlanningStep, usesStructuredExecution } from "../core/workflows/review-policy.ts";
 import {
-  effortForRunner,
   findRepoRemediationStepId,
   getStep,
   stepModifiesRepo,
@@ -118,12 +118,10 @@ export async function completeAgentTurn(params: CompleteAgentTurnParams): Promis
   };
 
   const effort = internal.supportsEffort
-    ? effortForRunner(workflow, step.id, {
-        ...(task.stageEffortOverrides?.[step.id] ? { stageOverride: task.stageEffortOverrides[step.id] } : {}),
-        ...(task.effort ? { taskEffort: task.effort } : {})
-      })
+    ? await resolveWorkflowStepEffort(root, workflow, step.id, task)
     : undefined;
-  const runnerTask: HarnessTask = effort ? { ...task, effort } : task;
+  const { effort: _taskEffort, ...taskWithoutEffort } = task;
+  const runnerTask: HarnessTask = effort ? { ...task, effort } : taskWithoutEffort;
 
   if (effort) {
     await updateRun(root, run.id, { effort });
