@@ -1,3 +1,4 @@
+import { forgeReviewIsInactive } from "../../../core/merge-request/review-lifecycle.ts";
 import { liveness } from "@ui/app/state.js";
 import { isMergePending, uiLegacyStatus } from "@ui/app/task-status.js";
 import type { TaskFilter } from "@ui/features/tasks/filters.js";
@@ -49,6 +50,23 @@ function byUpdatedDesc(a: HarnessTask, b: HarnessTask): number {
   return Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
 }
 
+export function forgeReviewSection(tasks: HarnessTask[]): AttentionSection {
+  return {
+    id: "forge_review",
+    title: "Forge review",
+    filters: ["awaiting"],
+    tasks: tasks.filter((task) =>
+      !forgeReviewIsInactive(task) && (
+        task.forgeReview?.status === "ready" ||
+        task.forgeReview?.status === "changes_requested" ||
+        task.forgeReview?.status === "changes_requested_stale" ||
+        task.forgeReview?.status === "changes_requested_unverified" ||
+        task.forgeReview?.status === "unknown"
+      )
+    )
+  };
+}
+
 /**
  * Cross-project attention buckets for Home. A task appears in at most one
  * section (priority: merge → blocked → stalled → awaiting → resumable → running).
@@ -62,16 +80,8 @@ export function attentionSections(tasks: HarnessTask[]): AttentionSection[] {
   const planReview = tasks.filter((task) => task.workflowRun?.planDecision?.status === "pending");
   for (const task of planReview) claimed.add(task.id);
 
-  const forgeReview = tasks.filter((task) =>
-    !claimed.has(task.id) && (
-      task.forgeReview?.status === "ready" ||
-      task.forgeReview?.status === "changes_requested" ||
-      task.forgeReview?.status === "changes_requested_stale" ||
-      task.forgeReview?.status === "changes_requested_unverified" ||
-      task.forgeReview?.status === "unknown"
-    )
-  );
-  for (const task of forgeReview) claimed.add(task.id);
+  const forgeReview = forgeReviewSection(tasks.filter((task) => !claimed.has(task.id)));
+  for (const task of forgeReview.tasks) claimed.add(task.id);
 
   const merge = awaitingMergeTasks(tasks).filter((task) => !claimed.has(task.id));
   for (const task of merge) claimed.add(task.id);
@@ -115,12 +125,7 @@ export function attentionSections(tasks: HarnessTask[]): AttentionSection[] {
       filters: ["awaiting"],
       tasks: planReview
     },
-    {
-      id: "forge_review",
-      title: "Forge review",
-      filters: ["awaiting"],
-      tasks: forgeReview
-    },
+    forgeReview,
     {
       id: "merge",
       title: "Needs merge",

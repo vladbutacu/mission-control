@@ -1,3 +1,4 @@
+import { forgeReviewIsInactive } from "../../../core/merge-request/review-lifecycle.ts";
 import type { HarnessTask } from "@ui/app/types.js";
 
 export type BrowserNotificationPermission = "default" | "granted" | "denied" | "unsupported";
@@ -75,7 +76,7 @@ export function notificationRequestsFor(tasks: HarnessTask[]): NotificationReque
     }
 
     const forge = task.forgeReview;
-    if (forge?.status === "ready" && forge.headRevision) {
+    if (forge?.status === "ready" && forge.headRevision && !forgeReviewIsInactive(task)) {
       requests.push({
         id: `${task.id}:forge:${forge.headRevision}`,
         taskId: task.id,

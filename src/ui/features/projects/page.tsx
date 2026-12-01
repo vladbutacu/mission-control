@@ -2,9 +2,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { render } from "preact";
 
 import { api } from "@ui/data/api.js";
-import { ui, relativeTime, type ProjectTab } from "@ui/app/state.js";
+import { ui, type ProjectTab } from "@ui/app/state.js";
 import { navigate } from "@ui/app/router.js";
-import { uiLegacyStatus } from "@ui/app/task-status.js";
 import { $, onEnterSubmit } from "@ui/shell/dom.js";
 import { icon } from "@ui/shell/icons.js";
 import { toast, errorToast } from "@ui/overlays/toast.js";
@@ -14,12 +13,9 @@ import { MemoryPanel } from "@ui/features/memory/page.js";
 import { QualityGatePanel } from "@ui/features/quality/gate-panel.js";
 import { RunsPanel } from "@ui/features/runs/page.js";
 import { intakeMessagePayload, type IntakeReviewPreference } from "@ui/features/projects/intake-review.js";
-import {
-  DEFAULT_TICKET_FILTER,
-  filterProjectTickets,
-  projectTicketStatuses,
-  type TicketTableFilter
-} from "@ui/features/projects/ticket-table.js";
+import { forgeReviewSection } from "@ui/features/home/selectors.js";
+import { AttentionSectionBlock } from "@ui/features/home/attention-section.js";
+import { ProjectTickets } from "./project-tickets.js";
 import type { HarnessAttachment, IntakeSession, ProjectSummary, QuickStart, QuickstartsFile } from "@ui/app/types.js";
 
 let projectHost: HTMLElement | null = null;
@@ -304,116 +300,14 @@ function ProjectIntake({ project }: { project: ProjectSummary }) {
 }
 
 function ProjectOverview({ project }: { project: ProjectSummary }) {
-  const allTasks = (ui.data?.tasks ?? []).filter((task) => task.projectId === project.id);
-  const [filter, setFilter] = useState<TicketTableFilter>(DEFAULT_TICKET_FILTER);
-  const statuses = projectTicketStatuses(allTasks);
-  const rows = filterProjectTickets(allTasks, filter);
+  const tasks = (ui.data?.tasks ?? []).filter((task) => task.projectId === project.id);
+  const forgeReview = forgeReviewSection(tasks);
 
   return (
     <>
+      {forgeReview.tasks.length ? <AttentionSectionBlock section={forgeReview} projectScoped /> : null}
       <ProjectIntake project={project} />
-      <section class="project-tickets">
-        <div class="project-section-head">
-          <h2>Tickets</h2>
-          <span class="muted">{allTasks.length ? `${allTasks.length} scoped` : "No tickets"}</span>
-        </div>
-        {allTasks.length ? (
-          <>
-            <div class="ticket-table-filters">
-              <input
-                class="input ticket-filter-name"
-                type="search"
-                placeholder="Filter by name"
-                aria-label="Filter tickets by name"
-                value={filter.name}
-                onInput={(event) =>
-                  setFilter({ ...filter, name: (event.currentTarget as HTMLInputElement).value })
-                }
-              />
-              <select
-                class="select ticket-filter-status"
-                aria-label="Filter tickets by status"
-                value={filter.status}
-                onChange={(event) =>
-                  setFilter({ ...filter, status: (event.currentTarget as HTMLSelectElement).value })
-                }
-              >
-                <option value="all">All statuses</option>
-                {statuses.map((status) => (
-                  <option value={status} key={status}>
-                    {status}
-                  </option>
-                ))}
-              </select>
-            </div>
-            {rows.length ? (
-              <div class="project-ticket-table-scroll">
-                <table class="project-ticket-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">Name</th>
-                      <th scope="col">Status</th>
-                      <th scope="col">
-                        <button
-                          class="ticket-sort-toggle"
-                          type="button"
-                          onClick={() =>
-                            setFilter({
-                              ...filter,
-                              sort: filter.sort === "updated-desc" ? "updated-asc" : "updated-desc"
-                            })
-                          }
-                        >
-                          <span>Updated</span>
-                          <span
-                            class={`ticket-sort-caret${filter.sort === "updated-asc" ? " is-asc" : ""}`}
-                          >
-                            <Icon name="chevron-down" size={12} />
-                          </span>
-                        </button>
-                      </th>
-                      <th scope="col">Branch</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((task) => (
-                      <tr class="project-ticket-row" key={task.id}>
-                        <td>
-                          <button
-                            class="ticket-link"
-                            type="button"
-                            onClick={() => navigate("task", task.id)}
-                          >
-                            {task.title}
-                          </button>
-                        </td>
-                        <td>
-                          <span class="ticket-status-badge" data-status={uiLegacyStatus(task)}>
-                            <span class="dot" />
-                            {uiLegacyStatus(task)}
-                          </span>
-                        </td>
-                        <td class="ticket-updated">{relativeTime(task.updatedAt)}</td>
-                        <td class="ticket-branch">{task.branch ? task.branch : "-"}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <div class="empty-state">
-                <h3>No matching tickets</h3>
-                <p>Adjust the filters to see more tickets.</p>
-              </div>
-            )}
-          </>
-        ) : (
-          <div class="empty-state">
-            <h3>No tickets</h3>
-            <p>Create a project conversation above to open the first scoped ticket.</p>
-          </div>
-        )}
-      </section>
+      <ProjectTickets tasks={tasks} />
     </>
   );
 }

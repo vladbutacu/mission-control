@@ -1875,7 +1875,7 @@ describe("ui rail resize", () => {
     const projectsCss = await readFile(path.join(process.cwd(), "src/ui/styles/projects.css"), "utf8");
     const settingsCss = await readFile(path.join(process.cwd(), "src/ui/styles/settings.css"), "utf8");
     const responsiveCss = await readFile(path.join(process.cwd(), "src/ui/styles/responsive.css"), "utf8");
-    const page = await readFile(path.join(process.cwd(), "src/ui/features/projects/page.tsx"), "utf8");
+    const page = await readFile(path.join(process.cwd(), "src/ui/features/projects/project-tickets.tsx"), "utf8");
     const canvasCss = await readFile(
       path.join(process.cwd(), "src/ui/styles/workflow-canvas.css"),
       "utf8"
@@ -2126,7 +2126,7 @@ describe("project ticket management", () => {
   });
 
   it("renders a filterable project ticket table", async () => {
-    const page = await readFile(path.join(process.cwd(), "src/ui/features/projects/page.tsx"), "utf8");
+    const page = await readFile(path.join(process.cwd(), "src/ui/features/projects/project-tickets.tsx"), "utf8");
     expect(page).toContain("project-ticket-table");
     expect(page).toContain("filterProjectTickets");
     expect(page).toContain("ticket-filter-status");
