@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.0
+
+### Minor Changes
+
+- 12d4de7: Add configurable AI tool, model and reasoning effort defaults and operation overrides, and classify new tickets with the configured default agent.
+
+### Patch Changes
+
+- 265661b: Ignore Forge review state after a pull request is merged, closed, or cancelled, and show active Forge reviews on their project pages.
+
 ## 0.10.0
 
 ### Minor Changes
