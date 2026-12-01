@@ -12,6 +12,7 @@ import type { DaemonHandle } from "../src/daemon/loop.ts";
 import {
   type ShutdownTarget,
   gracefulShutdown,
+  requestWebShutdown,
   resetShutdownState,
   setShutdownTarget
 } from "../src/server/lifecycle.ts";
@@ -137,7 +138,7 @@ describe("graceful shutdown orchestration", () => {
   });
 });
 
-describe("POST /api/shutdown is removed", () => {
+describe("POST /api/shutdown", () => {
   let root: string;
 
   beforeEach(async () => {
@@ -152,17 +153,48 @@ describe("POST /api/shutdown is removed", () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  it("answers 404 and never begins teardown", async () => {
-    const app = createServer({ root, testMode: true });
-    const t = fakeTarget();
+  function shutdownApp() {
+    return createServer({ root, testMode: true, shutdown: requestWebShutdown });
+  }
+
+  it("acknowledges same-origin shutdown and avoids force-exiting on a repeated web request", async () => {
+    const app = shutdownApp();
+    const target = fakeTarget();
     const runner = new MockRunner();
     registerInflightTurn("task-live", runner);
-    setShutdownTarget(t);
+    setShutdownTarget(target);
+    const stop = () => request(app).post("/api/shutdown")
+      .set("Host", "localhost:4827").set("Origin", "http://localhost:4827").send({ confirmed: true });
 
-    await request(app).post("/api/shutdown").expect(404);
-    expect(runner.aborted).toBe(false);
-    expect(t.server?.close).not.toHaveBeenCalled();
-    expect(t.exit).not.toHaveBeenCalled();
+    await stop().expect(202);
+    await stop().expect(202);
+    expect(runner.aborted).toBe(true);
+    expect(target.server?.close).toHaveBeenCalledTimes(1);
+    expect(target.exit).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, "http://localhost:5173", "http://127.0.0.1:4827", "https://example.test"])(
+    "rejects shutdown requests with Origin %s",
+    async (origin) => {
+      const target = fakeTarget();
+      setShutdownTarget(target);
+      const stop = request(shutdownApp()).post("/api/shutdown").set("Host", "localhost:4827");
+      if (origin) stop.set("Origin", origin);
+      await stop.send({ confirmed: true }).expect(403);
+      expect(target.server?.close).not.toHaveBeenCalled();
+    }
+  );
+
+  it("requires explicit JSON confirmation and rejects navigation", async () => {
+    const target = fakeTarget();
+    setShutdownTarget(target);
+    const api = request(shutdownApp());
+    await api.get("/api/shutdown").expect(404);
+    await api.post("/api/shutdown").set("Host", "localhost:4827").set("Origin", "http://localhost:4827")
+      .type("form").send({ confirmed: true }).expect(415);
+    await api.post("/api/shutdown").set("Host", "localhost:4827").set("Origin", "http://localhost:4827")
+      .send({ confirmed: false }).expect(400);
+    expect(target.server?.close).not.toHaveBeenCalled();
   });
 });
 

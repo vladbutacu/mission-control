@@ -104,7 +104,7 @@ Stop the running server gracefully (it terminates all in-flight agent processes,
 mission-control stop
 ```
 
-From the terminal where it runs, `Ctrl+C` works too. After a shutdown the UI stays offline until you start the app again with `mission-control`.
+You can also use `Ctrl+C` in the terminal running it or choose **Shut down Mission Control** in **Settings → About**. After a shutdown the UI stays offline until you start the app again with `mission-control`.
 
 ## Runtime State
 

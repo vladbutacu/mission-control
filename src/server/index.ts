@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { createServer } from "./app.ts";
 import { removeServerInfo, resolveHarnessRoot, stopRunningServer, writeServerInfo } from "./control.ts";
-import { gracefulShutdown, setShutdownTarget } from "./lifecycle.ts";
+import { gracefulShutdown, requestWebShutdown, setShutdownTarget } from "./lifecycle.ts";
 import { startListening } from "./listen.ts";
 import { DEFAULT_HARNESS_ROOT, ensureHarnessRepository } from "../core/bootstrap/repository.ts";
 import { ensureLoginShellEnvironment } from "../core/agents/resolver.ts";
@@ -67,7 +67,7 @@ if (stuckPushed.reconciled > 0) {
   console.log(`Reconciled ${stuckPushed.reconciled} stalled post-push task(s).`);
 }
 
-const app = createServer({ root, staticDir, packageRoot });
+const app = createServer({ root, staticDir, packageRoot, shutdown: requestWebShutdown });
 
 const uiIndex = path.join(staticDir, "index.html");
 if (!existsSync(uiIndex)) {

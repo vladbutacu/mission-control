@@ -35,37 +35,53 @@ export interface VersionStatus {
   lastUpdate: UpdateOutcome | null;
 }
 
-let registryCache: { version: string | null; fetchedAt: string | null } | null = null;
+interface RegistryVersion {
+  version: string | null;
+  fetchedAt: string | null;
+}
+
+let registryCache: RegistryVersion | null = null;
+let registryRequest: Promise<RegistryVersion | null> | null = null;
 
 /** Test hook: drop the in-process registry cache. */
 export function resetVersionCache(): void {
   registryCache = null;
 }
 
+async function requestLatestVersion(packageName: string, fetchFn?: RegistryFetch): Promise<RegistryVersion | null> {
+  const url = `${NPM_REGISTRY}/${packageName}/latest`;
+  try {
+    const response = await (fetchFn ? fetchFn(url) : fetch(url, { signal: AbortSignal.timeout(8_000) }));
+    if (!response.ok) return null;
+    const version = parseLatestVersion(await response.text());
+    if (!version) return null;
+    registryCache = { version, fetchedAt: new Date().toISOString() };
+    return registryCache;
+  } catch {
+    return null;
+  }
+}
+
 /** Resolve the latest published version for a package, with a TTL cache. */
 export async function fetchLatestVersion(
   packageName: string | null,
-  fetchFn?: RegistryFetch
-): Promise<{ version: string | null; fetchedAt: string | null }> {
-  const now = Date.now();
-  if (registryCache && registryCache.fetchedAt && now - Date.parse(registryCache.fetchedAt) < REGISTRY_TTL_MS) {
+  fetchFn?: RegistryFetch,
+  refresh = false
+): Promise<RegistryVersion> {
+  if (!refresh && registryCache?.fetchedAt && Date.now() - Date.parse(registryCache.fetchedAt) < REGISTRY_TTL_MS) {
     return registryCache;
   }
-  if (!packageName) return { version: registryCache?.version ?? null, fetchedAt: registryCache?.fetchedAt ?? null };
 
-  const fetchImpl = fetchFn ?? (globalThis.fetch as unknown as RegistryFetch | undefined);
-  if (!fetchImpl) return { version: registryCache?.version ?? null, fetchedAt: registryCache?.fetchedAt ?? null };
-
-  try {
-    const res = await fetchImpl(`${NPM_REGISTRY}/${packageName}/latest`);
-    if (!res.ok) return { version: registryCache?.version ?? null, fetchedAt: registryCache?.fetchedAt ?? null };
-    const version = parseLatestVersion(await res.text());
-    registryCache = { version, fetchedAt: new Date(now).toISOString() };
-    return registryCache;
-  } catch {
-    // Network or registry failure: keep serving a stale cache if we have one.
-    return { version: registryCache?.version ?? null, fetchedAt: registryCache?.fetchedAt ?? null };
+  if (packageName) {
+    registryRequest ??= requestLatestVersion(packageName, fetchFn).finally(() => {
+      registryRequest = null;
+    });
+    const latest = await registryRequest;
+    if (latest) return latest;
   }
+
+  if (refresh) throw new Error("Could not check npm for updates. Try again.");
+  return registryCache ?? { version: null, fetchedAt: null };
 }
 
 export interface VersionStatusDeps {
@@ -73,11 +89,12 @@ export interface VersionStatusDeps {
   packageName: string | null;
   installed: string | null;
   fetch?: RegistryFetch;
+  refresh?: boolean;
 }
 
 /** Build the version status the header pill renders from. */
 export async function getVersionStatus(deps: VersionStatusDeps): Promise<VersionStatus> {
-  const latest = await fetchLatestVersion(deps.packageName, deps.fetch);
+  const latest = await fetchLatestVersion(deps.packageName, deps.fetch, deps.refresh);
   return {
     installed: deps.installed,
     latest: latest.version,

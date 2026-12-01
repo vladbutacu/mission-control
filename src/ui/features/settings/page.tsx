@@ -5,7 +5,7 @@ import { render } from "preact";
 import { api } from "@ui/data/api.js";
 import { $ } from "@ui/shell/dom.js";
 import { icon } from "@ui/shell/icons.js";
-import { type VersionStatus } from "@ui/shell/update-pill.js";
+import { AboutSettings } from "./about.js";
 import { setTheme, ui, relativeTime, type SettingsSection } from "@ui/app/state.js";
 import { navigate } from "@ui/app/router.js";
 import { toast } from "@ui/overlays/toast.js";
@@ -230,7 +230,6 @@ function SettingsView() {
   const settings = ui.data?.settings ?? DEFAULT_SETTINGS;
   const [activeSection, setActiveSection] = useState<SettingsSection>(ui.settingsSection);
   const [theme, setThemeValue] = useState<HarnessSettings["theme"]>(settings.theme);
-  const [version, setVersion] = useState<VersionStatus | null>(null);
   const systemSection = SYSTEM_SECTIONS.has(activeSection);
 
   useEffect(() => {
@@ -240,23 +239,6 @@ function SettingsView() {
   useEffect(() => {
     setThemeValue(settings.theme);
   }, [settings.theme]);
-
-  // About is read-only environment detail; fetch the live version status only
-  // when that section is open (the header pill polls /api/version separately).
-  useEffect(() => {
-    if (activeSection !== "about") return;
-    let cancelled = false;
-    api<VersionStatus>("/api/version")
-      .then((s) => {
-        if (!cancelled && s) setVersion(s);
-      })
-      .catch(() => {
-        /* network/registry hiccup: keep the last known version, if any */
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeSection]);
 
   function selectSection(section: SettingsSection): void {
     setActiveSection(section);
@@ -464,34 +446,7 @@ function SettingsView() {
                 </div>
               )}
 
-              {activeSection === "about" && (
-                <div class="settings-facts">
-                  <div>
-                    <div class="settings-fact-k">Version</div>
-                    <div class="settings-fact-v settings-fact-mono">
-                      {version?.installed ?? "—"}
-                      {version?.latest ? ` (latest: ${version.latest})` : ""}
-                    </div>
-                    <div class="settings-fact-desc">
-                      {version
-                        ? version.behind
-                          ? "An update is available."
-                          : "Up to date with the published release."
-                        : "Checking the published version…"}
-                    </div>
-                  </div>
-                  <div class="settings-fact-wide">
-                    <div class="settings-fact-k">Mission Control root</div>
-                    <div class="settings-fact-v settings-fact-mono">{ui.data?.root ?? ""}</div>
-                    <div class="settings-fact-desc">Active repository the server is watching.</div>
-                  </div>
-                  <div>
-                    <div class="settings-fact-k">Settings file</div>
-                    <div class="settings-fact-v settings-fact-mono">data/state/settings.json</div>
-                    <div class="settings-fact-desc">On-disk location for persisted preferences.</div>
-                  </div>
-                </div>
-              )}
+              {activeSection === "about" && <AboutSettings root={ui.data?.root ?? ""} />}
             </form>
           </div>
           )}

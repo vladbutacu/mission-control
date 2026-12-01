@@ -50,7 +50,9 @@ Every route below is served under `/api`, except the browser devtools probe in t
 | GET | `/.well-known/appspecific/com.chrome.devtools.json` | none | 204 with no body; answers the browser devtools probe | — |
 | GET | `/api/state` | none | Aggregate snapshot: root, connectors, tasks, runs, memory pages, autonomy jobs, projects, workflows, stage overrides, in-flight task ids, interactive sessions, editors, settings, agent config, usage snapshots, extensions. Field values depend on the local store | 400 |
 | GET | `/api/version` | none | Version status fields and `lastUpdate` | 400 |
+| POST | `/api/version/check` | none | Refreshes the npm version cache and returns version status. | 429 rate limited or 502 registry check failed |
 | POST | `/api/update/apply` | body `mode`: `now` or `idle`, required | `now`: `{ applying, stopped }`. `idle`: `{ queued, idleQueued }` | 400 if mode is invalid; 409 if self-update is unavailable; 500 if the updater did not start |
+| POST | `/api/shutdown` | Same Origin as the app, including port, and JSON body `{"confirmed":true}` | 202, then starts graceful shutdown | 400 confirmation missing, 403 origin mismatch, 415 JSON required, 503 unavailable |
 | GET | `/api/targets/complete` | query `prefix` string, optional | Path completion candidates | 400 |
 | GET | `/api/skills` | none | `{ skills, kernelSections }` | 400 |
 | GET | `/api/skills/:name` | path `name` | Skill record | 400 invalid name; 404 not found |

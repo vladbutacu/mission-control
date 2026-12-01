@@ -33,29 +33,27 @@ export function confirm(opts: ConfirmOptions): Promise<boolean> {
   `;
 
   return new Promise((resolve) => {
-    let settled = false;
     const finish = (value: boolean): void => {
-      if (settled) return;
-      settled = true;
-      dlg.close();
+      dlg.removeEventListener("cancel", onCancel);
+      dlg.removeEventListener("close", onClose);
+      if (dlg.open) dlg.close();
       resolve(value);
     };
+    const onCancel = (event: Event): void => {
+      event.preventDefault();
+      finish(false);
+    };
+    const onClose = (): void => {
+      if (!dlg.open) finish(false);
+    };
 
-    const onCancel = (): void => finish(false);
-    const onConfirm = (): void => finish(true);
-
-    $("#confirmCancel")?.addEventListener("click", onCancel);
-    $("#confirmOk")?.addEventListener("click", onConfirm);
-    dlg.addEventListener(
-      "cancel",
-      (event) => {
-        event.preventDefault();
-        onCancel();
-      },
-      { once: true }
-    );
+    $("#confirmCancel")?.addEventListener("click", () => finish(false));
+    $("#confirmOk")?.addEventListener("click", () => finish(true));
+    dlg.addEventListener("cancel", onCancel);
+    dlg.addEventListener("close", onClose);
     bindDialogDismiss(dlg);
     dlg.showModal();
-    ($("#confirmOk") as HTMLButtonElement | null)?.focus();
+    const initialFocus = opts.tone === "danger" ? "#confirmCancel" : "#confirmOk";
+    ($(initialFocus) as HTMLButtonElement | null)?.focus();
   });
 }

@@ -211,19 +211,30 @@ function toastOutcome(outcome: UpdateOutcome): void {
   }
 }
 
-export async function pollVersionStatus(): Promise<void> {
+function rememberVersionStatus(next: VersionStatus): void {
+  if (status?.fetchedAt && (!next.fetchedAt || status.fetchedAt > next.fetchedAt)) return;
+  const previous = updatePillModel(status);
+  status = next;
+  if (next.lastUpdate && !toastedAt.has(next.lastUpdate.at)) {
+    toastedAt.add(next.lastUpdate.at);
+    toastOutcome(next.lastUpdate);
+  }
+  if (previous.visible !== next.behind || (next.behind && previous.latest !== next.latest)) {
+    document.dispatchEvent(new CustomEvent("harness:refresh-render"));
+  }
+}
+
+export async function checkForUpdates(): Promise<VersionStatus> {
+  const next = await api<VersionStatus>("/api/version/check", { method: "POST" });
+  if (!next) throw new Error("The server returned no version status.");
+  rememberVersionStatus(next);
+  return next;
+}
+
+async function pollVersionStatus(): Promise<void> {
   try {
     const next = await api<VersionStatus>("/api/version");
-    if (!next) return;
-    const wasVisible = status ? status.behind : false;
-    status = next;
-    if (next.lastUpdate && !toastedAt.has(next.lastUpdate.at)) {
-      toastedAt.add(next.lastUpdate.at);
-      toastOutcome(next.lastUpdate);
-    }
-    if (wasVisible !== next.behind) {
-      document.dispatchEvent(new CustomEvent("harness:refresh-render"));
-    }
+    if (next) rememberVersionStatus(next);
   } catch {
     // Network or server hiccup: keep the last known status and try again later.
   }

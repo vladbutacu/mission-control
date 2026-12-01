@@ -7,6 +7,7 @@ import type { AgentRunner } from "../../runners/types.ts";
 
 export interface ServerOptions {
   root: string;
+  shutdown?: () => Promise<void>;
   /** Optional pre-built runner used by tests to inject a deterministic agent. */
   runner?: AgentRunner;
   /** Test-only mode: avoids shell/provider probes and waits for async handlers. */

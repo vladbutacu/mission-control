@@ -16,6 +16,7 @@ import { createRunsRouter } from "./routes/runs.ts";
 import { createRuntimeAssetsRouter } from "./routes/runtime-assets.ts";
 import { createSettingsRouter } from "./routes/settings.ts";
 import { createTasksRouter } from "./routes/tasks.ts";
+import { createShutdownRouter } from "./routes/shutdown.ts";
 import { createVersionRouter } from "./routes/version.ts";
 import { createWorkflowsRouter } from "./routes/workflows.ts";
 import { createTerminalRouter } from "./routes/terminal.ts";
@@ -72,6 +73,7 @@ export function createServer(options: ServerOptions): express.Express {
   app.use("/api", createWorkflowsRouter(options));
   app.use("/api", createRuntimeAssetsRouter(options));
   app.use("/api", createVersionRouter(options));
+  app.use("/api", createShutdownRouter(options));
   app.use("/api", createTerminalRouter(options));
 
   app.use("/api", (_req, res) => {
