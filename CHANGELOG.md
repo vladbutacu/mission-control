@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.12.0
+
+### Minor Changes
+
+- f9b1858: Add task usage reports, a durable review inbox, verified and scheduled backups, and searchable operational history.
+
+### Patch Changes
+
+- 8a06451: Update the running npm installation in place when the npm command uses a different global prefix.
+
 ## 0.11.1
 
 ### Patch Changes
