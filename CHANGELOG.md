@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.1
+
+### Patch Changes
+
+- c9cdcfb: Delete individual tickets or select multiple tickets in a project. Mission Control stops active runs before removing tickets and keeps run history and shared project memory.
+- c9cdcfb: Project intake now identifies a missing checkout and tells you where to update its path. When the classifier process fails, intake reports the provider error immediately.
+
 ## 0.12.0
 
 ### Minor Changes
