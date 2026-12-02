@@ -53,6 +53,7 @@ import {
 import type { HarnessTask } from "../core/types.ts";
 import { isWorkflowPlanningStep, usesStructuredExecution } from "../core/workflows/review-policy.ts";
 import { assertPublishedRevision } from "./author-attempt.ts";
+import { withTaskExecution } from "../runtime/task-execution.ts";
 import { listInflightTaskIds } from "../runtime/sessions.ts";
 import { createRunnerForRouting } from "../runners/index.ts";
 import type { ResolvedRouting } from "../core/agents/stage-agents.ts";
@@ -137,6 +138,10 @@ export async function runTaskTurn(
   taskId: string,
   options?: ProcessOptions
 ): Promise<TurnSummary | null> {
+  return withTaskExecution(root, taskId, () => dispatchTaskTurn(root, taskId, options));
+}
+
+async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessOptions): Promise<TurnSummary | null> {
   const task = await getTask(root, taskId);
   if (!task || !task.workflowRun) return null;
   if (isTaskRunning(task, listInflightTaskIds())) return null;

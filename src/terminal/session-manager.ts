@@ -59,6 +59,7 @@ interface InternalSession {
   pty: PtyHandle;
   scrollback: RingBuffer;
   subscribers: Set<Subscriber>;
+  exited: Promise<void>;
 }
 
 export interface SessionManagerOptions {
@@ -76,6 +77,7 @@ export interface SessionManager {
   write(id: string, data: string): void;
   resize(id: string, cols: number, rows: number): void;
   subscribe(id: string, cb: Subscriber): () => void;
+  stopAndWait(id: string): Promise<void>;
   dispose(id: string): void;
   disposeAll(): void;
 }
@@ -145,11 +147,14 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       exitCode: null
     };
 
+    let onExit!: () => void;
+    const exited = new Promise<void>((resolve) => { onExit = resolve; });
     const internal: InternalSession = {
       info,
       pty,
       scrollback: createRingBuffer(scrollbackBytes),
-      subscribers: new Set()
+      subscribers: new Set(),
+      exited
     };
 
     pty.onData((data) => {
@@ -160,6 +165,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     pty.onExit(({ exitCode }) => {
       internal.info.alive = false;
       internal.info.exitCode = exitCode;
+      onExit();
       broadcast(internal, { type: "exit", code: exitCode });
     });
 
@@ -223,6 +229,20 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       return () => {
         session.subscribers.delete(cb);
       };
+    },
+    async stopAndWait(id) {
+      const session = sessions.get(id);
+      if (!session?.info.alive) return;
+      const forceStop = setTimeout(() => {
+        if (session.info.alive) session.pty.kill("SIGKILL");
+      }, 2000);
+      forceStop.unref();
+      try {
+        session.pty.kill("SIGTERM");
+        await session.exited;
+      } finally {
+        clearTimeout(forceStop);
+      }
     },
     dispose(id) {
       const session = sessions.get(id);

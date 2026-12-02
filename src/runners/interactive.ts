@@ -56,14 +56,6 @@ export class InteractiveAgentRunner implements AgentRunner {
         note: "Stopped by operator"
       });
     }
-    if (this.currentSessionId) {
-      try {
-        getTerminalSessionManager().dispose(this.currentSessionId);
-      } catch {
-        /* ignore */
-      }
-      this.currentSessionId = null;
-    }
   }
 
   async runTurn(request: AgentTurnRequest): Promise<AgentTurnResult> {
@@ -119,6 +111,13 @@ export class InteractiveAgentRunner implements AgentRunner {
     }
 
     const spawnArgs = [...prefixArgs, ...launch.args];
+    if (this.aborted) {
+      this.currentTaskId = null;
+      return {
+        reply: "", exitCode: 1, command: [launch.command, ...spawnArgs].join(" "),
+        blockedReason: "Stopped by operator", rawLog: "", interactive: true, operatorOutcome: "aborted"
+      };
+    }
     const manager = getTerminalSessionManager();
     // Drop any prior live session for this task so reattach targets this turn.
     const prior = manager.findByTaskId(request.task.id);
@@ -228,11 +227,8 @@ export class InteractiveAgentRunner implements AgentRunner {
     }
 
     if (this.currentSessionId) {
-      try {
-        manager.dispose(this.currentSessionId);
-      } catch {
-        /* ignore */
-      }
+      await manager.stopAndWait(this.currentSessionId);
+      manager.dispose(this.currentSessionId);
       this.currentSessionId = null;
     }
     this.currentTaskId = null;

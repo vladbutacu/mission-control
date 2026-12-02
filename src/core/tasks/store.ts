@@ -127,22 +127,6 @@ export async function deleteTask(root: string, taskId: string): Promise<HarnessT
   return deleted!;
 }
 
-export async function deleteTasks(root: string, taskIds: string[]): Promise<{ deleted: number }> {
-  const ids = new Set(taskIds);
-  let deleted = 0;
-  await mutateTasks(root, async (tasks) => {
-    const remaining = tasks.filter((task) => !ids.has(task.id));
-    deleted = tasks.length - remaining.length;
-    const remainingIds = new Set(remaining.map((task) => task.id));
-    for (const task of tasks) {
-      if (!remainingIds.has(task.id)) await queueReviewTaskTransition(root, task, undefined);
-    }
-    return remaining;
-  });
-  emitStateChange(["chrome", "tasks"]);
-  return { deleted };
-}
-
 /**
  * Rewrite a path that is exactly the old project root, or nested beneath it, to
  * the new root. Returns the original value when it is unrelated, so unrelated

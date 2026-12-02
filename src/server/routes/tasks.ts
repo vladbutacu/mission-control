@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { createTaskDeletionRouter } from "./task-deletion.ts";
 import { createTaskTurnsRouter } from "./task-turns.ts";
 import { createTaskUsageRouter } from "./task-usage.ts";
 
@@ -12,8 +13,6 @@ import {
   approveTask,
   cancelTask,
   createTask,
-  deleteTask,
-  deleteTasks,
   getTask,
   requeueTask,
   clearTaskStageAgentOverride,
@@ -67,14 +66,6 @@ export function createTasksRouter(options: ServerOptions): Router {
         ...(attachmentIds ? { attachmentIds } : {})
       });
       res.status(201).json(task);
-    })
-  );
-
-  router.post(
-    "/tasks/delete",
-    asyncRoute(async (req, res) => {
-      const body = req.body as { ids?: string[] };
-      res.json(await deleteTasks(options.root, Array.isArray(body.ids) ? body.ids : []));
     })
   );
 
@@ -485,13 +476,7 @@ export function createTasksRouter(options: ServerOptions): Router {
     })
   );
 
-  router.delete(
-    "/tasks/:id",
-    asyncRoute(async (req, res) => {
-      res.json(await deleteTask(options.root, param(req.params["id"], "id")));
-    })
-  );
-
+  router.use(createTaskDeletionRouter(options));
   router.use(createTaskTurnsRouter(options));
   router.use(createTaskUsageRouter(options));
 

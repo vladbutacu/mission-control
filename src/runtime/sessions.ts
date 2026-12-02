@@ -24,7 +24,12 @@ export function abortInflightTurn(taskId: string, runId?: string, keepRegistered
   if (!current || (runId !== undefined && current.runId !== runId)) return false;
   if (current.interrupting) return true;
   current.interrupting = true;
-  current.runner.abort();
+  try {
+    current.runner.abort();
+  } catch (error) {
+    current.interrupting = false;
+    throw error;
+  }
   if (!keepRegistered) inflight.delete(taskId);
   return true;
 }

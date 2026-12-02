@@ -24,7 +24,7 @@ function fakeSpawn(opts: PtySpawnOptions): PtyHandle {
     rows: opts.rows,
     write() {},
     resize() {},
-    kill() {},
+    kill() { exitHandlers.at(-1)?.({ exitCode: 0 }); },
     onData() {},
     onExit(cb) {
       exitHandlers.push(cb);
@@ -148,6 +148,38 @@ describe("InteractiveAgentRunner", () => {
     expect(result.operatorOutcome).toBe("done");
     expect(result.exitCode).toBe(0);
     expect(result.reply).toMatch(/exited|advancing/i);
+  });
+
+  it("waits for PTY exit after aborting", async () => {
+    const kill = vi.fn();
+    setTerminalSessionManagerForTests(createSessionManager({ spawn: (opts) => ({ ...fakeSpawn(opts), kill }) }));
+    const tool = normalizeTool({
+      id: "shell-agent", adapter: "generic", command: "/bin/echo", enabled: true, displayName: "Shell"
+    });
+    const pool = normalizeModelPool({
+      id: "shell-default", toolId: "shell-agent", enabled: true, displayName: "Default", modelArgs: []
+    });
+    const runner = new InteractiveAgentRunner("shell-agent", { tool, pool });
+    const settled = vi.fn();
+    const turn = runner.runTurn({
+      task: {
+        id: "task-int-abort", title: "Test", description: "desc", agent: "shell-agent", source: "manual",
+        links: [], targets: [], messages: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
+      },
+      prompt: "Hold the terminal open", cwd: process.cwd(), turnNumber: 1
+    }).then(settled);
+    await vi.waitFor(() => expect(exitHandlers).toHaveLength(1));
+
+    try {
+      runner.abort();
+      await vi.waitFor(() => expect(kill).toHaveBeenCalledWith("SIGTERM"));
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(settled).not.toHaveBeenCalled();
+    } finally {
+      exitHandlers[0]!({ exitCode: 1 });
+      await turn;
+    }
+    expect(settled).toHaveBeenCalledWith(expect.objectContaining({ operatorOutcome: "aborted" }));
   });
 
   it("does not auto-complete planning turns on process exit", async () => {

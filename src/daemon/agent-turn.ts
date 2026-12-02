@@ -35,6 +35,7 @@ import {
 import type { HarnessTask } from "../core/types.ts";
 import { createRunnerForRouting } from "../runners/index.ts";
 import type { AgentActivity } from "../runners/types.ts";
+import { isDeletingTask, trackTaskExecution, withTaskExecution } from "../runtime/task-execution.ts";
 import { clearInflightTurn, registerInflightTurn } from "../runtime/sessions.ts";
 import { captureLessonFromReply } from "../memory/auto-capture.ts";
 import { runTaskTurn } from "./processor.ts";
@@ -117,6 +118,10 @@ export async function resolveTurnAgent(
 }
 
 export async function executeAgentTurn(root: string, internal: RunTurnInternal): Promise<TurnSummary | null> {
+  return withTaskExecution(root, internal.task.id, () => launchAgentTurn(root, internal));
+}
+
+async function launchAgentTurn(root: string, internal: RunTurnInternal): Promise<TurnSummary | null> {
   const { task, workspace, resolvedRunner, options, step } = internal;
   const startedAt = now();
   const workflow = await loadWorkflow(root, task.workflowRun!.workflowId);
@@ -140,6 +145,7 @@ export async function executeAgentTurn(root: string, internal: RunTurnInternal):
   const resolvedIdentity = await resolveRunIdentityFromRouting(root, internal.agent, internal.modelPoolId);
   const routingDecision = await routingDecisionForTurn(root, internal);
 
+  if (isDeletingTask(root, task.id) || !await getTask(root, task.id)) return null;
   const run = await claimRunForTask(root, {
     taskId: task.id,
     taskTitle: task.title,
@@ -221,15 +227,16 @@ export async function executeAgentTurn(root: string, internal: RunTurnInternal):
   }
 
   const current = structured ? await getTask(root, task.id) : launched;
-  if (!current || (structured && (current.runId !== run.id || current.resolution ||
+  if (isDeletingTask(root, task.id) || !current || (structured && (current.runId !== run.id || current.resolution ||
       current.workflowRun?.currentStepId !== step.id || currentStepNeedsApproval(workflow, current.workflowRun) ||
       !matchesPreparedPlan(task.workflowRun, current.workflowRun)))) {
     await updateRun(root, run.id, { status: "interrupted", completedAt: now(), blockedReason: "The workflow changed before dispatch." });
     if (structured && current) await finishSteeringAttempt(root, task.id, run.id);
     return null;
   }
-  registerInflightTurn(task.id, resolvedRunner, run.id);
   const releaseTurnLease = await acquireStateWriteLease(root, `agent turn ${task.id}`);
+  const finishExecution = trackTaskExecution(root, task.id);
+  registerInflightTurn(task.id, resolvedRunner, run.id);
 
   let sessionPersisted = false;
   const onSessionId = (sessionId: string): void => {
@@ -299,7 +306,11 @@ export async function executeAgentTurn(root: string, internal: RunTurnInternal):
     try {
       if (structured && await getTask(root, task.id)) await finishSteeringAttempt(root, task.id, run.id);
     } finally {
-      await releaseTurnLease();
+      try {
+        await releaseTurnLease();
+      } finally {
+        finishExecution();
+      }
     }
   });
 
