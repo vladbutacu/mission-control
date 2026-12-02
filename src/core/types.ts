@@ -51,6 +51,8 @@ export interface WorkflowStepApprovalState {
 export interface WorkflowRun {
   workflowId: string;
   currentStepId: string;
+  /** Identifies a requeue still waiting for the daemon to start it. */
+  requeueAttemptId?: string;
   /** Phase 2 parallel frontier — when set, takes precedence over currentStepId. */
   activeStepIds?: string[];
   completedSteps: string[];

@@ -110,14 +110,27 @@ export async function reconcileInterruptedTasks(root: string): Promise<{ reconci
     const runningRuns = taskRuns.filter((candidate) => candidate.status === "running");
     if (runningRuns.length === 0) continue;
     if (!task.pausedAt && !task.interruptedAt && !task.resolution) {
+      const recoveredAt = now();
+      const runId = runningRuns[0]!.id;
       await updateTask(root, task.id, (t) => {
         const { currentActivity: _activity, ...rest } = t;
         return {
           ...rest,
-          interruptedAt: now(),
-          updatedAt: now()
+          interruptedAt: recoveredAt,
+          updatedAt: recoveredAt
         };
-      });
+      }, { history: (_previous, next) => ({
+        id: `recovery:${task.id}:${runId}`,
+        eventTime: recoveredAt,
+        actor: "system",
+        action: "task_recovered",
+        outcome: "interrupted",
+        summary: "Marked an interrupted task for operator reconciliation.",
+        taskId: next.id,
+        taskTitle: next.title,
+        ...(next.projectId ? { projectId: next.projectId } : {}),
+        runId
+      }) });
     }
     for (const run of runningRuns) {
       await updateRun(root, run.id, {

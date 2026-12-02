@@ -48,7 +48,9 @@ Every route below is served under `/api`, except the browser devtools probe in t
 | --- | --- | --- | --- | --- |
 | GET | `/api/events` | none | Server-Sent Events stream of state changes (`text/event-stream`) | 403 |
 | GET | `/.well-known/appspecific/com.chrome.devtools.json` | none | 204 with no body; answers the browser devtools probe | — |
-| GET | `/api/state` | none | Aggregate snapshot: root, connectors, tasks, runs, memory pages, autonomy jobs, projects, workflows, stage overrides, in-flight task ids, interactive sessions, editors, settings, agent config, usage snapshots, extensions. Field values depend on the local store | 400 |
+| GET | `/api/state` | none | Aggregate snapshot: root, connectors, tasks, runs, memory pages, autonomy jobs, projects, workflows, stage overrides, in-flight task ids, interactive sessions, editors, settings, agent config, usage snapshots, extensions, backup schedule. Field values depend on the local store | 400 |
+| GET | `/api/backups/schedule` | none | Scheduled backup configuration and status | 400 |
+| PUT | `/api/backups/schedule` | body: `enabled` boolean, `destination` path string, `intervalHours` integer from 1 to 8760, `retentionCount` integer from 1 to 30. All fields required | Updated schedule configuration | 400 invalid field values |
 | GET | `/api/version` | none | Version status fields and `lastUpdate` | 400 |
 | POST | `/api/version/check` | none | Refreshes the npm version cache and returns version status. | 429 rate limited or 502 registry check failed |
 | POST | `/api/update/apply` | body `mode`: `now` or `idle`, required | `now`: `{ applying, stopped }`. `idle`: `{ queued, idleQueued }` | 400 if mode is invalid; 409 if self-update is unavailable; 500 if the updater did not start |
@@ -75,6 +77,10 @@ Every route below is served under `/api`, except the browser devtools probe in t
 | POST | `/api/tasks/delete` | body `ids` string array | Result of the bulk delete | 400 |
 | PATCH | `/api/tasks/:id` | path `id`; body: any of `title`, `description`, `agent`, `effort`, `statusOverride` | Updated task | 400 |
 | DELETE | `/api/tasks/:id` | path `id` | Result of the delete | 400 |
+| GET | `/api/history` | query `pageSize` (1 to 100, default 50), opaque `cursor`, `taskId`, `projectId`, and `runId`, optional | Newest-first installation history page with task metadata and continuation cursor | 400 invalid cursor |
+| GET | `/api/tasks/:id/history` | path `id`; query `pageSize` (1 to 100, default 50) and opaque `cursor`, optional | Newest-first history page for the task | 400 invalid cursor |
+| GET | `/api/review-inbox` | query `pageSize` (1 to 100, default 50) and opaque `cursor`, optional | Newest-first review events, unread count, and continuation cursor | 400 invalid cursor |
+| POST | `/api/review-inbox/read` | body `eventIds` string array, at most 100 entries | `{ marked }`; unknown and previously read IDs are ignored | 400 invalid eventIds |
 | POST | `/api/tasks/:id/approve` | path `id` | Approved task | 400 |
 | POST | `/api/tasks/:id/approve-plan` | path `id`; body `version` number, required for versioned plan review | `{ task, turn }` | 400; 409 if the plan changed or the implement turn cannot start |
 | POST | `/api/tasks/:id/request-plan-changes` | path `id`; body `version` number and `feedback` string, required | `{ task }` | 400; 409 if the plan changed |

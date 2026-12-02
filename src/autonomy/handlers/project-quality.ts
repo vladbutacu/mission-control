@@ -92,7 +92,7 @@ export async function runProjectQualityGateSweep(
       repoPath: project.repoPath,
       targets: [{ raw: `@${project.repoPath}`, path: project.repoPath, kind: "directory" }]
     });
-    await approveTask(root, created.id);
+    await approveTask(root, created.id, "automation");
     createdIds.push(created.id);
     summaries.push(check.name);
   }

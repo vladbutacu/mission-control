@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Router } from "express";
 
 import {
@@ -9,6 +10,7 @@ import {
   patchConnectorConfig
 } from "../../connectors/connections.ts";
 import { createTask } from "../../core/tasks/tasks.ts";
+import { recordOperationalEvent } from "../../core/tasks/history.ts";
 import { asConnectorProviderId, asyncRoute, connectorVaultOptions, param, type ServerOptions } from "./helpers.ts";
 
 export function createConnectorsRouter(options: ServerOptions): Router {
@@ -25,12 +27,12 @@ export function createConnectorsRouter(options: ServerOptions): Router {
           res.status(400).json({ error: "GitHub CLI auth is only available for GitHub." });
           return;
         }
-        res.json(await connectWithGhCli(options.root, connectorVaultOptions(options)));
+        res.json(await connectWithGhCli(options.root, { ...connectorVaultOptions(options), actor: "operator" }));
         return;
       }
 
       const token = typeof req.body?.token === "string" ? req.body.token : "";
-      res.json(await connectWithToken(options.root, providerId, token, connectorVaultOptions(options)));
+      res.json(await connectWithToken(options.root, providerId, token, { ...connectorVaultOptions(options), actor: "operator" }));
     })
   );
 
@@ -40,7 +42,7 @@ export function createConnectorsRouter(options: ServerOptions): Router {
       const removed = await disconnectConnector(
         options.root,
         param(req.params["connectionId"], "connectionId"),
-        connectorVaultOptions(options)
+        { ...connectorVaultOptions(options), actor: "operator" }
       );
       if (!removed) {
         res.status(404).json({ error: "Connection not found" });
@@ -56,7 +58,8 @@ export function createConnectorsRouter(options: ServerOptions): Router {
       const connection = await patchConnectorConfig(
         options.root,
         param(req.params["connectionId"], "connectionId"),
-        req.body?.config ?? req.body ?? {}
+        req.body?.config ?? req.body ?? {},
+        "operator"
       );
       res.json(connection);
     })
@@ -89,6 +92,16 @@ export function createConnectorsRouter(options: ServerOptions): Router {
       for (const input of imported) {
         tasks.push(await createTask(options.root, input));
       }
+      await recordOperationalEvent(options.root, {
+        id: `connector:${param(req.params["connectionId"], "connectionId")}:import:${randomUUID()}`,
+        eventTime: new Date().toISOString(),
+        actor: "operator",
+        action: "connector_imported",
+        outcome: "success",
+        summary: `Imported ${tasks.length} task${tasks.length === 1 ? "" : "s"} from a provider connection.`,
+        targetId: param(req.params["connectionId"], "connectionId"),
+        targetTitle: "Provider connection"
+      });
       res.status(201).json(tasks);
     })
   );

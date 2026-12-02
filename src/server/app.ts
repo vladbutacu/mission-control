@@ -20,8 +20,11 @@ import { createShutdownRouter } from "./routes/shutdown.ts";
 import { createVersionRouter } from "./routes/version.ts";
 import { createWorkflowsRouter } from "./routes/workflows.ts";
 import { createTerminalRouter } from "./routes/terminal.ts";
+import { createReviewInboxRouter } from "./routes/review-inbox.ts";
+import { createBackupScheduleRouter } from "./routes/backup-schedule.ts";
 import type { ServerOptions } from "./routes/helpers.ts";
 import { PlanDecisionConflict } from "../core/tasks/plan-decisions.ts";
+import { acquireStateWriteLease, runInStateWriteContext } from "../core/backup/archive.ts";
 
 export type { ServerOptions } from "./routes/helpers.ts";
 
@@ -50,6 +53,34 @@ export function createServer(options: ServerOptions): express.Express {
   app.use("/api/attachments", express.json({ limit: "32mb" }));
   app.use(express.json({ limit: "1mb" }));
 
+  // Keep the managed data set quiescent for an archive. SSE is read-only and
+  // stays open indefinitely, so it does not participate in the write lease.
+  app.use("/api", (req, res, next) => {
+    if (req.path === "/events" || req.path.endsWith("/events")) {
+      next();
+      return;
+    }
+    void acquireStateWriteLease(options.root, `${req.method} ${req.path}`).then((release) => {
+      let done = false;
+      const releaseOnce = (): void => {
+        if (done) return;
+        done = true;
+        delete res.locals["releaseStateWriteLease"];
+        void release();
+      };
+      res.locals["releaseStateWriteLease"] = releaseOnce;
+      res.once("finish", releaseOnce);
+      res.once("close", () => {
+        if (res.writableFinished) releaseOnce();
+      });
+      runInStateWriteContext(options.root, release, next);
+    }).catch((error: unknown) => {
+      res.status(503).json({
+        error: error instanceof Error ? error.message : "A state backup is in progress."
+      });
+    });
+  });
+
   app.get("/.well-known/appspecific/com.chrome.devtools.json", (_req, res) => {
     res.status(204).end();
   });
@@ -64,6 +95,8 @@ export function createServer(options: ServerOptions): express.Express {
   app.use("/api", createAttachmentsRouter(options));
   app.use("/api", createIntakeRouter(options));
   app.use("/api", createTasksRouter(options));
+  app.use("/api", createReviewInboxRouter(options));
+  app.use("/api", createBackupScheduleRouter(options));
   app.use("/api", createRunsRouter(options));
   app.use("/api", createMemoryRouter(options));
   app.use("/api", createAutonomyRouter(options));

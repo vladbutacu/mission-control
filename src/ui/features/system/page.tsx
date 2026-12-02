@@ -3,6 +3,8 @@ import { AutonomyPanel } from "@ui/features/autonomy/page.js";
 import { RuntimeAssetsPanel } from "./runtime-assets.js";
 import { RunGroupList } from "@ui/features/runs/page.js";
 import { isMaintenanceRun } from "@ui/features/runs/groups.js";
+import { BackupSchedulePanel } from "./backup-schedule.js";
+import { OperationalHistory } from "./operational-history.js";
 
 /**
  * Settings → System → Maintenance. Surfaces the daemon-wide background jobs
@@ -27,7 +29,9 @@ export function MaintenanceView({ embedded = false }: { embedded?: boolean }) {
         </div>
       )}
       <AutonomyPanel scope={{ kind: "harness" }} />
+      <BackupSchedulePanel />
       <RuntimeAssetsPanel />
+      <OperationalHistory />
       <section class="project-panel">
         <div class="project-section-head">
           <div>

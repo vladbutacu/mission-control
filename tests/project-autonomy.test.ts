@@ -7,6 +7,7 @@ import { defineProjectJob, listProjectJobs, runProjectJob, setProjectJobRunMode 
 import { readJsonFile, writeJsonFile } from "../src/core/infra/fs.ts";
 import { autonomyRunsPath, type AutonomyRunResult } from "../src/autonomy/job-types.ts";
 import { listTasks } from "../src/core/tasks/tasks.ts";
+import { listOperationalHistory } from "../src/core/tasks/history.ts";
 import { runAutonomyAgentTurn } from "../src/autonomy/agent-run.ts";
 import {
   buildProjectSelfImprovementContext,
@@ -87,6 +88,8 @@ describe("project autonomy", () => {
       projectId,
       repoPath: projectRepoPath
     });
+    expect((await listOperationalHistory(tmp, { taskId: task!.id })).entries)
+      .toEqual([expect.objectContaining({ action: "step_approved", actor: "automation", outcome: "success" })]);
   });
 
   it("anchors project quality-gate remediation tasks to the project", async () => {

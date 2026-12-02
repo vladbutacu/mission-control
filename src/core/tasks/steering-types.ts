@@ -2,7 +2,7 @@ export interface SteeringCommand {
   id: string;
   stepId: string;
   targetRunId: string;
-  actor: "operator" | "forge";
+  actor: "operator" | "forge" | "unknown";
   text: string;
   createdAt: string;
   status: "queued" | "sent" | "acknowledged";

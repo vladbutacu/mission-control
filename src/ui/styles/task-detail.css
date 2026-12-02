@@ -11,6 +11,114 @@
   min-height: 0;
 }
 
+.detail-ticket-top {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.task-usage {
+  padding: var(--s-2) var(--s-4);
+  border-bottom: 1px solid var(--hairline);
+  min-width: 0;
+}
+
+.task-usage-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+
+.task-usage-heading h2 {
+  margin: 0;
+  color: var(--ink-strong);
+  font-size: var(--t-sm);
+  font-weight: var(--w-semi);
+}
+
+.task-usage-status {
+  margin: var(--s-2) 0 0;
+  color: var(--ink-muted);
+  font-size: var(--t-xs);
+}
+
+.task-usage-table-wrap {
+  max-height: 172px;
+  margin-top: var(--s-2);
+  overflow: auto;
+}
+
+.task-usage-totals {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-4);
+  margin-top: var(--s-2);
+  overflow-x: auto;
+}
+
+.task-usage-totals h3 {
+  flex: 0 0 auto;
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--t-xs);
+  font-weight: var(--w-medium);
+}
+
+.task-usage-metric {
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: var(--s-2);
+  white-space: nowrap;
+  font-size: var(--t-xs);
+}
+
+.task-usage-metric span {
+  color: var(--ink-muted);
+}
+
+.task-usage-metric strong {
+  color: var(--ink-strong);
+  font-weight: var(--w-semi);
+}
+
+.task-usage-metric small {
+  grid-column: 1 / -1;
+  color: var(--ink-faint);
+  font-size: 0.9em;
+}
+
+.task-usage-runs {
+  margin-top: var(--s-2);
+  color: var(--ink-muted);
+  font-size: var(--t-xs);
+}
+
+.task-usage-runs summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.task-usage-table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--ink);
+  font-size: var(--t-xs);
+  text-align: left;
+}
+
+.task-usage-table th,
+.task-usage-table td {
+  padding: var(--s-1) var(--s-2);
+  border-bottom: 1px solid var(--hairline);
+  white-space: nowrap;
+}
+
+.task-usage-table thead th {
+  color: var(--ink-muted);
+  font-weight: var(--w-medium);
+}
+
 .detail-back {
   align-self: flex-start;
   margin-bottom: var(--s-3);

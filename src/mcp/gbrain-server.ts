@@ -10,6 +10,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 
 import { ensureHarnessRepository } from "../core/bootstrap/repository.ts";
+import { withStateWriteLease } from "../core/backup/archive.ts";
 import { callTool, TOOL_DEFS } from "./tool-registry.ts";
 import type { JsonRpcRequest, JsonRpcResponse } from "./types.ts";
 
@@ -25,7 +26,7 @@ const root: string = rootCandidate;
 const auditDir = path.join(root, "data", "state", "mcp-audit");
 const auditFile = path.join(auditDir, `${runId}.jsonl`);
 
-await ensureHarnessRepository(root);
+await withStateWriteLease(root, "gbrain startup", () => ensureHarnessRepository(root));
 
 async function audit(entry: Record<string, unknown>): Promise<void> {
   try {
@@ -61,14 +62,21 @@ async function handle(req: JsonRpcRequest): Promise<JsonRpcResponse | null> {
     const params = (req.params ?? {}) as { name?: string; arguments?: Record<string, unknown> };
     const name = params.name ?? "";
     const args = params.arguments ?? {};
-    await audit({ kind: "call", name, args });
     try {
-      const result = await callTool({ root, runId, ...(projectId ? { projectId } : {}) }, name, args);
-      await audit({ kind: "result", name, ok: true });
-      return { jsonrpc: "2.0", id, result };
+      return await withStateWriteLease(root, `gbrain ${name}`, async () => {
+        await audit({ kind: "call", name, args });
+        try {
+          const result = await callTool({ root, runId, ...(projectId ? { projectId } : {}) }, name, args);
+          await audit({ kind: "result", name, ok: true });
+          return { jsonrpc: "2.0", id, result };
+        } catch (err: unknown) {
+          const message = err instanceof Error ? err.message : String(err);
+          await audit({ kind: "error", name, error: message });
+          return { jsonrpc: "2.0", id, error: { code: -32000, message } };
+        }
+      });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
-      await audit({ kind: "error", name, error: message });
       return { jsonrpc: "2.0", id, error: { code: -32000, message } };
     }
   }

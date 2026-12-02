@@ -55,7 +55,7 @@ export async function runProjectTechDebtSweep(
     repoPath: project.repoPath,
     ...(open.targets !== undefined ? { targets: open.targets } : {})
   });
-  await approveTask(root, created.id);
+  await approveTask(root, created.id, "automation");
 
   const next = items.map((item) =>
     item.id === open.id ? { ...item, status: "queued" as const, queuedTaskId: created.id } : item

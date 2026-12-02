@@ -4,16 +4,21 @@ import { icon } from "@ui/shell/icons.js";
 import { findTask, ui } from "@ui/app/state.js";
 import { navigateBack } from "@ui/app/router.js";
 import { toast } from "@ui/overlays/toast.js";
+import { api } from "@ui/data/api.js";
 import { bindTails } from "@ui/features/runs/tail.js";
 import { openArtifactViewer } from "@ui/overlays/slideover.js";
 import { executeTaskAction } from "@ui/shared/components/task-actions.js";
 import { TaskTicketHeader } from "./header.js";
+import { TaskUsageReportPanel, type TaskUsageReportState } from "./usage-report.js";
+import type { TaskUsageReport } from "@harness/core/runs/usage-aggregate.ts";
 import { WorkflowPane } from "./workflow/index.js";
 import type { HarnessTask } from "@ui/app/types.js";
 
 let mountedTaskId: string | null = null;
 let selectedStepId: string | null = null;
 let activePanelTab: "overview" | "step" | "activity" = "step";
+let taskUsageState: { taskId: string; value: TaskUsageReportState } | null = null;
+let taskUsageRequest = 0;
 
 function Icon({ name, size = 16 }: { name: string; size?: number }) {
   return <span dangerouslySetInnerHTML={{ __html: icon(name, size) }} />;
@@ -34,10 +39,16 @@ function NotFoundView() {
 }
 
 function TaskDetailShell({ task }: { task: HarnessTask }) {
+  const usageState = taskUsageState?.taskId === task.id
+    ? taskUsageState.value
+    : { status: "loading" as const, report: null };
   return (
     <div class="view" id="taskDetailView">
       <div class="detail-ticket" id="taskDetailLayout">
-        <TaskTicketHeader task={task} />
+        <div class="detail-ticket-top">
+          <TaskTicketHeader task={task} />
+          <TaskUsageReportPanel state={usageState} onRefresh={() => void loadTaskUsage(task.id, true)} />
+        </div>
         <div class="detail-ticket-body">
           <WorkflowPane
             task={task}
@@ -105,6 +116,31 @@ function renderTaskDetailShell(task: HarnessTask): void {
   bindTaskDetailShell();
   const view = $("#taskDetailView");
   if (view) bindTails(view);
+  if (taskUsageState?.taskId !== task.id) void loadTaskUsage(task.id, false);
+}
+
+async function loadTaskUsage(taskId: string, redrawLoading: boolean): Promise<void> {
+  const requestId = ++taskUsageRequest;
+  const existing = taskUsageState?.taskId === taskId ? taskUsageState.value.report : null;
+  taskUsageState = { taskId, value: { status: "loading", report: existing } };
+  const task = findTask(taskId);
+  if (redrawLoading && task && ui.view === "task" && ui.taskId === taskId) renderTaskDetailShell(task);
+
+  try {
+    const report = await api<TaskUsageReport>(`/api/tasks/${encodeURIComponent(taskId)}/usage`);
+    if (requestId !== taskUsageRequest || !report) return;
+    taskUsageState = { taskId, value: { status: "ready", report } };
+  } catch {
+    if (requestId !== taskUsageRequest) return;
+    if (ui.view !== "task" || ui.taskId !== taskId) {
+      taskUsageState = null;
+      return;
+    }
+    taskUsageState = { taskId, value: { status: "error", report: existing } };
+  }
+  if (ui.view !== "task" || ui.taskId !== taskId) return;
+  const current = findTask(taskId);
+  if (current && ui.view === "task" && ui.taskId === taskId) renderTaskDetailShell(current);
 }
 
 export function updateTaskActivityView(): void {

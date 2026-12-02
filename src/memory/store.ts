@@ -2,6 +2,7 @@ import { mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { ensureDir } from "../core/infra/fs.ts";
+import { withStateWriteLease } from "../core/backup/coordination.ts";
 import { ensureHarnessRepository } from "../core/bootstrap/repository.ts";
 import { containedPath } from "../core/paths/contained.ts";
 import { listProjects, projectDir } from "../core/projects/registry.ts";
@@ -149,13 +150,15 @@ async function walkMarkdown(base: string, dir = base): Promise<string[]> {
 }
 
 export async function captureMemoryPage(root: string, projectId: string, input: MemoryPageInput): Promise<MemoryPage> {
-  await ensureHarnessRepository(root);
-  const filePath = containedPath(pagesRoot(root, projectId), `${normalizeSlug(input.slug)}.md`);
-  if (!filePath) throw new Error(SLUG_OUTSIDE_PAGES);
-  await mkdir(path.dirname(filePath), { recursive: true });
-  const markdown = serializePage(input);
-  await writeFile(filePath, markdown, "utf8");
-  return pageFromMarkdown(root, projectId, filePath, markdown);
+  return withStateWriteLease(root, "memory capture", async () => {
+    await ensureHarnessRepository(root);
+    const filePath = containedPath(pagesRoot(root, projectId), `${normalizeSlug(input.slug)}.md`);
+    if (!filePath) throw new Error(SLUG_OUTSIDE_PAGES);
+    await mkdir(path.dirname(filePath), { recursive: true });
+    const markdown = serializePage(input);
+    await writeFile(filePath, markdown, "utf8");
+    return pageFromMarkdown(root, projectId, filePath, markdown);
+  });
 }
 
 export async function listMemoryPages(root: string, projectId: string): Promise<MemoryPageSummary[]> {

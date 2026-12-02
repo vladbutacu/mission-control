@@ -146,6 +146,17 @@ describe("connectors API", () => {
       expect(imported.body[0].title).toContain("First issue");
       expect(imported.body[0].targets[0].path).toBe(repoDir);
       expect(imported.body[0].description).toContain(repoDir);
+      expect((await request(app).get("/api/history").expect(200)).body.entries).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            actor: "operator",
+            action: "connector_imported",
+            outcome: "success",
+            targetId: connection.id,
+            summary: "Imported 1 task from a provider connection."
+          })
+        ])
+      );
     } finally {
       globalThis.fetch = originalFetch;
     }

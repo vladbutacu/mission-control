@@ -198,6 +198,18 @@ export async function updateJsonFile<T>(
   updater: (current: T) => T | Promise<T>,
   lockOptions?: FileLockOptions
 ): Promise<T> {
+  return updateJsonFileWithCommit(root, filePath, fallback, updater, async () => undefined, lockOptions);
+}
+
+/** Update a JSON file and run its commit hook before releasing the file lock. */
+export async function updateJsonFileWithCommit<T>(
+  root: string,
+  filePath: string,
+  fallback: T,
+  updater: (current: T) => T | Promise<T>,
+  afterCommit: (committed: T) => void | Promise<void>,
+  lockOptions?: FileLockOptions
+): Promise<T> {
   const options = { ...DEFAULT_FILE_LOCK_OPTIONS, ...lockOptions };
   const lockPath = lockPathFor(pathWithin(root, filePath));
   const owner = await acquireFileLock(root, lockPath, options);
@@ -205,7 +217,26 @@ export async function updateJsonFile<T>(
     const current = await readJsonFile(root, filePath, fallback);
     const next = await updater(current);
     await writeJsonFile(root, filePath, next);
+    await afterCommit(next);
     return next;
+  } finally {
+    await releaseFileLock(root, lockPath, owner);
+  }
+}
+
+/** Read a JSON file while holding the same lock used by its writers. */
+export async function readJsonFileLocked<T, R>(
+  root: string,
+  filePath: string,
+  fallback: T,
+  operation: (current: T) => R | Promise<R>,
+  lockOptions?: FileLockOptions
+): Promise<R> {
+  const options = { ...DEFAULT_FILE_LOCK_OPTIONS, ...lockOptions };
+  const lockPath = lockPathFor(pathWithin(root, filePath));
+  const owner = await acquireFileLock(root, lockPath, options);
+  try {
+    return await operation(await readJsonFile(root, filePath, fallback));
   } finally {
     await releaseFileLock(root, lockPath, owner);
   }

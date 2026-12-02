@@ -21,7 +21,7 @@ export function createProposalsRouter(options: ServerOptions): Router {
         res.json(proposalTaskToRecord(task));
         return;
       }
-      res.json(proposalTaskToRecord(await approveTask(options.root, id)));
+      res.json(proposalTaskToRecord(await approveTask(options.root, id, "operator")));
     })
   );
 

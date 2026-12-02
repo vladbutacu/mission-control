@@ -53,16 +53,19 @@ async function resolveAccountLabel(
 async function upsertProviderConnection(
   root: string,
   input: {
+    id?: string;
     providerId: ConnectorProviderId;
     authMethod: ConnectorAuthMethod;
     accountLabel: string;
     status?: ConnectorConnection["status"];
     lastError?: string;
-  }
+  },
+  outcome: "success" | "failed" = "success",
+  actor = "unknown"
 ): Promise<ConnectorConnection> {
   const existing = await findConnectionByProvider(root, input.providerId);
   return saveConnection(root, {
-    id: existing?.id ?? crypto.randomUUID(),
+    id: input.id ?? existing?.id ?? crypto.randomUUID(),
     providerId: input.providerId,
     status: input.status ?? "connected",
     authMethod: input.authMethod,
@@ -70,7 +73,7 @@ async function upsertProviderConnection(
     connectedAt: new Date().toISOString(),
     ...(input.lastError !== undefined ? { lastError: input.lastError } : {}),
     config: existing?.config ?? {}
-  });
+  }, "connector_connected", outcome, actor);
 }
 
 export async function loadConnectorsState(root: string): Promise<ConnectorsState> {
@@ -88,7 +91,7 @@ export async function connectWithToken(
   root: string,
   providerId: ConnectorProviderId,
   token: string,
-  options?: { fetchImpl?: FetchLike; vault?: ConnectorVault }
+  options?: { fetchImpl?: FetchLike; vault?: ConnectorVault; actor?: string }
 ): Promise<ConnectorConnection> {
   const trimmed = token.trim();
   if (!trimmed) {
@@ -98,12 +101,27 @@ export async function connectWithToken(
   const fetchImpl = options?.fetchImpl ?? fetch;
   try {
     const accountLabel = await resolveAccountLabel(providerId, trimmed, fetchImpl);
-    const connection = await upsertProviderConnection(root, {
-      providerId,
-      authMethod: "token",
-      accountLabel
-    });
-    await vault.set(connection.id, { accessToken: trimmed });
+    const existing = await findConnectionByProvider(root, providerId);
+    const connectionId = existing?.id ?? crypto.randomUUID();
+    const previousCredential = await vault.get(connectionId);
+    let connection: ConnectorConnection;
+    try {
+      await vault.set(connectionId, { accessToken: trimmed });
+      connection = await upsertProviderConnection(root, {
+        id: connectionId,
+        providerId,
+        authMethod: "token",
+        accountLabel
+      }, "success", options?.actor);
+    } catch (error) {
+      try {
+        if (previousCredential) await vault.set(connectionId, previousCredential);
+        else await vault.delete(connectionId);
+      } catch {
+        // Keep the connection failure visible even if credential rollback also fails.
+      }
+      throw error;
+    }
     if (providerId === "clickup") {
       await setClickUpTicketSyncStatus(root, "active");
     }
@@ -116,14 +134,14 @@ export async function connectWithToken(
       accountLabel: "Invalid token",
       status: "error",
       lastError: message
-    });
+    }, "failed", options?.actor);
     throw new Error(message);
   }
 }
 
 export async function connectWithGhCli(
   root: string,
-  options?: { fetchImpl?: FetchLike; vault?: ConnectorVault }
+  options?: { fetchImpl?: FetchLike; vault?: ConnectorVault; actor?: string }
 ): Promise<ConnectorConnection> {
   const vault = options?.vault ?? getConnectorVault();
   const fetchImpl = options?.fetchImpl ?? fetch;
@@ -133,7 +151,7 @@ export async function connectWithGhCli(
     providerId: "github",
     authMethod: "gh_cli",
     accountLabel
-  });
+  }, "success", options?.actor);
   await vault.delete(connection.id);
   return connection;
 }
@@ -141,7 +159,7 @@ export async function connectWithGhCli(
 export async function disconnectConnector(
   root: string,
   connectionId: string,
-  options?: { vault?: ConnectorVault }
+  options?: { vault?: ConnectorVault; actor?: string }
 ): Promise<boolean> {
   const vault = options?.vault ?? getConnectorVault();
   const connection = await getConnection(root, connectionId);
@@ -152,7 +170,7 @@ export async function disconnectConnector(
     await setClickUpTicketSyncStatus(root, "paused");
   }
   await vault.delete(connectionId);
-  return deleteConnection(root, connectionId);
+  return deleteConnection(root, connectionId, options?.actor);
 }
 
 export async function getProviderAccessToken(
@@ -193,9 +211,10 @@ async function getConnectorAccessToken(
 export async function patchConnectorConfig(
   root: string,
   connectionId: string,
-  config: ConnectorConnectionConfig
+  config: ConnectorConnectionConfig,
+  actor = "unknown"
 ): Promise<ConnectorConnection> {
-  return updateConnectionConfig(root, connectionId, config);
+  return updateConnectionConfig(root, connectionId, config, actor);
 }
 
 export async function listConnectorResources(

@@ -323,6 +323,7 @@ export interface AppState {
   agents?: AgentSummary[];
   agentConfig?: AgentConfigBundle;
   agentExtensions?: ExtensionRegistry;
+  backupSchedule?: BackupScheduleState;
   agentUsageSnapshots?: UsageSnapshots;
   connectors: ConnectorsState;
   tasks: HarnessTask[];
@@ -348,6 +349,19 @@ export interface AppState {
   intakeSession?: IntakeSession;
   /** Desktop editors offered by the ticket "Open worktree" handoff. */
   editors?: EditorOption[];
+}
+
+export interface BackupScheduleState {
+  enabled: boolean;
+  destination: string;
+  intervalHours: number;
+  retentionCount: number;
+  installationId: string;
+  restorePaused: boolean;
+  lastAttemptAt: string | null;
+  lastSuccessfulBackup: { archivePath: string; completedAt: string } | null;
+  latestFailure: { attemptedAt: string; message: string } | null;
+  latestRotationFailure: { attemptedAt: string; message: string } | null;
 }
 
 /** Catalog entry for a desktop editor the operator can hand a worktree off to. */

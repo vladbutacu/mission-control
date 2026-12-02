@@ -39,6 +39,7 @@ import { clearInflightTurn, registerInflightTurn } from "../runtime/sessions.ts"
 import { captureLessonFromReply } from "../memory/auto-capture.ts";
 import { runTaskTurn } from "./processor.ts";
 import { finalizeCompletedTaskMemory, completeAgentTurn } from "./turn-completion.ts";
+import { acquireStateWriteLease, runInStateWriteContext, withStateWriteLease } from "../core/backup/coordination.ts";
 import {
   now,
   type AdvanceAuthorTurnContext,
@@ -228,16 +229,19 @@ export async function executeAgentTurn(root: string, internal: RunTurnInternal):
     return null;
   }
   registerInflightTurn(task.id, resolvedRunner, run.id);
+  const releaseTurnLease = await acquireStateWriteLease(root, `agent turn ${task.id}`);
 
   let sessionPersisted = false;
   const onSessionId = (sessionId: string): void => {
     if (sessionPersisted) return;
     sessionPersisted = true;
-    void updateTask(root, task.id, (latest) => latest.runId !== run.id ? latest : {
-      ...latest,
-      agentSessionId: sessionId,
-      updatedAt: now()
-    }).catch(() => {});
+    void withStateWriteLease(root, "agent session update", () =>
+      updateTask(root, task.id, (latest) => latest.runId !== run.id ? latest : {
+        ...latest,
+        agentSessionId: sessionId,
+        updatedAt: now()
+      })
+    ).catch(() => {});
   };
 
   let latestActivity: AgentActivity = { label: "starting up", at: startedAt };
@@ -245,10 +249,12 @@ export async function executeAgentTurn(root: string, internal: RunTurnInternal):
   const flushActivity = (): void => {
     if (latestActivity.at === flushedAt) return;
     flushedAt = latestActivity.at;
-    void updateTaskActivity(root, task.id, {
-      lastProgressAt: latestActivity.at,
-      currentActivity: latestActivity.label
-    }).catch(() => {});
+    void withStateWriteLease(root, "agent activity heartbeat", () =>
+      updateTaskActivity(root, task.id, {
+        lastProgressAt: latestActivity.at,
+        currentActivity: latestActivity.label
+      })
+    ).catch(() => {});
   };
   const onActivity = (activity: AgentActivity): void => {
     latestActivity = activity;
@@ -256,7 +262,7 @@ export async function executeAgentTurn(root: string, internal: RunTurnInternal):
   const heartbeat = setInterval(flushActivity, HEARTBEAT_INTERVAL_MS);
   heartbeat.unref?.();
 
-  const completion = completeAgentTurn({
+  const completion = runInStateWriteContext(root, releaseTurnLease, () => completeAgentTurn({
     root,
     internal: launchInternal,
     workflow,
@@ -267,17 +273,9 @@ export async function executeAgentTurn(root: string, internal: RunTurnInternal):
     heartbeat,
     onActivity,
     onSessionId
-  }).finally(async () => {
-    clearInflightTurn(task.id, run.id);
-    clearInterval(heartbeat);
-    if (structured && await getTask(root, task.id)) await finishSteeringAttempt(root, task.id, run.id);
-  });
+  }));
 
-  if (options?.wait) {
-    return completion;
-  }
-
-  completion.catch(async (err) => {
+  const handledCompletion = options?.wait ? completion : completion.catch(async (err) => {
     const reason = err instanceof Error ? err.message : String(err);
     await updateRun(root, run.id, {
       status: "blocked",
@@ -295,6 +293,21 @@ export async function executeAgentTurn(root: string, internal: RunTurnInternal):
       throw updateErr;
     });
   });
+  const settledCompletion = handledCompletion.finally(async () => {
+    clearInflightTurn(task.id, run.id);
+    clearInterval(heartbeat);
+    try {
+      if (structured && await getTask(root, task.id)) await finishSteeringAttempt(root, task.id, run.id);
+    } finally {
+      await releaseTurnLease();
+    }
+  });
+
+  if (options?.wait) {
+    return settledCompletion.then((summary) => summary ?? null);
+  }
+
+  void settledCompletion.catch(() => {});
   return { runId: run.id, execution: "running" };
 }
 

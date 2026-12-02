@@ -19,6 +19,8 @@ import {
   reconcileInterruptedTasks,
   reconcileStuckPushedTasks
 } from "../core/bootstrap/reconciliation.ts";
+import { acquireStateWriteLease, runInStateWriteContext } from "../core/backup/archive.ts";
+import { runBackupCommand } from "./backup-cli.ts";
 
 // CLI control commands run before any server boot. `stop` runs in a separate
 // process and sends SIGTERM to the server it finds in server.json.
@@ -30,6 +32,16 @@ if (command === "stop" || command === "shutdown") {
 }
 
 const root = process.env["HARNESS_ROOT"] ?? DEFAULT_HARNESS_ROOT;
+if (command === "backup") {
+  try {
+    console.log(await runBackupCommand(process.argv.slice(3), root));
+    process.exit(0);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
+  }
+}
+
 // Package root: prefer a launcher-provided value (correct under any install layout,
 // including the compiled dist/src/ tree), else derive from this module's location.
 const packageRoot =
@@ -41,6 +53,9 @@ const port = Number(process.env["PORT"] ?? 4827);
 const intervalMs = Number(process.env["HARNESS_DAEMON_INTERVAL_MS"] ?? 5000);
 const autonomy = process.env["HARNESS_AUTONOMY"] !== "0";
 
+const releaseStartupLease = await acquireStateWriteLease(root, "server startup");
+try {
+await runInStateWriteContext(root, releaseStartupLease, async () => {
 ensureLoginShellEnvironment(root);
 await ensureHarnessRepository(root);
 // Materialize the connector vault with the resolved root so a file backend
@@ -114,6 +129,10 @@ setShutdownTarget({
   }
 });
 await writeServerInfo(root, { pid: process.pid, port, host, startedAt: new Date().toISOString() });
+});
+} finally {
+  await releaseStartupLease();
+}
 
 // Every entry point shares one graceful path: terminate running agent
 // processes, stop the daemon, close the server, then exit.

@@ -8,6 +8,7 @@ import { attentionFocusIds, attentionSections } from "./selectors.js";
 import { AttentionSectionBlock } from "./attention-section.js";
 import { SetupChecklist } from "./setup-checklist.js";
 import { NotificationControl } from "./notification-control.js";
+import { ReviewInbox } from "./review-inbox.js";
 
 let homeHost: HTMLElement | null = null;
 
@@ -56,6 +57,7 @@ function HomeView() {
             <p>Nothing needs attention right now. Open a project in the sidebar to create a ticket.</p>
           </div>
         )}
+        <ReviewInbox />
       </div>
     </div>
   );
