@@ -12,7 +12,7 @@ import {
 import { taskIsRunning, taskPmStatus, uiLegacyStatus } from "@ui/app/task-status.js";
 import { navigate } from "@ui/app/router.js";
 import { toast } from "@ui/overlays/toast.js";
-import { softDeleteTasks } from "@ui/features/tasks/delete-undo.js";
+import { confirmDeleteTickets } from "@ui/features/tasks/delete-tickets.js";
 import { ViewShell } from "@ui/shared/components/view-shell.js";
 import {
   executeTaskAction,
@@ -36,7 +36,8 @@ async function handleRowAction(action: string, id: string, onChange?: () => void
   if (!task) return;
 
   if (action === "delete") {
-    softDeleteTasks([task], onChange ?? (() => renderTasksView()));
+    await confirmDeleteTickets([task]);
+    onChange?.();
     return;
   }
 
@@ -77,11 +78,12 @@ function BulkBar({ onChange }: { onChange: () => void }) {
     requestRefresh();
   }
 
-  function handleBulkDelete(): void {
+  async function handleBulkDelete(): Promise<void> {
     const tasks = ui.data?.tasks ?? [];
     const selected = tasks.filter((task) => ui.selectedTaskIds.has(task.id));
     if (!selected.length) return;
-    softDeleteTasks(selected, onChange);
+    await confirmDeleteTickets(selected);
+    onChange();
   }
 
   function handleBulkClear(): void {
@@ -250,7 +252,8 @@ function TaskRow({
         <button
           class="btn btn-icon btn-ghost"
           type="button"
-          title="Delete"
+          title="Delete ticket"
+          aria-label={`Delete ${task.title}`}
           onClick={(event) => {
             event.stopPropagation();
             void handleRowAction("delete", task.id, onChange);

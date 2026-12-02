@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import request from "supertest";
@@ -233,6 +233,20 @@ describe("intake", () => {
     expect(modes).not.toContain("plan");
   });
 
+  it("reports the runner failure without retrying it as invalid output", async () => {
+    const runner = new DeterministicAgentRunner();
+    const turn = vi.spyOn(runner, "runTurn").mockResolvedValue({
+      reply: "", exitCode: 1, command: "fixture", rawLog: "", blockedReason: "Provider unavailable"
+    });
+    await addIntakeMessage(root, { author: "operator", body: "Fix login." });
+    await drainIntakeQueue(root, { runner });
+
+    const session = await getIntakeSession(root);
+    expect(session.queue?.[0]).toMatchObject({ status: "failed", error: expect.stringContaining("Provider unavailable") });
+    expect(turn).toHaveBeenCalledTimes(1);
+    expect(await listTasks(root)).toHaveLength(0);
+  });
+
   it("retries when the agent returns invalid output then succeeds", async () => {
     const runner = new DeterministicAgentRunner("grok");
     runner.setReplies([
@@ -309,7 +323,7 @@ describe("intake", () => {
     expect(completed.queue?.[0]?.taskId).toBeTruthy();
   });
 
-  it.each(["submission", "retry", "override"])("uses the current default agent for project intake %s", async (action) => {
+  it.each(["submission", "retry", "override", "moved checkout"])("routes project intake with the current settings on %s", async (action) => {
     const repoDir = path.join(rootBase, "repos", "provider-project");
     await mkdir(repoDir, { recursive: true });
     const { execSync } = await import("node:child_process");
@@ -350,13 +364,22 @@ describe("intake", () => {
         }] : [])
     });
 
-    await settings("claude");
+    const movedRepo = path.join(rootBase, "moved-project");
+    if (action === "moved checkout") await rename(repoDir, movedRepo);
+    await settings(action === "moved checkout" ? "codex" : "claude");
     const original = await getIntakeSession(root, scope);
     let failedItemId: string | undefined;
     if (action !== "submission") {
       await submit();
       const failed = await waitFor(() => getIntakeSession(root, scope), (session) => session.queue?.[0]?.status === "failed");
-      expect(failed.queue?.[0]?.error).toContain('No eligible model pool for tool "claude"');
+      if (action === "moved checkout") {
+        expect(failed.queue?.[0]?.error).toContain(project.repoPath);
+        expect(failed.queue?.[0]?.error).toContain("Settings");
+        expect(await listTasks(root)).toHaveLength(0);
+        await request(app).patch(`/api/projects/${project.id}`).send({ repoPath: movedRepo }).expect(200);
+      } else {
+        expect(failed.queue?.[0]?.error).toContain('No eligible model pool for tool "claude"');
+      }
       failedItemId = failed.queue?.[0]?.id;
       expect(failedItemId).toBeDefined();
     }
@@ -383,7 +406,9 @@ describe("intake", () => {
     if (failedItemId) expect(finished.queue?.[0]?.id).toBe(failedItemId);
     expect(finished.id).toBe(original.id);
     expect(finished.messages.filter((message) => message.author === "operator")).toHaveLength(1);
-    expect(await listTasks(root)).toMatchObject([{ title: "Fix login with Codex", projectId: project.id }]);
+    const tasks = await listTasks(root);
+    expect(tasks).toMatchObject([{ title: "Fix login with Codex", projectId: project.id }]);
+    if (action === "moved checkout") expect(tasks[0]?.repoPath).toBe(await realpath(movedRepo));
   });
 
   it("rejects retrying an intake item that is not failed", async () => {

@@ -4,13 +4,39 @@ import { relativeTime } from "@ui/app/state.js";
 import { navigate } from "@ui/app/router.js";
 import { uiLegacyStatus } from "@ui/app/task-status.js";
 import { icon } from "@ui/shell/icons.js";
+import { confirmDeleteTickets } from "@ui/features/tasks/delete-tickets.js";
 import type { HarnessTask } from "@ui/app/types.js";
 import { DEFAULT_TICKET_FILTER, filterProjectTickets, projectTicketStatuses, type TicketTableFilter } from "./ticket-table.js";
 
 export function ProjectTickets({ tasks }: { tasks: HarnessTask[] }) {
   const [filter, setFilter] = useState<TicketTableFilter>(DEFAULT_TICKET_FILTER);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [deleting, setDeleting] = useState(false);
   const statuses = projectTicketStatuses(tasks);
   const rows = filterProjectTickets(tasks, filter);
+
+  const selected = rows.filter(({ id }) => selectedIds.has(id));
+  const allSelected = rows.length > 0 && selected.length === rows.length;
+
+  function select(ids: string[], checked: boolean): void {
+    setSelectedIds((previous) => {
+      const next = new Set(previous);
+      for (const id of ids) {
+        if (checked) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  }
+
+  async function deleteSelected(): Promise<void> {
+    setDeleting(true);
+    try {
+      select(await confirmDeleteTickets(selected), false);
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   return (
   <section class="project-tickets">
@@ -46,6 +72,23 @@ export function ProjectTickets({ tasks }: { tasks: HarnessTask[] }) {
               </option>
             ))}
           </select>
+          {rows.length ? (
+            <label class="ticket-select">
+              <input
+                type="checkbox"
+                checked={allSelected}
+                ref={(input) => { if (input) input.indeterminate = selected.length > 0 && !allSelected; }}
+                disabled={deleting}
+                onChange={(event) => select(rows.map(({ id }) => id), event.currentTarget.checked)}
+              />
+              Select visible
+            </label>
+          ) : null}
+          {selected.length ? (
+            <button type="button" class="btn btn-danger" disabled={deleting} onClick={() => void deleteSelected()}>
+              Delete selected ({selected.length})
+            </button>
+          ) : null}
         </div>
         {rows.length ? (
           <div class="project-ticket-table-scroll">
@@ -80,13 +123,22 @@ export function ProjectTickets({ tasks }: { tasks: HarnessTask[] }) {
                 {rows.map((task) => (
                   <tr class="project-ticket-row" key={task.id}>
                     <td>
-                      <button
-                        class="ticket-link"
-                        type="button"
-                        onClick={() => navigate("task", task.id)}
-                      >
-                        {task.title}
-                      </button>
+                      <div class="ticket-select">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${task.title}`}
+                          checked={selectedIds.has(task.id)}
+                          disabled={deleting}
+                          onChange={(event) => select([task.id], event.currentTarget.checked)}
+                        />
+                        <button
+                          class="ticket-link"
+                          type="button"
+                          onClick={() => navigate("task", task.id)}
+                        >
+                          {task.title}
+                        </button>
+                      </div>
                     </td>
                     <td>
                       <span class="ticket-status-badge" data-status={uiLegacyStatus(task)}>

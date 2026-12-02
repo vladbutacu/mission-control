@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "@ui/data/api.js";
-import { workflowForTask } from "@ui/app/state.js";
+import { navigate } from "@ui/app/router.js";
+import { ui, workflowForTask } from "@ui/app/state.js";
 import { taskExecution, taskPmStatus } from "@ui/app/task-status.js";
 import { requestRefresh } from "@ui/data/refresh.js";
+import { confirmDeleteTickets } from "../delete-tickets.js";
 import { toast } from "@ui/overlays/toast.js";
 import { DetailPrimaryActionButton, getPrimaryAction } from "@ui/shared/components/task-actions.js";
 import { WorktreeHandoffMenu } from "./worktree-handoff.js";
@@ -65,6 +67,7 @@ export function TaskTicketHeader({ task }: { task: HarnessTask }) {
     ? "Status set manually by operator (override)"
     : "Status auto-derived from workflow · click to override";
 
+  const [deleting, setDeleting] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const primaryAction = getPrimaryAction(task);
@@ -92,6 +95,19 @@ export function TaskTicketHeader({ task }: { task: HarnessTask }) {
       requestRefresh();
     } catch (err) {
       toast((err as Error).message);
+    }
+  }
+
+  async function deleteTicket(): Promise<void> {
+    setDeleting(true);
+    try {
+      const removed = await confirmDeleteTickets([task]);
+      if (removed.length && ui.view === "task" && ui.taskId === task.id) {
+        if (task.projectId) navigate("project", task.projectId);
+        else navigate("tasks");
+      }
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -141,6 +157,19 @@ export function TaskTicketHeader({ task }: { task: HarnessTask }) {
                   </span>
                 </button>
               ))}
+              <button
+                type="button"
+                role="menuitem"
+                class="status-opt"
+                disabled={deleting}
+                onClick={() => {
+                  setMenuOpen(false);
+                  void deleteTicket();
+                }}
+              >
+                <span class="swatch sw-cancel" />
+                <span class="status-opt-label">Delete ticket</span>
+              </button>
             </div>
           </div>
 

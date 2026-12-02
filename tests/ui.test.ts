@@ -1395,10 +1395,13 @@ describe("ui slice 1 safety and theme", () => {
     expect(html).toContain('id="confirmDialog"');
   });
 
-  it("guards irreversible actions and supports undoable task deletes", async () => {
+  it("guards irreversible actions and exposes ticket deletion in project and detail views", async () => {
     const tree = await readClientTree();
-    expect(tree).toContain("softDeleteTasks");
-    expect(tree).toContain('label: "Undo"');
+    const projectTickets = await readFile("src/ui/features/projects/project-tickets.tsx", "utf8");
+    const detailHeader = await readFile("src/ui/features/tasks/detail/header.tsx", "utf8");
+    expect(projectTickets).toContain("Delete selected");
+    expect(detailHeader).toContain("Delete ticket");
+    expect(tree).toContain("Active runs will stop before their tickets are deleted.");
     expect(tree).toContain("Clean all runs?");
     expect(tree).toContain("Disconnect connector?");
     expect(tree).toContain("Import connector tasks?");

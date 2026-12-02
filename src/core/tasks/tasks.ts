@@ -57,7 +57,7 @@ import { approveVersionedPlan, PlanDecisionConflict } from "./plan-decisions.ts"
 import { effectiveStepNeedsApproval, isVersionedPlanStep } from "../workflows/review-policy.ts";
 export { createTask } from "./create.ts";
 export { updateTaskFields } from "./plan-decisions.ts";
-export { deleteTask, deleteTasks, getTask, listTasks, repointProjectTasks, updateTask, updateTaskActivity } from "./store.ts";
+export { deleteTask, getTask, listTasks, repointProjectTasks, updateTask, updateTaskActivity } from "./store.ts";
 
 function now(): string {
   return new Date().toISOString();

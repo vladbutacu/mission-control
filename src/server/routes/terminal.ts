@@ -154,10 +154,12 @@ export function createTerminalRouter(options: ServerOptions): Router {
     asyncRoute(async (req, res) => {
       const id = param(req.params["id"], "id");
       const manager = getTerminalSessionManager();
-      if (!manager.get(id)) {
+      const session = manager.get(id);
+      if (!session) {
         res.status(404).json({ error: "Terminal session not found." });
         return;
       }
+      if (session.runId) await manager.stopAndWait(id);
       manager.dispose(id);
       res.status(204).end();
     })

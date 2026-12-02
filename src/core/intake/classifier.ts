@@ -2,7 +2,7 @@ import { buildIntakeCorrectionPrompt, buildIntakePrompt } from "./prompts.ts";
 import { parseAndValidateIntakeReply, type IntakeAgentOutput } from "./schema.ts";
 import { intakeTimestamp } from "./session.ts";
 import { resolveWorkspaceFromText } from "../paths/targets.ts";
-import type { ProjectRecord } from "../projects/registry.ts";
+import { resolveGitTopLevel, type ProjectRecord } from "../projects/registry.ts";
 import type { HarnessTarget, HarnessTask, IntakeScope, IntakeSession, ToolId } from "../types.ts";
 import { listWorkflowSummaries } from "../workflows/index.ts";
 import { createOperationRunner } from "../../runners/operation-runner.ts";
@@ -25,6 +25,9 @@ export async function runValidatedIntakeAgentTurn(
   options: RunIntakeOptions | undefined,
   project?: ProjectRecord
 ): Promise<{ output: IntakeAgentOutput; agent: ToolId; modelPoolId?: string; sessionId?: string }> {
+  if (project && resolveGitTopLevel(project.repoPath) !== project.repoPath) {
+    throw new Error(`Project "${project.name}" has no Git checkout at ${project.repoPath}. Update its repository path in Settings and retry.`);
+  }
   const workspaceText = session.messages.map((message) => message.body).join("\n\n") || "harness intake";
   const workspace = project
     ? { cwd: project.repoPath, targets: projectRepoTargets(project) }
@@ -81,6 +84,9 @@ export async function runValidatedIntakeAgentTurn(
       options?.intakeTimeoutMs ?? DEFAULT_INTAKE_TIMEOUT_MS
     );
 
+    if (result.exitCode !== 0) {
+      throw new Error(result.blockedReason || `Intake agent "${agent}" exited with code ${result.exitCode}.`);
+    }
     sessionId = result.sessionId ?? sessionId;
     const rawReply = result.reply.trim();
     if (!rawReply) {

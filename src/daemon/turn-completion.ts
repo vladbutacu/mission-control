@@ -43,6 +43,7 @@ import {
 } from "../core/workflows/index.ts";
 import type { HarnessMessage, HarnessRun, HarnessTask } from "../core/types.ts";
 import type { AgentActivity, AgentRunner } from "../runners/types.ts";
+import { isDeletingTask } from "../runtime/task-execution.ts";
 import { abortInflightTurn, clearInflightTurn } from "../runtime/sessions.ts";
 import { captureTaskCompletion } from "../memory/auto-capture.ts";
 import { markPoolExhaustedFromFailure } from "../core/agents/config/usage-store.ts";
@@ -149,10 +150,10 @@ export async function completeAgentTurn(params: CompleteAgentTurnParams): Promis
   const beforeLaunch = structured ? await getTask(root, task.id) : task;
   const currentAttempt = beforeLaunch?.activeSteeringAttempt;
   const stopRequested = structured && (currentAttempt?.pauseRequestedAt || currentAttempt?.scopeChange);
-  const stopBeforeLaunch = structured && (!beforeLaunch?.workflowRun || beforeLaunch.resolution ||
+  const stopBeforeLaunch = isDeletingTask(root, task.id) || (structured && (!beforeLaunch?.workflowRun || beforeLaunch.resolution ||
     currentAttempt?.runId !== run.id || currentAttempt.pauseRequestedAt || currentAttempt.scopeChange ||
     beforeLaunch.workflowRun.currentStepId !== step.id || currentStepNeedsApproval(workflow, beforeLaunch.workflowRun) ||
-    !matchesPreparedPlan(task.workflowRun, beforeLaunch.workflowRun));
+    !matchesPreparedPlan(task.workflowRun, beforeLaunch.workflowRun)));
   let timedOut = false;
   const providerTimeout = structured && !stopBeforeLaunch ? setTimeout(() => {
     timedOut = true;
@@ -207,7 +208,7 @@ export async function completeAgentTurn(params: CompleteAgentTurnParams): Promis
     return turnResult(run.id, current);
   }
   const attempt = current.activeSteeringAttempt;
-  const isAborted = Boolean(structured && attempt?.pauseRequestedAt) ||
+  const isAborted = isDeletingTask(root, task.id) || Boolean(structured && attempt?.pauseRequestedAt) ||
     result.blockedReason === "Stopped by operator" ||
     result.blockedReason === "Stopped by user" ||
     Boolean(result.blockedReason?.toLowerCase().includes("stopped"));
