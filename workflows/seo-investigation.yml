@@ -8,8 +8,8 @@ plan_review:
 
 defaults:
   agents:
-    author: kiro
-    reviewer: claude
+    author: auto
+    reviewer: auto
   effort: medium
 
 steps:
@@ -33,7 +33,7 @@ steps:
 
   root_cause:
     kind: agent_turn
-    agent: codex
+    agent: author
     effort: high
     skill: technical-investigation
     modifies_repo: false

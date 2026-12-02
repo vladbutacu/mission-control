@@ -9,6 +9,7 @@ import { AttentionSectionBlock } from "./attention-section.js";
 import { SetupChecklist } from "./setup-checklist.js";
 import { NotificationControl } from "./notification-control.js";
 import { ReviewInbox } from "./review-inbox.js";
+import { ProviderConditionInbox } from "./provider-condition-inbox.js";
 
 let homeHost: HTMLElement | null = null;
 
@@ -58,6 +59,7 @@ function HomeView() {
           </div>
         )}
         <ReviewInbox />
+        <ProviderConditionInbox />
       </div>
     </div>
   );

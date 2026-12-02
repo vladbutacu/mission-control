@@ -4,6 +4,7 @@ import type { ConnectorProviderId } from "../../core/types.ts";
 import type { EditorSpawner } from "../../core/editors/launch.ts";
 import type { ConnectorVault } from "../../connectors/vault/index.ts";
 import type { AgentRunner } from "../../runners/types.ts";
+import type { UsageProviderDeps } from "../../core/agents/config/usage-providers.ts";
 
 export interface ServerOptions {
   root: string;
@@ -12,6 +13,8 @@ export interface ServerOptions {
   runner?: AgentRunner;
   /** Test-only mode: avoids shell/provider probes and waits for async handlers. */
   testMode?: boolean;
+  /** Deterministic provider data for discovery and usage route tests. */
+  usageProviderDeps?: UsageProviderDeps;
   staticDir?: string;
   homeRoot?: string;
   vault?: ConnectorVault;

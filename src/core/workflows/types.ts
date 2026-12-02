@@ -1,4 +1,5 @@
 import type { ToolId, EffortLevel } from "../types.ts";
+import type { ReasoningClass } from "../agents/config/types.ts";
 
 export type ReviewProfileId =
   | "code"
@@ -32,8 +33,9 @@ export type WorkflowStepApproval = "required" | "discretionary" | "none";
 export type WorkflowStepAgent = "none" | "author" | "reviewer" | ToolId;
 
 export interface WorkflowAgentDefaults {
-  author: ToolId;
-  reviewer: ToolId;
+  /** Tool preference for automatic routing, or `auto` to defer to the app default. */
+  author: ToolId | "auto";
+  reviewer: ToolId | "auto";
   /** Fallback effort when a step does not declare its own. */
   effort?: EffortLevel;
 }
@@ -65,6 +67,8 @@ export interface WorkflowStep {
   modifiesRepo?: boolean;
   /** Reasoning effort for agent turns on this step. */
   effort?: EffortLevel;
+  /** Minimum model reasoning class required for this step. */
+  minimumReasoningClass?: ReasoningClass;
   /** Optional override for generated merge request title. */
   mergeRequestTitle?: string;
   /** Optional override for generated merge request description. */
@@ -111,6 +115,7 @@ export interface WorkflowSummary {
       skill?: string;
       extensions?: string[];
       effort?: string;
+      minimumReasoningClass?: ReasoningClass;
       next?: string;
       parallel?: string[];
       join?: string;
@@ -139,6 +144,7 @@ export interface WorkflowMetadata {
       approval: string;
       approvalFallback?: "required" | "none";
       effort?: string;
+      minimumReasoningClass?: ReasoningClass;
       next?: string;
       branch?: Record<string, string>;
     }

@@ -8,14 +8,14 @@ plan_review:
 
 defaults:
   agents:
-    author: claude
-    reviewer: codex
+    author: auto
+    reviewer: auto
   effort: medium
 
 steps:
   investigate:
     kind: agent_turn
-    agent: codex
+    agent: author
     effort: high
     skill: technical-investigation
     modifies_repo: false
@@ -30,7 +30,7 @@ steps:
 
   fix:
     kind: agent_turn
-    agent: claude
+    agent: author
     effort: high
     skill: pr-driven-execution
     approval: discretionary

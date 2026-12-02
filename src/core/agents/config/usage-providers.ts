@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 
 import { resolveCommandBinary } from "../resolver.ts";
 import type { AgentToolConfig, ModelPoolConfig } from "./types.ts";
+import { isEffortLevel, type EffortLevel } from "../../types.ts";
 import type { UsageSnapshot } from "./usage.ts";
 
 const execFileAsync = promisify(execFile);
@@ -40,6 +41,7 @@ export function windowLabel(minutes?: number): string | undefined {
 export interface DiscoveredModel {
   id: string;
   displayName: string;
+  effortLevels?: EffortLevel[];
 }
 
 /** Parse a codex app-server `model/list` result into model entries. */
@@ -59,7 +61,13 @@ export function mapCodexModels(raw: unknown): DiscoveredModel[] {
     if (!id) continue;
     const displayName =
       typeof rec["displayName"] === "string" && rec["displayName"] ? rec["displayName"] : id;
-    if (!models.some((m) => m.id === id)) models.push({ id, displayName });
+    const efforts = rec["supportedReasoningEfforts"];
+    const effortLevels = Array.isArray(efforts)
+      ? [...new Set(efforts.map(item => item?.reasoningEffort).filter(isEffortLevel))]
+      : [];
+    if (!models.some((m) => m.id === id)) {
+      models.push({ id, displayName, ...(effortLevels.length ? { effortLevels } : {}) });
+    }
   }
   return models;
 }

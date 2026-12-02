@@ -6,6 +6,8 @@ import { promisify } from "node:util";
 
 import type { AgentRunner, AgentTurnRequest, AgentTurnResult } from "../../src/runners/types.ts";
 import { ensureHarnessRepository } from "../../src/core/bootstrap/repository.ts";
+import { loadAgentConfig, saveAgentConfig } from "../../src/core/agents/config/store.ts";
+import { setStageAgentOverride } from "../../src/core/agents/stage-agents.ts";
 import { getTask, updateTask } from "../../src/core/tasks/tasks.ts";
 
 export const execFileAsync = promisify(execFile);
@@ -42,6 +44,21 @@ export async function waitForTask(
 export async function createWorkflowDaemonRoot(): Promise<string> {
   const root = await mkdtemp(path.join(tmpdir(), "harness-wf-daemon-"));
   await ensureHarnessRepository(root);
+  const config = await loadAgentConfig(root);
+  await saveAgentConfig(root, {
+    ...config,
+    pools: config.pools.map((pool) => ["codex", "claude"].includes(pool.toolId)
+      ? {
+          ...pool,
+          reasoningClass: "advanced",
+          effortSettings: { kind: "configurable" },
+          cost: "free",
+          features: ["tool-use", "large-context", "vision"]
+        }
+      : pool)
+  });
+  await setStageAgentOverride(root, "implement", "codex", "code-feature");
+  await setStageAgentOverride(root, "review", "claude", "code-feature");
   return root;
 }
 

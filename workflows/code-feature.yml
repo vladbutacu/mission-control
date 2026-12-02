@@ -8,13 +8,13 @@ plan_review:
   implementation_step: implement
 defaults:
   agents:
-    author: claude
-    reviewer: codex
+    author: auto
+    reviewer: auto
   effort: medium
 steps:
   plan:
     kind: conversation
-    agent: codex
+    agent: author
     effort: medium
     skill: product-discovery
     approval: none
@@ -27,7 +27,7 @@ steps:
     next: implement
   implement:
     kind: agent_turn
-    agent: claude
+    agent: author
     effort: high
     skill: pr-driven-execution
     approval: required

@@ -16,7 +16,7 @@ import type { AgentRunner, AgentTurnRequest, AgentTurnResult } from "../src/runn
 const execFileAsync = promisify(execFile);
 
 class CapturingRunner implements AgentRunner {
-  agent = "grok";
+  agent = "claude";
   sessionIds: Array<string | undefined> = [];
 
   abort(): void {

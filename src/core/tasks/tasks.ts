@@ -8,9 +8,17 @@ import { clearAgentSession } from "../agents/session.ts";
 import {
   isRegisteredAgent,
   isRegisteredModelPool,
+  explicitToolForStep,
+  loadStageAgentOverrides,
+  resolveAgentForStep,
   unregisteredAgentMessage,
   unregisteredModelPoolMessage
 } from "../agents/stage-agents.ts";
+import { loadAgentConfig } from "../agents/config/store.ts";
+import { loadUsageSnapshots } from "../agents/config/usage-store.ts";
+import { routeAgent, validatePinnedPool } from "../agents/config/optimizer.ts";
+import { buildRouteRequest, enrichRouteRequest, roleCapability } from "../agents/stage-routing.ts";
+import type { EnrichRouteRequestOptions } from "../agents/stage-routing.ts";
 import { canApprovePlan, extractPlanFromTask } from "../prompts/plan-approval.ts";
 import { canRefinePlan, rewindWorkflowForPlanRefinement } from "../prompts/plan-refinement.ts";
 import {
@@ -61,6 +69,12 @@ export { deleteTask, getTask, listTasks, repointProjectTasks, updateTask, update
 
 function now(): string {
   return new Date().toISOString();
+}
+
+function withoutStage<T>(values: Partial<Record<string, T>>, stage: string): Partial<Record<string, T>> {
+  const copy = { ...values };
+  delete copy[stage];
+  return copy;
 }
 
 /** Backfill targets from description paths when intake omitted @-tags. */
@@ -721,16 +735,131 @@ export async function setTaskStageModelPoolOverride(
     throw new Error(`Task not found: ${taskId}`);
   }
   await assertTaskStageAgentStep(root, task, stage);
+  const workflow = await loadWorkflow(root, task.workflowRun!.workflowId);
+  const [config, stageAgents] = await Promise.all([
+    loadAgentConfig(root),
+    loadStageAgentOverrides(root)
+  ]);
+  const explicitTool = explicitToolForStep(workflow, stageAgents, stage, task.stageAgentOverrides);
+  const pool = config.pools.find((entry) => entry.id === poolId);
+  if (!pool) throw new Error(unregisteredModelPoolMessage(poolId));
+  if (explicitTool && pool.toolId !== explicitTool) {
+    throw new Error(`Model pool "${poolId}" belongs to agent "${pool.toolId}", not "${explicitTool}".`);
+  }
+  return updateTask(root, taskId, (current) => {
+    const exceptions = current.stageReasoningExceptions?.[stage]
+      ? withoutStage(current.stageReasoningExceptions, stage)
+      : current.stageReasoningExceptions;
+    const base = exceptions && Object.keys(exceptions).length
+      ? { ...current, stageReasoningExceptions: exceptions }
+      : current.stageReasoningExceptions?.[stage]
+        ? omitTaskKeys(current, ["stageReasoningExceptions"])
+        : current;
+    return {
+      ...base,
+      stageModelPoolOverrides: { ...current.stageModelPoolOverrides, [stage]: poolId },
+      // Pinning a model is a deliberate intervention to work around the cause of
+      // prior failures (e.g. an unsupported or exhausted model). Reset the resume
+      // budget so the attempt cap doesn't keep the step blocked.
+      resumeAttempts: 0,
+      resumeAttemptsStepId: stage,
+      updatedAt: now()
+    };
+  });
+}
+
+/** Accept a lower known reasoning class for one model pool on one task stage. */
+export async function acceptTaskStageReasoningException(
+  root: string,
+  taskId: string,
+  stage: string,
+  poolId: ModelPoolId,
+  runtimeEligibility?: EnrichRouteRequestOptions
+): Promise<HarnessTask> {
+  const task = await getTask(root, taskId);
+  if (!task?.workflowRun) throw new Error(`Task not found or has no workflow run: ${taskId}`);
+  await assertTaskStageAgentStep(root, task, stage);
+  const workflow = await loadWorkflow(root, task.workflowRun.workflowId);
+  const step = workflow.steps[stage];
+  const [bundle, usage] = await Promise.all([
+    loadAgentConfig(root),
+    loadUsageSnapshots(root)
+  ]);
+  const preferred = await resolveAgentForStep(root, workflow.id, stage, task.stageAgentOverrides);
+  if (!preferred) throw new Error(`No agent configured for workflow step "${stage}".`);
+  const explicitTool = explicitToolForStep(
+    workflow,
+    await loadStageAgentOverrides(root),
+    stage,
+    task.stageAgentOverrides
+  );
+  const role = roleCapability(step?.agent);
+  const routeRequest = await enrichRouteRequest(
+    root,
+    bundle,
+    buildRouteRequest(role, workflow.id, step, preferred),
+    undefined,
+    runtimeEligibility
+  );
+  if (routeRequest.minimumReasoningClass !== "advanced") {
+    throw new Error(`Workflow step "${stage}" does not require advanced reasoning.`);
+  }
+  if (routeAgent(bundle, usage, routeRequest)) {
+    throw new Error("An eligible model already meets the required reasoning class.");
+  }
+  const pool = bundle.pools.find((candidate) => candidate.id === poolId);
+  if (!pool || pool.reasoningClass !== "standard") {
+    throw new Error("A reasoning exception requires a known standard-class model.");
+  }
+  if (explicitTool && pool.toolId !== explicitTool) {
+    throw new Error(`Model pool "${poolId}" belongs to agent "${pool.toolId}", not "${explicitTool}".`);
+  }
+  const validation = validatePinnedPool(
+    bundle, usage, { ...routeRequest, allowLowerReasoningClass: true }, pool.toolId, poolId
+  );
+  if (!validation.ok) {
+    throw new Error(validation.detail || `Model pool "${poolId}" is not eligible for this stage.`);
+  }
   return updateTask(root, taskId, (current) => ({
-    ...current,
-    stageModelPoolOverrides: { ...current.stageModelPoolOverrides, [stage]: poolId },
-    // Pinning a model is a deliberate intervention to work around the cause of
-    // prior failures (e.g. an unsupported or exhausted model). Reset the resume
-    // budget so the attempt cap doesn't keep the step blocked.
+    ...(() => {
+      const poolOverrides = withoutStage(current.stageModelPoolOverrides ?? {}, stage);
+      return Object.keys(poolOverrides).length
+        ? { ...current, stageModelPoolOverrides: poolOverrides }
+        : current.stageModelPoolOverrides?.[stage]
+          ? omitTaskKeys(current, ["stageModelPoolOverrides"])
+          : current;
+    })(),
+    stageReasoningExceptions: {
+      ...current.stageReasoningExceptions,
+      [stage]: { modelPoolId: poolId, acceptedAt: now() }
+    },
     resumeAttempts: 0,
     resumeAttemptsStepId: stage,
     updatedAt: now()
   }));
+}
+
+export async function clearTaskStageReasoningException(
+  root: string,
+  taskId: string,
+  stage: string
+): Promise<HarnessTask> {
+  const task = await getTask(root, taskId);
+  if (!task) throw new Error(`Task not found: ${taskId}`);
+  await assertTaskStageAgentStep(root, task, stage);
+  return updateTask(root, taskId, (current) => {
+    if (!current.stageReasoningExceptions?.[stage]) return current;
+    const exceptions = withoutStage(current.stageReasoningExceptions, stage);
+    const base = Object.keys(exceptions).length
+      ? { ...current, stageReasoningExceptions: exceptions }
+      : omitTaskKeys(current, ["stageReasoningExceptions"]);
+    return {
+      ...base,
+      resumeAttempts: 0,
+      resumeAttemptsStepId: stage,
+      updatedAt: now()
+    };
+  });
 }
 
 export async function clearTaskStageModelPoolOverride(

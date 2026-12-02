@@ -1,0 +1,195 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import request from "supertest";
+
+import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
+import { createServer } from "../src/server/app.ts";
+import { readJsonFile, writeJsonFile } from "../src/core/infra/fs.ts";
+import {
+  listProviderConditions,
+  markProviderConditionsRead,
+  observeProviderCondition,
+  resolveProviderCondition,
+  unavailableToolsForRouting
+} from "../src/core/agents/provider-conditions.ts";
+
+describe("provider condition episodes", () => {
+  let root: string;
+
+  beforeEach(async () => {
+    root = await mkdtemp(path.join(tmpdir(), "harness-provider-conditions-"));
+    await ensureHarnessRepository(root);
+  });
+
+  afterEach(async () => rm(root, { recursive: true, force: true }));
+
+  const observation = (evidenceAt: string) => ({
+    scope: { kind: "pool" as const, toolId: "claude" as const, modelPoolId: "claude-opus" as const },
+    reason: "credits-exhausted" as const,
+    evidenceAt,
+    severity: "critical" as const,
+    summary: "Claude ran out of credits for this model.",
+    affectedStages: ["plan"],
+    suggestedAction: { kind: "refresh-usage" as const, label: "Refresh usage" },
+    resetAt: "2026-12-02T20:00:00.000Z"
+  });
+
+  it("merges concurrent observations, retains read state, resolves and opens a new episode on recurrence", async () => {
+    await Promise.all([
+      observeProviderCondition(root, observation("2026-12-02T19:00:00.000Z")),
+      observeProviderCondition(root, observation("2026-12-02T19:00:01.000Z"))
+    ]);
+    const first = await listProviderConditions(root);
+    expect(first).toMatchObject({ totalCount: 1, unreadCount: 1 });
+    expect(first.entries[0]).toMatchObject({
+      reason: "credits-exhausted",
+      scope: { kind: "pool", toolId: "claude", modelPoolId: "claude-opus" },
+      evidenceAt: "2026-12-02T19:00:01.000Z",
+      state: "open"
+    });
+
+    await markProviderConditionsRead(root, [first.entries[0]!.id]);
+    expect(await listProviderConditions(root)).toMatchObject({ unreadCount: 0, entries: [{ read: true }] });
+
+    await resolveProviderCondition(root, observation("2026-12-02T19:30:00.000Z").scope, "credits-exhausted", "2026-12-02T19:30:00.000Z");
+    await observeProviderCondition(root, observation("2026-12-02T20:01:00.000Z"));
+    const afterRestart = await listProviderConditions(root);
+    expect(afterRestart).toMatchObject({ totalCount: 2, unreadCount: 1 });
+    expect(afterRestart.entries[0]!.id).not.toBe(first.entries[0]!.id);
+    expect(afterRestart.entries[0]).toMatchObject({ state: "open", read: false });
+    expect(afterRestart.entries[1]).toMatchObject({ state: "resolved", read: true });
+  });
+
+  it("keeps tool-scoped conditions addressable without task identity", async () => {
+    await observeProviderCondition(root, {
+      scope: { kind: "tool", toolId: "claude" },
+      reason: "authentication-failed",
+      evidenceAt: "2026-12-02T19:00:00.000Z",
+      severity: "warning",
+      summary: "Claude authentication failed.",
+      affectedStages: [],
+      suggestedAction: { kind: "open-settings", label: "Open agent settings" }
+    });
+    expect(await listProviderConditions(root)).toMatchObject({
+      totalCount: 1,
+      entries: [{ scope: { kind: "tool", toolId: "claude" }, state: "open" }]
+    });
+  });
+
+  it("excludes only tools with an open authentication failure from routing", async () => {
+    await observeProviderCondition(root, {
+      scope: { kind: "tool", toolId: "claude" },
+      reason: "authentication-failed",
+      evidenceAt: "2026-12-02T19:00:00.000Z",
+      severity: "warning",
+      summary: "Claude authentication failed.",
+      affectedStages: [],
+      suggestedAction: { kind: "open-settings", label: "Open agent settings" }
+    });
+    await observeProviderCondition(root, {
+      scope: { kind: "tool", toolId: "codex" },
+      reason: "usage-unknown",
+      evidenceAt: "2026-12-02T19:01:00.000Z",
+      severity: "info",
+      summary: "Codex usage unknown.",
+      affectedStages: [],
+      suggestedAction: { kind: "open-settings", label: "Open agent settings" }
+    });
+
+    expect(await unavailableToolsForRouting(root)).toEqual(new Set(["claude"]));
+    await resolveProviderCondition(root, { kind: "tool", toolId: "claude" }, "authentication-failed", "2026-12-02T19:02:00.000Z");
+    expect(await unavailableToolsForRouting(root)).toEqual(new Set());
+  });
+
+  it("redacts provider tokens and bounds condition summaries", async () => {
+    await observeProviderCondition(root, {
+      scope: { kind: "tool", toolId: "claude" },
+      reason: "authentication-failed",
+      evidenceAt: "2026-12-02T19:00:00.000Z",
+      severity: "warning",
+      summary: `Invalid token sk-12345678901234567890 ${"detail ".repeat(100)}`,
+      affectedStages: [],
+      suggestedAction: { kind: "open-settings", label: "Open agent settings" }
+    });
+    const summary = (await listProviderConditions(root)).entries[0]!.summary;
+    expect(summary).not.toContain("sk-12345678901234567890");
+    expect(summary.length).toBeLessThanOrEqual(500);
+  });
+
+  it("reuses review inbox read state without deleting other event ids", async () => {
+    await observeProviderCondition(root, {
+      scope: { kind: "tool", toolId: "claude" },
+      reason: "authentication-failed",
+      evidenceAt: "2026-12-02T19:00:00.000Z",
+      severity: "warning",
+      summary: "Claude authentication failed.",
+      affectedStages: [],
+      suggestedAction: { kind: "open-settings", label: "Open agent settings" }
+    });
+    await writeJsonFile(root, "data/state/history-reads.json", {
+      version: 1,
+      readAtByEventId: { "task-1:plan:1": "2026-12-02T19:00:00.000Z" }
+    });
+    const episode = (await listProviderConditions(root)).entries[0]!;
+    await markProviderConditionsRead(root, [episode.id]);
+    expect(await readJsonFile(root, "data/state/history-reads.json", { version: 1, readAtByEventId: {} })).toMatchObject({
+      readAtByEventId: { "task-1:plan:1": expect.any(String), [episode.id]: expect.any(String) }
+    });
+  });
+
+  it("ignores stale recovery and observations and does not reopen a newer resolved episode", async () => {
+    const scope = observation("2026-12-02T19:00:00.000Z").scope;
+    await observeProviderCondition(root, observation("2026-12-02T19:10:00.000Z"));
+    expect(await resolveProviderCondition(root, scope, "credits-exhausted", "2026-12-02T19:05:00.000Z")).toBe(false);
+    expect(await listProviderConditions(root)).toMatchObject({ totalCount: 1, entries: [{ state: "open" }] });
+
+    expect(await resolveProviderCondition(root, scope, "credits-exhausted", "2026-12-02T19:15:00.000Z")).toBe(true);
+    await observeProviderCondition(root, observation("2026-12-02T19:12:00.000Z"));
+    expect(await listProviderConditions(root)).toMatchObject({ totalCount: 1, entries: [{ state: "resolved" }] });
+  });
+
+  it("returns an empty page when a missing cursor has no older result", async () => {
+    await observeProviderCondition(root, observation("2026-12-02T19:00:00.000Z"));
+    const cursor = Buffer.from(JSON.stringify({ lastSeenAt: "2026-12-01T00:00:00.000Z", id: "deleted" }), "utf8").toString("base64url");
+    expect(await listProviderConditions(root, { cursor })).toMatchObject({ entries: [], nextCursor: null, totalCount: 1 });
+  });
+
+  it("exposes tool-only conditions through the read API", async () => {
+    await observeProviderCondition(root, {
+      scope: { kind: "tool", toolId: "claude" },
+      reason: "authentication-failed",
+      evidenceAt: "2026-12-02T19:00:00.000Z",
+      severity: "warning",
+      summary: "Claude authentication failed.",
+      affectedStages: [],
+      suggestedAction: { kind: "open-settings", label: "Open agent settings" }
+    });
+    const app = createServer({ root, testMode: true });
+    const response = await request(app).get("/api/provider-conditions").expect(200);
+    expect(response.body.entries[0]).toMatchObject({ scope: { kind: "tool", toolId: "claude" }, state: "open", read: false });
+    await request(app).post("/api/provider-conditions/read").send({ episodeIds: [response.body.entries[0].id] }).expect(200, { marked: 1 });
+    expect((await request(app).get("/api/provider-conditions").expect(200)).body.unreadCount).toBe(0);
+  });
+
+  it("resolves tool warnings on deliberate disablement without changing pool settings", async () => {
+    const app = createServer({ root, testMode: true });
+    const config = await request(app).get("/api/agent-config").expect(200);
+    const claudePool = config.body.config.pools.find((pool: { toolId: string }) => pool.toolId === "claude");
+    await observeProviderCondition(root, {
+      scope: { kind: "tool", toolId: "claude" },
+      reason: "authentication-failed",
+      evidenceAt: "2026-12-02T19:00:00.000Z",
+      severity: "warning",
+      summary: "Claude authentication failed.",
+      affectedStages: [],
+      suggestedAction: { kind: "open-settings", label: "Open agent settings" }
+    });
+
+    await request(app).post("/api/agent-config/tools/claude/enabled").send({ enabled: false }).expect(200);
+    const disabled = await request(app).get("/api/agent-config").expect(200);
+    expect(disabled.body.config.tools.find((tool: { id: string }) => tool.id === "claude").enabled).toBe(false);
+    expect(disabled.body.config.pools.find((pool: { id: string }) => pool.id === claudePool.id).enabled).toBe(claudePool.enabled);
+    expect(await listProviderConditions(root)).toMatchObject({ entries: [{ state: "resolved" }] });
+  });
+});

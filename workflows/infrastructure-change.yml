@@ -8,14 +8,14 @@ plan_review:
 
 defaults:
   agents:
-    author: claude
-    reviewer: codex
+    author: auto
+    reviewer: auto
   effort: medium
 
 steps:
   risk_assessment:
     kind: conversation
-    agent: codex
+    agent: author
     effort: high
     skill: infrastructure-change
     approval: none
@@ -23,7 +23,7 @@ steps:
 
   implementation_plan:
     kind: agent_turn
-    agent: codex
+    agent: author
     effort: high
     skill: technical-investigation
     modifies_repo: false
@@ -38,7 +38,7 @@ steps:
 
   apply_change:
     kind: agent_turn
-    agent: claude
+    agent: author
     effort: high
     skill: pr-driven-execution
     approval: required

@@ -6,11 +6,12 @@ import { promisify } from "node:util";
 
 import { advanceAuthorTurnWorkflow } from "../src/daemon/agent-turn.ts";
 import { runTaskTurn } from "../src/daemon/processor.ts";
-import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 import { createRun } from "../src/core/tasks/runs.ts";
 import { createTask, getTask, updateTask } from "../src/core/tasks/tasks.ts";
 import { loadWorkflow } from "../src/core/workflows/index.ts";
 import { rmRoot } from "./helpers/rm-root.ts";
+import { createWorkflowDaemonRoot } from "./helpers/workflow-daemon-helpers.ts";
+import { DeterministicAgentRunner } from "./helpers/deterministic-runner.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -21,8 +22,7 @@ describe("daemon blockedReason cleanup", () => {
   let root: string;
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(tmpdir(), "harness-daemon-blocked-"));
-    await ensureHarnessRepository(root);
+    root = await createWorkflowDaemonRoot();
   });
 
   afterEach(async () => {
@@ -63,7 +63,7 @@ describe("daemon blockedReason cleanup", () => {
 
       let turn = 0;
       const runner = {
-        agent: "grok" as const,
+        agent: "codex" as const,
         abort() {},
         async runTurn(request: { cwd: string }) {
           turn += 1;
@@ -74,7 +74,7 @@ describe("daemon blockedReason cleanup", () => {
             return {
               reply: "**Pushed.** harness/test · add tests/daemon-blocked-reason.test.ts",
               exitCode: 0,
-              command: "fake-grok",
+              command: "fake-codex",
               rawLog: ""
             };
           }
@@ -85,7 +85,7 @@ describe("daemon blockedReason cleanup", () => {
           return {
             reply: "**Pushed.** harness/test · add tests/daemon-blocked-reason.test.ts",
             exitCode: 0,
-            command: "fake-grok",
+            command: "fake-codex",
             rawLog: ""
           };
         }
@@ -158,13 +158,15 @@ describe("daemon blockedReason cleanup", () => {
 
     const workflow = await loadWorkflow(root, "code-feature");
     const seeded = (await getTask(root, task.id))!;
+    const runner = new DeterministicAgentRunner("codex");
+    const reviewerRunner = new DeterministicAgentRunner("claude");
     await advanceAuthorTurnWorkflow(root, {
       task: seeded,
       workflow,
       run,
       replyBody: "**Pushed.** harness/test · 1 commit(s).",
       workspace: { cwd: root, isRepo: false, branch: "harness/test", created: false },
-      options: { wait: false },
+      options: { runner, reviewerRunner, installedToolIds: new Set(["codex", "claude"]), wait: false },
       baseUpdates: { runId: run.id, turnCount: 3 },
       statusClear: ["currentActivity", "blockedReason"],
       runId: run.id,

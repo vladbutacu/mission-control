@@ -63,7 +63,9 @@ async function configureProviders(root: string, logFile: string): Promise<void> 
   });
   const bugfix = workflowFilePath(root, "bugfix");
   await writeFile(bugfix, (await readFile(bugfix, "utf8"))
-    .replaceAll("claude", "local-author").replaceAll("codex", "local-reviewer"));
+    .replaceAll("claude", "local-author").replaceAll("codex", "local-reviewer")
+    .replace("author: auto", "author: local-author")
+    .replace("reviewer: auto", "reviewer: local-reviewer"));
 }
 
 async function startForge(remote: string): Promise<{

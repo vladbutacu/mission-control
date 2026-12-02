@@ -139,14 +139,14 @@ describe("operator interaction", () => {
   });
 
   it("auto-runs author when operator reports a post-push issue at handoff", async () => {
-    const app = createServer({ root, runner: new DeterministicAgentRunner("grok"), testMode: true });
+    const app = createServer({ root, runner: new DeterministicAgentRunner("codex"), testMode: true });
     const created = await request(app)
       .post("/api/tasks")
       .send({
         title: "Merge conflict follow-up",
         description: "Fix MR conflict.",
         workflowId: "code-feature",
-        agent: "grok",
+        agent: "codex",
         source: "manual",
         links: []
       })
@@ -191,7 +191,7 @@ describe("operator interaction", () => {
       title: "Recover from handoff block",
       description: "Resolve merge conflict.",
       workflowId: "bugfix",
-      agent: "grok",
+      agent: "codex",
       source: "manual",
       links: []
     });
@@ -212,7 +212,7 @@ describe("operator interaction", () => {
     }));
 
     const turn = await runOperatorFollowupTurn(root, task.id, {
-      runner: new DeterministicAgentRunner("grok"),
+      runner: new DeterministicAgentRunner("codex"),
       wait: true
     });
     expect(turn).toBeTruthy();

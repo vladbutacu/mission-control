@@ -10,9 +10,9 @@ import {
   type UsageSnapshots,
   type UsageState
 } from "../agents/config/usage.ts";
-import type { ModelPoolId, ToolId } from "../types.ts";
+import type { EffortLevel, ModelPoolId, ToolId } from "../types.ts";
 
-export type RoutingSource = "pin" | "preferred" | "optimizer-fallback";
+export type RoutingSource = "pin" | "preferred" | "optimizer-fallback" | "quality-exception";
 
 /** Persisted routing audit metadata captured at run start: what actually ran. */
 export interface RoutingDecisionRecord {
@@ -23,6 +23,7 @@ export interface RoutingDecisionRecord {
   reason: string;
   provider: ResolvedModelIdentity["provider"];
   configuredModel: string;
+  effectiveEffort?: EffortLevel;
   quotaState: UsageState;
   rankingBasis?: string;
   rejected: RejectedCandidate[];
@@ -36,7 +37,12 @@ export interface PinWarning {
 }
 
 export interface RoutingDecisionView {
-  decision: RoutingDecisionRecord;
+  decision?: RoutingDecisionRecord;
+  blocked?: {
+    allowQualityException?: boolean;
+    reason: string;
+    alternatives: Array<{ toolId: ToolId; modelPoolId: ModelPoolId }>;
+  };
 }
 
 const STALE_USAGE_MS = 30 * 60 * 1000;
@@ -91,6 +97,7 @@ export function buildRoutingDecisionRecord(input: {
   source: RoutingSource;
   reason: string;
   identity: ResolvedModelIdentity;
+  effectiveEffort?: EffortLevel;
   quotaState: UsageState;
   explanation?: RoutingExplanation | null;
   recordedAt?: string;
@@ -103,6 +110,7 @@ export function buildRoutingDecisionRecord(input: {
     reason: input.reason,
     provider: input.identity.provider,
     configuredModel: input.identity.configuredModel,
+    ...(input.effectiveEffort ? { effectiveEffort: input.effectiveEffort } : {}),
     quotaState: input.quotaState,
     ...(input.explanation?.rankingBasis ? { rankingBasis: input.explanation.rankingBasis } : {}),
     rejected: input.explanation?.rejected ?? [],

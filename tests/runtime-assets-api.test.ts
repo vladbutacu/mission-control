@@ -10,6 +10,33 @@ import { workflowFilePath, resetWorkflowCache } from "../src/core/workflows/cach
 import { bundledWorkflowsDir } from "../src/core/workflows/paths.ts";
 import { createServer } from "../src/server/app.ts";
 
+function legacyWorkflow(id: string): string {
+  return `id: ${id}
+name: Legacy ${id}
+initial: implement
+defaults:
+  agents:
+    author: claude
+    reviewer: codex
+steps:
+  implement:
+    kind: agent_turn
+    agent: claude
+    approval: none
+    next: review
+  review:
+    kind: review
+    agent: codex
+    approval: none
+    branch:
+      approved: done
+  done:
+    kind: terminal
+    agent: none
+    approval: none
+`;
+}
+
 describe("runtime assets API", () => {
   let root: string;
 
@@ -51,5 +78,58 @@ describe("runtime assets API", () => {
 
     await request(app).post("/api/runtime-assets/workflow/bugfix/reset").expect(200);
     expect(await readFile(workflowFilePath(root, "bugfix"), "utf8")).toContain("name: Bugfix");
+  });
+
+  it("previews and explicitly applies selected provider-to-role conversions", async () => {
+    const file = workflowFilePath(root, "api-flow");
+    const before = legacyWorkflow("api-flow");
+    await writeFile(file, before, "utf8");
+    const app = createServer({ root, testMode: true });
+    const preview = await request(app)
+      .post("/api/runtime-assets/workflow-routing/preview")
+      .send({ workflowIds: ["api-flow"] })
+      .expect(200);
+    const workflow = preview.body.workflows[0] as {
+      workflowId: string;
+      sourceHash: string;
+      changes: Array<{ path: string; from: string; to: string }>;
+    };
+    expect(workflow.workflowId).toBe("api-flow");
+    expect(workflow.changes.length).toBeGreaterThan(0);
+
+    const selected = workflow.changes[0]!;
+    const applied = await request(app)
+      .post("/api/runtime-assets/workflow-routing/apply")
+      .send({ workflows: [{ workflowId: "api-flow", sourceHash: workflow.sourceHash, paths: [selected.path] }] })
+      .expect(200);
+    expect(applied.body.converted).toEqual([{ workflowId: "api-flow", paths: [selected.path] }]);
+    const after = await readFile(file, "utf8");
+    expect(after).toContain(`agent: ${selected.to}`);
+    expect(after).not.toBe(before);
+  });
+
+  it("rejects a stale workflow preview without changing any selected file", async () => {
+    const file = workflowFilePath(root, "stale-flow");
+    const before = legacyWorkflow("stale-flow");
+    await writeFile(file, before, "utf8");
+    const app = createServer({ root, testMode: true });
+    const preview = await request(app)
+      .post("/api/runtime-assets/workflow-routing/preview")
+      .send({ workflowIds: ["stale-flow"] })
+      .expect(200);
+    const workflow = preview.body.workflows[0] as {
+      workflowId: string;
+      sourceHash: string;
+      changes: Array<{ path: string }>;
+    };
+    await writeFile(file, `${before}# changed after preview\n`, "utf8");
+
+    const response = await request(app)
+      .post("/api/runtime-assets/workflow-routing/apply")
+      .send({ workflows: [{ workflowId: workflow.workflowId, sourceHash: workflow.sourceHash, paths: [workflow.changes[0]!.path] }] })
+      .expect(409);
+
+    expect(response.body.staleWorkflowIds).toEqual(["stale-flow"]);
+    expect(await readFile(file, "utf8")).toBe(`${before}# changed after preview\n`);
   });
 });

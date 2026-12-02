@@ -126,7 +126,7 @@ describe("workflow-driven daemon", () => {
 \`\`\`json
 {"decision":"approve","summary":"Looks good.","comments":[]}
 \`\`\``;
-    const reviewerRunner = new DeterministicAgentRunner("codex");
+    const reviewerRunner = new DeterministicAgentRunner("claude");
     reviewerRunner.setReplies([reviewerReply]);
 
     const task = await createTask(root, {
@@ -155,10 +155,12 @@ describe("workflow-driven daemon", () => {
       }
     }));
 
-    const summary = await runTaskTurn(root, task.id, { reviewerRunner, wait: true });
+    const summary = await runTaskTurn(root, task.id, {
+      reviewerRunner, installedToolIds: new Set(["codex", "claude"]), wait: true
+    });
     const updated = await getTask(root, task.id);
 
-    expect(summary?.execution).toBe("idle");
+    expect(summary?.execution, updated?.blockedReason).toBe("idle");
     expect(updated?.resolution).toBe("completed");
     expect(updated?.workflowRun?.currentStepId).toBe("handoff");
     expect(updated?.workflowRun?.completedSteps).toContain("review");
@@ -201,7 +203,7 @@ describe("workflow-driven daemon", () => {
 **Next.** Reviewer: confirm the push.`;
 
       const runner = {
-        agent: "grok" as const,
+        agent: "codex" as const,
         abort() {},
         async runTurn(request: { cwd: string }) {
           await mkdir(path.join(request.cwd, "tests"), { recursive: true });
@@ -212,7 +214,7 @@ describe("workflow-driven daemon", () => {
           return {
             reply: handoffReply,
             exitCode: 0,
-            command: "fake-grok",
+            command: "fake-codex",
             rawLog: ""
           };
         }
@@ -279,7 +281,7 @@ describe("workflow-driven daemon", () => {
 
       let turn = 0;
       const runner = {
-        agent: "grok" as const,
+        agent: "codex" as const,
         abort() {},
         async runTurn(request: { cwd: string; prompt: string }) {
           turn += 1;
@@ -290,7 +292,7 @@ describe("workflow-driven daemon", () => {
             return {
               reply: "**Pushed.** harness/test · add tests/runtime.test.ts",
               exitCode: 0,
-              command: "fake-grok",
+              command: "fake-codex",
               rawLog: ""
             };
           }
@@ -301,7 +303,7 @@ describe("workflow-driven daemon", () => {
           return {
             reply: "**Pushed.** harness/test · add tests/runtime.test.ts",
             exitCode: 0,
-            command: "fake-grok",
+            command: "fake-codex",
             rawLog: ""
           };
         }

@@ -11,17 +11,22 @@ import type {
   AgentToolConfig,
   AgentToolSetup,
   ExternalMcpInjection,
+  ModelCostClass,
+  ModelEffortSettings,
   ModelPoolConfig,
   ModelTier,
   PromptInputFormat,
   PromptTransport,
   QuotaPeriod,
+  ReasoningClass,
+  RoutingPolicyConfig,
   RoutingProfileConfig,
   RunnerAdapter,
   UsagePolicy,
   UsagePolicyKind,
   UsageSource
 } from "./types.ts";
+import { isEffortLevel } from "../../types.ts";
 
 const VALID_ADAPTERS = new Set<RunnerAdapter>(["codex", "claude", "grok", "opencode", "acp", "generic"]);
 const VALID_PROMPT_TRANSPORTS = new Set<PromptTransport>(["stdin", "argv", "file"]);
@@ -31,6 +36,8 @@ const VALID_USAGE_KINDS = new Set<UsagePolicyKind>(["quota", "usage-only", "unav
 const VALID_USAGE_SOURCES = new Set<UsageSource>(["codex-app-server", "claude-oauth", "none"]);
 const VALID_PERIODS = new Set<QuotaPeriod>(["daily", "weekly", "monthly"]);
 const VALID_TIERS = new Set<ModelTier>(["free", "paid"]);
+const VALID_REASONING_CLASSES = new Set<ReasoningClass>(["standard", "advanced"]);
+const VALID_COST_CLASSES = new Set<ModelCostClass>(["free", "included", "metered", "unknown"]);
 const VALID_FEATURES = new Set<CapabilityFeature>(["vision", "tool-use", "large-context", "custom-provider"]);
 
 const DEFAULT_SOFT_THRESHOLD = 80;
@@ -290,6 +297,15 @@ export function normalizeModelPool(raw: unknown): ModelPoolConfig {
   const modelEnv = normalizeModelEnv(record["modelEnv"], `modelPool "${id}"`);
   const identity = normalizeModelPoolIdentity(record["identity"], toolId, modelArgs, modelEnv, `modelPool "${id}"`);
   const features = normalizeFeatures(record["features"], `modelPool "${id}"`);
+  const reasoningClassRaw = str(record["reasoningClass"]);
+  if (reasoningClassRaw && !VALID_REASONING_CLASSES.has(reasoningClassRaw as ReasoningClass)) {
+    throw new Error(`modelPool "${id}" reasoningClass must be standard or advanced.`);
+  }
+  const costRaw = str(record["cost"]);
+  if (costRaw && !VALID_COST_CLASSES.has(costRaw as ModelCostClass)) {
+    throw new Error(`modelPool "${id}" cost must be free, included, metered, or unknown.`);
+  }
+  const effortSettings = normalizeEffortSettings(record["effortSettings"], `modelPool "${id}"`);
   return {
     id,
     toolId,
@@ -303,8 +319,45 @@ export function normalizeModelPool(raw: unknown): ModelPoolConfig {
     enabled: record["enabled"] === undefined ? true : Boolean(record["enabled"]),
     builtin: record["builtin"] === true,
     identity,
-    ...(features ? { features } : {})
+    ...(features ? { features } : {}),
+    ...(reasoningClassRaw ? { reasoningClass: reasoningClassRaw as ReasoningClass } : {}),
+    ...(costRaw ? { cost: costRaw as ModelCostClass } : {}),
+    ...(effortSettings ? { effortSettings } : {})
   };
+}
+
+function normalizeEffortSettings(raw: unknown, label: string): ModelEffortSettings | undefined {
+  if (raw === undefined) return undefined;
+  const record = asRecord(raw, `${label} effortSettings`)!;
+  const kind = str(record["kind"]);
+  if (kind === "configurable") {
+    const rawLevels = record["levels"];
+    if (rawLevels === undefined) return { kind };
+    if (!Array.isArray(rawLevels) || rawLevels.length === 0 || !rawLevels.every(isEffortLevel)) {
+      throw new Error(`${label} effortSettings.levels must be a non-empty list of valid effort levels.`);
+    }
+    const levels = [...new Set(rawLevels)];
+    return { kind, levels };
+  }
+  if (kind === "unknown") return { kind };
+  if (kind === "fixed" && isEffortLevel(record["value"])) return { kind, value: record["value"] };
+  throw new Error(`${label} effortSettings must be configurable, fixed with a valid value, or unknown.`);
+}
+
+function normalizeRoutingPolicy(raw: unknown): RoutingPolicyConfig | undefined {
+  if (raw === undefined) return undefined;
+  const record = asRecord(raw, "routingPolicy")!;
+  const costPreference = str(record["costPreference"]);
+  if (costPreference !== "included-first" && costPreference !== "no-extra-spend" && costPreference !== "balanced") {
+    throw new Error("routingPolicy costPreference must be included-first, no-extra-spend, or balanced.");
+  }
+  if (record["allowMetered"] !== undefined && typeof record["allowMetered"] !== "boolean") {
+    throw new Error("routingPolicy allowMetered must be a boolean.");
+  }
+  if (costPreference === "no-extra-spend" && record["allowMetered"] === true) {
+    throw new Error("routingPolicy no-extra-spend cannot allow metered models.");
+  }
+  return { costPreference, allowMetered: record["allowMetered"] === true };
 }
 
 export function normalizeRoutingProfile(raw: unknown): RoutingProfileConfig {
@@ -324,6 +377,7 @@ export function normalizeBundle(raw: {
   tools?: unknown;
   pools?: unknown;
   profiles?: unknown;
+  routingPolicy?: unknown;
 }): AgentConfigBundle {
   const tools = (Array.isArray(raw.tools) ? raw.tools : []).map(normalizeTool);
   const pools = (Array.isArray(raw.pools) ? raw.pools : []).map(normalizeModelPool);
@@ -344,7 +398,8 @@ export function normalizeBundle(raw: {
     const finalized = finalizePoolIdentity(tool, pool);
     finalizedPools.push(finalized);
   }
-  return { tools, pools: finalizedPools, profiles };
+  const routingPolicy = normalizeRoutingPolicy(raw.routingPolicy);
+  return { tools, pools: finalizedPools, profiles, ...(routingPolicy ? { routingPolicy } : {}) };
 }
 
 function assertUnique(values: string[], label: string): void {

@@ -4,10 +4,9 @@ import { readJsonFile, writeJsonFile } from "../infra/fs.ts";
 import { ensureHarnessRepository } from "../bootstrap/repository.ts";
 import type { ModelPoolId } from "../types.ts";
 import { assertValidWorkflowStep, loadWorkflow } from "../workflows/index.ts";
-import { loadAllWorkflows, resolveStepAgent } from "../workflows/index.ts";
-import { loadHarnessSettings } from "../settings.ts";
+import { loadAllWorkflows } from "../workflows/index.ts";
 import { loadAgentConfig } from "./config/store.ts";
-import { loadStageAgentOverrides, stageOverrideKey } from "./stage-agents.ts";
+import { explicitToolForStep, loadStageAgentOverrides, stageOverrideKey } from "./stage-agents.ts";
 
 export interface StageModelPoolOverrides {
   overrides: Record<string, ModelPoolId>;
@@ -74,17 +73,16 @@ export async function setStageModelPoolOverride(
   if (step.agent === "none") {
     throw new Error(`Step "${stage}" does not use an agent.`);
   }
-  const [bundle, settings, stageAgents] = await Promise.all([
+  const [bundle, stageAgents] = await Promise.all([
     loadAgentConfig(root),
-    loadHarnessSettings(root),
     loadStageAgentOverrides(root)
   ]);
-  const agent = resolveStepAgent(workflow, stageAgents, stage, settings.defaultAgent);
+  const explicitAgent = explicitToolForStep(workflow, stageAgents, stage);
   const pool = bundle.pools.find((entry) => entry.id === poolId);
   if (!pool) throw new Error(`Model pool "${poolId}" is not registered. Choose a model from the dropdown.`);
   if (!pool.enabled) throw new Error(`Model pool "${poolId}" is disabled.`);
-  if (agent && pool.toolId !== agent) {
-    throw new Error(`Model pool "${poolId}" belongs to agent "${pool.toolId}", not "${agent}".`);
+  if (explicitAgent && pool.toolId !== explicitAgent) {
+    throw new Error(`Model pool "${poolId}" belongs to agent "${pool.toolId}", not "${explicitAgent}".`);
   }
   const capability = step.agent === "reviewer" || step.kind === "review" ? "reviewer" : "author";
   if (!pool.capabilities.includes(capability)) {

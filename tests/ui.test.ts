@@ -356,6 +356,8 @@ describe("ui state helpers", () => {
 
     state.ui.data = minimalAppState();
     expect(state.resolvedStepAgent(task)).toBe("grok");
+    state.ui.data!.workflows![0]!.defaults.author = "auto";
+    expect(state.resolvedStepAgent(task)).toBe("auto");
   });
 
   it("resolvedStepAgent prefers task overrides over global overrides", () => {

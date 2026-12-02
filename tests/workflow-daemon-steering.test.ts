@@ -9,6 +9,7 @@ import { reconcileInterruptedTasks } from "../src/core/bootstrap/reconciliation.
 import { recoverStoppedStructuredAttempts } from "../src/core/bootstrap/steering-recovery.ts";
 import { onboardProject } from "../src/core/projects/registry.ts";
 import { cleanRuns, createRun, listAllRuns, updateRun } from "../src/core/tasks/runs.ts";
+import { setTaskStageAgentOverride, setTaskStageModelPoolOverride } from "../src/core/tasks/tasks.ts";
 import { approvePlanForImplementation, approveTask, createTask, getTask, updateTask } from "../src/core/tasks/tasks.ts";
 import { loadWorkflow, resetWorkflowCache } from "../src/core/workflows/index.ts";
 import { prepareStepWorkspace } from "../src/core/worktrees/worktrees.ts";
@@ -223,6 +224,8 @@ describe("workflow attempt steering", () => {
 
   it("carries an acknowledged correction into author rework and requires evidence from the revised artifact", async () => {
     const task = await documentTask(root);
+    await setTaskStageAgentOverride(root, task.id, "draft", "claude");
+    await setTaskStageModelPoolOverride(root, task.id, "draft", "claude-default");
     const planner = new DeterministicAgentRunner("claude");
     planner.setReplies([plan("Scope the guide."), plan("Outline the guide.")]);
     await runTaskTurn(root, task.id, { runner: planner, wait: true });
@@ -244,11 +247,13 @@ describe("workflow attempt steering", () => {
       await ensureSettled(task.id);
 
       const reviewer = new DeterministicAgentRunner("codex");
+      await setTaskStageModelPoolOverride(root, task.id, "review", "codex-default");
       const review = vi.spyOn(reviewer, "runTurn");
       reviewer.setReplies([JSON.stringify({ decision: "request_changes", summary: "Add accessibility steps." }),
         JSON.stringify({ decision: "approve", summary: "CSV and accessibility steps verified." })]);
       const reviewing = await runTaskTurn(root, task.id, { runner: author, reviewerRunner: reviewer });
-      expect(reviewing?.execution, (await getTask(root, task.id))?.blockedReason).toBe("running");
+      const currentTask = (await getTask(root, task.id))!;
+      expect(reviewing?.execution, currentTask.blockedReason).toBe("running");
       const routed = await waitForTask(root, task.id, (value) => value.workflowRun?.currentStepId === "draft");
       expect(routed?.workflowRun?.currentStepId, routed?.blockedReason).toBe("draft");
       expect(routed?.reviewRemediation).toMatchObject({ authorStepId: "draft", reviewStepId: "review",
@@ -370,7 +375,11 @@ describe("workflow attempt steering", () => {
         mode: "final_only", reason: "Known null path.", openDecision: null, uncertainty: null
       }
     });
-    const planner = new DeterministicAgentRunner("codex");
+    await setTaskStageAgentOverride(root, task.id, "investigate", "claude");
+    await setTaskStageModelPoolOverride(root, task.id, "investigate", "claude-default");
+    await setTaskStageAgentOverride(root, task.id, "fix", "claude");
+    await setTaskStageModelPoolOverride(root, task.id, "fix", "claude-default");
+    const planner = new DeterministicAgentRunner("claude");
     planner.setReplies([plan("Add a regression and fix the null guard.")]);
     await runTaskTurn(root, task.id, { runner: planner, wait: true });
     const runner = new ControlledRunner(true);
@@ -481,6 +490,8 @@ describe("workflow attempt steering", () => {
         mode: "final_only", reason: "Known null path.", openDecision: null, uncertainty: null
       }
     });
+    await setTaskStageAgentOverride(root, task.id, "fix", "claude");
+    await setTaskStageModelPoolOverride(root, task.id, "fix", "claude-default");
     const planner = new DeterministicAgentRunner("codex");
     planner.setReplies([plan("Add a regression and fix the null guard.")]);
     await runTaskTurn(root, task.id, { runner: planner, wait: true });

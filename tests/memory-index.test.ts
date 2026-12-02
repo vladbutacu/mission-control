@@ -10,6 +10,7 @@ import { createRun } from "../src/core/tasks/runs.ts";
 import { createTask } from "../src/core/tasks/tasks.ts";
 import { createServer } from "../src/server/app.ts";
 import { buildMemoryIndex, searchMemoryIndex, summarizeMemoryIndex } from "../src/memory/index.ts";
+import * as autoCapture from "../src/memory/auto-capture.ts";
 import { captureMemoryPage } from "../src/memory/store.ts";
 
 async function onboard(root: string, name: string): Promise<string> {
@@ -24,6 +25,7 @@ describe("embedded memory index", () => {
   let projectId: string;
 
   beforeEach(async () => {
+    vi.spyOn(autoCapture, "captureProjectContextFromTask").mockResolvedValue(null);
     root = await mkdtemp(path.join(tmpdir(), "harness-memory-index-"));
     homeRoot = await mkdtemp(path.join(tmpdir(), "harness-home-"));
     execSync("git init", { cwd: root });

@@ -226,6 +226,8 @@ export interface HarnessTask {
    * for the resolved tool). Ignored at routing time when the pool is disabled or
    * belongs to a different tool than the step's resolved agent. */
   stageModelPoolOverrides?: Partial<Record<string, ModelPoolId>>;
+  /** One-step accepted lower reasoning pool, scoped to this task and stage. */
+  stageReasoningExceptions?: Partial<Record<string, { modelPoolId: ModelPoolId; acceptedAt: string }>>;
   /** Number of manual resume attempts for the current step (capped to avoid infinite loops). */
   resumeAttempts?: number;
   /** Workflow step id the resumeAttempts counter applies to. The cap is per-step, so the

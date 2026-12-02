@@ -46,8 +46,13 @@ describe("AI preferences", () => {
     await api.patch("/api/settings").send({ defaultAgent: "codex" }).expect(200);
     await api.put("/api/settings/ai/default").send({ modelPoolId: "codex-default", effort: "high" }).expect(200);
     expect(await resolveStepRouting(root, "code-feature", "plan")).toMatchObject({
-      toolId: "codex", modelPoolId: "codex-default", routeReason: expect.stringContaining("app default")
+      toolId: "codex", modelPoolId: "codex-default", routeReason: expect.stringContaining("app default"),
+      effectiveEffort: "medium"
     });
+    expect(await resolveStepRouting(
+      root, "code-feature", "plan", undefined, undefined, undefined, undefined, undefined,
+      { effort: "low", stageEffortOverrides: { plan: "medium" } }
+    )).toMatchObject({ effectiveEffort: "medium" });
     const updated = await api.patch("/api/settings").send({ defaultAgent: "claude" }).expect(200);
     expect(updated.body.aiPreferences.default.modelPoolId).toBeUndefined();
   });

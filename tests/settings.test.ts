@@ -74,9 +74,9 @@ describe("harness settings", () => {
   });
 
   it("uses defaultAgent only when step has no explicit agent or role default", async () => {
-    expect(await resolveAgentForStep(root, "code-feature", "plan")).toBe("codex");
+    expect(await resolveAgentForStep(root, "code-feature", "plan")).toBe("grok");
     await updateHarnessSettings(root, { defaultAgent: "codex" });
-    expect(await resolveAgentForStep(root, "code-feature", "implement")).toBe("claude");
+    expect(await resolveAgentForStep(root, "code-feature", "implement")).toBe("codex");
   });
 
   it("applies defaultAgent to intake sessions and new tasks", async () => {
@@ -138,7 +138,7 @@ describe("harness settings", () => {
     await request(app)
       .delete("/api/settings/stage-agents/review?workflowId=code-feature")
       .expect(200);
-    expect(await resolveAgentForStep(root, "code-feature", "review")).toBe("codex");
+    expect(await resolveAgentForStep(root, "code-feature", "review")).toBe("grok");
   });
 });
 

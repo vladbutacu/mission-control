@@ -66,8 +66,9 @@ describe("adaptive workflow review", () => {
     const run = vi.spyOn(runner, "runTurn");
     runner.setReplies([reply]);
     await processNextApprovedTask(root, { runner, wait: true });
-    expect(run.mock.calls[0]?.[0].mode).toBe("plan");
-    return (await getTask(root, task.id))!;
+    const settled = (await getTask(root, task.id))!;
+    expect(run.mock.calls[0]?.[0].mode, settled.blockedReason).toBe("plan");
+    return settled;
   }
 
   it("bypasses explicitly discretionary paired gates with a supported result", async () => {

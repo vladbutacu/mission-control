@@ -8,8 +8,8 @@ plan_review:
 
 defaults:
   agents:
-    author: claude
-    reviewer: codex
+    author: auto
+    reviewer: auto
   effort: medium
 
 steps:

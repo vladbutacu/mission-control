@@ -192,9 +192,9 @@ describe("workflow-driven daemon", () => {
 \`\`\`json
 {"decision":"approve","summary":"Ready to merge.","comments":[]}
 \`\`\``;
-    const reviewerRunner = new DeterministicAgentRunner("codex");
+    const reviewerRunner = new DeterministicAgentRunner("claude");
     reviewerRunner.setReplies([reviewerReply]);
-    const composeRunner = new DeterministicAgentRunner("grok");
+    const composeRunner = new DeterministicAgentRunner("codex");
     composeRunner.setReplies(["Title\n\nDescription body"]);
 
     try {
@@ -252,6 +252,7 @@ describe("workflow-driven daemon", () => {
       const summary = await runTaskTurn(root, task.id, {
         runner: composeRunner,
         reviewerRunner,
+        installedToolIds: new Set(["codex", "claude"]),
         wait: true
       });
       const updated = await getTask(root, task.id);

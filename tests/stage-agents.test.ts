@@ -60,9 +60,9 @@ describe("stage agents", () => {
           expect(resolved).toBe(step.agent);
         } else if (step.agent === "author") {
           // Role keywords resolve through the workflow's own defaults.
-          expect(resolved).toBe(workflow.defaults.author);
+          expect(resolved).toBe(workflow.defaults.author === "auto" ? harnessDefault : workflow.defaults.author);
         } else if (step.agent === "reviewer") {
-          expect(resolved).toBe(workflow.defaults.reviewer);
+          expect(resolved).toBe(workflow.defaults.reviewer === "auto" ? harnessDefault : workflow.defaults.reviewer);
         }
       }
     }

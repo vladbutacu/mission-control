@@ -26,6 +26,11 @@ export function WorkflowDefaults({ config }: { config: AgentConfigBundle }) {
   const selectedStep = workflow?.steps[stepId];
   const selectedAgent = selectedKey ? ui.data?.stageAgentOverrides?.[selectedKey] ?? "" : "";
   const settings = ui.data?.settings;
+  const workflowDefaultAgent = selectedStep?.agent === "author"
+    ? workflow?.defaults.author
+    : selectedStep?.agent === "reviewer"
+      ? workflow?.defaults.reviewer
+      : undefined;
   const effortKey = workflow && stepId ? workflowEffortKey(workflow.id, stepId) : "";
   const selectedEffort = settings?.aiPreferences?.[effortKey]?.effort ?? "";
   const inheritedEffort = selectedStep?.effort ?? workflow?.defaults.effort ?? settings?.aiPreferences?.["default"]?.effort;
@@ -33,11 +38,9 @@ export function WorkflowDefaults({ config }: { config: AgentConfigBundle }) {
   const selectedPool = selectedKey ? ui.data?.stageModelPoolOverrides?.[selectedKey] ?? "" : "";
   const ambiguousAgents = ui.data?.ambiguousStageAgentOverrides ?? {};
   const ambiguousPools = ui.data?.ambiguousStageModelPoolOverrides ?? {};
-  const effectiveAgent = selectedAgent || (selectedStep?.agent === "author"
-    ? workflow?.defaults.author
-    : selectedStep?.agent === "reviewer"
-      ? workflow?.defaults.reviewer
-      : selectedStep?.agent);
+  const effectiveAgent = selectedAgent || (workflowDefaultAgent === "auto"
+    ? settings?.defaultAgent ?? "grok"
+    : workflowDefaultAgent ?? selectedStep?.agent);
   const inheritedPoolId = settings && effectiveAgent ? appModelPoolForTool(settings, config, effectiveAgent) : undefined;
   const inheritedPool = config.pools.find((pool) => pool.id === inheritedPoolId)?.displayName ?? inheritedPoolId;
   const canSetEffort = selectedStep?.kind !== "create_merge_request" && selectedStep?.kind !== "terminal" &&

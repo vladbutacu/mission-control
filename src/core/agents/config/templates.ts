@@ -144,14 +144,16 @@ const CODEX_POOL: PoolTemplate = {
   builtin: true
 };
 
-const CLAUDE_MODELS: Array<[string, string]> = [
-  ["Fable", "claude-fable-5"],
-  ["Opus 4.8", "claude-opus-4-8"],
-  ["Sonnet 5", "claude-sonnet-5"],
-  ["Sonnet 4.5", "claude-sonnet-4-5"],
-  ["Haiku 4.5", "claude-haiku-4-5-20251001"]
+// Classes follow the provider's model family labels. Default pools intentionally
+// remain unknown because their selected model is not identifiable.
+const CLAUDE_MODELS: Array<[string, string, "standard" | "advanced"]> = [
+  ["Fable", "claude-fable-5", "advanced"],
+  ["Opus 4.8", "claude-opus-4-8", "advanced"],
+  ["Sonnet 5", "claude-sonnet-5", "standard"],
+  ["Sonnet 4.5", "claude-sonnet-4-5", "standard"],
+  ["Haiku 4.5", "claude-haiku-4-5-20251001", "standard"]
 ];
-const CLAUDE_POOLS: PoolTemplate[] = CLAUDE_MODELS.map(([displayName, modelId]) => ({
+const CLAUDE_POOLS: PoolTemplate[] = CLAUDE_MODELS.map(([displayName, modelId, reasoningClass]) => ({
   id: modelId,
   toolId: "claude",
   displayName,
@@ -159,6 +161,8 @@ const CLAUDE_POOLS: PoolTemplate[] = CLAUDE_MODELS.map(([displayName, modelId]) 
   modelEnv: {},
   capabilities: ["author", "reviewer", "code", "plan", "review"],
   features: ["large-context"],
+  reasoningClass,
+  effortSettings: { kind: "configurable" },
   tier: "paid",
   usage: { kind: "usage-only", softThresholdPercent: 80 },
   usageSource: "claude-oauth",
@@ -230,14 +234,14 @@ const KIRO_TOOL: AgentToolConfig = {
   usage: { kind: "unavailable" }
 };
 
-const KIRO_MODELS: Array<[string, string]> = [
-  ["Fable", "claude-fable-5"],
-  ["Opus 4.8", "claude-opus-4-8"],
-  ["Sonnet 5", "claude-sonnet-5"],
-  ["Sonnet 4.5", "claude-sonnet-4-5"],
-  ["Haiku 4.5", "claude-haiku-4-5-20251001"]
+const KIRO_MODELS: Array<[string, string, "standard" | "advanced"]> = [
+  ["Fable", "claude-fable-5", "advanced"],
+  ["Opus 4.8", "claude-opus-4-8", "advanced"],
+  ["Sonnet 5", "claude-sonnet-5", "standard"],
+  ["Sonnet 4.5", "claude-sonnet-4-5", "standard"],
+  ["Haiku 4.5", "claude-haiku-4-5-20251001", "standard"]
 ];
-const KIRO_POOLS: PoolTemplate[] = KIRO_MODELS.map(([displayName, modelId]) => ({
+const KIRO_POOLS: PoolTemplate[] = KIRO_MODELS.map(([displayName, modelId, reasoningClass]) => ({
   id: `kiro-${modelId}`,
   toolId: "kiro",
   displayName,
@@ -245,6 +249,8 @@ const KIRO_POOLS: PoolTemplate[] = KIRO_MODELS.map(([displayName, modelId]) => (
   modelEnv: {},
   capabilities: ["author", "reviewer", "code", "plan", "review"],
   features: ["large-context"],
+  reasoningClass,
+  effortSettings: { kind: "unknown" },
   tier: "paid",
   usage: { kind: "unavailable" },
   usageSource: "none",

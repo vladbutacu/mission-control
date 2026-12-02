@@ -181,10 +181,10 @@ export function resolveStepAgent(
   }
 
   if (step.agent === "author") {
-    return workflow.defaults.author;
+    return workflow.defaults.author === "auto" ? defaultAgent : workflow.defaults.author;
   }
   if (step.agent === "reviewer") {
-    return workflow.defaults.reviewer;
+    return workflow.defaults.reviewer === "auto" ? defaultAgent : workflow.defaults.reviewer;
   }
 
   return defaultAgent;

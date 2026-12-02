@@ -18,6 +18,8 @@ import {
   clearTaskStageAgentOverride,
   clearTaskStageEffortOverride,
   clearTaskStageModelPoolOverride,
+  clearTaskStageReasoningException,
+  acceptTaskStageReasoningException,
   setPmStatusOverride,
   setTaskStageAgentOverride,
   setTaskStageEffortOverride,
@@ -36,6 +38,7 @@ import {
   type WorkflowNodeAction
 } from "../../core/workflows/node-actions.ts";
 import { isTaskRunning } from "../../core/tasks/status.ts";
+import { loadAgentConfig } from "../../core/agents/config/store.ts";
 import { loadWorkflow } from "../../core/workflows/index.ts";
 import { isRegisteredAgent, isRegisteredModelPool, unregisteredAgentMessage, unregisteredModelPoolMessage } from "../../core/agents/stage-agents.ts";
 import {
@@ -51,6 +54,15 @@ import {
 import type { ToolId, CreateTaskInput, HarnessTask, PmStatus } from "../../core/types.ts";
 import { isEffortLevel } from "../../core/types.ts";
 import { asyncRoute, asStringArray, param, turnOptions, type ServerOptions } from "./helpers.ts";
+
+async function runtimeRoutingForRoute(options: ServerOptions) {
+  if (!options.testMode) return undefined;
+  const bundle = await loadAgentConfig(options.root);
+  return {
+    installedToolIds: new Set(bundle.tools.filter((tool) => tool.enabled).map((tool) => tool.id)),
+    unavailableToolIds: new Set<ToolId>()
+  };
+}
 
 export function createTasksRouter(options: ServerOptions): Router {
   const router = Router();
@@ -384,13 +396,49 @@ export function createTasksRouter(options: ServerOptions): Router {
       const view = await inspectStepRoutingDecision(
         options.root,
         task,
-        param(req.params["stepId"], "stepId")
+        param(req.params["stepId"], "stepId"),
+        await runtimeRoutingForRoute(options)
       );
       if (!view) {
         res.status(404).json({ error: "No routing decision available for this step." });
         return;
       }
       res.json(view);
+    })
+  );
+
+  router.post(
+    "/tasks/:id/stage-reasoning-exceptions/:stage",
+    asyncRoute(async (req, res) => {
+      const id = param(req.params["id"], "id");
+      const stage = param(req.params["stage"], "stage");
+      const poolId = (req.body as { poolId?: string }).poolId;
+      if (!poolId) {
+        res.status(400).json({ error: "poolId is required." });
+        return;
+      }
+      if (!(await getTask(options.root, id))) {
+        res.status(404).json({ error: "Task not found." });
+        return;
+      }
+      try {
+        res.json(await acceptTaskStageReasoningException(
+          options.root, id, stage, poolId, await runtimeRoutingForRoute(options)
+        ));
+      } catch (error) {
+        res.status(409).json({ error: error instanceof Error ? error.message : String(error) });
+      }
+    })
+  );
+
+  router.delete(
+    "/tasks/:id/stage-reasoning-exceptions/:stage",
+    asyncRoute(async (req, res) => {
+      res.json(await clearTaskStageReasoningException(
+        options.root,
+        param(req.params["id"], "id"),
+        param(req.params["stage"], "stage")
+      ));
     })
   );
 
@@ -411,7 +459,8 @@ export function createTasksRouter(options: ServerOptions): Router {
         options.root,
         task,
         param(req.params["stage"], "stage"),
-        poolId
+        poolId,
+        await runtimeRoutingForRoute(options)
       );
       if (!preview.ok) {
         res.status(400).json({ error: preview.error });
@@ -437,7 +486,9 @@ export function createTasksRouter(options: ServerOptions): Router {
         res.status(404).json({ error: "Task not found." });
         return;
       }
-      const preview = await previewTaskStageModelPoolPin(options.root, task, stage, poolId);
+      const preview = await previewTaskStageModelPoolPin(
+        options.root, task, stage, poolId, await runtimeRoutingForRoute(options)
+      );
       if (!preview.ok) {
         res.status(400).json({ error: preview.error });
         return;

@@ -3,7 +3,7 @@ import type { ComponentChildren } from "preact";
 
 import type { WorkflowDefinition } from "../../../core/workflows/types.ts";
 import { groupWorkflowsByCategory } from "../../../core/catalog/workflow-categories.ts";
-import { api } from "@ui/data/api.js";
+import { api, apiWithHeaders } from "@ui/data/api.js";
 import { icon } from "@ui/shell/icons.js";
 import { ui } from "@ui/app/state.js";
 import type { HarnessTask, WorkflowSummary } from "@ui/app/types.js";
@@ -11,6 +11,7 @@ import { errorToast, toast } from "@ui/overlays/toast.js";
 import { WorkflowEditor } from "./editor.js";
 import { kindLabel } from "./options.js";
 import { WorkflowCanvas } from "../tasks/detail/workflow/canvas.js";
+import { WorkflowRoutingMigration } from "./routing-migration.js";
 
 function emptyWorkflow(): WorkflowDefinition {
   return {
@@ -34,8 +35,8 @@ function Icon({ name, size = 16 }: { name: string; size?: number }) {
 
 function resolveStageAgent(summary: WorkflowSummary, agent: string): string {
   if (agent === "none") return "—";
-  if (agent === "author") return summary.defaults.author;
-  if (agent === "reviewer") return summary.defaults.reviewer;
+  if (agent === "author") return summary.defaults.author === "auto" ? "automatic" : summary.defaults.author;
+  if (agent === "reviewer") return summary.defaults.reviewer === "auto" ? "automatic" : summary.defaults.reviewer;
   return agent;
 }
 
@@ -97,7 +98,7 @@ function WorkflowDetail({
             <span class="catalog-badge">{summary.stepIds.length} steps</span>
           </div>
           <p class="catalog-id-account">
-            <code>{summary.id}</code> · author {summary.defaults.author} · reviewer {summary.defaults.reviewer}
+            <code>{summary.id}</code> · author {summary.defaults.author === "auto" ? "automatic" : summary.defaults.author} · reviewer {summary.defaults.reviewer === "auto" ? "automatic" : summary.defaults.reviewer}
           </p>
         </div>
         {showEdit ? (
@@ -130,8 +131,8 @@ function WorkflowDetail({
                     <span class="wf-stage-name">{summary.initial}</span>
                   </Fact>
                   <Fact label="Steps">{summary.stepIds.length}</Fact>
-                  <Fact label="Author">{summary.defaults.author}</Fact>
-                  <Fact label="Reviewer">{summary.defaults.reviewer}</Fact>
+              <Fact label="Author">{summary.defaults.author === "auto" ? "Automatic routing" : summary.defaults.author}</Fact>
+              <Fact label="Reviewer">{summary.defaults.reviewer === "auto" ? "Automatic routing" : summary.defaults.reviewer}</Fact>
                   <Fact label="Default effort">{summary.defaults.effort ?? "—"}</Fact>
                 </div>
               </div>
@@ -187,7 +188,7 @@ function WorkflowDetail({
 
 function WorkflowsView({ embedded = false }: { embedded?: boolean }) {
   const summaries = (ui.data?.workflows ?? []) as WorkflowSummary[];
-  const [editing, setEditing] = useState<{ def: WorkflowDefinition; isNew: boolean } | null>(null);
+  const [editing, setEditing] = useState<{ def: WorkflowDefinition; isNew: boolean; revision?: string } | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string>("");
@@ -230,8 +231,9 @@ function WorkflowsView({ embedded = false }: { embedded?: boolean }) {
 
   async function openEditor(id: string): Promise<void> {
     try {
-      const def = await api<WorkflowDefinition>(`/api/workflows/${id}`);
-      if (def) setEditing({ def, isNew: false });
+      const result = await apiWithHeaders<WorkflowDefinition>(`/api/workflows/${id}`);
+      const revision = result.headers.get("etag");
+      if (result.data && revision) setEditing({ def: result.data, isNew: false, revision });
     } catch (err) {
       errorToast((err as Error).message);
     }
@@ -259,6 +261,7 @@ function WorkflowsView({ embedded = false }: { embedded?: boolean }) {
       <WorkflowEditor
         initial={editing.def}
         isNew={editing.isNew}
+        {...(editing.revision ? { revision: editing.revision } : {})}
         onClose={() => setEditing(null)}
         onSaved={() => {
           setEditing(null);
@@ -317,6 +320,8 @@ function WorkflowsView({ embedded = false }: { embedded?: boolean }) {
           </div>
         </div>
       )}
+
+      <WorkflowRoutingMigration />
 
       <div class="catalog-shell">
         <aside class="catalog-rail">

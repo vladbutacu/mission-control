@@ -21,4 +21,5 @@ export type CapabilityFeature = "vision" | "tool-use" | "large-context" | "custo
 export interface WorkflowStepCapabilityRequirement {
   primary: WorkflowCapability;
   requiredFeatures?: CapabilityFeature[];
+  minimumReasoningClass?: "standard" | "advanced";
 }

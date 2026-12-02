@@ -3,11 +3,12 @@ import { useState } from "preact/hooks";
 import { requestRefresh } from "@ui/data/refresh.js";
 import { toast, errorToast } from "@ui/overlays/toast.js";
 import { confirm } from "@ui/overlays/confirm.js";
-import { taskIsRunning } from "@ui/app/task-status.js";
+import { taskIsRunning, uiLegacyStatus } from "@ui/app/task-status.js";
 import {
   effectiveTaskEffort,
   isStepActive,
   modelPoolDisplayName,
+  preferredStepAgent,
   preferredStepModelPool,
   resolvedStepAgent,
   stepAgentCapacityNote,
@@ -207,8 +208,9 @@ export function WorkflowStepPanel({
   const selectedAgent = task.stageAgentOverrides?.[stepId] ?? "";
   const hasAgent = step.agent !== "none";
   const effectiveAgentId = resolvedStepAgent(task, stepId) ?? "";
+  const automatic = preferredStepAgent(task, stepId) === "auto";
   const effectiveAgent = agentById(effectiveAgentId);
-  const agentTriggerLabel = effectiveAgent?.displayName ?? (effectiveAgentId || "—");
+  const agentTriggerLabel = effectiveAgent?.displayName ?? (effectiveAgentId === "auto" ? "Automatic" : effectiveAgentId || "—");
   const agentOptions: StepSettingOption[] = [
     {
       value: "",
@@ -224,7 +226,7 @@ export function WorkflowStepPanel({
   ];
 
   const effortLevels = EFFORT_OPTIONS;
-  const showEffort = hasAgent && Boolean(effectiveAgent?.supportsEffort);
+  const showEffort = hasAgent && (automatic || Boolean(effectiveAgent?.supportsEffort));
   const selectedEffort = task.stageEffortOverrides?.[stepId] ?? "";
   const effectiveEffort = effectiveTaskEffort(task, stepId) ?? "";
   const effortOptions: StepSettingOption[] = [
@@ -255,7 +257,7 @@ export function WorkflowStepPanel({
   // Specific models (those that pin a --model). The no-arg "default" pool is
   // excluded — it is what "" (Default) resolves to, so listing it would duplicate.
   const stepModelPools = (ui.data?.agentConfig?.pools ?? []).filter(
-    (p) => p.toolId === effectiveAgentId && p.enabled && p.modelArgs.length > 0
+    (p) => (automatic ? ui.data?.agentConfig?.tools.some(tool => tool.id === p.toolId && tool.enabled) : p.toolId === effectiveAgentId) && p.enabled && p.modelArgs.length > 0
   );
   const selectedModelPool = task.stageModelPoolOverrides?.[stepId] ?? "";
   const workflowModelPool = preferredStepModelPool(task, stepId);
@@ -472,7 +474,8 @@ export function WorkflowStepPanel({
         <RoutingDecisionPanel
           taskId={task.id}
           stepId={stepId}
-          {...(stepRun ? { run: stepRun } : {})}
+          updatedAt={task.updatedAt}
+          {...(stepRun && !(isActive && uiLegacyStatus(task) === "blocked") ? { run: stepRun } : {})}
         />
         <PlanReviewPanel task={task} stepId={stepId} />
         <FinalArtifactPanel task={task} />

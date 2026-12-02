@@ -1,13 +1,16 @@
 import { reviewRequestsForTask } from "../../../core/tasks/review-identity.ts";
+import type { ProviderConditionEntry, ProviderConditionSnapshot } from "../../../core/agents/provider-conditions.ts";
+import { api } from "@ui/data/api.js";
 import type { HarnessTask } from "@ui/app/types.js";
 
 export type BrowserNotificationPermission = "default" | "granted" | "denied" | "unsupported";
 type GrantedPermission = Exclude<BrowserNotificationPermission, "unsupported">;
-export type NotificationKind = "plan" | "forge" | "artifact";
+export type NotificationKind = "plan" | "forge" | "artifact" | "provider-condition";
 
 export interface NotificationRequest {
   id: string;
-  taskId: string;
+  taskId?: string;
+  target?: "settings";
   kind: NotificationKind;
   title: string;
   body: string;
@@ -22,6 +25,7 @@ export interface BrowserNotificationEnvironment {
   focus(): void;
   subscribePermission?(listener: (permission: BrowserNotificationPermission) => void): () => void;
   runExclusive?(key: string, operation: () => Promise<void>): Promise<void>;
+  listProviderConditions?(): Promise<ProviderConditionSnapshot | null>;
 }
 
 export interface BrowserNotificationState {
@@ -61,19 +65,33 @@ export function dispatchNotificationTask(taskId: string): void {
   document.dispatchEvent(new CustomEvent("harness:open-task", { detail: { taskId } }));
 }
 
-export function notificationRequestsFor(tasks: HarnessTask[]): NotificationRequest[] {
-  return tasks.flatMap((task) => reviewRequestsForTask(task).map((request) => ({
+export function dispatchNotificationSettings(): void {
+  document.dispatchEvent(new CustomEvent("harness:open-settings"));
+}
+
+export function notificationRequestsFor(tasks: HarnessTask[], conditions: ProviderConditionEntry[] = []): NotificationRequest[] {
+  const reviews = tasks.flatMap((task) => reviewRequestsForTask(task).map((request) => ({
     id: request.id,
     taskId: request.taskId,
     kind: request.kind,
     title: request.summary,
     body: request.taskTitle
   })));
+  const providerConditions = conditions.filter((entry) => !entry.read).map((entry) => ({
+    id: entry.id,
+    ...(entry.scope.taskId ? { taskId: entry.scope.taskId } : {}),
+    ...(!entry.scope.taskId ? { target: "settings" as const } : {}),
+    kind: "provider-condition" as const,
+    title: entry.summary,
+    body: entry.suggestedAction.label
+  }));
+  return [...reviews, ...providerConditions];
 }
 
 export function createBrowserNotificationController(
   environment: BrowserNotificationEnvironment,
-  openTask: (taskId: string) => void
+  openTask: (taskId: string) => void,
+  openSettings: () => void = dispatchNotificationSettings
 ): BrowserNotificationController {
   const listeners = new Set<(state: BrowserNotificationState) => void>();
   let permission = environment.getPermission();
@@ -115,7 +133,8 @@ export function createBrowserNotificationController(
       try {
         environment.show(request, () => {
           environment.focus();
-          openTask(request.taskId);
+          if (request.taskId) openTask(request.taskId);
+          else if (request.target === "settings") openSettings();
         });
       } catch {
         try {
@@ -156,7 +175,15 @@ export function createBrowserNotificationController(
     async sync(tasks) {
       if (refreshPermission()) publish();
       if (!coordinationAvailable || !enabled || permission !== "granted" || !environment.isHidden()) return;
-      for (const request of notificationRequestsFor(tasks)) await notify(request);
+      let conditions: ProviderConditionEntry[] = [];
+      if (environment.listProviderConditions) {
+        try {
+          conditions = (await environment.listProviderConditions())?.entries ?? [];
+        } catch {
+          // A provider warning fetch must not block review notifications.
+        }
+      }
+      for (const request of notificationRequestsFor(tasks, conditions)) await notify(request);
     },
     getState() {
       if (refreshPermission()) publish();
@@ -195,6 +222,7 @@ function browserEnvironment(): BrowserNotificationEnvironment {
       };
     },
     focus: () => { if (typeof window !== "undefined") window.focus(); },
+    listProviderConditions: () => api<ProviderConditionSnapshot>("/api/provider-conditions"),
     subscribePermission(listener) {
       let active = true;
       if (typeof navigator === "undefined") return () => undefined;

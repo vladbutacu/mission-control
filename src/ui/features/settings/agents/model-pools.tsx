@@ -1,3 +1,4 @@
+import { ModelRoutingPreferences } from "./routing-preferences.js";
 import { useState } from "preact/hooks";
 import { api } from "@ui/data/api.js";
 import { toast } from "@ui/overlays/toast.js";
@@ -29,7 +30,6 @@ function verificationLabel(state: VerificationState | undefined): string | null 
 
 /**
  * One model row: name (+ optional model id) and an enable toggle.
- * Routing knobs (tier, quality, capabilities) stay in config but are not operator surface.
  * Off = hidden from step model dropdowns and skipped by the router.
  */
 export function PoolRow({ pool }: { pool: ModelPoolConfig }) {
@@ -64,6 +64,7 @@ export function PoolRow({ pool }: { pool: ModelPoolConfig }) {
             {verification}
           </span>
         ) : null}
+        <ModelRoutingPreferences pool={pool} />
       </div>
       <label
         class="settings-switch"

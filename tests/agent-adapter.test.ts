@@ -92,6 +92,18 @@ describe("generic runner adapter", () => {
     );
   });
 
+  it("fails closed when a generic plan permission mode permits writes", () => {
+    const tool = normalizeTool({
+      id: "generic-writable",
+      command: "generic",
+      adapter: "generic",
+      commandTemplate: ["run", "{prompt}"],
+      cli: { permissionModes: { plan: "workspace-write" } }
+    });
+    const pool = normalizeModelPool({ id: "model", toolId: tool.id, capabilities: ["author"] });
+    expect(() => buildLaunchArgs(tool, pool, { ...request, mode: "plan" })).toThrow(/cannot enforce read-only/);
+  });
+
   it("uses tool-specific read-only templates for different CLI syntaxes", () => {
     const pool = normalizeModelPool({
       id: "read-only-pool",

@@ -210,15 +210,27 @@ export async function updateJsonFileWithCommit<T>(
   afterCommit: (committed: T) => void | Promise<void>,
   lockOptions?: FileLockOptions
 ): Promise<T> {
-  const options = { ...DEFAULT_FILE_LOCK_OPTIONS, ...lockOptions };
-  const lockPath = lockPathFor(pathWithin(root, filePath));
-  const owner = await acquireFileLock(root, lockPath, options);
-  try {
+  return withFileLock(root, filePath, async () => {
     const current = await readJsonFile(root, filePath, fallback);
     const next = await updater(current);
     await writeJsonFile(root, filePath, next);
     await afterCommit(next);
     return next;
+  }, lockOptions);
+}
+
+/** Run an operation while holding a cross-process lock associated with a file path. */
+export async function withFileLock<T>(
+  root: string,
+  filePath: string,
+  operation: () => T | Promise<T>,
+  lockOptions?: FileLockOptions
+): Promise<T> {
+  const options = { ...DEFAULT_FILE_LOCK_OPTIONS, ...lockOptions };
+  const lockPath = lockPathFor(pathWithin(root, filePath));
+  const owner = await acquireFileLock(root, lockPath, options);
+  try {
+    return await operation();
   } finally {
     await releaseFileLock(root, lockPath, owner);
   }
@@ -232,14 +244,9 @@ export async function readJsonFileLocked<T, R>(
   operation: (current: T) => R | Promise<R>,
   lockOptions?: FileLockOptions
 ): Promise<R> {
-  const options = { ...DEFAULT_FILE_LOCK_OPTIONS, ...lockOptions };
-  const lockPath = lockPathFor(pathWithin(root, filePath));
-  const owner = await acquireFileLock(root, lockPath, options);
-  try {
+  return withFileLock(root, filePath, async () => {
     return await operation(await readJsonFile(root, filePath, fallback));
-  } finally {
-    await releaseFileLock(root, lockPath, owner);
-  }
+  }, lockOptions);
 }
 
 export async function listFileNames(root: string, dir: string): Promise<string[]> {

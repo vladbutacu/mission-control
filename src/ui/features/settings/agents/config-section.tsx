@@ -1,3 +1,4 @@
+import { SpendingPreferences } from "./routing-preferences.js";
 import { useEffect, useState } from "preact/hooks";
 import { api } from "@ui/data/api.js";
 import { ui } from "@ui/app/state.js";
@@ -365,6 +366,7 @@ export function AgentConfigSection() {
   return (
     <section class="settings-section" data-settings-panel="agent-config">
       <AiPreferences config={config} />
+      <SpendingPreferences policy={config.routingPolicy} />
       <WorkflowDefaults config={config} />
       <div class="catalog-section-label">
         Tools &amp; models

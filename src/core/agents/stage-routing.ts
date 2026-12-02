@@ -1,9 +1,11 @@
 import type { RouteRequest } from "./config/optimizer.ts";
 import type { AgentConfigBundle } from "./config/types.ts";
 import { resolveInstalledToolIds } from "./runtime/installed.ts";
+import { unavailableToolsForRouting } from "./provider-conditions.ts";
 import { capabilityForWorkflowStep } from "./capability-profiles/index.ts";
-import type { ToolId } from "../types.ts";
+import type { EffortLevel, ToolId } from "../types.ts";
 import type { WorkflowDefinition } from "../workflows/index.ts";
+import { stepRunnerMode } from "../workflows/index.ts";
 
 /** Capability a model pool must advertise for a workflow role. */
 export function roleCapability(stepAgent: string | undefined): string {
@@ -14,23 +16,31 @@ export function buildRouteRequest(
   capability: string,
   workflowId: string,
   step: WorkflowDefinition["steps"][string] | undefined,
-  preferred: ToolId
+  preferred: ToolId,
+  desiredEffort?: EffortLevel
 ): RouteRequest {
   const stepCapability = step ? capabilityForWorkflowStep(workflowId, step) : undefined;
+  const minimumReasoningClass = step?.minimumReasoningClass ?? stepCapability?.minimumReasoningClass;
+  const resolvedEffort = desiredEffort ?? step?.effort;
   return {
     role: capability,
     capability,
     preferredToolId: preferred,
+    ...(step ? { executionMode: stepRunnerMode(step) } : {}),
+    ...(minimumReasoningClass ? { minimumReasoningClass } : {}),
+    ...(resolvedEffort ? { desiredEffort: resolvedEffort } : {}),
     ...(stepCapability?.requiredFeatures ? { requiredFeatures: stepCapability.requiredFeatures } : {})
   };
 }
 
 export interface EnrichRouteRequestOptions {
-  /** When false, routing preview ignores PATH install probes (execution still filters at launch). */
-  includeInstalledToolIds?: boolean;
+  /** Explicit runtime evidence for deterministic callers such as tests. */
+  installedToolIds?: Set<ToolId>;
+  unavailableToolIds?: Set<ToolId>;
+  resolveInstalledToolIds?: typeof resolveInstalledToolIds;
 }
 
-/** Enrich a base route request with optional install probes. */
+/** Resolve runtime eligibility once, outside the optimizer's candidate loop. */
 export async function enrichRouteRequest(
   root: string,
   bundle: AgentConfigBundle,
@@ -39,12 +49,13 @@ export async function enrichRouteRequest(
   options: EnrichRouteRequestOptions = {}
 ): Promise<RouteRequest> {
   const probeCwd = cwd ?? root;
-  const installedToolIds =
-    options.includeInstalledToolIds === false
-      ? undefined
-      : resolveInstalledToolIds(bundle.tools, probeCwd);
+  const [installedToolIds, unavailableToolIds] = await Promise.all([
+    options.installedToolIds ?? (options.resolveInstalledToolIds ?? resolveInstalledToolIds)(bundle.tools, probeCwd),
+    options.unavailableToolIds ?? unavailableToolsForRouting(root)
+  ]);
   return {
     ...base,
-    ...(installedToolIds ? { installedToolIds } : {})
+    installedToolIds,
+    unavailableToolIds
   };
 }

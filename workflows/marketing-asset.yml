@@ -8,8 +8,8 @@ plan_review:
 
 defaults:
   agents:
-    author: kiro
-    reviewer: claude
+    author: auto
+    reviewer: auto
   effort: medium
 
 steps:

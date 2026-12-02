@@ -34,6 +34,7 @@ import type { ToolExtension } from "../../../core/agents/extensions/types.ts";
 interface EditorProps {
   initial: WorkflowDefinition;
   isNew: boolean;
+  revision?: string;
   onClose: () => void;
   onSaved: () => void;
 }
@@ -53,7 +54,7 @@ function terminalStepId(def: WorkflowDefinition): string | undefined {
   return stepEntries(def).find(([, step]) => step.kind === "terminal")?.[0];
 }
 
-export function WorkflowEditor({ initial, isNew, onClose, onSaved }: EditorProps) {
+export function WorkflowEditor({ initial, isNew, revision, onClose, onSaved }: EditorProps) {
   const [draft, setDraft] = useState<WorkflowDefinition>(() => clone(initial));
   const [tab, setTab] = useState<Tab>("graph");
   const [yamlText, setYamlText] = useState("");
@@ -232,7 +233,12 @@ export function WorkflowEditor({ initial, isNew, onClose, onSaved }: EditorProps
           await api("/api/workflows", { method: "POST", body: JSON.stringify(draft) });
           toast("Workflow created.", { tone: "success" });
         } else {
-          await api(`/api/workflows/${draft.id}`, { method: "PUT", body: JSON.stringify(draft) });
+          if (!revision) throw new Error("Reload this workflow before saving it.");
+          await api(`/api/workflows/${draft.id}`, {
+            method: "PUT",
+            headers: { "if-match": revision },
+            body: JSON.stringify(draft)
+          });
           toast("Workflow saved.", { tone: "success" });
         }
         onSaved();
@@ -275,7 +281,11 @@ export function WorkflowEditor({ initial, isNew, onClose, onSaved }: EditorProps
     });
     if (!ok) return;
     try {
-      await api(`/api/workflows/${draft.id}`, { method: "DELETE" });
+      if (!revision) throw new Error("Reload this workflow before deleting it.");
+      await api(`/api/workflows/${draft.id}`, {
+        method: "DELETE",
+        headers: { "if-match": revision }
+      });
       toast("Workflow deleted.");
       onSaved();
     } catch (err) {
@@ -538,6 +548,15 @@ function StepRow({
             </select>
           </label>
         ) : null}
+        {step.agent !== "none" && <label class="wf-field">
+          <span>Minimum reasoning class</span>
+          <select class="select" value={step.minimumReasoningClass ?? ""} onChange={event => {
+            const value = event.currentTarget.value;
+            onPatch({ minimumReasoningClass: value === "standard" || value === "advanced" ? value : undefined });
+          }}>
+            <option value="">Stage default</option><option value="standard">Standard</option><option value="advanced">Advanced</option>
+          </select>
+        </label>}
         <label class="wf-field">
           <span>Effort</span>
           <select
@@ -703,9 +722,10 @@ function WorkflowSettings({
             class="select"
             value={draft.defaults.author}
             onChange={(e) =>
-              setDraft({ ...draft, defaults: { ...draft.defaults, author: (e.currentTarget as HTMLSelectElement).value as WorkflowStepAgent } })
+              setDraft({ ...draft, defaults: { ...draft.defaults, author: (e.currentTarget as HTMLSelectElement).value as WorkflowDefinition["defaults"]["author"] } })
             }
           >
+            <option value="auto">Automatic routing</option>
             {agents.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.displayName}
@@ -719,9 +739,10 @@ function WorkflowSettings({
             class="select"
             value={draft.defaults.reviewer}
             onChange={(e) =>
-              setDraft({ ...draft, defaults: { ...draft.defaults, reviewer: (e.currentTarget as HTMLSelectElement).value as WorkflowStepAgent } })
+              setDraft({ ...draft, defaults: { ...draft.defaults, reviewer: (e.currentTarget as HTMLSelectElement).value as WorkflowDefinition["defaults"]["reviewer"] } })
             }
           >
+            <option value="auto">Automatic routing</option>
             {agents.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.displayName}

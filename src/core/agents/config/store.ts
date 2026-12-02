@@ -9,6 +9,7 @@ import type {
   AgentToolConfig,
   ModelPoolConfig,
   RoutingProfileConfig,
+  RoutingPolicyConfig,
   ToolId
 } from "./types.ts";
 
@@ -77,10 +78,26 @@ function mergeBuiltins(current: AgentConfigBundle): AgentConfigBundle {
       pools.push({ ...builtin });
       changed = true;
     } else if (existing.pool.builtin) {
-      const next = { ...existing.pool, usage: builtin.usage, usageSource: builtin.usageSource };
+      const next = {
+        ...existing.pool,
+        usage: builtin.usage,
+        usageSource: builtin.usageSource,
+        ...(existing.pool.reasoningClass ?? builtin.reasoningClass
+          ? { reasoningClass: existing.pool.reasoningClass ?? builtin.reasoningClass }
+          : {}),
+        ...(existing.pool.effortSettings ?? builtin.effortSettings
+          ? { effortSettings: existing.pool.effortSettings ?? builtin.effortSettings }
+          : {}),
+        ...(existing.pool.cost ?? builtin.cost
+          ? { cost: existing.pool.cost ?? builtin.cost }
+          : {})
+      };
       if (
         JSON.stringify(next.usage) !== JSON.stringify(existing.pool.usage) ||
-        next.usageSource !== existing.pool.usageSource
+        next.usageSource !== existing.pool.usageSource ||
+        next.reasoningClass !== existing.pool.reasoningClass ||
+        JSON.stringify(next.effortSettings) !== JSON.stringify(existing.pool.effortSettings) ||
+        next.cost !== existing.pool.cost
       ) {
         pools[existing.index] = next;
         changed = true;
@@ -167,6 +184,13 @@ export async function upsertRoutingProfile(
     ...bundle,
     profiles: replaceById(bundle.profiles, profile, (entry) => entry.role)
   }));
+}
+
+export async function saveRoutingPolicy(
+  root: string,
+  routingPolicy: RoutingPolicyConfig
+): Promise<AgentConfigBundle> {
+  return mutate(root, (bundle) => ({ ...bundle, routingPolicy }));
 }
 
 function replaceById<T>(list: T[], next: T, key: (entry: T) => string): T[] {

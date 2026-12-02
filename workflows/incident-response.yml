@@ -8,34 +8,34 @@ plan_review:
   implementation_step: mitigate
 defaults:
   agents:
-    author: claude
-    reviewer: codex
+    author: auto
+    reviewer: auto
   effort: medium
 steps:
   intake:
     kind: conversation
-    agent: claude
+    agent: author
     effort: medium
     skill: incident-response
     approval: none
     next: investigate
   investigate:
     kind: agent_turn
-    agent: codex
+    agent: author
     effort: medium
     skill: debug-prior-runs
     approval: none
     next: mitigate
   mitigate:
     kind: agent_turn
-    agent: claude
+    agent: author
     effort: high
     skill: incident-response
     approval: required
     next: postmortem
   postmortem:
     kind: agent_turn
-    agent: claude
+    agent: author
     effort: medium
     skill: incident-response
     approval: none

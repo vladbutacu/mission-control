@@ -399,6 +399,29 @@ steps:
     expect(updated.workflows["bugfix"]?.bundledBodyHistory?.[oldHash]).toBe(oldBody);
   });
 
+  it("upgrades the latest released workflow without a manifest", async () => {
+    await ensureHarnessRepository(root);
+    const workflowPath = workflowFilePath(root, "code-feature");
+    const releasedBody = await readFile(
+      path.join(process.cwd(), "tests", "fixtures", "code-feature-v0.12.1.yml"),
+      "utf8"
+    );
+    expect(await workflowBundledHash(releasedBody)).toBe(
+      "2089f6cf2e41e609899632338965df396e855be8552d26e43434e03c607d24d7"
+    );
+    await writeFile(workflowPath, releasedBody, "utf8");
+    await rm(path.join(root, "data", "state", "runtime-assets-manifest.json"));
+
+    const result = await migrateRuntimeAssets(root);
+    expect(result.upgraded.workflows).toContain("code-feature");
+
+    const upgraded = await readFile(workflowPath, "utf8");
+    expect(upgraded).toContain("author: auto");
+    expect(upgraded).toContain("reviewer: auto");
+    expect(upgraded).not.toContain("agent: claude");
+    expect(upgraded).not.toContain("agent: codex");
+  });
+
   it("diffRuntimeAsset exposes prior bundled, runtime, and current bundled bodies", async () => {
     await ensureHarnessRepository(root);
     const skillPath = path.join(root, "skills", "harness-checks", "SKILL.md");

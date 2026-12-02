@@ -123,6 +123,10 @@ export function validateWorkflow(raw: unknown): WorkflowDefinition {
     const modifiesRepo =
       step["modifies_repo"] === true ? true : step["modifies_repo"] === false ? false : undefined;
     const effort = parseEffortLevel(step["effort"], `Workflow step "${stepId}"`);
+    const minimumReasoningClassRaw = step["minimum_reasoning_class"];
+    if (minimumReasoningClassRaw !== undefined && minimumReasoningClassRaw !== "standard" && minimumReasoningClassRaw !== "advanced") {
+      throw new Error(`Workflow step "${stepId}" minimum_reasoning_class must be standard or advanced.`);
+    }
     const mergeRequestTitle =
       typeof step["merge_request_title"] === "string" ? step["merge_request_title"].trim() || undefined : undefined;
     const mergeRequestDescription =
@@ -200,6 +204,7 @@ export function validateWorkflow(raw: unknown): WorkflowDefinition {
       ...(extensions !== undefined ? { extensions } : {}),
       ...(modifiesRepo !== undefined ? { modifiesRepo } : {}),
       ...(effort !== undefined ? { effort } : {}),
+      ...(minimumReasoningClassRaw ? { minimumReasoningClass: minimumReasoningClassRaw } : {}),
       ...(mergeRequestTitle ? { mergeRequestTitle } : {}),
       ...(mergeRequestDescription ? { mergeRequestDescription } : {}),
       ...(reviewProfile !== undefined ? { reviewProfile } : {}),
@@ -247,8 +252,16 @@ export function validateWorkflow(raw: unknown): WorkflowDefinition {
     defaultsRaw["agents"] && typeof defaultsRaw["agents"] === "object"
       ? asRecord(defaultsRaw["agents"], "Workflow defaults.agents")!
       : {};
-  const authorDefault = typeof agentsRaw["author"] === "string" ? agentsRaw["author"].trim() : "claude";
-  const reviewerDefault = typeof agentsRaw["reviewer"] === "string" ? agentsRaw["reviewer"].trim() : "claude";
+  const authorDefault = agentsRaw["author"] === undefined
+    ? "auto"
+    : typeof agentsRaw["author"] === "string"
+      ? agentsRaw["author"].trim()
+      : "";
+  const reviewerDefault = agentsRaw["reviewer"] === undefined
+    ? "auto"
+    : typeof agentsRaw["reviewer"] === "string"
+      ? agentsRaw["reviewer"].trim()
+      : "";
   if (!authorDefault) {
     throw new Error(`Workflow defaults.agents.author has invalid agent "${authorDefault}".`);
   }

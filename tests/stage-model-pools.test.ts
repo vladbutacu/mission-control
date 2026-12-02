@@ -74,7 +74,7 @@ describe("workflow stage model pools", () => {
     const workflowOnly = await resolveStepRouting(root, "code-feature", "implement", {
       implement: "codex"
     });
-    expect(workflowOnly?.modelPoolId).toBe("codex-default");
+    expect(workflowOnly).toBeNull();
   });
 
   it("rejects unknown workflow, step, and pool ids", async () => {
@@ -132,7 +132,7 @@ describe("workflow stage model pools", () => {
       "implement",
       { implement: "codex" }
     );
-    expect(routing?.modelPoolId).toBe("codex-default");
+    expect(routing).toBeNull();
   });
 
   it("does not fall back when a workflow pool pin is ineligible", async () => {

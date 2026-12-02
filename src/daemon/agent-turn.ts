@@ -32,9 +32,9 @@ import {
   getStep,
   loadWorkflow
 } from "../core/workflows/index.ts";
-import type { HarnessTask } from "../core/types.ts";
+import type { HarnessTask, ToolId } from "../core/types.ts";
 import { createRunnerForRouting } from "../runners/index.ts";
-import type { AgentActivity } from "../runners/types.ts";
+import type { AgentActivity, AgentRunner } from "../runners/types.ts";
 import { isDeletingTask, trackTaskExecution, withTaskExecution } from "../runtime/task-execution.ts";
 import { clearInflightTurn, registerInflightTurn } from "../runtime/sessions.ts";
 import { captureLessonFromReply } from "../memory/auto-capture.ts";
@@ -55,6 +55,8 @@ import { finishSteeringAttempt } from "../runtime/steering.ts";
 import { buildSteeringPrompt, hasSteeringFollowup, matchesPreparedPlan } from "./steering-result.ts";
 import { inspectAuthorAttempt } from "./author-attempt.ts";
 import { routingDecisionForTurn } from "./turn-routing.ts";
+import { inspectStepRoutingDecision } from "../core/runs/routing-inspect.ts";
+import { observeProviderCondition } from "../core/agents/provider-conditions.ts";
 
 export class AgentCapacityError extends Error {
   constructor(message: string) {
@@ -63,10 +65,19 @@ export class AgentCapacityError extends Error {
   }
 }
 
-export async function requireStepAgent(root: string, task: HarnessTask, stepId: string): Promise<ResolvedRouting> {
+export async function requireStepAgent(
+  root: string,
+  task: HarnessTask,
+  stepId: string,
+  runner?: AgentRunner,
+  installedToolIds?: Set<ToolId>
+): Promise<ResolvedRouting> {
   if (!task.workflowRun) {
     throw new Error(`Task ${task.id} has no workflow run.`);
   }
+  const runtimeEligibility = installedToolIds
+    ? { installedToolIds }
+    : runner ? { installedToolIds: new Set([runner.agent]) } : undefined;
   const routing = await resolveStepRouting(
     root,
     task.workflowRun.workflowId,
@@ -76,7 +87,10 @@ export async function requireStepAgent(root: string, task: HarnessTask, stepId: 
     undefined,
     task.agentSessionId && task.agentSessionAgent && task.agentSessionModelPool
       ? { agent: task.agentSessionAgent, modelPoolId: task.agentSessionModelPool }
-      : undefined
+      : undefined,
+    task.stageReasoningExceptions,
+    task,
+    runtimeEligibility
   );
   if (!routing) {
     const preferred = await resolveAgentForStep(
@@ -88,13 +102,37 @@ export async function requireStepAgent(root: string, task: HarnessTask, stepId: 
     if (!preferred) {
       throw new Error(`No agent configured for workflow step "${stepId}".`);
     }
+    try {
+      const view = await inspectStepRoutingDecision(root, task, stepId, runtimeEligibility);
+      if (view?.blocked) {
+        const evidenceAt = now();
+        await observeProviderCondition(root, {
+          scope: { kind: "stage", toolId: preferred, taskId: task.id, stageId: stepId },
+          reason: "stage-blocked",
+          evidenceAt,
+          severity: "critical",
+          summary: view.blocked.reason,
+          affectedStages: [stepId],
+          suggestedAction: {
+            kind: task.stageModelPoolOverrides?.[stepId] ? "clear-pin" : "inspect-alternatives",
+            label: task.stageModelPoolOverrides?.[stepId] ? "Review model pin" : "Inspect alternatives"
+          },
+          taskTitle: task.title,
+          alternatives: view.blocked.alternatives
+        });
+      }
+    } catch (error) {
+      console.warn("blocked route warning could not be recorded", error instanceof Error ? error.message : String(error));
+    }
     throw new AgentCapacityError(
       await formatStepNoRouteMessage(
         root,
         task.workflowRun.workflowId,
         stepId,
         task.stageAgentOverrides,
-        task.stageModelPoolOverrides
+        task.stageModelPoolOverrides,
+        task,
+        runtimeEligibility
       )
     );
   }
@@ -104,10 +142,12 @@ export async function requireStepAgent(root: string, task: HarnessTask, stepId: 
 export async function resolveTurnAgent(
   root: string,
   task: HarnessTask,
-  stepId: string
+  stepId: string,
+  runner?: AgentRunner,
+  installedToolIds?: Set<ToolId>
 ): Promise<ResolvedRouting | TurnSummary> {
   try {
-    return await requireStepAgent(root, task, stepId);
+    return await requireStepAgent(root, task, stepId, runner, installedToolIds);
   } catch (error) {
     if (error instanceof AgentCapacityError) {
       await markTaskBlocked(root, task.id, error.message);
@@ -334,7 +374,7 @@ export async function scheduleAuthorRerun(
   const workflow = await loadWorkflow(root, task.workflowRun!.workflowId);
   const step = getStep(workflow, stepId ?? task.workflowRun!.currentStepId);
   const workspace = await prepareStepWorkspace(task, step, { harnessRoot: root });
-  const agentResult = await resolveTurnAgent(root, task, step.id);
+  const agentResult = await resolveTurnAgent(root, task, step.id, options?.runner, options?.installedToolIds);
   if ("execution" in agentResult) return agentResult;
   const routing = agentResult;
   const resolvedRunner =
@@ -353,6 +393,7 @@ export async function scheduleAuthorRerun(
     agent: routing.toolId,
     modelPoolId: routing.modelPoolId,
     supportsEffort: routing.supportsEffort,
+    ...(routing.effectiveEffort ? { effectiveEffort: routing.effectiveEffort } : {}),
     workspace,
     resolvedRunner,
     ...(options !== undefined ? { options } : {}),

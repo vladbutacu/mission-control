@@ -1,12 +1,10 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { rm } from "node:fs/promises";
 
-import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 import { createReplayTemplateRoot, replayEvalCase } from "../src/core/baseline/replay.ts";
 import { loadEvalCorpus } from "../src/core/evals/load.ts";
 import { inventoryWorkflows } from "../src/core/inventory/workflows.ts";
 import { resetWorkflowCache } from "../src/core/workflows/cache.ts";
+import { createWorkflowDaemonRoot } from "./helpers/workflow-daemon-helpers.ts";
 
 /**
  * Full eval replay across review profiles — moved out of the default suite
@@ -16,8 +14,7 @@ describe("review profile replay", () => {
   let root: string;
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(tmpdir(), "harness-review-replay-"));
-    await ensureHarnessRepository(root);
+    root = await createWorkflowDaemonRoot();
   });
 
   afterEach(async () => {

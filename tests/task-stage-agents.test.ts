@@ -53,7 +53,7 @@ describe("task stage agents", () => {
     await setTaskStageAgentOverride(root, task.id, "implement", "claude");
     const cleared = await clearTaskStageAgentOverride(root, task.id, "implement");
     expect(cleared.stageAgentOverrides).toBeUndefined();
-    expect(await resolveAgentForStep(root, "code-feature", "implement")).toBe("claude");
+    expect(await resolveAgentForStep(root, "code-feature", "implement")).toBe("grok");
   });
 
   it("resets the resume attempt cap when the stage agent changes", async () => {

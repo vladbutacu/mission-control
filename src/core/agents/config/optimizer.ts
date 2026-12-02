@@ -1,6 +1,7 @@
 import type { ModelPoolId, ToolId } from "../../types.ts";
 import { poolSupportsRequiredFeatures } from "./pool-features.ts";
 import type { CapabilityFeature } from "../capability-profiles/types.ts";
+import { launchModeFailure } from "../../../runners/adapter.ts";
 import { capacityStatus, indexUsage, type CapacityStatus, type UsageSnapshots } from "./usage.ts";
 import type {
   AgentConfigBundle,
@@ -18,8 +19,14 @@ export type RejectReason =
   | "missing-feature"
   | "tool-disabled"
   | "not-installed"
+  | "authentication-failed"
   | "quota-exhausted"
-  | "incompatible-identity";
+  | "incompatible-identity"
+  | "unsupported-mode"
+  | "missing-reasoning-class"
+  | "effort-mismatch"
+  | "metered-not-allowed"
+  | "unknown-cost";
 
 export interface RejectedCandidate {
   toolId: ToolId;
@@ -44,23 +51,74 @@ export interface RouteRequest {
   requiredFeatures?: CapabilityFeature[];
   /** When provided, only tools whose command is installed are eligible. */
   installedToolIds?: Set<ToolId>;
+  /** Tools with a current, tool-scoped authentication failure. */
+  unavailableToolIds?: Set<ToolId>;
   /** Workflow tool preference; ranked first but may fall back when ineligible. */
   preferredToolId?: ToolId;
+  /** Actual runner mode, so adapter guarantees are filtered before ranking. */
+  executionMode?: "execute" | "plan" | "classify";
+  minimumReasoningClass?: "standard" | "advanced";
+  desiredEffort?: "low" | "medium" | "high" | "xhigh" | "max";
+  /** One-stage override to permit a lower known class after explicit operator approval. */
+  allowLowerReasoningClass?: boolean;
 }
 
 export interface RouteResult {
   toolId: ToolId;
   modelPoolId: ModelPoolId;
   tier: ModelPoolConfig["tier"];
+  effectiveEffort?: "low" | "medium" | "high" | "xhigh" | "max";
+  qualityException?: boolean;
   reason: string;
   explanation: RoutingExplanation;
 }
+
+export type RouteDecision =
+  | { status: "selected"; route: RouteResult }
+  | {
+      status: "blocked";
+      reason: "reasoning-class" | "no-eligible-route";
+      requiredReasoningClass?: "standard" | "advanced";
+      alternatives: RouteResult[];
+    };
 
 interface Candidate {
   tool: AgentToolConfig;
   pool: ModelPoolConfig;
   /** Lower of the tool/pool remaining fractions; drives quota tie-breaking. */
   headroom: number;
+  effectiveEffort?: RouteResult["effectiveEffort"];
+  cost: NonNullable<ModelPoolConfig["cost"]>;
+}
+
+const EFFORT_RANK = { low: 0, medium: 1, high: 2, xhigh: 3, max: 4 } as const;
+
+export function resolvePoolEffort(
+  tool: AgentToolConfig,
+  pool: ModelPoolConfig,
+  request: RouteRequest
+): RouteResult["effectiveEffort"] {
+  if (pool.effortSettings?.kind === "fixed") return pool.effortSettings.value;
+  if (pool.effortSettings?.kind === "unknown") return undefined;
+  if (!tool.supportsEffort || !request.desiredEffort) return undefined;
+  const supported = pool.effortSettings?.kind === "configurable"
+    ? pool.effortSettings.levels ?? Object.keys(EFFORT_RANK) as Array<keyof typeof EFFORT_RANK>
+    : Object.keys(EFFORT_RANK) as Array<keyof typeof EFFORT_RANK>;
+  return supported.reduce<(keyof typeof EFFORT_RANK) | undefined>((best, level) => {
+    if (!best) return level;
+    const distance = Math.abs(EFFORT_RANK[level] - EFFORT_RANK[request.desiredEffort!]);
+    const bestDistance = Math.abs(EFFORT_RANK[best] - EFFORT_RANK[request.desiredEffort!]);
+    return distance < bestDistance || (distance === bestDistance && EFFORT_RANK[level] < EFFORT_RANK[best]) ? level : best;
+  }, undefined);
+}
+
+export function poolSupportsEffort(tool: AgentToolConfig, pool: ModelPoolConfig): boolean {
+  if (pool.effortSettings?.kind === "fixed" || pool.effortSettings?.kind === "unknown") return false;
+  return tool.supportsEffort;
+}
+
+function costFor(pool: ModelPoolConfig): Candidate["cost"] {
+  return pool.cost ?? (pool.tier === "free" ? "free" : "unknown");
 }
 
 function profileFor(bundle: AgentConfigBundle, role: string): RoutingProfileConfig | undefined {
@@ -108,6 +166,41 @@ function evaluatePool(
     rejected.push(reject(pool.toolId, pool.id, "tool-disabled"));
     return null;
   }
+  if (request.unavailableToolIds?.has(tool.id)) {
+    rejected.push(reject(pool.toolId, pool.id, "authentication-failed"));
+    return null;
+  }
+  if (request.executionMode) {
+    const failure = launchModeFailure(tool, request.executionMode);
+    if (failure) {
+      rejected.push(reject(pool.toolId, pool.id, "unsupported-mode", failure));
+      return null;
+    }
+  }
+  const lowerClassAccepted = request.minimumReasoningClass === "advanced" &&
+    request.allowLowerReasoningClass === true && pool.reasoningClass === "standard";
+  if (
+    request.minimumReasoningClass &&
+    (pool.reasoningClass === undefined ||
+      (request.minimumReasoningClass === "advanced" && pool.reasoningClass !== "advanced" && !lowerClassAccepted) ||
+      (request.minimumReasoningClass === "standard" && pool.reasoningClass !== "standard" && pool.reasoningClass !== "advanced"))
+  ) {
+    rejected.push(reject(pool.toolId, pool.id, "missing-reasoning-class", pool.reasoningClass ?? "unknown"));
+    return null;
+  }
+  const cost = costFor(pool);
+  const policy = bundle.routingPolicy;
+  if (
+    cost === "metered" &&
+    (policy?.allowMetered !== true || policy.costPreference === "no-extra-spend")
+  ) {
+    rejected.push(reject(pool.toolId, pool.id, "metered-not-allowed"));
+    return null;
+  }
+  if (policy?.costPreference === "no-extra-spend" && cost === "unknown") {
+    rejected.push(reject(pool.toolId, pool.id, "unknown-cost"));
+    return null;
+  }
   if (request.installedToolIds && !request.installedToolIds.has(tool.id)) {
     rejected.push(reject(pool.toolId, pool.id, "not-installed"));
     return null;
@@ -134,7 +227,9 @@ function evaluatePool(
   return {
     tool,
     pool,
-    headroom: Math.min(toolStatus.remainingFraction, poolStatus.remainingFraction)
+    headroom: Math.min(toolStatus.remainingFraction, poolStatus.remainingFraction),
+    effectiveEffort: resolvePoolEffort(tool, pool, request),
+    cost
   };
 }
 
@@ -161,7 +256,23 @@ function preferToolIds(request: RouteRequest, profile: RoutingProfileConfig | un
   return ids;
 }
 
-function compareCandidates(a: Candidate, b: Candidate, preferToolIds: ToolId[]): number {
+function effortDistance(candidate: Candidate, desiredEffort?: RouteRequest["desiredEffort"]): number {
+  if (!desiredEffort) return 0;
+  if (!candidate.effectiveEffort) return Number.POSITIVE_INFINITY;
+  return Math.abs(EFFORT_RANK[candidate.effectiveEffort] - EFFORT_RANK[desiredEffort]);
+}
+
+function compareCandidates(
+  a: Candidate,
+  b: Candidate,
+  preferToolIds: ToolId[],
+  request: RouteRequest,
+  costPreference?: string
+): number {
+  if (costPreference === "included-first") {
+    const costRank = { free: 0, included: 1, metered: 2, unknown: 3 };
+    if (costRank[a.cost] !== costRank[b.cost]) return costRank[a.cost] - costRank[b.cost];
+  }
   const aPref = preferToolIds.indexOf(a.tool.id);
   const bPref = preferToolIds.indexOf(b.tool.id);
   if (aPref !== bPref) {
@@ -169,6 +280,9 @@ function compareCandidates(a: Candidate, b: Candidate, preferToolIds: ToolId[]):
     const bn = bPref === -1 ? Number.POSITIVE_INFINITY : bPref;
     return an - bn;
   }
+  const aEffortDistance = effortDistance(a, request.desiredEffort);
+  const bEffortDistance = effortDistance(b, request.desiredEffort);
+  if (aEffortDistance !== bEffortDistance) return aEffortDistance - bEffortDistance;
   if (a.pool.tier !== b.pool.tier) return a.pool.tier === "free" ? -1 : 1;
   if (a.headroom !== b.headroom) return b.headroom - a.headroom;
   return a.pool.id.localeCompare(b.pool.id);
@@ -179,17 +293,6 @@ function describe(candidate: Candidate, role: string): string {
   return `routed ${role} → ${candidate.tool.id}/${candidate.pool.id} (${tierLabel})`;
 }
 
-function rankingBasis(staleUsage: boolean): string {
-  return staleUsage
-    ? "preferred-tool, tier, headroom, pool-id (stale usage: quota not trusted)"
-    : "preferred-tool, tier, headroom, pool-id";
-}
-
-/**
- * Resolve a workflow role into a concrete tool + model pool.
- * Eligibility: enabled, capability, installed, required features, non-exhausted quota.
- * Ranking: preferred tool, then tier, quota headroom, pool id.
- */
 export function routeAgent(
   bundle: AgentConfigBundle,
   usage: UsageSnapshots,
@@ -203,36 +306,54 @@ export function routeAgent(
   const candidates = gatherCandidates(bundle, usage, request, capability, rejected);
   if (candidates.length === 0) return null;
 
-  const onPreferred = request.preferredToolId
-    ? candidates.filter((candidate) => candidate.tool.id === request.preferredToolId)
-    : candidates;
-  const poolCandidates = onPreferred.length > 0 ? onPreferred : candidates;
-
-  poolCandidates.sort((a, b) => compareCandidates(a, b, toolPrefs));
-  const chosen = poolCandidates[0]!;
+  candidates.sort((a, b) => compareCandidates(a, b, toolPrefs, request, bundle.routingPolicy?.costPreference));
+  const chosen = candidates[0]!;
   const staleUsage = usageIsStale(usage);
   return {
     toolId: chosen.tool.id,
     modelPoolId: chosen.pool.id,
     tier: chosen.pool.tier,
+    ...(chosen.effectiveEffort ? { effectiveEffort: chosen.effectiveEffort } : {}),
+    ...(request.minimumReasoningClass === "advanced" && chosen.pool.reasoningClass === "standard"
+      ? { qualityException: true }
+      : {}),
     reason: describe(chosen, request.role),
     explanation: {
       capability,
-      candidateCount: poolCandidates.length,
+      candidateCount: candidates.length,
       rejected,
-      rankingBasis: rankingBasis(staleUsage)
+      rankingBasis: [
+        ...(bundle.routingPolicy?.costPreference === "included-first" ? ["cost"] : []),
+        "preferred-tool", "effort fit", "tier", "headroom", "pool-id"
+      ].join(", ") + (staleUsage ? " (stale usage: quota not trusted)" : "")
     }
   };
 }
 
-/** Validate an operator-pinned pool against routing constraints. */
-function pinRouteRequest(request: RouteRequest): RouteRequest {
-  const { installedToolIds: _ignored, ...rest } = request;
-  return rest;
+/** Return a selected route or a typed blocked result with eligible lower-class alternatives. */
+export function evaluateRoute(
+  bundle: AgentConfigBundle,
+  usage: UsageSnapshots,
+  request: RouteRequest
+): RouteDecision {
+  const route = routeAgent(bundle, usage, request);
+  if (route) return { status: "selected", route };
+  if (request.minimumReasoningClass === "advanced") {
+    const lower = routeAgent(bundle, usage, { ...request, allowLowerReasoningClass: true });
+    if (lower?.qualityException) {
+      return {
+        status: "blocked",
+        reason: "reasoning-class",
+        requiredReasoningClass: "advanced",
+        alternatives: [lower]
+      };
+    }
+  }
+  return { status: "blocked", reason: "no-eligible-route", alternatives: [] };
 }
 
 export type PinValidationResult =
-  | { ok: true; pool: ModelPoolConfig; reason: string }
+  | { ok: true; pool: ModelPoolConfig; reason: string; effectiveEffort?: RouteResult["effectiveEffort"] }
   | { ok: false; reason: RejectReason; detail: string };
 
 export function validatePinnedPool(
@@ -242,7 +363,6 @@ export function validatePinnedPool(
   toolId: ToolId,
   modelPoolId: ModelPoolId
 ): PinValidationResult {
-  const pinRequest = pinRouteRequest(request);
   const pool = bundle.pools.find((entry) => entry.id === modelPoolId);
   if (!pool) {
     return { ok: false, reason: "incompatible-identity", detail: `Model pool "${modelPoolId}" is not registered.` };
@@ -254,21 +374,22 @@ export function validatePinnedPool(
       detail: `Model pool "${modelPoolId}" belongs to "${pool.toolId}", not "${toolId}".`
     };
   }
-  const profile = profileFor(bundle, pinRequest.role);
-  const capability = pinRequest.capability ?? profile?.requiredCapability ?? pinRequest.role;
+  const profile = profileFor(bundle, request.role);
+  const capability = request.capability ?? profile?.requiredCapability ?? request.role;
   const rejected: RejectedCandidate[] = [];
-  const candidate = evaluatePool(bundle, usage, pinRequest, capability, pool, rejected);
+  const candidate = evaluatePool(bundle, usage, request, capability, pool, rejected);
   if (!candidate) {
     const first = rejected[0]!;
     return {
       ok: false,
       reason: first.reason,
-      detail: first.detail ?? `Pinned pool "${modelPoolId}" is not eligible.`
+      detail: describeRejection(first)
     };
   }
   return {
     ok: true,
     pool,
+    ...(candidate.effectiveEffort ? { effectiveEffort: candidate.effectiveEffort } : {}),
     reason: `pinned ${request.role} → ${toolId}/${modelPoolId}`
   };
 }
@@ -284,13 +405,20 @@ export function formatPinRouteFailure(
   );
 }
 
-/** Build a human-facing message when no tool/model can serve a role. */
-export function formatNoRouteMessage(bundle: AgentConfigBundle, role: string): string {
-  const profile = profileFor(bundle, role);
-  const capability = profile?.requiredCapability ?? role;
-  return (
-    `No tool/model can serve role "${role}" (capability "${capability}"). ` +
-    `All matching pools are disabled, not installed, or exhausted. ` +
-    `Adjust tools, model pools, or provider-backed usage in Settings → Agents.`
-  );
+function describeRejection(rejection: RejectedCandidate): string {
+  const reason = rejection.reason.replaceAll("-", " ");
+  return rejection.detail ? `${reason} (${rejection.detail})` : reason;
+}
+
+export function formatNoRouteMessage(
+  bundle: AgentConfigBundle, role: string, usage?: UsageSnapshots, request?: RouteRequest
+): string {
+  const capability = request?.capability ?? profileFor(bundle, role)?.requiredCapability ?? role;
+  const rejected: RejectedCandidate[] = [];
+  if (usage && request) gatherCandidates(bundle, usage, request, capability, rejected);
+  const enabled = rejected.filter(row => row.reason !== "disabled" && row.reason !== "tool-disabled");
+  const reasons = [...new Set((enabled.length ? enabled : rejected)
+    .map(row => `${row.toolId}: ${describeRejection(row)}`))].slice(0, 8);
+  return [`No tool/model can serve role "${role}" (capability "${capability}").`,
+    ...reasons, "Check routing settings in Settings → Agents."].join(" ");
 }
