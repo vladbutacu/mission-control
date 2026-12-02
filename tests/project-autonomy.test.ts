@@ -15,6 +15,7 @@ import {
 } from "../src/autonomy/handlers/project-self-improvement.ts";
 import { writeQualityGate, writeProjectQualityGateRun } from "../src/core/projects/quality-gate.ts";
 import type { AgentRunner, AgentTurnRequest } from "../src/runners/types.ts";
+import { stubEnabledAgentToolsAsInstalled } from "./helpers/installed-agent-tools.ts";
 
 type ProjectRef = { id: string; name: string; repoPath: string };
 
@@ -24,6 +25,7 @@ describe("project autonomy", () => {
   let projectRepoPath: string;
 
   beforeEach(async () => {
+    stubEnabledAgentToolsAsInstalled();
     tmp = await mkdtemp(path.join(os.tmpdir(), "harness-proj-auto-"));
     const { execSync } = await import("node:child_process");
     execSync(`git init my-repo`, { cwd: tmp });

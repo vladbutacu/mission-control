@@ -12,6 +12,7 @@ import {
   serializeWorkflow,
   syncWorkflowFiles,
   validateWorkflow,
+  validateWorkflowId,
   workflowFilePath,
   type WorkflowDefinition
 } from "../../core/workflows/index.ts";
@@ -81,6 +82,12 @@ export function createWorkflowsRouter(options: ServerOptions): Router {
     "/workflows/:id",
     asyncRoute(async (req, res) => {
       const id = param(req.params["id"], "id");
+      try {
+        validateWorkflowId(id);
+      } catch (error) {
+        res.status(400).json({ error: errorMessage(error) });
+        return;
+      }
       try {
         await ensureWorkflowFiles(options.root);
         const loaded = await withRuntimeAssetMutationLock(options.root, async () => {
@@ -177,6 +184,12 @@ export function createWorkflowsRouter(options: ServerOptions): Router {
     "/workflows/:id",
     asyncRoute(async (req, res) => {
       const id = param(req.params["id"], "id");
+      try {
+        validateWorkflowId(id);
+      } catch (error) {
+        res.status(400).json({ error: errorMessage(error) });
+        return;
+      }
       const def = req.body as WorkflowDefinition;
       if (def.id !== id) {
         res.status(400).json({ error: "Workflow id in body must match the route id." });
@@ -219,6 +232,12 @@ export function createWorkflowsRouter(options: ServerOptions): Router {
     deleteLimiter,
     asyncRoute(async (req, res) => {
       const id = param(req.params["id"], "id");
+      try {
+        validateWorkflowId(id);
+      } catch (error) {
+        res.status(400).json({ error: errorMessage(error) });
+        return;
+      }
       if (id === DEFAULT_WORKFLOW_ID) {
         res.status(400).json({ error: `Default workflow "${id}" cannot be deleted.` });
         return;

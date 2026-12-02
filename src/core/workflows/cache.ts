@@ -4,18 +4,22 @@ import { parse as parseYaml } from "yaml";
 
 import { migrateRuntimeAssets } from "../bootstrap/runtime-assets/index.ts";
 import { ensureDir } from "../infra/fs.ts";
+import { containedPath } from "../paths/contained.ts";
 import { workflowsDir } from "./paths.ts";
 import {
   DEFAULT_WORKFLOW_ID,
   type WorkflowDefinition
 } from "./types.ts";
 import { assertWorkflowSkillReferences } from "./skill-validation.ts";
-import { validateWorkflow } from "./validate.ts";
+import { validateWorkflow, validateWorkflowId } from "./validate.ts";
 
 const cachedWorkflowsByRoot = new Map<string, Map<string, WorkflowDefinition>>();
 
 export function workflowFilePath(root: string, workflowId: string): string {
-  return path.join(workflowsDir(root), `${workflowId}.yml`);
+  const id = validateWorkflowId(workflowId);
+  const file = containedPath(workflowsDir(root), `${id}.yml`);
+  if (!file) throw new Error(`Workflow path escapes the workflow directory: ${id}`);
+  return file;
 }
 
 export async function ensureWorkflowFiles(root: string): Promise<void> {

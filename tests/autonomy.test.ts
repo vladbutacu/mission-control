@@ -24,11 +24,13 @@ import { writeJsonFile } from "../src/core/infra/fs.ts";
 import { createRun } from "../src/core/tasks/runs.ts";
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 import { createServer } from "../src/server/app.ts";
+import { stubEnabledAgentToolsAsInstalled } from "./helpers/installed-agent-tools.ts";
 
 describe("autonomy jobs", () => {
   let root: string;
 
   beforeEach(async () => {
+    stubEnabledAgentToolsAsInstalled();
     root = await mkdtemp(path.join(tmpdir(), "harness-autonomy-"));
     await ensureHarnessRepository(root);
   });

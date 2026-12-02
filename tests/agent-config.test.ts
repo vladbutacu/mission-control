@@ -21,6 +21,7 @@ import {
   upsertTool
 } from "../src/core/agents/config/store.ts";
 import { resolveRunnerLaunch } from "../src/core/agents/config/launch.ts";
+import { stubEnabledAgentToolsAsInstalled } from "./helpers/installed-agent-tools.ts";
 import type { AgentToolConfig, ModelPoolConfig } from "../src/core/agents/config/types.ts";
 import {
   loadUsageSnapshots,
@@ -152,6 +153,7 @@ describe("agent config store", () => {
   let root: string;
 
   beforeEach(async () => {
+    stubEnabledAgentToolsAsInstalled();
     root = await mkdtemp(path.join(tmpdir(), "harness-agent-config-"));
     await ensureHarnessRepository(root);
   });

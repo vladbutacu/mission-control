@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -16,12 +16,15 @@ import { writeJsonFile } from "../src/core/infra/fs.ts";
 import { upsertExtension } from "../src/core/agents/extensions/store.ts";
 import { resolveStepExtensions } from "../src/core/agents/extensions/launch.ts";
 import { loadAgentConfig, saveAgentConfig } from "../src/core/agents/config/store.ts";
+import { stubEnabledAgentToolsAsInstalled } from "./helpers/installed-agent-tools.ts";
 import {
   BUNDLED_WORKFLOW_IDS,
   isWorkflowAgentTool,
   loadWorkflow,
   resetWorkflowCache,
-  resolveStepAgent
+  serializeWorkflow,
+  resolveStepAgent,
+  workflowFilePath
 } from "../src/core/workflows/index.ts";
 import type { ToolId } from "../src/core/types.ts";
 
@@ -29,6 +32,7 @@ describe("stage agents", () => {
   let root: string;
 
   beforeEach(async () => {
+    stubEnabledAgentToolsAsInstalled();
     root = await mkdtemp(path.join(tmpdir(), "harness-stage-agents-"));
     await ensureHarnessRepository(root);
     resetWorkflowCache();
@@ -257,5 +261,45 @@ describe("stage agents", () => {
     expect(routing).not.toBeNull();
     expect(Array.isArray(routing?.extensions)).toBe(true);
     expect(Array.isArray(routing?.extensionEntries)).toBe(true);
+  });
+
+  it("falls back from an ineligible resumed session pool to an advanced model", async () => {
+    const workflow = await loadWorkflow(root, "code-feature");
+    workflow.steps["implement"]!.minimumReasoningClass = "advanced";
+    await writeFile(workflowFilePath(root, workflow.id), serializeWorkflow(workflow), "utf8");
+    resetWorkflowCache(root);
+
+    const config = await loadAgentConfig(root);
+    const codexPool = config.pools.find((pool) => pool.id === "codex-default")!;
+    await saveAgentConfig(root, {
+      ...config,
+      pools: [
+        ...config.pools,
+        {
+          ...codexPool,
+          id: "codex-astra-high",
+          displayName: "Codex Astra",
+          reasoningClass: "advanced",
+          effortSettings: { kind: "configurable", levels: ["high"] },
+          features: ["tool-use", "large-context"],
+          cost: "included"
+        }
+      ]
+    });
+
+    const routing = await resolveStepRouting(
+      root,
+      workflow.id,
+      "implement",
+      undefined,
+      undefined,
+      undefined,
+      { agent: "opencode", modelPoolId: "opencode-default" },
+      undefined,
+      undefined,
+      { installedToolIds: new Set(["codex", "opencode"]), unavailableToolIds: new Set() }
+    );
+
+    expect(routing).toMatchObject({ toolId: "codex", modelPoolId: "codex-astra-high", effectiveEffort: "high" });
   });
 });

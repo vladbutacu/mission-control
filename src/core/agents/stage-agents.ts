@@ -440,7 +440,7 @@ export async function resolveStepRouting(
   }
 
   if (sessionPoolHint && (!explicitlySelectedTool || sessionPoolHint.agent === explicitlySelectedTool)) {
-    const resumed = pinRouting(
+    const resumed = await pinRouting(
       sessionPoolHint.modelPoolId,
       "preferred",
       `resume session pool → ${sessionPoolHint.agent}/${sessionPoolHint.modelPoolId}`,

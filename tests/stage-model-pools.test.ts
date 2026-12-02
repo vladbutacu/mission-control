@@ -19,11 +19,13 @@ import {
   setTaskStageModelPoolOverride
 } from "../src/core/tasks/tasks.ts";
 import { resetWorkflowCache } from "../src/core/workflows/index.ts";
+import { stubEnabledAgentToolsAsInstalled } from "./helpers/installed-agent-tools.ts";
 
 describe("workflow stage model pools", () => {
   let root: string;
 
   beforeEach(async () => {
+    stubEnabledAgentToolsAsInstalled();
     root = await mkdtemp(path.join(tmpdir(), "harness-stage-model-pools-"));
     resetWorkflowCache();
     await ensureHarnessRepository(root);

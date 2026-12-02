@@ -14,11 +14,13 @@ import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 import { createRun, listRuns } from "../src/core/tasks/runs.ts";
 import { DeterministicAgentRunner } from "./helpers/deterministic-runner.ts";
 import type { AgentRunner } from "../src/runners/types.ts";
+import { stubEnabledAgentToolsAsInstalled } from "./helpers/installed-agent-tools.ts";
 
 describe("turn evolution review", () => {
   let root: string;
 
   beforeEach(async () => {
+    stubEnabledAgentToolsAsInstalled();
     root = await mkdtemp(path.join(tmpdir(), "harness-evo-review-"));
     await ensureHarnessRepository(root);
   });

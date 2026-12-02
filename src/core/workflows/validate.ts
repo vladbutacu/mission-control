@@ -14,6 +14,15 @@ import {
   type WorkflowStepKind
 } from "./types.ts";
 
+const WORKFLOW_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+export function validateWorkflowId(id: string): string {
+  if (!WORKFLOW_ID_PATTERN.test(id)) {
+    throw new Error("Workflow id must contain lowercase letters, numbers, and single hyphens only.");
+  }
+  return id;
+}
+
 function parseEffortLevel(value: unknown, label: string): EffortLevel | undefined {
   if (value === undefined || value === null || value === "") return undefined;
   const effort = typeof value === "string" ? value.trim() : "";
@@ -48,6 +57,7 @@ export function validateWorkflow(raw: unknown): WorkflowDefinition {
   const name = typeof doc["name"] === "string" ? doc["name"].trim() : id;
   const initial = typeof doc["initial"] === "string" ? doc["initial"].trim() : "";
   if (!id) throw new Error("Workflow id is required.");
+  validateWorkflowId(id);
   if (!initial) throw new Error("Workflow initial step is required.");
 
   const stepsRaw = asRecord(doc["steps"], "Workflow steps")!;

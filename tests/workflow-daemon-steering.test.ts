@@ -280,7 +280,11 @@ describe("workflow attempt steering", () => {
       expect(revised?.steeringCommands?.[0]?.receipt).toMatchObject({ runId: repaired.runId,
         evidence: "The revised draft preserves the CSV option." });
       await ensureSettled(task.id);
-      await runTaskTurn(root, task.id, { reviewerRunner: reviewer, wait: true });
+      await runTaskTurn(root, task.id, {
+        reviewerRunner: reviewer,
+        installedToolIds: new Set(["claude", "codex"]),
+        wait: true
+      });
       expect(review.mock.calls.at(-1)?.[0].prompt).toContain("The revised draft preserves the CSV option.");
       expect(review.mock.calls.at(-1)?.[0].prompt).toContain("Verify each outstanding finding before approving.");
       expect(review.mock.calls.at(-1)?.[0].prompt).toContain("Add accessibility steps.");

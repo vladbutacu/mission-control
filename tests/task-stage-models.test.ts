@@ -24,6 +24,7 @@ import { loadWorkflow, workflowFilePath } from "../src/core/workflows/cache.ts";
 import { serializeWorkflow } from "../src/core/workflows/serialize.ts";
 import { inspectStepRoutingDecision } from "../src/core/runs/routing-inspect.ts";
 import { AgentCapacityError, requireStepAgent } from "../src/daemon/agent-turn.ts";
+import { stubEnabledAgentToolsAsInstalled } from "./helpers/installed-agent-tools.ts";
 
 function codexPool(overrides: Partial<ModelPoolConfig>): ModelPoolConfig {
   return {
@@ -46,6 +47,7 @@ describe("task stage model pools", () => {
   let root: string;
 
   beforeEach(async () => {
+    stubEnabledAgentToolsAsInstalled();
     root = await mkdtemp(path.join(tmpdir(), "harness-task-stage-models-"));
     resetWorkflowCache();
     await ensureHarnessRepository(root);

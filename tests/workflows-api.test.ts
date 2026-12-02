@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import type http from "node:http";
 import { tmpdir } from "node:os";
@@ -11,7 +12,7 @@ import {
   previewWorkflowRoutingMigration
 } from "../src/core/bootstrap/runtime-assets/routing-conversion.ts";
 import type { WorkflowDefinition } from "../src/core/workflows/index.ts";
-import { workflowFilePath } from "../src/core/workflows/index.ts";
+import { serializeWorkflow, workflowFilePath } from "../src/core/workflows/index.ts";
 import { resetWorkflowCache } from "../src/core/workflows/index.ts";
 import { startServer, stopServer } from "./helpers/server.ts";
 
@@ -94,6 +95,25 @@ describe("workflows api", () => {
     expect(res.status).toBe(400);
     expect(res.body).toHaveProperty("error");
     await expect(readFile(workflowFilePath(root, "bad-flow"), "utf8")).rejects.toThrow();
+  });
+
+  it("rejects workflow ids that could escape the workflow directory", async () => {
+    const unsafeId = "../outside";
+    const outsideFile = path.join(root, "outside.yml");
+    const outsideSource = serializeWorkflow(buildWorkflow("outside"));
+    await writeFile(outsideFile, outsideSource, "utf8");
+    const etag = `"${createHash("sha256").update(outsideSource, "utf8").digest("hex")}"`;
+
+    const created = await request(server).post("/api/workflows").send(buildWorkflow(unsafeId));
+    const fetched = await request(server).get("/api/workflows/%2E%2E%2Foutside");
+    const deleted = await request(server)
+      .delete("/api/workflows/%2E%2E%2Foutside")
+      .set("If-Match", etag);
+
+    expect(created.status).toBe(400);
+    expect(fetched.status).toBe(400);
+    expect(deleted.status).toBe(400);
+    await expect(readFile(outsideFile, "utf8")).resolves.toBe(outsideSource);
   });
 
   it("updates an existing workflow and invalidates the cache", async () => {

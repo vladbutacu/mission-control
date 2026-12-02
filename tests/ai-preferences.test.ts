@@ -5,10 +5,12 @@ import request from "supertest";
 
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 import { createServer } from "../src/server/app.ts";
+import { stubEnabledAgentToolsAsInstalled } from "./helpers/installed-agent-tools.ts";
 
 describe("AI preferences", () => {
   let root: string;
   beforeEach(async () => {
+    stubEnabledAgentToolsAsInstalled();
     root = await mkdtemp(path.join(tmpdir(), "harness-ai-preferences-"));
     await ensureHarnessRepository(root);
   });
