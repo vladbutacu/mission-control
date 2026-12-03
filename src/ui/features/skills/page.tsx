@@ -1,46 +1,21 @@
-import type { SkillCategoryId } from "../../../core/catalog/skill-categories.ts";
 import { groupSkillsByCategory } from "../../../core/catalog/skill-categories.ts";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { ComponentChildren } from "preact";
 import { api } from "@ui/data/api.js";
 import { $ } from "@ui/shell/dom.js";
-import { icon } from "@ui/shell/icons.js";
-import { renderMarkdown, stripFrontmatter } from "@ui/shared/lib/markdown.js";
-import { toast, errorToast } from "@ui/overlays/toast.js";
 import {
   CatalogEmpty,
+  CatalogListHead,
+  CatalogNotice,
   CatalogSearch,
   CatalogStatus,
   useGuardedLoad
 } from "@ui/shared/components/catalog-controls.js";
-
-interface SkillSummary {
-  name: string;
-  description: string;
-  category: SkillCategoryId;
-}
-
-interface SkillsResponse {
-  skills: SkillSummary[];
-  kernelSections: string[];
-}
-
-interface SkillBody {
-  name: string;
-  content: string;
-}
-
-type Selection = { kind: "skill"; name: string } | { kind: "kernel"; name: string };
-
-const CATEGORY_ICONS: Record<SkillCategoryId, string> = {
-  loop: "workflow",
-  platform: "shield",
-  engineering: "git-branch",
-  domain: "zap",
-  other: "sparkles"
-};
+import { SkillDetail } from "./detail.js";
+import { CATEGORY_ICONS, CatalogItem, Group, type Selection, type SkillBody, type SkillSummary, type SkillsResponse } from "./list.js";
+import { NewSkillDialog } from "./new-skill-dialog.js";
 
 const KERNEL_GROUP_ID = "__kernel";
+const SCOPE = "Searches skill names and descriptions, and kernel section names";
 
 let cached: SkillsResponse | null = null;
 
@@ -51,96 +26,53 @@ document.addEventListener("harness:refresh-render", () => {
   if ($("#skillsView")) cached = null;
 });
 
-function Icon({ name, size = 16 }: { name: string; size?: number }) {
-  return <span dangerouslySetInnerHTML={{ __html: icon(name, size) }} />;
-}
-
-function filterSkills(skills: SkillSummary[], query: string): SkillSummary[] {
+function filterSkills(skills: SkillSummary[], query: string, textMatches: ReadonlySet<string>): SkillSummary[] {
   const q = query.trim().toLowerCase();
   if (!q) return skills;
   return skills.filter(
-    (skill) => skill.name.toLowerCase().includes(q) || skill.description.toLowerCase().includes(q)
+    (skill) =>
+      skill.name.toLowerCase().includes(q) || skill.description.toLowerCase().includes(q) || textMatches.has(skill.name)
   );
 }
 
-function CatalogItem({
-  iconName,
-  name,
-  sub,
-  selected,
-  onSelect
-}: {
-  iconName: string;
-  name: string;
-  sub: string;
-  selected: boolean;
-  onSelect: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      class={`catalog-item${selected ? " is-selected" : ""}`}
-      data-skill={name}
-      aria-pressed={selected}
-      onClick={onSelect}
-    >
-      <span class="catalog-item-logo">
-        <Icon name={iconName} size={15} />
-      </span>
-      <span class="catalog-item-meta">
-        <span class="catalog-item-name">{name}</span>
-        <span class="catalog-item-sub">{sub}</span>
-      </span>
-    </button>
-  );
+/** Debounced value: the text search waits for a pause in typing. */
+function useDebounced<T>(value: T, ms: number): T {
+  const [out, setOut] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setOut(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return out;
 }
 
-function Group({
-  label,
-  count,
-  expanded,
-  onToggle,
-  children
-}: {
-  label: string;
-  count: number;
-  expanded: boolean;
-  onToggle: () => void;
-  children: ComponentChildren;
-}) {
-  return (
-    <div class="catalog-group">
-      <button type="button" class="catalog-group-head" aria-expanded={expanded} onClick={onToggle}>
-        <span class="catalog-group-chevron">
-          <Icon name="chevron-right" size={13} />
-        </span>
-        <span>{label}</span>
-        <span class="catalog-group-count">{count}</span>
-      </button>
-      {expanded ? children : null}
-    </div>
-  );
-}
-
-function SkillsView({ data, embedded = false }: { data: SkillsResponse; embedded?: boolean }) {
+function SkillsView({ data, onCreated }: { data: SkillsResponse; onCreated: (name: string) => void }) {
   const [query, setQuery] = useState("");
+  const [searchText, setSearchText] = useState(false);
   const [selection, setSelection] = useState<Selection | null>(null);
+  const [creating, setCreating] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => {
-    // Start fully collapsed: every category group plus the kernel group.
+    // Start collapsed: every category group plus the kernel group, except the default pick's.
     const ids = new Set<string>([KERNEL_GROUP_ID]);
     for (const skill of data.skills) ids.add(skill.category);
+    // The default pick is the first skill, so its group starts open.
+    if (data.skills[0]) ids.delete(data.skills[0].category);
     return ids;
   });
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState("");
-  const [saving, setSaving] = useState(false);
 
   const q = query.trim();
-  const filteredSkills = filterSkills(data.skills, query);
-  const groups = groupSkillsByCategory(filteredSkills);
-  const kernelMatches = data.kernelSections.filter(
-    (section) => !q || section.toLowerCase().includes(q.toLowerCase())
+  // Text search runs on the server and is guarded like detail loads: an older reply never wins.
+  const debounced = useDebounced(q, 250);
+  const textKey = searchText && debounced ? debounced : null;
+  const text = useGuardedLoad<SkillsResponse>(textKey, (key) =>
+    api<SkillsResponse>(`/api/skills?q=${encodeURIComponent(key)}`)
   );
+  const textMatches = new Set(textKey && text.data?.textMatches ? text.data.textMatches : []);
+  const filteredSkills = filterSkills(data.skills, query, textMatches);
+  const groups = groupSkillsByCategory(filteredSkills);
+  const kernelMatches = data.kernelSections.filter((section) => !q || section.toLowerCase().includes(q.toLowerCase()));
+  const total = data.skills.length + data.kernelSections.length;
+  const shown = filteredSkills.length + kernelMatches.length;
+  const scope = searchText ? `${SCOPE}, and skill text.` : `${SCOPE}.`;
 
   function isExpanded(id: string): boolean {
     // A live search force-expands matching groups so a hit is never hidden.
@@ -156,7 +88,6 @@ function SkillsView({ data, embedded = false }: { data: SkillsResponse; embedded
     });
   }
 
-  // Default selection: first skill of the first group.
   useEffect(() => {
     if (selection) return;
     const first = data.skills[0];
@@ -170,79 +101,70 @@ function SkillsView({ data, embedded = false }: { data: SkillsResponse; embedded
     const name = encodeURIComponent(rest.join(":"));
     return api<SkillBody>(kind === "skill" ? `/api/skills/${name}` : `/api/kernel/${name}`);
   });
-  const body = loaded.data;
-  const loadingBody = loaded.status === "loading";
-  const detailRef = useRef<HTMLElement>(null);
   const retried = useRef(false);
+  const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    setEditing(false);
-  }, [loadKey]);
-  useEffect(() => {
-    if (loaded.status === "ready" && retried.current) detailRef.current?.focus();
+    // After a successful retry, move focus to the content the person asked for.
+    if (loaded.status === "ready" && retried.current) {
+      rootRef.current?.querySelector<HTMLElement>("[data-skill-detail]")?.focus();
+    }
     if (loaded.status !== "loading") retried.current = false;
   }, [loaded.status]);
+  const retry = () => {
+    retried.current = true;
+    loaded.retry();
+  };
 
-  const matchCount = filteredSkills.length + kernelMatches.length;
   const status = !q
     ? ""
-    : matchCount
+    : shown
       ? `${filteredSkills.length} skill${filteredSkills.length === 1 ? "" : "s"} and ${kernelMatches.length} kernel section${kernelMatches.length === 1 ? "" : "s"} match “${q}”.`
       : `No skills or kernel sections match “${q}”.`;
   const detailStatus =
-    loaded.status === "error" && selection ? `Could not load ${selection.name}. Retry is available.` : "";
-
-  const selectedSkill =
-    selection?.kind === "skill" ? data.skills.find((s) => s.name === selection.name) : undefined;
-
-  function startEdit(): void {
-    if (!body) return;
-    setDraft(stripFrontmatter(body.content));
-    setEditing(true);
-  }
-
-  async function saveEdit(): Promise<void> {
-    if (!selection || selection.kind !== "skill" || saving) return;
-    setSaving(true);
-    try {
-      const res = await api<SkillBody>(`/api/skills/${encodeURIComponent(selection.name)}`, {
-        method: "PUT",
-        body: JSON.stringify({ content: draft })
-      });
-      if (res) {
-        loaded.setData(res);
-        setEditing(false);
-        toast(`Saved ${selection.name}.`, { tone: "success" });
-      }
-    } catch (err) {
-      errorToast((err as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  }
+    loaded.status === "error" && selection
+      ? `Could not load ${selection.name}. ${loaded.error ?? ""} Retry is available.`
+      : loaded.status === "ready" && selection
+        ? `${selection.name} loaded.`
+        : "";
+  const selectedSkill = selection?.kind === "skill" ? data.skills.find((s) => s.name === selection.name) : undefined;
+  // Stacked layouts show the failure under the selected row; split layouts show it atop the detail (CSS picks one).
+  const inlineNotice =
+    loaded.status === "error" && selection ? (
+      <div class="catalog-notice-slot is-rail">
+        <CatalogNotice title={`Could not load ${selection.name}.`} message={loaded.error} onRetry={retry} />
+      </div>
+    ) : null;
 
   return (
-    <div class={embedded ? "settings-embedded-panel catalog-view" : "view catalog-view"} id="skillsView">
-      {embedded ? null : (
-        <div class="view-header catalog-view-header">
-          <div>
-            <h1 class="view-title">Skills &amp; Kernel</h1>
-            <p class="view-subtitle">
-              {data.skills.length} skill(s) · {data.kernelSections.length} kernel section(s). Edit a skill
-              inline; kernel sections are read-only.
-            </p>
-          </div>
-        </div>
-      )}
-
+    <div class="settings-embedded-panel catalog-view" id="skillsView" ref={rootRef}>
       <div class="catalog-shell">
         <aside class="catalog-rail">
+          <CatalogListHead
+            title="Skills"
+            total={total}
+            {...(q ? { shown } : {})}
+            actions={
+              <button type="button" class="btn btn-sm" onClick={() => setCreating(true)}>
+                New skill
+              </button>
+            }
+          />
           <CatalogSearch
             id="skillsFilter"
             label="Search skills and kernel sections"
-            placeholder="Search skills"
+            placeholder="Search skills and kernel sections"
             value={query}
             onInput={setQuery}
-          />
+            scope={scope}
+          >
+            <label class="catalog-search-option">
+              <input type="checkbox" checked={searchText} onChange={(e) => setSearchText((e.currentTarget as HTMLInputElement).checked)} />
+              <span>Also search inside skill text</span>
+            </label>
+            {textKey && text.status === "error" ? (
+              <p class="catalog-search-scope">Text search failed: {text.error}</p>
+            ) : null}
+          </CatalogSearch>
           <CatalogStatus message={status} />
 
           {groups.map(({ category, skills }) => (
@@ -258,17 +180,19 @@ function SkillsView({ data, embedded = false }: { data: SkillsResponse; embedded
                   key={skill.name}
                   iconName={CATEGORY_ICONS[skill.category]}
                   name={skill.name}
-                  sub={skill.description}
+                  sub={textMatches.has(skill.name) && !skill.description.toLowerCase().includes(q.toLowerCase()) && !skill.name.includes(q.toLowerCase()) ? `Text mentions “${q}”` : skill.description}
                   selected={selection?.kind === "skill" && selection.name === skill.name}
                   onSelect={() => setSelection({ kind: "skill", name: skill.name })}
-                />
+                >
+                  {inlineNotice}
+                </CatalogItem>
               ))}
             </Group>
           ))}
 
           {kernelMatches.length ? (
             <Group
-              label="Kernel sections"
+              label="Kernel sections · read-only"
               count={kernelMatches.length}
               expanded={isExpanded(KERNEL_GROUP_ID)}
               onToggle={() => toggle(KERNEL_GROUP_ID)}
@@ -281,7 +205,9 @@ function SkillsView({ data, embedded = false }: { data: SkillsResponse; embedded
                   sub="Kernel section"
                   selected={selection?.kind === "kernel" && selection.name === section}
                   onSelect={() => setSelection({ kind: "kernel", name: section })}
-                />
+                >
+                  {inlineNotice}
+                </CatalogItem>
               ))}
             </Group>
           ) : null}
@@ -290,7 +216,7 @@ function SkillsView({ data, embedded = false }: { data: SkillsResponse; embedded
             <CatalogEmpty
               noun="skills or kernel sections"
               query={query}
-              searched="skill names and descriptions, and kernel section names"
+              searched={scope.replace(/^Searches /, "").replace(/\.$/, "")}
               onClear={() => setQuery("")}
             />
           ) : null}
@@ -299,131 +225,46 @@ function SkillsView({ data, embedded = false }: { data: SkillsResponse; embedded
         <main class="catalog-detail">
           <CatalogStatus message={detailStatus} />
           {selection ? (
-            <div class="catalog-detail-inner">
-              <header class="catalog-id-head">
-                <span class="catalog-id-logo">
-                  <Icon
-                    name={selection.kind === "kernel" ? "file" : CATEGORY_ICONS[selectedSkill?.category ?? "other"]}
-                    size={26}
-                  />
-                </span>
-                <div class="catalog-id-text">
-                  <div class="catalog-id-title-row">
-                    <h2 class="catalog-id-title">{selection.name}</h2>
-                    <span class="catalog-badge">
-                      {selection.kind === "kernel" ? "Kernel section" : "Skill"}
-                    </span>
-                  </div>
-                  {selectedSkill?.description ? (
-                    <p class="catalog-id-account">{selectedSkill.description}</p>
-                  ) : null}
-                </div>
-                {selection.kind === "skill" ? (
-                  <div class="catalog-id-actions">
-                    {editing ? (
-                      <>
-                        <button class="btn btn-ghost" type="button" onClick={() => setEditing(false)} disabled={saving}>
-                          <Icon name="x" size={14} />
-                          <span>Cancel</span>
-                        </button>
-                        <button class="btn btn-primary" type="button" onClick={() => void saveEdit()} disabled={saving}>
-                          <Icon name="check" size={14} />
-                          <span>{saving ? "Saving…" : "Save"}</span>
-                        </button>
-                      </>
-                    ) : (
-                      <button class="btn" type="button" onClick={startEdit} disabled={!body || loadingBody}>
-                        <Icon name="edit" size={14} />
-                        <span>Edit</span>
-                      </button>
-                    )}
-                  </div>
-                ) : null}
-              </header>
-
-              <section class="catalog-panel" ref={detailRef} tabIndex={-1}>
-                {editing ? (
-                  <div class="skill-edit">
-                    <textarea
-                      class="input skill-edit-textarea"
-                      spellcheck={false}
-                      value={draft}
-                      placeholder="Write the skill body in Markdown…"
-                      onKeyDown={(e) => {
-                        if (e.key === "Tab") {
-                          e.preventDefault();
-                          const el = e.currentTarget as HTMLTextAreaElement;
-                          const start = el.selectionStart;
-                          const end = el.selectionEnd;
-                          const next = `${draft.slice(0, start)}  ${draft.slice(end)}`;
-                          setDraft(next);
-                          requestAnimationFrame(() => {
-                            el.selectionStart = el.selectionEnd = start + 2;
-                          });
-                        }
-                      }}
-                      onInput={(e) => setDraft((e.currentTarget as HTMLTextAreaElement).value)}
-                    />
-                    <p class="skill-edit-hint">
-                      <Icon name="file" size={13} />
-                      <span>
-                        Editing the Markdown body. Frontmatter (name, description, category) is preserved automatically.
-                      </span>
-                    </p>
-                  </div>
-                ) : loadingBody ? (
-                  <div class="catalog-panel-body skill-doc-empty">Loading…</div>
-                ) : body ? (
-                  <div
-                    class="catalog-panel-body skill-doc message-body"
-                    dangerouslySetInnerHTML={{ __html: renderMarkdown(stripFrontmatter(body.content)) }}
-                  />
-                ) : (
-                  <div class="catalog-panel-body skill-doc-empty">
-                    <p>Could not load {selection.name}.</p>
-                    <button
-                      type="button"
-                      class="btn btn-sm"
-                      onClick={() => {
-                        retried.current = true;
-                        loaded.retry();
-                      }}
-                    >
-                      Retry
-                    </button>
-                  </div>
-                )}
-              </section>
-            </div>
+            <SkillDetail key={loadKey} selection={selection} skill={selectedSkill} loaded={loaded} onRetry={retry} />
           ) : (
             <p class="catalog-empty">Select a skill to view it.</p>
           )}
         </main>
       </div>
+      <NewSkillDialog
+        open={creating}
+        onClose={() => setCreating(false)}
+        onCreated={(name) => {
+          setCreating(false);
+          setSelection({ kind: "skill", name });
+          onCreated(name);
+        }}
+      />
     </div>
   );
 }
 
 export function SkillsPanel() {
   const [data, setData] = useState<SkillsResponse | null>(cached);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (data) return;
     let cancelled = false;
-    setError(false);
+    setError(null);
     void api<SkillsResponse>("/api/skills")
       .then((res) => {
-        if (cancelled || !res) {
-          if (!cancelled) setError(true);
+        if (cancelled) return;
+        if (!res) {
+          setError("The server returned nothing.");
           return;
         }
         cached = res;
         setData(res);
       })
-      .catch(() => {
-        if (!cancelled) setError(true);
+      .catch((err: unknown) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
       });
     return () => {
       cancelled = true;
@@ -432,14 +273,24 @@ export function SkillsPanel() {
 
   if (error) {
     return (
-      <div class="catalog-empty" role="alert">
-        <p>Could not load skills.</p>
-        <button type="button" class="btn btn-sm" onClick={() => setAttempt((n) => n + 1)}>
-          Retry
-        </button>
+      <div class="settings-embedded-panel catalog-view">
+        <CatalogNotice title="Could not load skills." message={error} onRetry={() => setAttempt((n) => n + 1)} />
       </div>
     );
   }
   if (!data) return <p class="muted">Loading skills…</p>;
-  return <SkillsView data={data} embedded />;
+  return (
+    <SkillsView
+      data={data}
+      onCreated={() => {
+        // Reload the list so the new skill appears; selection was already set by the view.
+        void api<SkillsResponse>("/api/skills").then((res) => {
+          if (res) {
+            cached = res;
+            setData(res);
+          }
+        });
+      }}
+    />
+  );
 }

@@ -1329,3 +1329,271 @@ button.catalog-group-head:focus-visible,
     overflow-wrap: anywhere;
   }
 }
+
+/* Failure notice: first thing in the detail, wraps instead of clipping. */
+.catalog-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  margin: 0 0 var(--s-4);
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid rgba(244, 63, 94, 0.3);
+  border-radius: var(--r-lg);
+  background: rgba(244, 63, 94, 0.08);
+  color: var(--ink);
+  font-size: var(--t-sm);
+}
+
+.catalog-notice-text {
+  flex: 1 1 12ch;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.catalog-id-title-row {
+  flex-wrap: wrap;
+  row-gap: var(--s-1);
+}
+
+.catalog-id-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  .catalog-id-logo {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    --connector-logo-size: 22px;
+  }
+
+  .catalog-id-head {
+    gap: var(--s-3);
+  }
+}
+
+/* ---------- catalog list head, search scope, notices (issue #34) ---------- */
+.catalog-list-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.catalog-list-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  flex-wrap: wrap;
+}
+
+.catalog-list-title {
+  margin: 0;
+  font-size: var(--t-base);
+  font-weight: var(--w-semi);
+  color: var(--ink-strong);
+}
+
+.catalog-list-count {
+  font-weight: var(--w-regular, 400);
+  color: var(--ink-muted);
+}
+
+.catalog-list-actions {
+  display: flex;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+}
+
+.catalog-health-line {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: var(--t-sm);
+  color: var(--ink-muted);
+}
+
+.catalog-search-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.catalog-search-scope {
+  margin: 0;
+  font-size: var(--t-xs);
+  color: var(--ink-faint);
+  line-height: 1.45;
+}
+
+.catalog-search-option {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: var(--t-sm);
+  color: var(--ink-muted);
+  cursor: pointer;
+  width: max-content;
+  max-width: 100%;
+}
+
+.catalog-notice-title,
+.catalog-notice-detail {
+  margin: 0;
+}
+
+.catalog-notice-detail {
+  margin-top: 2px;
+  font-size: var(--t-xs);
+  color: var(--ink-muted);
+}
+
+/* One Retry per layout: split shows the notice atop the detail, stacked shows it under the selected row. */
+.catalog-notice-slot.is-rail {
+  display: none;
+}
+
+.catalog-item-inline {
+  padding: var(--s-2) 0 var(--s-2) var(--s-2);
+}
+
+.catalog-item-inline .catalog-notice {
+  margin: 0;
+}
+
+@media (max-width: 1080px) {
+  .catalog-notice-slot.is-rail {
+    display: block;
+  }
+
+  .catalog-notice-slot.is-detail {
+    display: none;
+  }
+}
+
+@media (min-width: 1081px) {
+  @container (max-width: 719px) {
+    .catalog-notice-slot.is-rail {
+      display: block;
+    }
+
+    .catalog-notice-slot.is-detail {
+      display: none;
+    }
+  }
+}
+
+/* ---------- skills detail ---------- */
+.skill-text-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  border-radius: var(--r-lg);
+}
+
+.skill-text-section:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+
+.skill-text-card {
+  margin-top: var(--s-2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  min-width: 0;
+}
+
+.skill-text-card.is-muted {
+  padding: var(--s-4);
+  color: var(--ink-muted);
+  font-size: var(--t-sm);
+}
+
+.skill-text-card.is-editable {
+  cursor: pointer;
+  transition: border-color var(--d-fast), background var(--d-fast);
+}
+
+.skill-text-card.is-editable:hover {
+  border-color: var(--hairline-strong);
+  background: var(--surface-2);
+}
+
+.skill-text-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4) 0;
+  font-size: var(--t-xs);
+  color: var(--ink-muted);
+}
+
+.skill-text-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.skill-text-card.is-editable:hover .skill-text-edit,
+.skill-text-edit:focus-visible {
+  color: var(--ink);
+}
+
+.skill-text-edit:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+
+.skill-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.skill-editor-modes {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  width: max-content;
+}
+
+.skill-editor-modes .btn {
+  border-color: transparent;
+  background: transparent;
+}
+
+.skill-editor-modes .btn[aria-pressed="true"] {
+  background: var(--surface-2);
+  border-color: var(--hairline-strong);
+  color: var(--ink-strong);
+}
+
+.skill-editor .skill-edit-textarea,
+.skill-editor-preview {
+  min-height: min(48dvh, 420px);
+}
+
+.skill-editor-preview {
+  padding: var(--s-4);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  overflow: auto;
+}
+
+.skill-editor-preview:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}

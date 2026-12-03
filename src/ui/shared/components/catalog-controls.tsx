@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { icon } from "@ui/shell/icons.js";
 
@@ -12,20 +13,28 @@ export function CatalogSearch({
   placeholder,
   value,
   onInput,
-  id
+  id,
+  scope,
+  children
 }: {
   label: string;
   placeholder: string;
   value: string;
   onInput: (value: string) => void;
   id?: string;
+  /** Always-visible line saying what the search covers, linked with aria-describedby. */
+  scope?: string;
+  /** Extra controls under the scope line, e.g. a search-option checkbox. */
+  children?: ComponentChildren;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const scopeId = useRef(`catalog-scope-${Math.random().toString(36).slice(2, 9)}`).current;
   const clear = () => {
     onInput("");
     input.current?.focus();
   };
   return (
+    <div class="catalog-search-block">
     <div class="catalog-search">
       <span class="catalog-search-ico" dangerouslySetInnerHTML={{ __html: icon("search", 14) }} />
       <input
@@ -35,6 +44,7 @@ export function CatalogSearch({
         type="text"
         autocomplete="off"
         aria-label={label}
+        aria-describedby={scope ? scopeId : undefined}
         placeholder={placeholder}
         value={value}
         onInput={(e) => onInput((e.currentTarget as HTMLInputElement).value)}
@@ -50,6 +60,74 @@ export function CatalogSearch({
           <span dangerouslySetInnerHTML={{ __html: icon("x", 14) }} />
         </button>
       ) : null}
+    </div>
+      {scope ? (
+        <p class="catalog-search-scope" id={scopeId}>
+          {scope}
+        </p>
+      ) : null}
+      {children}
+    </div>
+  );
+}
+
+/** List column head: "<title> · <count>" (or "N of M shown"), plus at most one secondary action. */
+export function CatalogListHead({
+  title,
+  total,
+  shown,
+  actions,
+  children
+}: {
+  title: string;
+  total: number;
+  shown?: number;
+  actions?: ComponentChildren;
+  /** A line under the head, e.g. connector health. */
+  children?: ComponentChildren;
+}) {
+  return (
+    <div class="catalog-list-head">
+      <div class="catalog-list-head-row">
+        <h2 class="catalog-list-title">
+          {title}
+          <span class="catalog-list-count">
+            {" · "}
+            {shown !== undefined && shown !== total ? `${shown} of ${total} shown` : total}
+          </span>
+        </h2>
+        {actions ? <div class="catalog-list-actions">{actions}</div> : null}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** Failed-load notice with the server's message and an in-place Retry. */
+export function CatalogNotice({
+  title,
+  message,
+  onRetry
+}: {
+  title: string;
+  message?: string | null;
+  onRetry: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Bring the notice into view inside a bounded scroll region; focus stays where it was.
+    const el = ref.current;
+    if (el?.offsetParent) el.scrollIntoView?.({ block: "nearest" });
+  }, []);
+  return (
+    <div class="catalog-notice" ref={ref}>
+      <div class="catalog-notice-text">
+        <p class="catalog-notice-title">{title}</p>
+        {message ? <p class="catalog-notice-detail">{message}</p> : null}
+      </div>
+      <button type="button" class="btn btn-sm" onClick={onRetry}>
+        Retry
+      </button>
     </div>
   );
 }
@@ -95,7 +173,7 @@ export function CatalogStatus({ message }: { message: string }) {
   );
 }
 
-type LoadResult<T> = { key: string; attempt: number; status: "ready" | "error"; data: T | null };
+type LoadResult<T> = { key: string; attempt: number; status: "ready" | "error"; data: T | null; error?: string };
 
 /** A stored result counts only while it belongs to the current key and attempt. */
 export function currentLoadResult<T>(
@@ -110,15 +188,15 @@ export function currentLoadResult<T>(
 export function startLoad<T>(
   key: string,
   load: (key: string) => Promise<T | null | undefined>,
-  settle: (status: "ready" | "error", data: T | null) => void
+  settle: (status: "ready" | "error", data: T | null, error?: string) => void
 ): () => void {
   let cancelled = false;
-  const done = (status: "ready" | "error", data: T | null) => {
-    if (!cancelled) settle(status, data);
+  const done = (status: "ready" | "error", data: T | null, error?: string) => {
+    if (!cancelled) settle(status, data, error);
   };
   load(key)
-    .then((data) => done(data ? "ready" : "error", data ?? null))
-    .catch(() => done("error", null));
+    .then((data) => (data ? done("ready", data) : done("error", null, "The server returned nothing.")))
+    .catch((err: unknown) => done("error", null, err instanceof Error ? err.message : String(err)));
   return () => {
     cancelled = true;
   };
@@ -127,6 +205,8 @@ export function startLoad<T>(
 export type GuardedLoad<T> = {
   status: "idle" | "loading" | "ready" | "error";
   data: T | null;
+  /** The failure message (usually the server's) while status is "error". */
+  error: string | null;
   retry: () => void;
   setData: (data: T) => void;
 };
@@ -147,13 +227,16 @@ export function useGuardedLoad<T>(
 
   useEffect(() => {
     if (key === null) return;
-    return startLoad(key, loadRef.current, (status, data) => setResult({ key, attempt, status, data }));
+    return startLoad(key, loadRef.current, (status, data, error) =>
+      setResult({ key, attempt, status, data, ...(error ? { error } : {}) })
+    );
   }, [key, attempt]);
 
   const current = currentLoadResult(result, key, attempt);
   return {
     status: key === null ? "idle" : (current?.status ?? "loading"),
     data: current?.data ?? null,
+    error: current?.status === "error" ? (current.error ?? null) : null,
     retry: () => setAttempt((n) => n + 1),
     setData: (data) => {
       if (key !== null) setResult({ key, attempt, status: "ready", data });

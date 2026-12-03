@@ -1632,7 +1632,7 @@ describe("ui project surfaces", () => {
       /@media \(min-width: 1081px\)\s*\{[\s\S]*\.settings-view > \.catalog-shell\s*\{[\s\S]*grid-template-columns:\s*max-content/
     );
     expect(settingsCss).toMatch(
-      /@media \(min-width: 1081px\)\s*\{[\s\S]*\.settings-embedded-panel > \.catalog-shell\s*\{[\s\S]*grid-template-columns:\s*max-content/
+      /@media \(min-width: 1081px\)\s*\{[\s\S]*\.settings-embedded-panel > \.catalog-shell\s*\{[\s\S]*grid-template-columns:\s*minmax\(220px, 280px\) minmax\(0, 1fr\)/
     );
     expect(settingsCss).toMatch(
       /@media \(max-width: 1080px\)\s*\{[\s\S]*\.settings-view > \.catalog-shell[\s\S]*grid-template-columns:\s*1fr/
@@ -2450,5 +2450,22 @@ describe("catalog search, retry and reflow", () => {
     expect(css).toMatch(/@media \(max-width: 1080px\)\s*\{\s*\.catalog-item-sub\s*\{[^}]*white-space:\s*normal/);
     const audit = await readFile(path.join(process.cwd(), "scripts/mobile-overflow-audit.mjs"), "utf8");
     expect(audit).toContain("process.argv[3]");
+  });
+
+  it("never squeezes the Settings catalog detail: bounded rail track, stacks when the pane is narrow", async () => {
+    const css = await readFile(path.join(process.cwd(), "src/ui/styles/settings.css"), "utf8");
+    // A max-content rail grows with the longest description and starves the detail column.
+    const desktop = css.slice(css.indexOf(".settings-embedded-panel > .catalog-shell {\n    flex: 1 1 0;"));
+    expect(desktop).toMatch(/^[^}]*grid-template-columns:\s*minmax\(220px, 280px\) minmax\(0, 1fr\)/);
+    expect(css).toMatch(/\.settings-embedded-panel\s*\{[^}]*container-type:\s*inline-size/);
+    // Settings menu + app nav leave too little width at 1081-1300px: stack there, keep both regions bounded.
+    expect(css).toMatch(
+      /@media \(min-width: 1081px\)\s*\{\s*@container \(max-width: 719px\)\s*\{\s*\.settings-embedded-panel > \.catalog-shell\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);[^}]*grid-template-rows:/
+    );
+    // The failure notice follows the layout: under the selected row when stacked, atop the detail when split.
+    const responsive = await readFile(path.join(process.cwd(), "src/ui/styles/responsive.css"), "utf8");
+    expect(responsive).toMatch(/\.catalog-notice-slot\.is-rail\s*\{\s*display:\s*none/);
+    expect(responsive).toMatch(/@media \(max-width: 1080px\)\s*\{\s*\.catalog-notice-slot\.is-rail\s*\{\s*display:\s*block/);
+    expect(responsive).toMatch(/@container \(max-width: 719px\)\s*\{\s*\.catalog-notice-slot\.is-rail\s*\{\s*display:\s*block/);
   });
 });
