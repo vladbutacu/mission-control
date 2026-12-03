@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.0
+
+### Minor Changes
+
+- 1171aea: Settings > Agents now has a Main agent and Light jobs. Light jobs start as "Same as Main agent", so nothing changes until you pick a light model. Jobs set differently from their agent are listed as exceptions under Advanced. Tools & models shows an on/off switch and "n of m models in pool" for each tool, and tool names no longer break across lines. The agent terminal launcher is removed from Settings; tickets still open a terminal on the Main agent, and a saved terminal setting still applies.
+- 7cffd24: Home is one "Needs you" queue grouped by action, most urgent first, with one colour and icon per kind of attention across Home, the top bar, the ticket header and status badges. The top bar shows a running chip that opens the running list and one "need you" chip that matches the queue. The review inbox leaves Home, alerts get an On/Off switch with a "Blocked in browser" fix dialog, and the ticket Activity tab lists its reviews.
+
 ## 0.14.0
 
 ### Minor Changes
