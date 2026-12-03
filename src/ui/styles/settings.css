@@ -336,6 +336,36 @@
   min-width: min(320px, 42vw);
 }
 
+.settings-section[data-settings-panel="workflow-defaults"] .settings-row {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-3);
+  align-items: start;
+}
+
+.settings-section[data-settings-panel="workflow-defaults"] .settings-row-copy {
+  width: 100%;
+}
+
+.settings-section[data-settings-panel="workflow-defaults"] .settings-row-control {
+  width: 100%;
+  min-width: 0;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.settings-section[data-settings-panel="workflow-defaults"] .settings-control {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.settings-section[data-settings-panel="workflow-defaults"] .settings-row-control > .btn {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+}
+
 .settings-control-row {
   display: flex;
   align-items: center;

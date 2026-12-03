@@ -1143,13 +1143,50 @@ describe("ui task actions", () => {
 
   it("workflow defaults expose scoped agent and model controls with working clear paths", () => {
     const source = readFileSync(
-      path.join(process.cwd(), "src/ui/features/settings/agents/workflow-defaults.tsx"),
+      path.join(process.cwd(), "src/ui/features/workflows/step-overrides.tsx"),
       "utf8"
     );
     expect(source).toContain("/api/settings/stage-agents/${encodeURIComponent(stepId)}");
     expect(source).toContain("ambiguousStageAgentOverrides");
     expect(source).toContain("event.currentTarget.value ? saveAgent(event.currentTarget.value) : clearAgent()");
     expect(source).toContain("event.currentTarget.value ? save(event.currentTarget.value) : clear()");
+  });
+
+  it("keeps workflow step overrides inside the selected workflow detail", () => {
+    const workflows = readFileSync(path.join(process.cwd(), "src/ui/features/workflows/page.tsx"), "utf8");
+    const defaults = readFileSync(
+      path.join(process.cwd(), "src/ui/features/workflows/step-overrides.tsx"),
+      "utf8"
+    );
+    const agents = readFileSync(path.join(process.cwd(), "src/ui/features/settings/agents/config-section.tsx"), "utf8");
+    const settings = readFileSync(path.join(process.cwd(), "src/ui/features/settings/page.tsx"), "utf8");
+
+    expect(workflows).toContain("<WorkflowStepOverrides key={summary.id} config={config} workflow={summary} />");
+    expect(workflows).toContain("Workflow definition defaults");
+    expect(defaults).toContain("Step overrides");
+    expect(defaults).toContain("workflow: WorkflowSummary");
+    expect(defaults).toContain("resolveWorkflowStepId(steps.map(([id]) => id), selectedStepId)");
+    expect(defaults).not.toContain("useEffect");
+    expect(defaults).toContain("This workflow has no agent-enabled steps to override.");
+    expect(defaults).toContain("steps.length ? (");
+    expect(defaults).not.toContain("setWorkflowId");
+    expect(defaults).toContain("ambiguousStageAgentOverrides");
+    expect(defaults).toContain("ambiguousStageModelPoolOverrides");
+    expect(defaults).toContain('candidate.agent !== "none"');
+    expect(defaults).toContain("Adopt for {entry.name}");
+    expect(defaults).toContain("No current workflow has an agent-enabled step with this id.");
+    expect(defaults).toContain("YAML step requirements remain independent");
+    expect(defaults).toContain("Changes save immediately");
+    expect(defaults).toContain("Agent override");
+    expect(defaults).toContain("Model override");
+    expect(defaults).toContain("Reasoning effort override");
+    expect(defaults).toContain('aria-label="Agent override for workflow step"');
+    expect(defaults).toContain('aria-label="Model override for workflow step"');
+    expect(defaults).toContain('aria-label="Clear agent override"');
+    expect(defaults).toContain('aria-label="Clear model override"');
+    expect(agents).not.toContain("<WorkflowStepOverrides");
+    expect(agents).toContain("#/settings?section=workflows");
+    expect(settings).toContain('sub: "Workflow definitions · step overrides"');
   });
 
   it("model pool rows surface harness identity routes and verification state", () => {
@@ -1571,6 +1608,19 @@ describe("ui project surfaces", () => {
     expect(css).toMatch(/\.ai-preference-controls\s*\{[^}]*flex-wrap:\s*wrap/);
     expect(css).toMatch(
       /@media \(max-width: 1080px\)\s*\{\s*\.settings-row\.ai-preference-row\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/
+    );
+  });
+
+  it("stacks workflow override rows and wraps legacy targets in narrow detail panes", async () => {
+    const css = await readFile(path.join(process.cwd(), "src/ui/styles/settings.css"), "utf8");
+    expect(css).toMatch(
+      /\.settings-section\[data-settings-panel="workflow-defaults"\] \.settings-row\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/s
+    );
+    expect(css).toMatch(
+      /\.settings-section\[data-settings-panel="workflow-defaults"\] \.settings-row-control\s*\{[^}]*flex-wrap:\s*wrap/s
+    );
+    expect(css).toMatch(
+      /\.settings-section\[data-settings-panel="workflow-defaults"\] \.settings-row-control > \.btn\s*\{[^}]*white-space:\s*normal/s
     );
   });
 

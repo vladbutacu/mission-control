@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 
 import type { WorkflowDefinition } from "../../../core/workflows/types.ts";
+import type { AgentConfigBundle } from "../../../core/agents/config/types.ts";
 import { groupWorkflowsByCategory } from "../../../core/catalog/workflow-categories.ts";
 import { api, apiWithHeaders } from "@ui/data/api.js";
 import { icon } from "@ui/shell/icons.js";
@@ -12,6 +13,7 @@ import { WorkflowEditor } from "./editor.js";
 import { kindLabel } from "./options.js";
 import { WorkflowCanvas } from "../tasks/detail/workflow/canvas.js";
 import { WorkflowRoutingMigration } from "./routing-migration.js";
+import { WorkflowStepOverrides } from "./step-overrides.js";
 
 function emptyWorkflow(): WorkflowDefinition {
   return {
@@ -78,10 +80,12 @@ function Fact({ label, children }: { label: string; children: ComponentChildren 
 
 function WorkflowDetail({
   summary,
+  config,
   onEdit,
   showEdit = true
 }: {
   summary: WorkflowSummary;
+  config?: AgentConfigBundle;
   onEdit: () => void;
   showEdit?: boolean;
 }) {
@@ -123,7 +127,7 @@ function WorkflowDetail({
 
         <div class="wf-detail-panels">
           <div class="wf-detail-panel">
-            <div class="catalog-section-label">Configuration</div>
+            <div class="catalog-section-label">Workflow definition defaults</div>
             <section class="catalog-panel">
               <div class="catalog-panel-body">
                 <div class="catalog-facts">
@@ -182,6 +186,8 @@ function WorkflowDetail({
           </div>
         </div>
       </div>
+
+      {config ? <WorkflowStepOverrides key={summary.id} config={config} workflow={summary} /> : null}
     </div>
   );
 }
@@ -375,6 +381,7 @@ function WorkflowsView({ embedded = false }: { embedded?: boolean }) {
           {selected ? (
             <WorkflowDetail
               summary={selected}
+              {...(ui.data?.agentConfig ? { config: ui.data.agentConfig } : {})}
               onEdit={() => void openEditor(selected.id)}
               showEdit={!embedded}
             />
