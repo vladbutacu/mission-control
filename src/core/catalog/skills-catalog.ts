@@ -1,4 +1,4 @@
-import { readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { listFileNames } from "../infra/fs.ts";
@@ -104,6 +104,48 @@ export async function writeSkill(
   const next = carriesFrontmatter ? content : extractFrontmatter(existing) + content;
   await writeFile(file, next, "utf8");
   return { name, content: next };
+}
+
+/** One-line frontmatter value: no newlines, no frontmatter fence. */
+function frontmatterValue(value: string): string {
+  return value.replace(/[\r\n]+/g, " ").replace(/---/g, "-").trim();
+}
+
+/** Create `<root>/skills/<name>/SKILL.md`. Throws "Skill exists." when the name is taken. */
+export async function createSkill(
+  root: string,
+  input: { name: string; description: string; category?: SkillCategoryId; body: string }
+): Promise<{ name: string; content: string }> {
+  const file = skillFilePath(root, input.name);
+  await mkdir(path.dirname(file), { recursive: true });
+  const lines = ["---", `name: ${input.name}`, `description: ${frontmatterValue(input.description)}`];
+  if (input.category) lines.push(`category: ${input.category}`);
+  const content = `${lines.join("\n")}\n---\n\n${input.body.replace(FRONTMATTER_PATTERN, "")}`;
+  try {
+    await writeFile(file, content, { encoding: "utf8", flag: "wx" });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Error("Skill exists.");
+    throw error;
+  }
+  return { name: input.name, content };
+}
+
+/** Names of skills whose body (frontmatter excluded) contains `query`, case-insensitive. */
+export async function searchSkillText(root: string, query: string): Promise<string[]> {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return [];
+  const dir = path.join(root, "skills");
+  const entries = await readdir(dir).catch(() => [] as string[]);
+  const hits: string[] = [];
+  for (const name of entries.sort()) {
+    try {
+      const body = (await readFile(path.join(dir, name, "SKILL.md"), "utf8")).replace(FRONTMATTER_PATTERN, "");
+      if (body.toLowerCase().includes(needle)) hits.push(name);
+    } catch {
+      /* not a skill directory */
+    }
+  }
+  return hits;
 }
 
 export async function listKernelSectionNames(root: string): Promise<string[]> {

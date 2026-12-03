@@ -526,3 +526,415 @@ dialog[open] {
 .reply-bar-run .btn-primary {
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
 }
+
+/* ============================================================
+   Edit rows + edit dialog (shared primitives:
+   src/ui/shared/components/edit-row.tsx, edit-dialog.tsx)
+   ============================================================ */
+.edit-row-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  margin-bottom: var(--s-6);
+}
+
+.edit-row-section-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--s-3);
+  flex-wrap: wrap;
+}
+
+.edit-row-section-title {
+  margin: 0;
+  font-size: var(--t-md);
+  font-weight: var(--w-semi);
+  color: var(--ink-strong);
+}
+
+.edit-row-section-desc {
+  margin: 2px 0 0;
+  font-size: var(--t-sm);
+  color: var(--ink-muted);
+}
+
+.edit-row-section-actions {
+  display: flex;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+}
+
+.edit-row-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.edit-row {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.edit-row + .edit-row {
+  border-top: 1px solid var(--hairline);
+}
+
+.edit-row.is-static {
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+}
+
+.edit-row-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--d-fast);
+}
+
+.edit-row-btn:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.edit-row-btn:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.edit-row-btn:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.edit-row-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.edit-row-label {
+  font-size: var(--t-base);
+  font-weight: var(--w-medium);
+  color: var(--ink-strong);
+  overflow-wrap: anywhere;
+}
+
+.edit-row-label.is-mono,
+.edit-row-value.is-mono {
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+.edit-row-hint {
+  font-size: var(--t-sm);
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+
+.edit-row-value {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 50%;
+  font-size: var(--t-sm);
+  color: var(--ink-muted);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.edit-row-chevron {
+  flex: none;
+  display: inline-flex;
+  color: var(--ink-faint);
+  transition: transform var(--d-fast), color var(--d-fast);
+}
+
+.edit-row-btn:hover .edit-row-chevron,
+.edit-row-btn:focus-visible .edit-row-chevron {
+  color: var(--ink);
+  transform: translateX(2px);
+}
+
+.edit-row-aside {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 0 var(--s-4) 0 var(--s-2);
+}
+
+@media (max-width: 520px) {
+  .edit-row-btn {
+    flex-wrap: wrap;
+  }
+
+  .edit-row-value {
+    max-width: none;
+    text-align: left;
+    order: 3;
+    flex-basis: 100%;
+  }
+
+  .edit-row-chevron {
+    order: 2;
+  }
+}
+
+/* ---------- edit dialog ---------- */
+.edit-dialog {
+  width: min(640px, calc(100vw - 32px));
+  max-height: calc(100dvh - 48px);
+  margin: auto;
+}
+
+.edit-dialog-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 48px);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+  background: var(--bg-elev);
+  box-shadow: var(--shadow-overlay);
+  overflow: hidden;
+}
+
+.edit-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-3);
+  padding: var(--s-5) var(--s-5) var(--s-4);
+  border-bottom: 1px solid var(--hairline);
+  flex: none;
+}
+
+.edit-dialog-head-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.edit-dialog-title {
+  margin: 0;
+  font-size: var(--t-lg);
+  font-weight: var(--w-semi);
+  color: var(--ink-strong);
+  overflow-wrap: anywhere;
+}
+
+.edit-dialog-desc {
+  margin: 4px 0 0;
+  font-size: var(--t-sm);
+  color: var(--ink-muted);
+  line-height: 1.5;
+}
+
+.edit-dialog-close {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+
+.edit-dialog-close:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.edit-dialog-close:focus-visible,
+.edit-dialog-destructive:focus-visible,
+.edit-dialog-advanced > summary:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+
+.edit-dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--s-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-5);
+}
+
+.edit-group {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.edit-group-title {
+  padding: 0;
+  margin-bottom: var(--s-2);
+  font-size: var(--t-xs);
+  font-weight: var(--w-semi);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.edit-group-hint {
+  margin: 0 0 var(--s-3);
+  font-size: var(--t-sm);
+  color: var(--ink-muted);
+}
+
+.edit-group-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+}
+
+.edit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.edit-field-label {
+  font-size: var(--t-sm);
+  font-weight: var(--w-medium);
+  color: var(--ink);
+}
+
+.edit-field-hint {
+  margin: 0;
+  font-size: var(--t-xs);
+  color: var(--ink-muted);
+}
+
+.edit-field .input,
+.edit-field .select,
+.edit-field .textarea,
+.edit-field select,
+.edit-field textarea {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.edit-dialog-advanced {
+  border-top: 1px solid var(--hairline);
+  padding-top: var(--s-3);
+}
+
+.edit-dialog-advanced > summary {
+  cursor: pointer;
+  font-size: var(--t-sm);
+  color: var(--ink-muted);
+  border-radius: var(--r-sm);
+  width: max-content;
+}
+
+.edit-dialog-advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  padding-top: var(--s-4);
+}
+
+.edit-dialog-error {
+  margin: 0;
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--status-blocked) 10%, transparent);
+  color: var(--ink);
+  font-size: var(--t-sm);
+  overflow-wrap: anywhere;
+}
+
+.edit-dialog-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+  padding: var(--s-4) var(--s-5);
+  border-top: 1px solid var(--hairline);
+  flex: none;
+}
+
+.edit-dialog-footer.is-confirm {
+  justify-content: space-between;
+  background: color-mix(in srgb, var(--status-blocked) 6%, transparent);
+}
+
+.edit-dialog-confirm-text {
+  margin: 0;
+  flex: 1 1 16ch;
+  min-width: 0;
+  font-size: var(--t-sm);
+  color: var(--ink);
+}
+
+.edit-dialog-footer-actions {
+  display: flex;
+  gap: var(--s-2);
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+
+/* Red text action, lower left; never a filled button. */
+.edit-dialog-destructive {
+  margin-right: auto;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--status-blocked);
+  font: inherit;
+  font-size: var(--t-sm);
+  cursor: pointer;
+}
+
+.edit-dialog-destructive:hover {
+  text-decoration: underline;
+}
+
+/* Phones: full-screen sheet with the footer pinned to the bottom. */
+@media (max-width: 700px) {
+  .edit-dialog {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+  }
+
+  .edit-dialog-panel {
+    height: 100dvh;
+    max-height: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .edit-dialog-head,
+  .edit-dialog-body,
+  .edit-dialog-footer {
+    padding-left: var(--s-4);
+    padding-right: var(--s-4);
+  }
+}

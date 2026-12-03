@@ -1146,14 +1146,16 @@ describe("ui task actions", () => {
       path.join(process.cwd(), "src/ui/features/workflows/step-overrides.tsx"),
       "utf8"
     );
-    expect(source).toContain("/api/settings/stage-agents/${encodeURIComponent(stepId)}");
+    expect(source).toContain("/api/settings/stage-agents/${enc(stepId)}");
     expect(source).toContain("ambiguousStageAgentOverrides");
-    expect(source).toContain("event.currentTarget.value ? saveAgent(event.currentTarget.value) : clearAgent()");
-    expect(source).toContain("event.currentTarget.value ? save(event.currentTarget.value) : clear()");
+    // An emptied field clears the override; a set one saves it, agent before model.
+    expect(source).toContain("after.agent\n      ? api(`/api/settings/stage-agents/${enc(stepId)}`");
+    expect(source).toContain("after.pool\n      ? api(`/api/settings/stage-model-pools/${enc(stepId)}`");
+    expect(source).toContain('aria-label="Clear override"');
   });
 
   it("keeps workflow step overrides inside the selected workflow detail", () => {
-    const workflows = readFileSync(path.join(process.cwd(), "src/ui/features/workflows/page.tsx"), "utf8");
+    const detail = readFileSync(path.join(process.cwd(), "src/ui/features/workflows/detail.tsx"), "utf8");
     const defaults = readFileSync(
       path.join(process.cwd(), "src/ui/features/workflows/step-overrides.tsx"),
       "utf8"
@@ -1161,29 +1163,20 @@ describe("ui task actions", () => {
     const agents = readFileSync(path.join(process.cwd(), "src/ui/features/settings/agents/config-section.tsx"), "utf8");
     const settings = readFileSync(path.join(process.cwd(), "src/ui/features/settings/page.tsx"), "utf8");
 
-    expect(workflows).toContain("<WorkflowStepOverrides key={summary.id} config={config} workflow={summary} />");
-    expect(workflows).toContain("Workflow definition defaults");
-    expect(defaults).toContain("Step overrides");
+    expect(detail).toContain("<WorkflowStepOverrides key={summary.id} config={config} workflow={summary} />");
+    expect(detail).toContain("Per-step agents &amp; models");
+    expect(defaults).toContain('title="Per-step agents & models"');
     expect(defaults).toContain("workflow: WorkflowSummary");
-    expect(defaults).toContain("resolveWorkflowStepId(steps.map(([id]) => id), selectedStepId)");
     expect(defaults).not.toContain("useEffect");
     expect(defaults).toContain("This workflow has no agent-enabled steps to override.");
-    expect(defaults).toContain("steps.length ? (");
-    expect(defaults).not.toContain("setWorkflowId");
     expect(defaults).toContain("ambiguousStageAgentOverrides");
     expect(defaults).toContain("ambiguousStageModelPoolOverrides");
     expect(defaults).toContain('candidate.agent !== "none"');
-    expect(defaults).toContain("Adopt for {entry.name}");
     expect(defaults).toContain("No current workflow has an agent-enabled step with this id.");
-    expect(defaults).toContain("YAML step requirements remain independent");
-    expect(defaults).toContain("Changes save immediately");
-    expect(defaults).toContain("Agent override");
-    expect(defaults).toContain("Model override");
-    expect(defaults).toContain("Reasoning effort override");
+    expect(defaults).toContain("The workflow file is not changed.");
     expect(defaults).toContain('aria-label="Agent override for workflow step"');
     expect(defaults).toContain('aria-label="Model override for workflow step"');
-    expect(defaults).toContain('aria-label="Clear agent override"');
-    expect(defaults).toContain('aria-label="Clear model override"');
+    expect(defaults).toContain('aria-label="Reasoning effort override for workflow step"');
     expect(agents).not.toContain("<WorkflowStepOverrides");
     expect(agents).toContain("#/settings?section=workflows");
     expect(settings).toContain('sub: "Workflow definitions · step overrides"');
@@ -1442,7 +1435,8 @@ describe("ui slice 1 safety and theme", () => {
     expect(detailHeader).toContain("Delete ticket");
     expect(tree).toContain("Active runs will stop before their tickets are deleted.");
     expect(tree).toContain("Clean all runs?");
-    expect(tree).toContain("Disconnect connector?");
+    // Disconnect asks inline in the connection dialog (EditDialog destructive confirm).
+    expect(tree).toContain("Imported bindings stay, but live sync stops until you reconnect.");
     expect(tree).toContain("Import connector tasks?");
     expect(tree).toContain("/pm-status");
   });
@@ -1632,7 +1626,7 @@ describe("ui project surfaces", () => {
       /@media \(min-width: 1081px\)\s*\{[\s\S]*\.settings-view > \.catalog-shell\s*\{[\s\S]*grid-template-columns:\s*max-content/
     );
     expect(settingsCss).toMatch(
-      /@media \(min-width: 1081px\)\s*\{[\s\S]*\.settings-embedded-panel > \.catalog-shell\s*\{[\s\S]*grid-template-columns:\s*max-content/
+      /@media \(min-width: 1081px\)\s*\{[\s\S]*\.settings-embedded-panel > \.catalog-shell\s*\{[\s\S]*grid-template-columns:\s*minmax\(220px, 280px\) minmax\(0, 1fr\)/
     );
     expect(settingsCss).toMatch(
       /@media \(max-width: 1080px\)\s*\{[\s\S]*\.settings-view > \.catalog-shell[\s\S]*grid-template-columns:\s*1fr/
@@ -2412,5 +2406,60 @@ describe("project intake review preference layout", () => {
     const css = await readFile(new URL("../src/ui/styles/home.css", import.meta.url), "utf8");
     expect(css).toMatch(/\.intake-composer-bar\s*\{[^}]*flex-wrap:\s*wrap/s);
     expect(css).toMatch(/\.intake-review-choice\s+\.select\s*\{[^}]*max-width:/s);
+  });
+});
+
+describe("catalog search, retry and reflow", () => {
+  it("keeps late or failed detail loads from replacing a newer selection", async () => {
+    const { currentLoadResult } = await import("../src/ui/shared/components/catalog-controls.tsx");
+    const failedA = { key: "skill:a", attempt: 0, status: "error" as const, data: null };
+    expect(currentLoadResult(failedA, "skill:a", 0)).toBe(failedA);
+    // Selecting B hides A's result, so A's retry button or late body cannot show over B.
+    expect(currentLoadResult(failedA, "skill:b", 0)).toBeNull();
+    // A retry bumps the attempt: the old failure is not current until the new reply lands.
+    expect(currentLoadResult(failedA, "skill:a", 1)).toBeNull();
+    expect(currentLoadResult(failedA, null, 0)).toBeNull();
+    expect(currentLoadResult(null, "skill:a", 0)).toBeNull();
+  });
+
+  it("names the searched entries and offers a clear action in every catalog", async () => {
+    const root = process.cwd();
+    const skills = await readFile(path.join(root, "src/ui/features/skills/page.tsx"), "utf8");
+    expect(skills).toContain("skill names and descriptions, and kernel section names");
+    expect(skills).toContain("useGuardedLoad");
+    expect(skills).toContain("Retry");
+    expect(await readFile(path.join(root, "src/ui/features/workflows/page.tsx"), "utf8")).toContain("<CatalogEmpty");
+    expect(
+      await readFile(path.join(root, "src/ui/features/connectors/connector-view-components.tsx"), "utf8")
+    ).toContain("<CatalogEmpty");
+    const controls = await readFile(path.join(root, "src/ui/shared/components/catalog-controls.tsx"), "utf8");
+    expect(controls).toContain('role="status"');
+    expect(controls).toContain("Clear filter");
+  });
+
+  it("keeps catalog controls reachable at 320px and visibly focused", async () => {
+    const css = await readFile(path.join(process.cwd(), "src/ui/styles/responsive.css"), "utf8");
+    expect(css).toMatch(/\.catalog-item:focus-visible[\s\S]*?box-shadow:\s*var\(--ring\)/);
+    expect(css).toMatch(/\.catalog-status\s*\{[^}]*clip:/);
+    expect(css).toMatch(/@media \(max-width: 1080px\)\s*\{\s*\.catalog-item-sub\s*\{[^}]*white-space:\s*normal/);
+    const audit = await readFile(path.join(process.cwd(), "scripts/mobile-overflow-audit.mjs"), "utf8");
+    expect(audit).toContain("process.argv[3]");
+  });
+
+  it("never squeezes the Settings catalog detail: bounded rail track, stacks when the pane is narrow", async () => {
+    const css = await readFile(path.join(process.cwd(), "src/ui/styles/settings.css"), "utf8");
+    // A max-content rail grows with the longest description and starves the detail column.
+    const desktop = css.slice(css.indexOf(".settings-embedded-panel > .catalog-shell {\n    flex: 1 1 0;"));
+    expect(desktop).toMatch(/^[^}]*grid-template-columns:\s*minmax\(220px, 280px\) minmax\(0, 1fr\)/);
+    expect(css).toMatch(/\.settings-embedded-panel\s*\{[^}]*container-type:\s*inline-size/);
+    // Settings menu + app nav leave too little width at 1081-1300px: stack there, keep both regions bounded.
+    expect(css).toMatch(
+      /@media \(min-width: 1081px\)\s*\{\s*@container \(max-width: 719px\)\s*\{\s*\.settings-embedded-panel > \.catalog-shell\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);[^}]*grid-template-rows:/
+    );
+    // The failure notice follows the layout: under the selected row when stacked, atop the detail when split.
+    const responsive = await readFile(path.join(process.cwd(), "src/ui/styles/responsive.css"), "utf8");
+    expect(responsive).toMatch(/\.catalog-notice-slot\.is-rail\s*\{\s*display:\s*none/);
+    expect(responsive).toMatch(/@media \(max-width: 1080px\)\s*\{\s*\.catalog-notice-slot\.is-rail\s*\{\s*display:\s*block/);
+    expect(responsive).toMatch(/@container \(max-width: 719px\)\s*\{\s*\.catalog-notice-slot\.is-rail\s*\{\s*display:\s*block/);
   });
 });

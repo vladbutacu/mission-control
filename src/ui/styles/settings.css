@@ -179,6 +179,8 @@
   flex: none;
   width: 100%;
   max-width: none;
+  /* Lets the catalog stack when the Settings detail pane is too narrow for rail + detail. */
+  container-type: inline-size;
 }
 
 .settings-embedded-panel > .catalog-shell {
@@ -224,9 +226,21 @@
     min-height: 0;
     align-content: stretch;
     align-items: stretch;
-    grid-template-columns: max-content minmax(0, 1fr);
+    /* Rail is a bounded track, never max-content: long descriptions must not squeeze the detail. */
+    grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
     overflow: hidden;
+  }
+}
+
+/* Rail and detail both stay visible: below 720px of pane width (Settings menu + app nav
+   leave ~500px at 1081px) stack them as two bounded scroll regions instead of squeezing. */
+@media (min-width: 1081px) {
+  @container (max-width: 719px) {
+    .settings-embedded-panel > .catalog-shell {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(0, 2fr) minmax(0, 3fr);
+    }
   }
 }
 
