@@ -1,0 +1,44 @@
+# cargo-deny policy. Run in CI by .github/workflows/rust.yml; locally: `cargo deny check`.
+
+[graph]
+# Check the targets that ship, so platform-only crates (windows-sys) are covered.
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-unknown-linux-musl",
+  "aarch64-unknown-linux-musl",
+  "x86_64-pc-windows-msvc",
+  "wasm32-unknown-unknown",
+]
+
+[advisories]
+# Advisory policy: a RustSec advisory (vulnerability, unmaintained or unsound) fails CI. To accept
+# one, add its id below with a reason and an expiry (a date or a condition) in the same PR, and
+# link the tracking issue. No blanket ignores, no severity threshold. cargo-audit does not read
+# this file: CI runs it with `--deny warnings`, so an accepted id must also get `--ignore <id>`
+# in .github/workflows/rust.yml.
+ignore = []
+
+[licenses]
+# Permissive licences only. Add one by editing this list in a PR that names the crate needing it.
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-3-Clause",
+  "ISC",
+  "Unicode-3.0",
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+# crates.io only: no git dependencies, no other registries.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
