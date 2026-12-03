@@ -51,7 +51,6 @@ export function CostEffortDialog({ pool, onClose }: { pool: ModelPoolConfig; onC
     <EditDialog
       open
       title={`${pool.displayName}: cost & effort`}
-      description="How routing treats this model."
       busy={saving}
       error={error}
       dirty={dirty}
@@ -63,12 +62,11 @@ export function CostEffortDialog({ pool, onClose }: { pool: ModelPoolConfig; onC
             <input id="settings-pool-name" class="input" value={fields.displayName}
               onInput={(e) => setFields({ ...fields, displayName: e.currentTarget.value })} />
           </EditField>
-          <EditField label="Model id" htmlFor="settings-pool-model" hint="Passed to --model.">
+          <EditField label="Model id" htmlFor="settings-pool-model">
             <input id="settings-pool-model" class="input" value={fields.modelId}
               onInput={(e) => setFields({ ...fields, modelId: e.currentTarget.value })} />
           </EditField>
-          <EditField label="Environment (JSON, optional)" htmlFor="settings-pool-env"
-            hint="Variables set when this model launches, for a custom provider.">
+          <EditField label="Environment (JSON, optional)" htmlFor="settings-pool-env">
             <textarea id="settings-pool-env" class="input" rows={4} value={fields.envRaw}
               onInput={(e) => setFields({ ...fields, envRaw: e.currentTarget.value })} />
           </EditField>

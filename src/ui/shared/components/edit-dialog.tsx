@@ -56,6 +56,9 @@ export function EditDialog({
   const ref = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const [confirming, setConfirming] = useState<null | "destructive" | "discard">(null);
+  // True while the parent wants the dialog open; read when the browser closes it by itself.
+  const wantOpen = useRef(open);
+  wantOpen.current = open;
   const titleId = useRef(`edit-dialog-${Math.random().toString(36).slice(2, 9)}`).current;
 
   useEffect(() => {
@@ -89,6 +92,14 @@ export function EditDialog({
     const dlg = ref.current;
     if (!dlg) return;
     const onNativeClose = () => {
+      // A second Esc with no key or click in between closes a native dialog without a cancelable
+      // `cancel` event. The parent still says open, so keep the dialog: a second Esc on "Discard
+      // your changes?" means Keep editing.
+      if (wantOpen.current) {
+        dlg.showModal();
+        setConfirming(null);
+        return;
+      }
       const target = opener.current;
       opener.current = null;
       if (target?.isConnected) target.focus();

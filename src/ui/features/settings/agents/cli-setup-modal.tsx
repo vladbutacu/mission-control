@@ -98,13 +98,9 @@ export function AgentCliSetupModal({
   }
 
   const title = mode === "install" ? `Install ${tool.displayName}` : `Log in to ${tool.displayName}`;
-  const copy =
-    mode === "install"
-      ? `Run the install command in the terminal below, then close when finished. Rescan will check that \`${tool.command}\` is on PATH.`
-      : `Complete vendor login in the terminal below. Credentials stay in the CLI — Mission Control does not store API keys.`;
 
   return (
-    <EditDialog open={open} title={title} description={copy} readOnly onClose={() => void finish()}>
+    <EditDialog open={open} title={title} readOnly onClose={() => void finish()}>
       {tool.setup?.docsUrl ? (
         <p class="cli-setup-docs">
           <a href={tool.setup.docsUrl} target="_blank" rel="noreferrer">Installation docs</a>

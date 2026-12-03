@@ -2457,4 +2457,24 @@ describe("catalog search, retry and reflow", () => {
     expect(responsive).toMatch(/@media \(max-width: 1080px\)\s*\{\s*\.catalog-notice-slot\.is-rail\s*\{\s*display:\s*block/);
     expect(responsive).toMatch(/@container \(max-width: 719px\)\s*\{\s*\.catalog-notice-slot\.is-rail\s*\{\s*display:\s*block/);
   });
+
+  it("keeps the Agents page on one grid: two columns from 760px of container width, stacked below", () => {
+    const css = readFileSync(path.join(process.cwd(), "src/ui/styles/agents.css"), "utf8");
+    const index = readFileSync(path.join(process.cwd(), "src/ui/styles/index.css"), "utf8");
+    // agents.css loads after settings.css so its rules win, and before overlays.css.
+    expect(index.indexOf("./settings.css")).toBeLessThan(index.indexOf("./agents.css"));
+    // The page is a container: the grid answers to its width, not the viewport.
+    expect(css).toMatch(/\.v4-wrap\s*\{[^}]*container:\s*v4 \/ inline-size/);
+    expect(css).toMatch(/\.v4-two\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)\s*;/);
+    expect(css).toMatch(/@container v4 \(min-width: 760px\)\s*\{\s*\.v4-two\s*\{[^}]*minmax\(0, 1fr\) minmax\(0, 1fr\)/);
+    // Both tier cards share one subgrid so Agent, Model and Effort line up at any text length.
+    expect(css).toMatch(/\.v4-tiers > \.v4-tier\s*\{[^}]*grid-template-rows:\s*subgrid/);
+    // Spending is one row: it keeps its own height instead of stretching to Run warnings.
+    expect(css).toMatch(/\.v4-row2\s*\{\s*align-items:\s*start/);
+    // Nothing on the page is under 12px, and names clamp to two lines.
+    expect(css).not.toMatch(/font-size:\s*(1[01]|[0-9])px/);
+    expect(css).toMatch(/\.v4-exc-title\s*\{[^}]*-webkit-line-clamp:\s*2/);
+    // Tools & models fills a wide screen with a second column from 1500px.
+    expect(css).toMatch(/@media \(min-width: 1500px\)[\s\S]*\.v4-td-body\s*\{[^}]*grid-template-columns:\s*minmax\(0, 3fr\) minmax\(0, 2fr\)/);
+  });
 });

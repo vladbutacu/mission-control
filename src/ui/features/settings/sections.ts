@@ -18,7 +18,7 @@ export const SETTINGS_TABS: ReadonlyArray<{ id: SettingsTabId; label: string; ro
 /** Sections inside a tab (pills under the tab bar). Tabs without an entry have a single view. */
 export const TAB_SECTIONS = {
   agents: [
-    { id: "defaults", label: "Defaults & overrides", route: "agents" },
+    { id: "defaults", label: "Defaults & exceptions", route: "agents" },
     { id: "tools", label: "Tools & models", route: "tools" }
   ],
   projects: [

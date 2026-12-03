@@ -4,7 +4,7 @@ import { enrichRouteRequest } from "../stage-routing.ts";
 import { loadAgentConfig } from "./store.ts";
 import { loadUsageSnapshots } from "./usage-store.ts";
 import { formatNoRouteMessage, routeAgent, validatePinnedPool } from "./optimizer.ts";
-import { effectiveAiPreference, type AiPreference } from "./preferences.ts";
+import { effectiveAiPreference, jobTier, type AiPreference } from "./preferences.ts";
 import type { ResolvedLaunch } from "./launch.ts";
 
 export async function resolveOperationLaunch(
@@ -17,8 +17,10 @@ export async function resolveOperationLaunch(
   ]);
   const choice = effectiveAiPreference(settings, bundle, operation, options?.launch, options?.legacy);
   const preferredToolId = choice.toolId;
+  // A tool, model or effort pinned by the job or by the Light jobs tier is a choice, so routing may not swap it.
+  const lightPin = jobTier(settings, operation) === "light" ? settings.aiPreferences?.["light"]?.toolId : undefined;
   const allowFallback = options?.autoFallback && !options.launch?.toolId &&
-    !settings.aiPreferences?.[operation]?.toolId && !choice.modelPoolId && !choice.effort;
+    !settings.aiPreferences?.[operation]?.toolId && !lightPin && !choice.modelPoolId && !choice.effort;
   const request = await enrichRouteRequest(root, bundle, {
     role: "author", capability: "author", preferredToolId
   }, options?.cwd);

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { normalizeModelPool, normalizeTool } from "../src/core/agents/config/normalize.ts";
 import type { AgentConfigBundle } from "../src/core/agents/config/types.ts";
 import {
-  fetchDetected, groupByProvider, isStale, poolForModel, pooledWithoutDetection, providerSentence,
+  fetchDetected, groupByProvider, isStale, poolForModel, pooledWithoutDetection,
   toolChip, toolRowLines, visiblePools, type DetectedTool
 } from "../src/ui/features/settings/agents/detected.ts";
 import { ToolDetail } from "../src/ui/features/settings/agents/tool-detail.tsx";
@@ -87,7 +87,6 @@ describe("tools and models: what each tool really uses", () => {
     expect(lines.source).toBe("From ~/.claude/settings.json (env)");
     expect(lines.models).toBe("opus, sonnet → glm-5.4[1m] · haiku → glm-5.3-flash");
     expect(toolRowLines(opencode, 0, false).models).toBe("4 models · openai 1 · zai-coding-plan 2 · lmstudio 1");
-    expect(providerSentence(bundle().tools[0]!, claude)).toContain("Z.AI (GLM) models instead of Claude Code's own");
   });
 
   it("says every failure in words and keeps the saved models", () => {
@@ -118,6 +117,16 @@ describe("tools and models: what each tool really uses", () => {
     expect(html).not.toContain("Anthropic model");
     expect(html).not.toContain("from the built-in list");
     expect(html).toContain("claude-by-hand");
+  });
+
+  it("carries no explanatory sentence in the tool detail, and keeps tags in normal case", () => {
+    const html = renderDetail(claude);
+    for (const text of ["means the model can be picked", "Install and switch", "Uses Z.AI", "Passed to", "Detected from each tool"]) {
+      expect(html, text).not.toContain(text);
+    }
+    expect(html).not.toMatch(/>UNKNOWN</);
+    expect(html).toContain("Identity ");
+    expect(html).toContain("Models it can use");
   });
 
   it("matches detected models to the pool by the server link, then by model id", () => {

@@ -181,6 +181,23 @@ describe("catalog edit primitives", () => {
     expect(document.activeElement).toBe(rowButton());
   });
 
+  it("a second Esc on 'Discard your changes?' means Keep editing", () => {
+    mount(<Harness trackDirty />);
+    openFromRow();
+    const input = root.querySelector<HTMLInputElement>("#agent-field")!;
+    act(() => {
+      input.value = "codex";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    esc();
+    expect(root.querySelector(".edit-dialog-confirm-text")?.textContent).toBe("Discard your changes?");
+    // The browser closes the dialog by itself on the second Esc, with no cancelable cancel event.
+    act(() => dialog().close());
+    expect(dialog().open).toBe(true);
+    expect(root.querySelector(".edit-dialog-confirm-text")).toBeNull();
+    expect(root.querySelector<HTMLInputElement>("#agent-field")!.value).toBe("codex");
+  });
+
   it("closing without changes does not ask", () => {
     mount(<Harness trackDirty />);
     openFromRow();

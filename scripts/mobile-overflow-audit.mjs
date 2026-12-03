@@ -25,6 +25,7 @@ const ROUTES = [
   "#/maintenance",
   "#/settings",
   "#/settings?section=agents",
+  "#/settings?section=tools",
   "#/settings?section=monitoring",
   "#/settings?section=projects",
   "#/settings?section=workspace",

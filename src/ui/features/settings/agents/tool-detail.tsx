@@ -13,7 +13,7 @@ import { Chip } from "../chrome.js";
 import { AgentCliSetupModal } from "./cli-setup-modal.js";
 import { ExtensionsModal } from "./extensions-modal.js";
 import {
-  isStale, pooledWithoutDetection, providerSentence, scanClock, toolChip, visiblePools,
+  isStale, pooledWithoutDetection, scanClock, toolChip, visiblePools,
   type DetectedTool
 } from "./detected.js";
 import { AddModelDialog, DetectedModels, PooledModelRow } from "./tool-models.js";
@@ -50,7 +50,6 @@ function ToolNotices({ tool, detected, presence, onSetup }: {
         {tool.setup?.installShell ? (
           <button type="button" class="btn btn-primary btn-sm" onClick={() => onSetup("install")}>Open install steps</button>
         ) : null}
-        <p class="settings-notice-hint">The steps open in a terminal. Press Re-scan when they finish.</p>
       </div>
     );
   }
@@ -134,7 +133,6 @@ export function ToolDetail({ tool, config, detected, scanning, presence, extensi
   const hasModels = Boolean(detected?.models.length);
   const chip = toolChip(detected, scanning);
   const supportsExtensions = tool.adapter === "claude" || tool.adapter === "codex" || tool.id === "kiro" || tool.id === "cursor";
-  const sentence = providerSentence(tool, detected);
   const scanned = scanClock(detected?.scannedAt);
 
   async function toggle(): Promise<void> {
@@ -175,8 +173,6 @@ export function ToolDetail({ tool, config, detected, scanning, presence, extensi
         <div class="settings-tool-title">
           <h2>{tool.displayName} {chip ? <Chip tone={chip.tone}>{chip.text}</Chip> : null}</h2>
           {detected?.status === "ok" ? <div class="settings-tool-provider">{detected.provider.label}</div> : null}
-          {sentence ? <p>{sentence}</p> : null}
-          {scanned ? <p class="settings-muted">Scanned {scanned}</p> : null}
         </div>
         <div class="settings-tool-actions">
           <label class="settings-switch-label">
@@ -194,28 +190,31 @@ export function ToolDetail({ tool, config, detected, scanning, presence, extensi
 
       <ToolNotices tool={tool} detected={detected} presence={presence} onSetup={setSetupMode} />
 
+      <div class="v4-td-body">
+        <div class="v4-td-main">
       <EditRowList
         title="Models it can use"
-        description="“In pool” means the model can be picked in workflow steps. Add a detected model to the pool to use it."
         actions={<button type="button" class="btn btn-sm" onClick={() => setAdding(true)}>Add model</button>}
       >
         {hasModels && detected ? <DetectedModels tool={tool} detected={detected} pools={pools} /> : null}
         {unmatched.length && hasModels ? (
           <h3 class="settings-subhead">
-            {detected?.provider.isOverride ? "Saved in your pool" : "Saved in your pool · from the built-in list"}
+            {detected?.provider.isOverride ? "Saved in your pool" : "Saved in your pool · built-in list"}
           </h3>
         ) : null}
         {unmatched.map((pool) => (
           <PooledModelRow key={pool.id} pool={pool} note={hasModels ? undefined : "as saved"} />
         ))}
-        {!hasModels && !unmatched.length ? <p class="settings-muted">No models yet. Use Add model.</p> : null}
+        {!hasModels && !unmatched.length ? <p class="settings-muted">No models yet.</p> : null}
       </EditRowList>
 
+        </div>
+        <div class="v4-td-side">
       {detected ? <EditRowList title="Where this comes from"><SourceRows detected={detected} /></EditRowList> : null}
 
       {supportsExtensions ? (
-        <EditRowList title="Extensions">
-          <EditRow label="Extensions" hint="Install and switch tool extensions."
+        <EditRowList>
+          <EditRow label="Extensions"
             value={`${extensions.length} installed`} onOpen={() => setExtensionsOpen(true)} />
         </EditRowList>
       ) : null}
@@ -225,7 +224,7 @@ export function ToolDetail({ tool, config, detected, scanning, presence, extensi
         <div class="edit-row-list">
           <FactRow label="Command" value={presence?.command ?? tool.command} mono />
           <FactRow label="Usage" value={toolUsageText(tool, usage)} />
-          {detected ? <FactRow label="Last scan (cached 5 min; Re-scan skips the cache)" value={scanned || "unknown"} /> : null}
+          {detected ? <FactRow label="Last scan" value={scanned || "unknown"} /> : null}
         </div>
         <div class="settings-inline-actions">
           <button type="button" class="btn btn-sm" onClick={onRefreshUsage}>Refresh usage</button>
@@ -235,6 +234,9 @@ export function ToolDetail({ tool, config, detected, scanning, presence, extensi
           <button type="button" class="settings-danger-link" onClick={() => void remove()}>Delete {tool.displayName}…</button>
         ) : null}
       </details>
+
+        </div>
+      </div>
 
       {adding ? <AddModelDialog toolId={tool.id} onClose={() => setAdding(false)} /> : null}
       {supportsExtensions ? (

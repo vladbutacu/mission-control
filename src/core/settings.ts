@@ -4,7 +4,7 @@ import path from "node:path";
 import { ACTIVITY_THRESHOLDS, type ActivityThresholds } from "./tasks/activity.ts";
 import { readJsonFile, updateJsonFile } from "./infra/fs.ts";
 import { ensureHarnessRepository } from "./bootstrap/repository.ts";
-import type { AiPreference } from "./agents/config/preferences.ts";
+import type { AiPreference, AiTier } from "./agents/config/preferences.ts";
 import type { ToolId } from "./types.ts";
 
 export type HarnessTheme = "dark" | "light";
@@ -12,7 +12,10 @@ export type HarnessTheme = "dark" | "light";
 export interface HarnessSettings {
   /** Agent used for all automated harness turns unless a per-stage override is set. */
   defaultAgent: ToolId;
+  /** Per-job overrides, plus `default` (Main agent model and effort) and `light` (the Light jobs tier). */
   aiPreferences?: Record<string, AiPreference>;
+  /** Jobs moved to the other tier; a job not listed keeps the tier the code gives it. */
+  aiJobTiers?: Record<string, AiTier>;
   /** UI stall / long-run warning thresholds. */
   activityThresholds: ActivityThresholds;
   /** UI color theme. */
@@ -82,6 +85,7 @@ function normalizeSettings(raw: Partial<HarnessSettings> | null | undefined): Ha
   return {
     defaultAgent: agent,
     ...(raw?.aiPreferences ? { aiPreferences: raw.aiPreferences } : {}),
+    ...(raw?.aiJobTiers && Object.keys(raw.aiJobTiers).length ? { aiJobTiers: raw.aiJobTiers } : {}),
     activityThresholds: normalizeActivityThresholds(raw?.activityThresholds),
     theme,
     projectsRoot
@@ -111,10 +115,15 @@ export async function updateHarnessSettings(
 ): Promise<HarnessSettings> {
   return changeHarnessSettings(root, (current) => {
     const aiPreferences = { ...current.aiPreferences };
-    const defaults = aiPreferences["default"];
-    if (defaults?.modelPoolId && patch.defaultAgent && patch.defaultAgent !== current.defaultAgent) {
-      if (defaults.effort) aiPreferences["default"] = { effort: defaults.effort };
-      else delete aiPreferences["default"];
+    if (patch.defaultAgent && patch.defaultAgent !== current.defaultAgent) {
+      // A model saved for the old Main agent does not fit the new one. Light jobs with their own agent keep theirs.
+      for (const key of ["default", "light"]) {
+        const saved = aiPreferences[key];
+        if (!saved?.modelPoolId || saved.toolId) continue;
+        const { modelPoolId: _model, ...rest } = saved;
+        if (Object.keys(rest).length) aiPreferences[key] = rest;
+        else delete aiPreferences[key];
+      }
     }
     return {
       ...current,
