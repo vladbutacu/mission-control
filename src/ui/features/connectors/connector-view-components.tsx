@@ -7,6 +7,7 @@ import type { ProjectSummary } from "@ui/app/types.js";
 import type { ComponentChildren } from "preact";
 import { withPending } from "@ui/shell/dom.js";
 import { icon } from "@ui/shell/icons.js";
+import { CatalogEmpty, CatalogSearch, CatalogStatus } from "@ui/shared/components/catalog-controls.js";
 import { ClickUpListControl } from "./clickup-list-control.js";
 import { ClickUpTicketSyncPanel } from "./clickup-ticket-sync-panel.js";
 import { ConnectPanel } from "./connector-connect-panel.js";
@@ -151,17 +152,16 @@ export function Catalog({
 
   return (
     <aside class="catalog-rail">
-      <div class="catalog-search">
-        <span class="catalog-search-ico" dangerouslySetInnerHTML={{ __html: icon("search", 14) }} />
-        <input
-          class="input"
-          type="text"
-          placeholder="Search connectors"
-          autocomplete="off"
-          value={query}
-          onInput={(event) => onQuery((event.currentTarget as HTMLInputElement).value)}
-        />
-      </div>
+      <CatalogSearch label="Search connectors" placeholder="Search connectors" value={query} onInput={onQuery} />
+      <CatalogStatus
+        message={
+          q
+            ? connected.length + available.length
+              ? `${connected.length + available.length} connector${connected.length + available.length === 1 ? "" : "s"} match “${query.trim()}”.`
+              : `No connectors match “${query.trim()}”.`
+            : ""
+        }
+      />
 
       {connected.length ? (
         <div class="catalog-group">
@@ -200,7 +200,12 @@ export function Catalog({
       ) : null}
 
       {!connected.length && !available.length ? (
-        <p class="catalog-empty">No connectors match "{query}".</p>
+        <CatalogEmpty
+          noun="connectors"
+          query={query}
+          searched="connector names and ids"
+          onClear={() => onQuery("")}
+        />
       ) : null}
     </aside>
   );

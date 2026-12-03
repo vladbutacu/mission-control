@@ -2414,3 +2414,41 @@ describe("project intake review preference layout", () => {
     expect(css).toMatch(/\.intake-review-choice\s+\.select\s*\{[^}]*max-width:/s);
   });
 });
+
+describe("catalog search, retry and reflow", () => {
+  it("keeps late or failed detail loads from replacing a newer selection", async () => {
+    const { currentLoadResult } = await import("../src/ui/shared/components/catalog-controls.tsx");
+    const failedA = { key: "skill:a", attempt: 0, status: "error" as const, data: null };
+    expect(currentLoadResult(failedA, "skill:a", 0)).toBe(failedA);
+    // Selecting B hides A's result, so A's retry button or late body cannot show over B.
+    expect(currentLoadResult(failedA, "skill:b", 0)).toBeNull();
+    // A retry bumps the attempt: the old failure is not current until the new reply lands.
+    expect(currentLoadResult(failedA, "skill:a", 1)).toBeNull();
+    expect(currentLoadResult(failedA, null, 0)).toBeNull();
+    expect(currentLoadResult(null, "skill:a", 0)).toBeNull();
+  });
+
+  it("names the searched entries and offers a clear action in every catalog", async () => {
+    const root = process.cwd();
+    const skills = await readFile(path.join(root, "src/ui/features/skills/page.tsx"), "utf8");
+    expect(skills).toContain("skill names and descriptions, and kernel section names");
+    expect(skills).toContain("useGuardedLoad");
+    expect(skills).toContain("Retry");
+    expect(await readFile(path.join(root, "src/ui/features/workflows/page.tsx"), "utf8")).toContain("<CatalogEmpty");
+    expect(
+      await readFile(path.join(root, "src/ui/features/connectors/connector-view-components.tsx"), "utf8")
+    ).toContain("<CatalogEmpty");
+    const controls = await readFile(path.join(root, "src/ui/shared/components/catalog-controls.tsx"), "utf8");
+    expect(controls).toContain('role="status"');
+    expect(controls).toContain("Clear filter");
+  });
+
+  it("keeps catalog controls reachable at 320px and visibly focused", async () => {
+    const css = await readFile(path.join(process.cwd(), "src/ui/styles/responsive.css"), "utf8");
+    expect(css).toMatch(/\.catalog-item:focus-visible[\s\S]*?box-shadow:\s*var\(--ring\)/);
+    expect(css).toMatch(/\.catalog-status\s*\{[^}]*clip:/);
+    expect(css).toMatch(/@media \(max-width: 1080px\)\s*\{\s*\.catalog-item-sub\s*\{[^}]*white-space:\s*normal/);
+    const audit = await readFile(path.join(process.cwd(), "scripts/mobile-overflow-audit.mjs"), "utf8");
+    expect(audit).toContain("process.argv[3]");
+  });
+});

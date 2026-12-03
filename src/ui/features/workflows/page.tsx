@@ -9,6 +9,7 @@ import { icon } from "@ui/shell/icons.js";
 import { ui } from "@ui/app/state.js";
 import type { HarnessTask, WorkflowSummary } from "@ui/app/types.js";
 import { errorToast, toast } from "@ui/overlays/toast.js";
+import { CatalogEmpty, CatalogSearch, CatalogStatus } from "@ui/shared/components/catalog-controls.js";
 import { WorkflowEditor } from "./editor.js";
 import { kindLabel } from "./options.js";
 import { WorkflowCanvas } from "../tasks/detail/workflow/canvas.js";
@@ -331,17 +332,16 @@ function WorkflowsView({ embedded = false }: { embedded?: boolean }) {
 
       <div class="catalog-shell">
         <aside class="catalog-rail">
-          <div class="catalog-search">
-            <span class="catalog-search-ico" dangerouslySetInnerHTML={{ __html: icon("search", 14) }} />
-            <input
-              class="input"
-              type="text"
-              autocomplete="off"
-              placeholder="Search workflows"
-              value={query}
-              onInput={(e) => setQuery((e.currentTarget as HTMLInputElement).value)}
-            />
-          </div>
+          <CatalogSearch label="Search workflows" placeholder="Search workflows" value={query} onInput={setQuery} />
+          <CatalogStatus
+            message={
+              q
+                ? filtered.length
+                  ? `${filtered.length} workflow${filtered.length === 1 ? "" : "s"} match “${query.trim()}”.`
+                  : `No workflows match “${query.trim()}”.`
+                : ""
+            }
+          />
 
           {groups.map(({ category, workflows }) => (
             <Group
@@ -374,7 +374,14 @@ function WorkflowsView({ embedded = false }: { embedded?: boolean }) {
             </Group>
           ))}
 
-          {!groups.length ? <p class="catalog-empty">No workflows match “{query}”.</p> : null}
+          {!groups.length ? (
+            <CatalogEmpty
+              noun="workflows"
+              query={query}
+              searched="workflow names and ids"
+              onClear={() => setQuery("")}
+            />
+          ) : null}
         </aside>
 
         <main class="catalog-detail">

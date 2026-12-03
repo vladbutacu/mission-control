@@ -1,12 +1,18 @@
 import type { SkillCategoryId } from "../../../core/catalog/skill-categories.ts";
 import { groupSkillsByCategory } from "../../../core/catalog/skill-categories.ts";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { api } from "@ui/data/api.js";
 import { $ } from "@ui/shell/dom.js";
 import { icon } from "@ui/shell/icons.js";
 import { renderMarkdown, stripFrontmatter } from "@ui/shared/lib/markdown.js";
 import { toast, errorToast } from "@ui/overlays/toast.js";
+import {
+  CatalogEmpty,
+  CatalogSearch,
+  CatalogStatus,
+  useGuardedLoad
+} from "@ui/shared/components/catalog-controls.js";
 
 interface SkillSummary {
   name: string;
@@ -125,8 +131,6 @@ function SkillsView({ data, embedded = false }: { data: SkillsResponse; embedded
     for (const skill of data.skills) ids.add(skill.category);
     return ids;
   });
-  const [body, setBody] = useState<SkillBody | null>(null);
-  const [loadingBody, setLoadingBody] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
@@ -159,31 +163,33 @@ function SkillsView({ data, embedded = false }: { data: SkillsResponse; embedded
     if (first) setSelection({ kind: "skill", name: first.name });
   }, [data.skills, selection]);
 
-  // Load the selected item's content.
+  // Load the selected item's content; a late reply for an earlier pick is dropped.
+  const loadKey = selection ? `${selection.kind}:${selection.name}` : null;
+  const loaded = useGuardedLoad<SkillBody>(loadKey, (key) => {
+    const [kind, ...rest] = key.split(":");
+    const name = encodeURIComponent(rest.join(":"));
+    return api<SkillBody>(kind === "skill" ? `/api/skills/${name}` : `/api/kernel/${name}`);
+  });
+  const body = loaded.data;
+  const loadingBody = loaded.status === "loading";
+  const detailRef = useRef<HTMLElement>(null);
+  const retried = useRef(false);
   useEffect(() => {
-    if (!selection) return;
-    let cancelled = false;
     setEditing(false);
-    setLoadingBody(true);
-    setBody(null);
-    const url =
-      selection.kind === "skill"
-        ? `/api/skills/${encodeURIComponent(selection.name)}`
-        : `/api/kernel/${encodeURIComponent(selection.name)}`;
-    void api<SkillBody>(url)
-      .then((res) => {
-        if (!cancelled) setBody(res);
-      })
-      .catch(() => {
-        if (!cancelled) setBody(null);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingBody(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [selection]);
+  }, [loadKey]);
+  useEffect(() => {
+    if (loaded.status === "ready" && retried.current) detailRef.current?.focus();
+    if (loaded.status !== "loading") retried.current = false;
+  }, [loaded.status]);
+
+  const matchCount = filteredSkills.length + kernelMatches.length;
+  const status = !q
+    ? ""
+    : matchCount
+      ? `${filteredSkills.length} skill${filteredSkills.length === 1 ? "" : "s"} and ${kernelMatches.length} kernel section${kernelMatches.length === 1 ? "" : "s"} match “${q}”.`
+      : `No skills or kernel sections match “${q}”.`;
+  const detailStatus =
+    loaded.status === "error" && selection ? `Could not load ${selection.name}. Retry is available.` : "";
 
   const selectedSkill =
     selection?.kind === "skill" ? data.skills.find((s) => s.name === selection.name) : undefined;
@@ -203,7 +209,7 @@ function SkillsView({ data, embedded = false }: { data: SkillsResponse; embedded
         body: JSON.stringify({ content: draft })
       });
       if (res) {
-        setBody(res);
+        loaded.setData(res);
         setEditing(false);
         toast(`Saved ${selection.name}.`, { tone: "success" });
       }
@@ -230,18 +236,14 @@ function SkillsView({ data, embedded = false }: { data: SkillsResponse; embedded
 
       <div class="catalog-shell">
         <aside class="catalog-rail">
-          <div class="catalog-search">
-            <span class="catalog-search-ico" dangerouslySetInnerHTML={{ __html: icon("search", 14) }} />
-            <input
-              class="input"
-              id="skillsFilter"
-              type="text"
-              autocomplete="off"
-              placeholder="Search skills"
-              value={query}
-              onInput={(e) => setQuery((e.currentTarget as HTMLInputElement).value)}
-            />
-          </div>
+          <CatalogSearch
+            id="skillsFilter"
+            label="Search skills and kernel sections"
+            placeholder="Search skills"
+            value={query}
+            onInput={setQuery}
+          />
+          <CatalogStatus message={status} />
 
           {groups.map(({ category, skills }) => (
             <Group
@@ -285,11 +287,17 @@ function SkillsView({ data, embedded = false }: { data: SkillsResponse; embedded
           ) : null}
 
           {!groups.length && !kernelMatches.length ? (
-            <p class="catalog-empty">No skills match “{query}”.</p>
+            <CatalogEmpty
+              noun="skills or kernel sections"
+              query={query}
+              searched="skill names and descriptions, and kernel section names"
+              onClear={() => setQuery("")}
+            />
           ) : null}
         </aside>
 
         <main class="catalog-detail">
+          <CatalogStatus message={detailStatus} />
           {selection ? (
             <div class="catalog-detail-inner">
               <header class="catalog-id-head">
@@ -333,7 +341,7 @@ function SkillsView({ data, embedded = false }: { data: SkillsResponse; embedded
                 ) : null}
               </header>
 
-              <section class="catalog-panel">
+              <section class="catalog-panel" ref={detailRef} tabIndex={-1}>
                 {editing ? (
                   <div class="skill-edit">
                     <textarea
@@ -371,7 +379,19 @@ function SkillsView({ data, embedded = false }: { data: SkillsResponse; embedded
                     dangerouslySetInnerHTML={{ __html: renderMarkdown(stripFrontmatter(body.content)) }}
                   />
                 ) : (
-                  <div class="catalog-panel-body skill-doc-empty">Could not load this content.</div>
+                  <div class="catalog-panel-body skill-doc-empty">
+                    <p>Could not load {selection.name}.</p>
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      onClick={() => {
+                        retried.current = true;
+                        loaded.retry();
+                      }}
+                    >
+                      Retry
+                    </button>
+                  </div>
                 )}
               </section>
             </div>
@@ -387,10 +407,12 @@ function SkillsView({ data, embedded = false }: { data: SkillsResponse; embedded
 export function SkillsPanel() {
   const [data, setData] = useState<SkillsResponse | null>(cached);
   const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (data) return;
     let cancelled = false;
+    setError(false);
     void api<SkillsResponse>("/api/skills")
       .then((res) => {
         if (cancelled || !res) {
@@ -406,9 +428,18 @@ export function SkillsPanel() {
     return () => {
       cancelled = true;
     };
-  }, [data]);
+  }, [data, attempt]);
 
-  if (error) return <p class="muted">Could not load skills.</p>;
+  if (error) {
+    return (
+      <div class="catalog-empty" role="alert">
+        <p>Could not load skills.</p>
+        <button type="button" class="btn btn-sm" onClick={() => setAttempt((n) => n + 1)}>
+          Retry
+        </button>
+      </div>
+    );
+  }
   if (!data) return <p class="muted">Loading skills…</p>;
   return <SkillsView data={data} embedded />;
 }
