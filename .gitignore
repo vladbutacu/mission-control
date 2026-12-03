@@ -25,3 +25,6 @@ coverage/
 .eslintcache
 # Windows
 Thumbs.db
+# Rust build output and the generated Wasm package
+target/
+engine/pkg/
