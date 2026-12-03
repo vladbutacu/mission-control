@@ -55,6 +55,8 @@
     "lint": "eslint src tests --max-warnings 0",
     "fix:lint": "eslint src tests --fix",
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/ui/tsconfig.json",
+    "rust:check": "cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked",
+    "bench:history": "cargo build --release --locked && node --experimental-strip-types --disable-warning=ExperimentalWarning crates/mc-history/bench/latency.ts",
     "knip": "knip",
     "fix:knip": "knip --fix --fix-type exports,types",
     "fix": "npm run fix:lint && npm run fix:knip || true",
