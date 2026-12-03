@@ -50,6 +50,7 @@ import {
 } from "../../core/agents/config/usage-providers.ts";
 import { cursorPoolIdForModel, fetchCursorModels } from "../../core/agents/config/models-discover-cursor.ts";
 import { resolveRuntimeCommand } from "../../core/agents/runtime/launch.ts";
+import { mountDetectedRoute } from "./agent-config-detected.ts";
 import { asyncRoute, param, type ServerOptions } from "./helpers.ts";
 
 const CODEX_REASONING_CLASSES = new Map<string, "standard" | "advanced">([
@@ -117,6 +118,8 @@ export function createAgentConfigRouter(options: ServerOptions): Router {
     fetchClaudeUsage: async () => ({})
   };
   const usageDeps = options.usageProviderDeps ?? (options.testMode ? noopUsageDeps : defaultUsageProviderDeps);
+
+  mountDetectedRoute(router, options, usageDeps);
 
   router.get(
     "/agent-config",
