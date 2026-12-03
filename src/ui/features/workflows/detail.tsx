@@ -85,9 +85,8 @@ export function WorkflowDetail({
   return (
     <div class="catalog-detail-inner">
       {loaded.status === "error" ? (
-        <div class="catalog-notice-slot is-detail">
-          <CatalogNotice title={`Could not load ${summary.name} for editing.`} message={loaded.error} onRetry={loaded.retry} />
-        </div>
+        // The list holds no per-row load state here, so the notice always tops the detail (directly under the list when stacked).
+        <CatalogNotice title={`Could not load ${summary.name} for editing.`} message={loaded.error} onRetry={loaded.retry} />
       ) : null}
       <header class="catalog-id-head">
         <div class="catalog-id-text">

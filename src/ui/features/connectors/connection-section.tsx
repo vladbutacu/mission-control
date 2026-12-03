@@ -110,7 +110,7 @@ export function ConnectionSection({
       <EditDialog
         open={open}
         title={`${provider.displayName} · Connection`}
-        description={`Signed in as ${connection.accountLabel ?? "your account"} with a ${authMethodLabel(connection.authMethod).toLowerCase()}. Paste a new token to replace it.`}
+        description={`Signed in as ${connection.accountLabel ?? "your account"} (${authMethodLabel(connection.authMethod)}). Paste a new token to replace it.`}
         primaryLabel="Replace token"
         busy={busy}
         dirty={Boolean(token)}
