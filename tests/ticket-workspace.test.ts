@@ -249,24 +249,17 @@ describe("ticket workspace", () => {
       setData([]);
       const html = await render(task({ resolution: "completed" }), "plan");
       expect(html).toContain('aria-label="Show agent and model used for Plan"');
+      expect(html).toContain("This step is finished.");
       expect(html).not.toContain(">Save<");
       expect(html).not.toContain("Send to agent");
     });
   });
 
-  describe("unsaved edits in the Agent and model dialog", () => {
-    it("closes a clean dialog at once and asks before discarding a dirty one", async () => {
-      const { requestDialogClose } = await import("../src/ui/features/tasks/detail/workflow/panel/agent-dialog-guard.ts");
-      const dlg = { open: true, close: vi.fn() };
-      const ask = vi.fn(async () => false);
-      expect(await requestDialogClose(dlg, () => false, ask)).toBe(true);
-      expect(ask).not.toHaveBeenCalled();
-      dlg.close.mockClear();
-      expect(await requestDialogClose(dlg, () => true, ask)).toBe(false);
-      expect(dlg.close).not.toHaveBeenCalled();
-      expect(await requestDialogClose(dlg, () => true, async () => true)).toBe(true);
-      expect(dlg.close).toHaveBeenCalledOnce();
-    });
+  it("builds the Agent and model dialog on the shared EditDialog, with dirty tracking", () => {
+    const source = readFileSync(path.join(process.cwd(), "src/ui/features/tasks/detail/workflow/panel/agent-dialog.tsx"), "utf8");
+    expect(source).toContain("<EditDialog");
+    expect(source).toMatch(/dirty=\{dirty\}/);
+    expect(source).not.toContain("<dialog");
   });
 
   it("the plan summary is the first three plan lines without list markers", async () => {
