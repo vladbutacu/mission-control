@@ -182,7 +182,7 @@ npx vitest run tests/fs-protocol-infra.test.ts tests/fs-protocol-crash-infra.tes
 
 Both files are in the default `npm test`. Together they take about 8 s.
 
-Each implementation is a driver: a program started as `<driver> <command> '<json args>'` that prints one JSON line, `{"ok":true,"result":...}` or `{"ok":false,"error":"..."}`. Commands:
+Each implementation is a driver: a program started as `<driver> <command>`, with the JSON arguments on stdin, that prints one JSON line, `{"ok":true,"result":...}` or `{"ok":false,"error":"..."}`. Commands:
 
 | Command | Arguments | Does |
 | --- | --- | --- |

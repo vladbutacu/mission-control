@@ -1,6 +1,6 @@
 // TypeScript driver for the fs protocol conformance suite (docs/specs/fs-protocol.md).
 //
-// One call = one process: `node fs-protocol-driver.mjs <command> '<json args>'`.
+// One call = one process: `node fs-protocol-driver.mjs <command>`, JSON args on stdin (argv is too small for big records).
 // stdout is one JSON line: {"ok":true,"result":...} or {"ok":false,"error":"..."} (exit 1).
 // A Rust driver joins the suite by accepting the same commands and printing the same line.
 //
@@ -52,8 +52,10 @@ syncBuiltinESMExports();
 const fsModule = await import(pathToFileURL(path.resolve(import.meta.dirname, "../../src/core/infra/fs.ts")).href);
 const { withFileLock, writeJsonFile, updateJsonFileWithCommit } = fsModule;
 
-const [command, rawArgs] = process.argv.slice(2);
-const args = JSON.parse(rawArgs ?? "{}");
+const [command] = process.argv.slice(2);
+let rawArgs = "";
+for await (const chunk of process.stdin) rawArgs += chunk;
+const args = JSON.parse(rawArgs || "{}");
 
 const handlers = {
   // {root, file, holdMs?, readyFile?, gateFile?, logFile?, lockOptions?}

@@ -40,10 +40,12 @@ export function runDriver(
   env: Record<string, string> = {}
 ): DriverRun {
   const [bin, ...flags] = impl.command;
-  const child = spawn(bin as string, [...flags, command, JSON.stringify(args)], {
+  const child = spawn(bin as string, [...flags, command], {
     env: { ...process.env, ...env },
-    stdio: ["ignore", "pipe", "ignore"]
+    stdio: ["pipe", "pipe", "ignore"]
   });
+  child.stdin?.on("error", () => undefined); // the child may exit or be killed before reading
+  child.stdin?.end(JSON.stringify(args));
   let out = "";
   child.stdout?.on("data", (chunk: Buffer) => { out += chunk.toString(); });
   const result = new Promise<{ ok: boolean; result?: unknown; error?: string }>((resolve) => {
