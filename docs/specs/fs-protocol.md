@@ -2,7 +2,7 @@
 
 Status: describes today's behaviour of `src/core/infra/fs.ts` (commit c99e789). It changes no behaviour. Part of [#36](https://github.com/vladbutacu/mission-control/issues/36).
 
-Mission Control keeps its state in JSON files under the harness root. Several processes write them: the server, the daemon, CLI commands, and later a Rust core. Writers agree on one lock file and one write method. This page states both, so another implementation can share the files with the TypeScript one.
+Mission Control keeps its state in JSON files under the harness root. Several processes write them: the Node server, the daemon, CLI commands, and later the Axum server (Rust). Writers agree on one lock file and one write method. This page states both, so another implementation can share the files with the TypeScript one.
 
 The key words MUST and MAY are used in their usual sense. `fs.ts` is the normative source. Where this page and `fs.ts` disagree, `fs.ts` wins and this page has a bug.
 
@@ -161,9 +161,9 @@ The backup lease matters to a writer in another language: every server request a
 
 ## Two writers during migration
 
-While TypeScript and Rust both exist:
+While the Node server (TypeScript) and the Axum server (Rust) both exist, records move one kind at a time:
 
-1. One owner per kind of record. A config value per kind says `ts` or `rust`; the default is `ts`. Only the owner writes. Both may read.
+1. One owner per kind of record. A config value per kind says `ts` (Node server) or `rust` (Axum server); the default is `ts`. Only the owner writes. Both may read.
 2. A change of owner takes effect on restart. There is no live switch.
 3. A writer takes the same lock and the same temp-and-rename write as this page, and produces the same bytes.
 4. A record whose updater, `afterCommit` hook or locked readers have side effects (see [Side effects under the lock](#side-effects-under-the-lock)) does not move until the other side has an equivalent for each.
