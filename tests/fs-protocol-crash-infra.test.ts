@@ -70,7 +70,26 @@ describe.each(IMPLEMENTATIONS)("fs protocol crash conformance: $name", (impl: Fs
     expect(JSON.parse(await readFile(abs, "utf8"))).toEqual({ n: 6 });
   });
 
-  it("keeps the record whole when writers are killed at random moments", async () => {
+  it("a reader never sees a torn record while a writer replaces it in a loop (atomic replace)", async () => {
+    const { rel, abs } = fresh();
+    const data = { payload: "é".repeat(500_000), list: Array.from({ length: 2000 }, (_, k) => k) };
+    expect((await runDriver(impl, "writeJson", { root, file: rel, data }).result).ok).toBe(true);
+    const writer = runDriver(impl, "writeJson", { root, file: rel, data, repeat: 100_000 });
+    await new Promise((resolve) => setTimeout(resolve, 300)); // let the loop start
+    let reads = 0;
+    const until = Date.now() + 1_500;
+    while (Date.now() < until) {
+      const parsed = JSON.parse(await readFile(abs, "utf8")) as typeof data; // an in-place write shows empty or partial text here
+      expect(parsed.payload).toHaveLength(500_000);
+      reads++;
+    }
+    expect(reads).toBeGreaterThan(20);
+    const gone = exited(writer.child);
+    writer.child.kill("SIGKILL");
+    await gone;
+  }, 30_000);
+
+  it("a writer killed at random moments leaves a whole record", async () => {
     const { rel, abs } = fresh();
     const data = { payload: "é".repeat(200_000), list: Array.from({ length: 2000 }, (_, k) => k) };
     expect((await runDriver(impl, "writeJson", { root, file: rel, data }).result).ok).toBe(true);

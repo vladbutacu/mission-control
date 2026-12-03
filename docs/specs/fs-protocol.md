@@ -45,7 +45,7 @@ Repeat up to `maxAttempts` times (default 100):
 
 After the last attempt, fail with `Timed out acquiring lock for <lock path>`. With the defaults a waiter gives up after about 2.5 s. A lock that is alive and fresh is never taken, so a waiter can time out long before a lock turns stale.
 
-The lock is not reentrant. A holder that asks for the lock on the same record waits for itself and times out. Locks on different records nest. Today's order is tasks, then review outbox, then history events, and no code takes them in reverse.
+The lock is not reentrant. A holder that asks for the lock on the same record waits for itself and times out. Locks on different records nest. For example, a task update takes the tasks lock, then the review outbox lock, then the history events lock. This page gives no full lock order; before moving a record, trace the locks its updater and hook take.
 
 ### Stale rule
 
@@ -74,7 +74,7 @@ After the operation, success or failure, the holder reads the lock file. If `own
 
 ### Readers
 
-A reader MAY read a record without the lock. Writes replace the whole file by rename, so a reader sees the old file or the new one, never a mix. `readJsonFileLocked` takes the lock first, for readers that need a consistent view with an in-progress `afterCommit` hook.
+A reader MAY read a record without the lock. Writes replace the whole file by rename, so a reader sees the old file or the new one, never a mix. `readJsonFileLocked(root, path, fallback, operation)` takes the lock, reads, and runs `operation` while holding it. It waits for an in-progress update and its hook. It is not always a pure read: `listTasks` and `listConnections` flush outboxes inside it (see [Side effects under the lock](#side-effects-under-the-lock)).
 
 ## Atomic write
 
@@ -115,7 +115,15 @@ The file content is the UTF-8 text of `JSON.stringify(data, null, 2) + "\n"`, wi
 5. Run `afterCommit(next)`, still holding the lock. If it throws, the record stays written, the error reaches the caller, and the lock is released.
 6. Release the lock.
 
-`afterCommit` exists so that a side effect can run after the data is durable and before any other writer can change it: flushing outbox events, emitting state changes, deleting orphan files. Other implementations MUST either run an equivalent step under the lock or not move a record that uses the hook (see [Two writers](#two-writers-during-migration)).
+`afterCommit` runs after the data is durable and before any other writer can change it. Today's hooks flush outbox events into history and delete segment files that the committed index no longer lists. They do not emit state changes: callers do that after the update returns.
+
+### Side effects under the lock
+
+The hook is not the only code that runs under the lock. A record whose callers do any of these cannot move to another implementation until that implementation reproduces them:
+
+- Updater: `mutateTasks` and the connector updaters flush the outbox before they change the record.
+- Hook: the flushes and deletions in the table below.
+- Locked read: `listTasks` (`src/core/tasks/store.ts`) and `listConnections` (`src/connectors/store.ts`) flush outboxes inside `readJsonFileLocked`, so even a read writes other records.
 
 Users of the hook today:
 
@@ -158,7 +166,7 @@ While TypeScript and Rust both exist:
 1. One owner per kind of record. A config value per kind says `ts` or `rust`; the default is `ts`. Only the owner writes. Both may read.
 2. A change of owner takes effect on restart. There is no live switch.
 3. A writer takes the same lock and the same temp-and-rename write as this page, and produces the same bytes.
-4. A record with an `afterCommit` hook does not move until its hook has an equivalent on the other side.
+4. A record whose updater, `afterCommit` hook or locked readers have side effects (see [Side effects under the lock](#side-effects-under-the-lock)) does not move until the other side has an equivalent for each.
 5. A change of owner and a change of file format never ship together. The order is: reads first, the suite green for both, writes with the same bytes, and only then a format change with a recovery test.
 
 ## Known gaps
@@ -180,16 +188,31 @@ Today's behaviour, pinned by the suite as it is. Fixing any of these is a protoc
 npx vitest run tests/fs-protocol-infra.test.ts tests/fs-protocol-crash-infra.test.ts
 ```
 
-Both files are in the default `npm test`. Together they take about 8 s.
+Both files are in the default `npm test`. Together they take about 5 s.
 
-Each implementation is a driver: a program started as `<driver> <command>`, with the JSON arguments on stdin, that prints one JSON line, `{"ok":true,"result":...}` or `{"ok":false,"error":"..."}`. Commands:
+Each implementation is a driver: a program started as `<driver> <command>`, with the JSON arguments on stdin, that prints one JSON line, `{"ok":true,"result":...}` or `{"ok":false,"error":"...","code":"..."}`. Commands:
 
 | Command | Arguments | Does |
 | --- | --- | --- |
 | `withLock` | `root, file, holdMs?, readyFile?, gateFile?, logFile?, lockOptions?` | Take the lock, log `enter <pid>`, create `readyFile`, wait for `gateFile` or `holdMs`, log `exit <pid>`, release. |
 | `writeJson` | `root, file, data, repeat?` | Atomic write. With `repeat` n, write n times with an `i` field. |
-| `update` | `root, file, key, fallback?, repeat?, holdMs?, readyFile?, afterCommitLog?, lockOptions?` | Locked update that adds 1 to `key`. |
+| `update` | `root, file, key, fallback?, repeat?, holdMs?, readyFile?, afterCommitLog?, failUpdater?, failHook?, lockOptions?` | Locked update that adds 1 to `key`. `failUpdater` throws inside the updater; `failHook` throws inside `afterCommit`. |
+| `readLocked` | `root, file, fallback?, holdMs?, gateFile?, readyFile?` | `readJsonFileLocked`: take the lock, read, create `readyFile`, wait for `gateFile` or `holdMs`, release. Returns the record. |
+| `nestedLock` | `root, file, lockOptions?` | Take the lock, then ask for the same lock again. Must fail with `LOCK_TIMEOUT`. |
 
 To add an implementation, append an entry to `IMPLEMENTATIONS` in `tests/helpers/fs-protocol.ts` with its command and which optional features it has (`afterCommit`, `faultInjection`). The TypeScript driver is `tests/helpers/fs-protocol-driver.mjs`. Its fault hooks use two environment variables: `FS_PROTOCOL_HANG_RENAME=<file>` stops the writer at the rename, and `FS_PROTOCOL_GATE_RM=<file>` stops a waiter before it removes a stale lock. An implementation without them sets `faultInjection: false`, and those two cases are skipped.
 
 Tests use `mkdtemp` and `ensureHarnessRepository`, never the ambient `HARNESS_ROOT`.
+
+### Error codes
+
+The suite matches errors by `code`, not by message text. The driver maps its own errors to these codes. Messages are free text.
+
+| Code | When | TypeScript message, for reference |
+| --- | --- | --- |
+| `LOCK_TIMEOUT` | Acquire used all its attempts. | `Timed out acquiring lock for <lock path>` |
+| `PATH_OUTSIDE_ROOT` | A record path escapes the root. | `Path must stay inside <root>: <path>` |
+| `INJECTED_FAILURE` | `failUpdater` or `failHook` fired. Test-only. | `injected failure` |
+| `IO_ERROR` | Any other failure, for example a disk error. | the system error |
+
+`lockOptions` takes `maxAttempts`, `retryDelayMs` and `staleMs` (milliseconds; defaults 100, 25, 30000). No production caller sets them; they exist so tests can wait less. A driver that cannot take them MUST still honour the defaults, and the cases that need short waits then run slower.

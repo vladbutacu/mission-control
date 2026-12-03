@@ -4,7 +4,7 @@
 // stdout is one JSON line: {"ok":true,"result":...} or {"ok":false,"error":"..."} (exit 1).
 // A Rust driver joins the suite by accepting the same commands and printing the same line.
 //
-// Commands: withLock, writeJson, update. Args are listed beside each handler.
+// Commands: withLock, writeJson, update, readLocked, nestedLock. Args are listed beside each handler.
 // Fault injection (TS only, env, used for deterministic crash and race tests):
 //   FS_PROTOCOL_HANG_RENAME=<ready file>  rename() writes the ready file, then never returns.
 //   FS_PROTOCOL_GATE_RM=<gate file>       the first rm() of a *.lock writes <gate>.waiting, then waits for the gate file.
@@ -50,7 +50,16 @@ if (process.env.FS_PROTOCOL_GATE_RM) {
 syncBuiltinESMExports();
 
 const fsModule = await import(pathToFileURL(path.resolve(import.meta.dirname, "../../src/core/infra/fs.ts")).href);
-const { withFileLock, writeJsonFile, updateJsonFileWithCommit } = fsModule;
+const { withFileLock, writeJsonFile, updateJsonFileWithCommit, readJsonFileLocked } = fsModule;
+
+// Stable error codes (docs/specs/fs-protocol.md, Error codes). Messages are TS text; the suite never matches them.
+function codeOf(error) {
+  const message = error instanceof Error ? error.message : String(error);
+  if (message.startsWith("Timed out acquiring lock")) return "LOCK_TIMEOUT";
+  if (message.startsWith("Path must stay inside")) return "PATH_OUTSIDE_ROOT";
+  if (message === "injected failure") return "INJECTED_FAILURE";
+  return "IO_ERROR";
+}
 
 const [command] = process.argv.slice(2);
 let rawArgs = "";
@@ -69,6 +78,19 @@ const handlers = {
       if (args.logFile) await fs.appendFile(args.logFile, `exit ${process.pid}\n`);
     }, args.lockOptions);
   },
+  // {root, file, fallback?, holdMs?, gateFile?, readyFile?}  readJsonFileLocked: hold the lock while reading.
+  async readLocked() {
+    return readJsonFileLocked(args.root, args.file, args.fallback ?? {}, async (current) => {
+      if (args.readyFile) await fs.writeFile(args.readyFile, "ready");
+      if (args.gateFile) await waitFor(args.gateFile);
+      else if (args.holdMs) await sleep(args.holdMs);
+      return current;
+    });
+  },
+  // {root, file, lockOptions?}  Ask for the lock again while holding it. Must fail with LOCK_TIMEOUT.
+  async nestedLock() {
+    await withFileLock(args.root, args.file, () => withFileLock(args.root, args.file, () => undefined, args.lockOptions));
+  },
   // {root, file, data, repeat?}  repeat n: write data with its "i" field set to 0..n-1.
   async writeJson() {
     for (let i = 0; i < (args.repeat ?? 1); i++) {
@@ -81,10 +103,12 @@ const handlers = {
     let last;
     for (let i = 0; i < (args.repeat ?? 1); i++) {
       last = await updateJsonFileWithCommit(args.root, args.file, args.fallback ?? {}, async (current) => {
+        if (args.failUpdater) throw new Error("injected failure");
         if (args.readyFile) await fs.writeFile(args.readyFile, "ready");
         if (args.holdMs) await sleep(args.holdMs);
         return { ...current, [args.key]: (current[args.key] ?? 0) + 1 };
       }, async (committed) => {
+        if (args.failHook) throw new Error("injected failure");
         if (!args.afterCommitLog) return;
         const onDisk = JSON.parse(await fs.readFile(path.join(args.root, args.file), "utf8"));
         const lockHeld = await exists(path.join(args.root, `${args.file}.lock`));
@@ -99,6 +123,6 @@ try {
   const result = await handlers[command]();
   process.stdout.write(`${JSON.stringify({ ok: true, result: result ?? null })}\n`);
 } catch (error) {
-  process.stdout.write(`${JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) })}\n`);
+  process.stdout.write(`${JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error), code: codeOf(error) })}\n`);
   process.exitCode = 1;
 }

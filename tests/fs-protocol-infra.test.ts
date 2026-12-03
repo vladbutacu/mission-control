@@ -62,7 +62,7 @@ describe.each(IMPLEMENTATIONS)("fs protocol conformance: $name", (impl: FsProtoc
       await plantLock(lock, planted);
       const answer = await lockOnce(rel);
       expect(answer.ok).toBe(false);
-      expect(answer.error).toContain(`Timed out acquiring lock for ${lock}`);
+      expect(answer.code).toBe("LOCK_TIMEOUT");
       expect(await readFile(lock, "utf8")).toBe(planted);
     });
 
@@ -120,10 +120,42 @@ describe.each(IMPLEMENTATIONS)("fs protocol conformance: $name", (impl: FsProtoc
       expect(await readFile(lock, "utf8")).toBe(foreign);
     });
 
+    it("is not reentrant: asking again for a held lock times out", async () => {
+      const { rel, lock } = fresh();
+      const answer = await runDriver(impl, "nestedLock", { root, file: rel, lockOptions: quick }).result;
+      expect(answer.code).toBe("LOCK_TIMEOUT");
+      await expect(stat(lock)).rejects.toMatchObject({ code: "ENOENT" }); // the outer holder still released
+    });
+
+    it("retries at once after removing a stale lock, without sleeping", async () => {
+      const { rel, lock } = fresh();
+      await plantLock(lock, meta(await deadPid(), Date.now()));
+      const started = Date.now();
+      // Two attempts and a 30 s sleep: only a retry with no sleep after the removal can succeed.
+      const answer = await lockOnce(rel, { lockOptions: { maxAttempts: 2, retryDelayMs: 30_000 } });
+      expect(answer.ok).toBe(true);
+      expect(Date.now() - started).toBeLessThan(10_000);
+    });
+
+    it("readJsonFileLocked holds the lock while it reads", async () => {
+      const { rel, abs, lock } = fresh();
+      await writeFile(abs, '{\n  "n": 7\n}\n');
+      const ready = path.join(root, `${rel}.ready`);
+      const gate = path.join(root, `${rel}.gate`);
+      const run = runDriver(impl, "readLocked", { root, file: rel, gateFile: gate, readyFile: ready });
+      await waitForFile(ready);
+      expect(JSON.parse(await readFile(lock, "utf8")).pid).toBe(run.child.pid);
+      expect(await lockOnce(rel)).toMatchObject({ ok: false, code: "LOCK_TIMEOUT" }); // a writer waits behind the reader
+      await writeFile(gate, "go");
+      const answer = await run.result;
+      expect(answer).toMatchObject({ ok: true, result: { n: 7 } });
+      await expect(stat(lock)).rejects.toMatchObject({ code: "ENOENT" });
+    });
+
     it("rejects a record path outside the root", async () => {
       const answer = await lockOnce("../escape.json");
       expect(answer.ok).toBe(false);
-      expect(answer.error).toContain("Path must stay inside");
+      expect(answer.code).toBe("PATH_OUTSIDE_ROOT");
     });
   });
 
@@ -188,6 +220,25 @@ describe.each(IMPLEMENTATIONS)("fs protocol conformance: $name", (impl: FsProtoc
       await writeFile(abs, broken);
       expect((await update(rel, { fallback: { fresh: true } })).ok).toBe(true);
       expect(await readFile(abs, "utf8")).toBe('{\n  "fresh": true,\n  "n": 1\n}\n');
+    });
+
+    it("an updater that throws writes nothing and frees the lock", async () => {
+      const { rel, abs, lock } = fresh();
+      await writeFile(abs, '{\n  "n": 5\n}\n');
+      const answer = await update(rel, { failUpdater: true });
+      expect(answer).toMatchObject({ ok: false, code: "INJECTED_FAILURE" });
+      expect(await readFile(abs, "utf8")).toBe('{\n  "n": 5\n}\n');
+      expect((await readdir(path.dirname(abs))).filter((name) => name.startsWith(path.basename(rel)))).toEqual([path.basename(rel)]);
+      await expect(stat(lock)).rejects.toMatchObject({ code: "ENOENT" });
+    });
+
+    it.skipIf(!impl.capabilities.afterCommit)("an afterCommit that throws leaves the record written, surfaces the error and frees the lock", async () => {
+      const { rel, abs, lock } = fresh();
+      await writeFile(abs, '{\n  "n": 5\n}\n');
+      const answer = await update(rel, { failHook: true });
+      expect(answer).toMatchObject({ ok: false, code: "INJECTED_FAILURE" });
+      expect(await readFile(abs, "utf8")).toBe('{\n  "n": 6\n}\n');
+      await expect(stat(lock)).rejects.toMatchObject({ code: "ENOENT" });
     });
 
     it.skipIf(!impl.capabilities.afterCommit)("runs afterCommit after the rename and before the lock is released", async () => {

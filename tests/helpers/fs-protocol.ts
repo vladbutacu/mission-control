@@ -30,12 +30,12 @@ export const IMPLEMENTATIONS: FsProtocolImplementation[] = [
 export interface DriverRun {
   child: ChildProcess;
   /** Resolves with the driver's one-line JSON answer (error text when the driver failed). */
-  result: Promise<{ ok: boolean; result?: unknown; error?: string }>;
+  result: Promise<{ ok: boolean; result?: unknown; error?: string; code?: string }>;
 }
 
 export function runDriver(
   impl: FsProtocolImplementation,
-  command: "withLock" | "writeJson" | "update",
+  command: "withLock" | "writeJson" | "update" | "readLocked" | "nestedLock",
   args: Record<string, unknown>,
   env: Record<string, string> = {}
 ): DriverRun {
@@ -48,7 +48,7 @@ export function runDriver(
   child.stdin?.end(JSON.stringify(args));
   let out = "";
   child.stdout?.on("data", (chunk: Buffer) => { out += chunk.toString(); });
-  const result = new Promise<{ ok: boolean; result?: unknown; error?: string }>((resolve) => {
+  const result = new Promise<{ ok: boolean; result?: unknown; error?: string; code?: string }>((resolve) => {
     child.on("close", (code, signal) => {
       try {
         resolve(JSON.parse(out.trim().split("\n").at(-1) ?? ""));
