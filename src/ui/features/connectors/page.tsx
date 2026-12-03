@@ -23,13 +23,7 @@ function connectorsState(): ConnectorsState {
   return raw as ConnectorsState;
 }
 
-function ConnectorsView({
-  state,
-  embedded = false
-}: {
-  state: ConnectorsState;
-  embedded?: boolean;
-}) {
+function ConnectorsView({ state }: { state: ConnectorsState }) {
   const [clickUpResources, setClickUpResources] = useState<ConnectorResourceOption[]>([]);
   const [syncingClickUpConnectionId, setSyncingClickUpConnectionId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -76,21 +70,11 @@ function ConnectorsView({
     document.dispatchEvent(new CustomEvent("harness:refresh"));
   }
 
+  // The connection dialog asks first (inline confirm) and shows any error itself.
   async function handleDisconnect(connectionId: string): Promise<void> {
-    const ok = await confirm({
-      title: "Disconnect connector?",
-      message: "Imported bindings stay, but live sync stops until you reconnect.",
-      confirmLabel: "Disconnect",
-      tone: "danger"
-    });
-    if (!ok) return;
-    try {
-      await api(`/api/connectors/${connectionId}`, { method: "DELETE" });
-      toast("Connector disconnected.");
-      document.dispatchEvent(new CustomEvent("harness:refresh"));
-    } catch (err) {
-      errorToast((err as Error).message);
-    }
+    await api(`/api/connectors/${connectionId}`, { method: "DELETE" });
+    toast("Connector disconnected.");
+    document.dispatchEvent(new CustomEvent("harness:refresh"));
   }
 
   async function handleImport(connectionId: string): Promise<void> {
@@ -163,58 +147,37 @@ function ConnectorsView({
   const connectedCount = providers.filter((p) => connectionForProvider(state.connections, p.id)).length;
   const polledLists = subscribedListCount(connectionForProvider(state.connections, "clickup"));
 
-  return (
-    <div class={embedded ? "settings-embedded-panel catalog-view" : "view catalog-view"}>
-      {embedded ? null : (
-        <div class="view-header catalog-view-header">
-          <div>
-            <h1 class="view-title">Connectors</h1>
-            <p class="view-subtitle">
-              Connect trackers, import open work, and auto-bind GitHub/GitLab issues to local repos.
-            </p>
-          </div>
-          <div class="catalog-health">
-            <span class="catalog-health-dot" />
-            {connectedCount} connected
-            {polledLists ? ` · polling ${polledLists} ${polledLists === 1 ? "list" : "lists"}` : ""}
-          </div>
-        </div>
-      )}
-      {embedded ? (
-        <div class="settings-embedded-toolbar">
-          <div class="catalog-health">
-            <span class="catalog-health-dot" />
-            {connectedCount} connected
-            {polledLists ? ` · polling ${polledLists} ${polledLists === 1 ? "list" : "lists"}` : ""}
-          </div>
-        </div>
-      ) : null}
+  const health = `${connectedCount} connected${polledLists ? ` · polling ${polledLists} ${polledLists === 1 ? "list" : "lists"}` : ""}`;
 
+  return (
+    <div class="settings-embedded-panel catalog-view">
       <div class="catalog-shell">
         <Catalog
           providers={providers}
           connections={state.connections}
           selectedId={selectedProvider?.id ?? ""}
           query={query}
+          health={health}
           onQuery={setQuery}
           onSelect={setSelectedId}
         />
         <main class="catalog-detail">
           {selectedProvider ? (
             <DetailPanel
+              key={selectedProvider.id}
               provider={selectedProvider}
               {...(selectedConnection ? { connection: selectedConnection } : {})}
               resources={clickUpResources}
               projects={ui.data?.projects ?? []}
               syncing={selectedConnection?.id === syncingClickUpConnectionId}
-              onConnectToken={(providerId, token) => void handleConnectToken(providerId, token)}
-              onConnectGh={() => void handleConnectGh()}
-              onDisconnect={(connectionId) => void handleDisconnect(connectionId)}
-              onSync={(connectionId) => void handleSyncClickUpLists(connectionId)}
-              onImport={(connectionId) => void handleImport(connectionId)}
-              onListChange={(connectionId, listIds, resources, projectBindings) =>
-                void handleClickUpListChange(connectionId, listIds, resources, projectBindings)
-              }
+              handlers={{
+                onConnectToken: handleConnectToken,
+                onConnectGh: () => handleConnectGh().catch((err: unknown) => errorToast((err as Error).message)),
+                onDisconnect: handleDisconnect,
+                onSync: (connectionId) => void handleSyncClickUpLists(connectionId),
+                onImport: handleImport,
+                onListChange: handleClickUpListChange
+              }}
             />
           ) : (
             <p class="catalog-empty">No connectors available.</p>
@@ -226,5 +189,5 @@ function ConnectorsView({
 }
 
 export function ConnectorsPanel() {
-  return <ConnectorsView state={connectorsState()} embedded />;
+  return <ConnectorsView state={connectorsState()} />;
 }

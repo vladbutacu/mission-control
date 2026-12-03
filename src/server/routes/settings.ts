@@ -271,13 +271,58 @@ export function createSettingsRouter(options: ServerOptions): Router {
 
   router.get(
     "/skills",
-    asyncRoute(async (_req, res) => {
-      const { listKernelSectionNames, listSkillsWithCategories } = await import("../../core/catalog/skills-catalog.ts");
-      const [skills, kernelSections] = await Promise.all([
+    asyncRoute(async (req, res) => {
+      const { listKernelSectionNames, listSkillsWithCategories, searchSkillText } = await import(
+        "../../core/catalog/skills-catalog.ts"
+      );
+      const q = typeof req.query["q"] === "string" ? req.query["q"].slice(0, 200) : "";
+      const [skills, kernelSections, textMatches] = await Promise.all([
         listSkillsWithCategories(options.root),
-        listKernelSectionNames(options.root)
+        listKernelSectionNames(options.root),
+        q.trim() ? searchSkillText(options.root, q) : Promise.resolve(undefined)
       ]);
-      res.json({ skills, kernelSections });
+      res.json({ skills, kernelSections, ...(textMatches ? { textMatches } : {}) });
+    })
+  );
+
+  router.post(
+    "/skills",
+    asyncRoute(async (req, res) => {
+      const { createSkill } = await import("../../core/catalog/skills-catalog.ts");
+      const { resolveSkillCategory } = await import("../../core/catalog/skill-categories.ts");
+      const body = req.body as { name?: unknown; description?: unknown; category?: unknown; content?: unknown };
+      if (typeof body.name !== "string" || typeof body.description !== "string" || typeof body.content !== "string") {
+        res.status(400).json({ error: "name, description and content must be strings." });
+        return;
+      }
+      if (!body.description.trim()) {
+        res.status(400).json({ error: "Description is required." });
+        return;
+      }
+      const category =
+        typeof body.category === "string" && body.category
+          ? resolveSkillCategory(body.name, body.category).id
+          : undefined;
+      try {
+        const created = await createSkill(options.root, {
+          name: body.name,
+          description: body.description,
+          ...(category ? { category } : {}),
+          body: body.content
+        });
+        res.status(201).json(created);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Could not create the skill.";
+        if (message === "Invalid skill name.") {
+          res.status(400).json({ error: "Use lower-case letters, digits and dashes, starting with a letter." });
+          return;
+        }
+        if (message === "Skill exists.") {
+          res.status(409).json({ error: `A skill named "${body.name}" already exists.` });
+          return;
+        }
+        throw error;
+      }
     })
   );
 

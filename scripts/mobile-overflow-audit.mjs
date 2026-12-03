@@ -2,15 +2,19 @@
  * Mobile overflow audit — visits every primary hash route at a phone viewport
  * and reports elements that extend past the layout viewport without a scrollport.
  *
- * Usage: node scripts/mobile-overflow-audit.mjs [baseUrl]
+ * Usage: node scripts/mobile-overflow-audit.mjs [baseUrl] [width] [height]
+ * Width defaults to 390; pass 320 for the WCAG reflow check.
  */
 import { chromium } from "playwright";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const BASE = process.argv[2] ?? "http://127.0.0.1:4827";
-const VIEWPORT = { width: 390, height: 844 };
-const OUT_DIR = path.join(process.cwd(), "tmp/mobile-audit");
+const VIEWPORT = { width: Number(process.argv[3] ?? 390), height: Number(process.argv[4] ?? 844) };
+if (!Number.isFinite(VIEWPORT.width) || !Number.isFinite(VIEWPORT.height)) {
+  throw new Error("width and height must be numbers");
+}
+const OUT_DIR = path.join(process.cwd(), "tmp/mobile-audit", String(VIEWPORT.width));
 
 const ROUTES = [
   "#/home",
