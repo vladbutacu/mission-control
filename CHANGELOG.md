@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.0
+
+### Minor Changes
+
+- 2cc91ee: Route workflow stages automatically and surface actionable provider warnings.
+
 ## 0.12.1
 
 ### Patch Changes
