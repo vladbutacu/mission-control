@@ -15,11 +15,13 @@ import { createRun, listRuns } from "../src/core/tasks/runs.ts";
 import { listTasks } from "../src/core/tasks/tasks.ts";
 import { DeterministicAgentRunner } from "./helpers/deterministic-runner.ts";
 import type { AgentRunner } from "../src/runners/types.ts";
+import { stubEnabledAgentToolsAsInstalled } from "./helpers/installed-agent-tools.ts";
 
 describe("harness self-improvement", () => {
   let root: string;
 
   beforeEach(async () => {
+    stubEnabledAgentToolsAsInstalled();
     root = await mkdtemp(path.join(tmpdir(), "harness-self-improve-"));
     await ensureHarnessRepository(root);
   });

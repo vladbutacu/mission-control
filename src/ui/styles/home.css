@@ -706,6 +706,30 @@
   background: var(--surface);
 }
 
+.home-provider-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  flex: 0 0 auto;
+}
+
+.home-provider-reset {
+  margin: var(--s-1) 0 0;
+}
+
+@media (max-width: 640px) {
+  .home-provider-condition {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .home-provider-actions {
+    justify-content: flex-start;
+  }
+}
+
 .home-review-entry.is-read {
   border-left-color: var(--hairline-strong);
 }

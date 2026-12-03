@@ -5,6 +5,7 @@ import {
   loadAgentConfig,
   removeModelPool,
   removeTool,
+  saveRoutingPolicy,
   setToolPoolsEnabled,
   upsertModelPool,
   upsertRoutingProfile,
@@ -17,6 +18,11 @@ import {
 } from "../../core/agents/config/normalize.ts";
 import { loadUsageSnapshots } from "../../core/agents/config/usage-store.ts";
 import { refreshUsageSnapshots } from "../../core/agents/config/usage-refresh.ts";
+import {
+  observeProviderCondition,
+  resolveProviderCondition,
+  resolveProviderConditionsForTool
+} from "../../core/agents/provider-conditions.ts";
 import { discoverAllExtensions, discoverExtensionsForTool } from "../../core/agents/extensions/discover.ts";
 import {
   extensionIdForInstalledPlugin,
@@ -46,6 +52,10 @@ import { cursorPoolIdForModel, fetchCursorModels } from "../../core/agents/confi
 import { resolveRuntimeCommand } from "../../core/agents/runtime/launch.ts";
 import { asyncRoute, param, type ServerOptions } from "./helpers.ts";
 
+const CODEX_REASONING_CLASSES = new Map<string, "standard" | "advanced">([
+  ["gpt-6.2-astra", "advanced"], ["gpt-6.2-sol", "standard"], ["gpt-6-luna", "standard"]
+]);
+
 export type ToolRuntimeDiagnostic = {
   available: boolean;
   command: string;
@@ -56,12 +66,32 @@ export type ToolRuntimeDiagnostic = {
 async function probeTools(
   tools: AgentToolConfig[],
   cwd: string,
-  force: boolean
+  force: boolean,
+  root: string
 ): Promise<Record<string, ToolRuntimeDiagnostic>> {
   return Object.fromEntries(
     await Promise.all(
       tools.map(async (tool) => {
         const probe = await probeAgentRuntime(tool, { cwd, force });
+        if (force && !tool.enabled) {
+          await resolveProviderConditionsForTool(root, tool.id);
+        } else if (force) {
+          const evidenceAt = new Date().toISOString();
+          const missing = probe.diagnostics.some((diagnostic) => diagnostic.code === "AGENT_COMMAND_NOT_FOUND");
+          if (missing) {
+            await observeProviderCondition(root, {
+              scope: { kind: "tool", toolId: tool.id },
+              reason: "missing-executable",
+              evidenceAt,
+              severity: "critical",
+              summary: `${tool.displayName} could not be found on PATH.`,
+              affectedStages: [],
+              suggestedAction: { kind: "probe-tool", label: "Retry tool probe" }
+            });
+          } else if (probe.available) {
+            await resolveProviderCondition(root, { kind: "tool", toolId: tool.id }, "missing-executable", evidenceAt);
+          }
+        }
         return [
           tool.id,
           {
@@ -86,7 +116,7 @@ export function createAgentConfigRouter(options: ServerOptions): Router {
     readClaudeOAuthToken: async () => null,
     fetchClaudeUsage: async () => ({})
   };
-  const usageDeps = options.testMode ? noopUsageDeps : defaultUsageProviderDeps;
+  const usageDeps = options.usageProviderDeps ?? (options.testMode ? noopUsageDeps : defaultUsageProviderDeps);
 
   router.get(
     "/agent-config",
@@ -98,7 +128,7 @@ export function createAgentConfigRouter(options: ServerOptions): Router {
       ]);
       const runtimeDiagnostics = options.testMode
         ? {}
-        : await probeTools(config.tools, options.root, false);
+        : await probeTools(config.tools, options.root, false, options.root);
       res.json({ config, usage, runtimeDiagnostics });
     })
   );
@@ -120,12 +150,12 @@ export function createAgentConfigRouter(options: ServerOptions): Router {
           return;
         }
         clearAgentRuntimeProbeCache(toolId);
-        const runtimeDiagnostics = await probeTools([tool], options.root, true);
+        const runtimeDiagnostics = await probeTools([tool], options.root, true, options.root);
         res.json({ runtimeDiagnostics });
         return;
       }
       clearAgentRuntimeProbeCache();
-      const runtimeDiagnostics = await probeTools(config.tools, options.root, true);
+      const runtimeDiagnostics = await probeTools(config.tools, options.root, true, options.root);
       res.json({ runtimeDiagnostics });
     })
   );
@@ -135,6 +165,27 @@ export function createAgentConfigRouter(options: ServerOptions): Router {
     asyncRoute(async (req, res) => {
       const config = await upsertTool(options.root, normalizeTool(req.body));
       res.json({ config });
+    })
+  );
+
+  router.post(
+    "/agent-config/tools/:id/enabled",
+    asyncRoute(async (req, res) => {
+      const toolId = param(req.params["id"], "id");
+      const enabled = (req.body as { enabled?: unknown } | undefined)?.enabled;
+      if (typeof enabled !== "boolean") {
+        res.status(400).json({ error: "enabled must be a boolean." });
+        return;
+      }
+      const config = await loadAgentConfig(options.root);
+      const tool = config.tools.find((entry) => entry.id === toolId);
+      if (!tool) {
+        res.status(404).json({ error: `Unknown tool "${toolId}".` });
+        return;
+      }
+      const updated = await upsertTool(options.root, { ...tool, enabled });
+      if (!enabled) await resolveProviderConditionsForTool(options.root, toolId);
+      res.json({ config: updated });
     })
   );
 
@@ -217,6 +268,7 @@ export function createAgentConfigRouter(options: ServerOptions): Router {
         for (const model of models) {
           const poolId = tool.id === "codex" ? model.id : cursorPoolIdForModel(model.id);
           const existing = bundle.pools.find((pool) => pool.id === poolId);
+          const reasoningClass = existing?.reasoningClass ?? (tool.id === "codex" ? CODEX_REASONING_CLASSES.get(model.id) : undefined);
           // Keep curated builtins (display name / features) when rediscovering.
           if (existing?.builtin) {
             discovered += 1;
@@ -225,14 +277,18 @@ export function createAgentConfigRouter(options: ServerOptions): Router {
           bundle = await upsertModelPool(options.root, {
             id: poolId,
             toolId,
-            displayName: model.displayName,
-            modelArgs: ["--model", model.id],
-            modelEnv: {},
-            capabilities: ["author", "reviewer", "code", "plan", "review"],
-            features: ["large-context"],
-            tier: "paid",
-            usage: tool.id === "codex" ? { kind: "usage-only" } : { kind: "unavailable" },
-            usageSource: tool.id === "codex" ? "codex-app-server" : "none",
+            displayName: existing?.displayName ?? model.displayName,
+            modelArgs: existing?.modelArgs ?? ["--model", model.id],
+            modelEnv: existing?.modelEnv ?? {},
+            capabilities: existing?.capabilities ?? ["author", "reviewer", "code", "plan", "review"],
+            ...(existing?.features ? { features: existing.features } : { features: ["large-context"] }),
+            ...(reasoningClass ? { reasoningClass } : {}),
+            effortSettings: existing?.effortSettings ?? (model.effortLevels
+              ? { kind: "configurable", levels: model.effortLevels } : { kind: "unknown" }),
+            ...(existing?.cost ? { cost: existing.cost } : {}),
+            tier: existing?.tier ?? "paid",
+            usage: existing?.usage ?? (tool.id === "codex" ? { kind: "usage-only" } : { kind: "unavailable" }),
+            usageSource: existing?.usageSource ?? (tool.id === "codex" ? "codex-app-server" : "none"),
             // Cursor lists can be huge — leave new rows off so operators opt in.
             enabled: existing?.enabled ?? tool.id !== "cursor",
             builtin: false
@@ -252,6 +308,14 @@ export function createAgentConfigRouter(options: ServerOptions): Router {
     "/agent-config/profiles",
     asyncRoute(async (req, res) => {
       const config = await upsertRoutingProfile(options.root, normalizeRoutingProfile(req.body));
+      res.json({ config });
+    })
+  );
+
+  router.put(
+    "/agent-config/routing-policy",
+    asyncRoute(async (req, res) => {
+      const config = await saveRoutingPolicy(options.root, req.body);
       res.json({ config });
     })
   );

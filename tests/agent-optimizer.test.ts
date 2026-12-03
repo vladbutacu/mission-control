@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { normalizeBundle } from "../src/core/agents/config/normalize.ts";
+import { buildLaunchArgs } from "../src/runners/adapter.ts";
 import {
   formatNoRouteMessage,
   formatPinRouteFailure,
+  evaluateRoute,
+  poolSupportsEffort,
   routeAgent,
   validatePinnedPool,
   type RouteRequest
@@ -12,6 +15,7 @@ import { poolSupportsFeature } from "../src/core/agents/config/pool-features.ts"
 import { capacityStatus } from "../src/core/agents/config/usage.ts";
 import type { UsageSnapshots } from "../src/core/agents/config/usage.ts";
 import type { AgentConfigBundle } from "../src/core/agents/config/types.ts";
+import { buildRouteRequest } from "../src/core/agents/stage-routing.ts";
 
 function bundle(): AgentConfigBundle {
   return normalizeBundle({
@@ -54,6 +58,154 @@ function usage(snapshots: UsageSnapshots["snapshots"], refreshedAt?: string): Us
 }
 
 describe("routing optimizer", () => {
+  it("routes read-only planning around disabled and unverified adapters before launch", () => {
+    const planningBundle = normalizeBundle({
+      tools: [
+        { id: "kiro", command: "kiro", adapter: "generic", enabled: false },
+        { id: "opencode", command: "opencode", adapter: "opencode" },
+        {
+          id: "codex", command: "codex", adapter: "codex",
+          supportsEffort: true,
+          cli: {
+            effortConfigKey: "model_reasoning_effort",
+            permissionModes: { plan: "read-only", execute: "workspace-write" }
+          }
+        }
+      ],
+      pools: [
+        { id: "kiro-default", toolId: "kiro", capabilities: ["author"], tier: "free" },
+        { id: "opencode-default", toolId: "opencode", capabilities: ["author"], tier: "free" },
+        { id: "codex-default", toolId: "codex", capabilities: ["author"], tier: "paid" }
+      ],
+      profiles: [{ role: "author", requiredCapability: "author" }]
+    });
+    const request = buildRouteRequest("author", "frontend-ui-change", {
+      id: "ux_scope", kind: "conversation", agent: "kiro", approval: "none", effort: "medium"
+    }, "kiro");
+    expect(request).toMatchObject({ executionMode: "plan", desiredEffort: "medium" });
+
+    const result = routeAgent(planningBundle, usage([]), request);
+
+    expect(result?.toolId).toBe("codex");
+    expect(result?.explanation.rejected).toEqual(expect.arrayContaining([
+      expect.objectContaining({ toolId: "kiro", reason: "tool-disabled" }),
+      expect.objectContaining({ toolId: "opencode", reason: "unsupported-mode" })
+    ]));
+    const codex = planningBundle.tools.find((tool) => tool.id === result?.toolId)!;
+    const pool = planningBundle.pools.find((entry) => entry.id === result?.modelPoolId)!;
+    const launch = buildLaunchArgs(codex, pool, {
+      mode: "plan", prompt: "inspect", cwd: "/work",
+      ...(result?.effectiveEffort ? { effort: result.effectiveEffort } : {})
+    });
+    expect(launch.args.slice(launch.args.indexOf("-s"), launch.args.indexOf("-s") + 2)).toEqual([
+      "-s", "read-only"
+    ]);
+    expect(launch.args).toContain("model_reasoning_effort=medium");
+  });
+
+  it("fails closed when Codex is configured with a writable planning sandbox", () => {
+    const unsafe = normalizeBundle({
+      tools: [{
+        id: "codex", command: "codex", adapter: "codex",
+        cli: { permissionModes: { plan: "workspace-write", execute: "workspace-write" } }
+      }],
+      pools: [{ id: "codex-default", toolId: "codex", capabilities: ["author"], tier: "paid" }],
+      profiles: [{ role: "author", requiredCapability: "author" }]
+    });
+    const result = routeAgent(unsafe, usage([]), { role: "author", executionMode: "plan" });
+    expect(result).toBeNull();
+    expect(formatNoRouteMessage(unsafe, "author", usage([]), { role: "author", executionMode: "plan" })).toMatch(/read.only/i);
+  });
+
+  it("requires known advanced reasoning and resolves the effective effort", () => {
+    const models = normalizeBundle({
+      tools: [{ id: "codex", command: "codex", adapter: "codex", supportsEffort: true }],
+      pools: [
+        { id: "custom", toolId: "codex", capabilities: ["author"], tier: "free", effortSettings: { kind: "unknown" } },
+        { id: "standard", toolId: "codex", capabilities: ["author"], tier: "free", reasoningClass: "standard" },
+        {
+          id: "advanced-fixed", toolId: "codex", capabilities: ["author"], tier: "paid",
+          reasoningClass: "advanced", effortSettings: { kind: "fixed", value: "high" }
+        }
+      ],
+      profiles: [{ role: "author", requiredCapability: "author" }]
+    });
+
+    const result = routeAgent(models, usage([]), {
+      role: "author", minimumReasoningClass: "advanced", desiredEffort: "high"
+    });
+
+    expect(result).toMatchObject({ modelPoolId: "advanced-fixed", effectiveEffort: "high" });
+    expect(result?.explanation.rejected).toEqual(expect.arrayContaining([
+      expect.objectContaining({ modelPoolId: "custom", reason: "missing-reasoning-class" }),
+      expect.objectContaining({ modelPoolId: "standard", reason: "missing-reasoning-class" })
+    ]));
+  });
+
+  it("blocks a lower-class route and exposes it only as an explicit alternative", () => {
+    const models = normalizeBundle({
+      tools: [{ id: "codex", command: "codex", adapter: "codex" }],
+      pools: [{
+        id: "codex-standard", toolId: "codex", capabilities: ["author"], tier: "free", reasoningClass: "standard"
+      }],
+      profiles: [{ role: "author", requiredCapability: "author" }]
+    });
+
+    expect(evaluateRoute(models, usage([]), {
+      role: "author", minimumReasoningClass: "advanced"
+    })).toMatchObject({
+      status: "blocked", reason: "reasoning-class", requiredReasoningClass: "advanced",
+      alternatives: [{ modelPoolId: "codex-standard", qualityException: true }]
+    });
+  });
+
+  it("does not inject a desired effort into a model with unknown effort behavior", () => {
+    const models = normalizeBundle({
+      tools: [{ id: "codex", command: "codex", adapter: "codex", supportsEffort: true }],
+      pools: [{
+        id: "custom", toolId: "codex", capabilities: ["author"], tier: "paid",
+        reasoningClass: "standard", effortSettings: { kind: "unknown" }
+      }],
+      profiles: [{ role: "author", requiredCapability: "author" }]
+    });
+    const request = { role: "author", desiredEffort: "high" } as const;
+    const result = routeAgent(models, usage([]), request);
+
+    expect(result?.effectiveEffort).toBeUndefined();
+    expect(poolSupportsEffort(models.tools[0]!, models.pools[0]!)).toBe(false);
+  });
+
+  it("applies persisted no-extra-spend policy and requires metered opt-in", () => {
+    const models = normalizeBundle({
+      tools: [
+        { id: "metered", command: "metered", adapter: "generic" },
+        { id: "included", command: "included", adapter: "generic" },
+        { id: "unknown", command: "unknown", adapter: "generic" }
+      ],
+      pools: [
+        { id: "metered-model", toolId: "metered", capabilities: ["author"], tier: "free", cost: "metered" },
+        { id: "included-model", toolId: "included", capabilities: ["author"], tier: "paid", cost: "included" },
+        { id: "unknown-model", toolId: "unknown", capabilities: ["author"], tier: "paid" }
+      ],
+      profiles: [{ role: "author", requiredCapability: "author" }],
+      routingPolicy: { costPreference: "no-extra-spend", allowMetered: false }
+    });
+
+    const result = routeAgent(models, usage([]), { role: "author" });
+
+    expect(result?.modelPoolId).toBe("included-model");
+    expect(result?.explanation.rejected).toContainEqual(
+      expect.objectContaining({ modelPoolId: "metered-model", reason: "metered-not-allowed" })
+    );
+    expect(result?.explanation.rejected).toContainEqual(
+      expect.objectContaining({ modelPoolId: "unknown-model", reason: "unknown-cost" })
+    );
+    expect(() => normalizeBundle({
+      tools: [], pools: [], profiles: [],
+      routingPolicy: { costPreference: "no-extra-spend", allowMetered: true }
+    })).toThrow(/cannot allow metered/);
+  });
+
   it("ranks eligible candidates by tier then pool id", () => {
     const result = routeAgent(bundle(), usage([]), { role: "author" });
     expect(result).toMatchObject({ toolId: "kilo", modelPoolId: "kilo-free", tier: "free" });
@@ -81,6 +233,71 @@ describe("routing optimizer", () => {
       installedToolIds: new Set(["claude"])
     });
     expect(result?.toolId).toBe("claude");
+  });
+
+  it("blocks every candidate when the runtime confirms no tool is installed", () => {
+    expect(routeAgent(bundle(), usage([]), {
+      role: "author",
+      installedToolIds: new Set()
+    })).toBeNull();
+  });
+
+  it("excludes tools with a known open authentication failure", () => {
+    const models = normalizeBundle({
+      tools: [
+        { id: "claude", command: "claude", adapter: "claude" },
+        { id: "codex", command: "codex", adapter: "codex" }
+      ],
+      pools: [
+        { id: "claude-model", toolId: "claude", capabilities: ["author"], tier: "free" },
+        { id: "codex-model", toolId: "codex", capabilities: ["author"], tier: "paid" }
+      ],
+      profiles: [{ role: "author", requiredCapability: "author" }]
+    });
+
+    const result = routeAgent(models, usage([]), {
+      role: "author",
+      unavailableToolIds: new Set(["claude"])
+    });
+
+    expect(result?.toolId).toBe("codex");
+    expect(result?.explanation.rejected).toContainEqual(
+      expect.objectContaining({ toolId: "claude", reason: "authentication-failed" })
+    );
+  });
+
+  it("ranks effort against the requested level and each model's supported levels", () => {
+    const models = normalizeBundle({
+      tools: [{ id: "codex", command: "codex", adapter: "codex", supportsEffort: true }],
+      pools: [
+        { id: "low-only", toolId: "codex", capabilities: ["author"], tier: "free", effortSettings: { kind: "fixed", value: "low" } },
+        { id: "high-capable", toolId: "codex", capabilities: ["author"], tier: "paid", effortSettings: { kind: "configurable", levels: ["low", "high"] } }
+      ],
+      profiles: [{ role: "author", requiredCapability: "author" }]
+    });
+
+    const result = routeAgent(models, usage([]), { role: "author", desiredEffort: "high" });
+
+    expect(result).toMatchObject({ modelPoolId: "high-capable", effectiveEffort: "high" });
+  });
+
+  it("lets included-first choose a lower-cost pool outside the preferred tool", () => {
+    const models = normalizeBundle({
+      tools: [
+        { id: "preferred", command: "preferred", adapter: "generic" },
+        { id: "included", command: "included", adapter: "generic" }
+      ],
+      pools: [
+        { id: "metered", toolId: "preferred", capabilities: ["author"], tier: "free", cost: "metered" },
+        { id: "included", toolId: "included", capabilities: ["author"], tier: "paid", cost: "included" }
+      ],
+      profiles: [{ role: "author", requiredCapability: "author" }],
+      routingPolicy: { costPreference: "included-first", allowMetered: true }
+    });
+
+    const result = routeAgent(models, usage([]), { role: "author", preferredToolId: "preferred" });
+
+    expect(result).toMatchObject({ toolId: "included", modelPoolId: "included" });
   });
 
   it("returns null and a message when every candidate is exhausted", () => {

@@ -19,11 +19,13 @@ import {
   setTaskStageModelPoolOverride
 } from "../src/core/tasks/tasks.ts";
 import { resetWorkflowCache } from "../src/core/workflows/index.ts";
+import { stubEnabledAgentToolsAsInstalled } from "./helpers/installed-agent-tools.ts";
 
 describe("workflow stage model pools", () => {
   let root: string;
 
   beforeEach(async () => {
+    stubEnabledAgentToolsAsInstalled();
     root = await mkdtemp(path.join(tmpdir(), "harness-stage-model-pools-"));
     resetWorkflowCache();
     await ensureHarnessRepository(root);
@@ -74,7 +76,7 @@ describe("workflow stage model pools", () => {
     const workflowOnly = await resolveStepRouting(root, "code-feature", "implement", {
       implement: "codex"
     });
-    expect(workflowOnly?.modelPoolId).toBe("codex-default");
+    expect(workflowOnly).toBeNull();
   });
 
   it("rejects unknown workflow, step, and pool ids", async () => {
@@ -132,7 +134,7 @@ describe("workflow stage model pools", () => {
       "implement",
       { implement: "codex" }
     );
-    expect(routing?.modelPoolId).toBe("codex-default");
+    expect(routing).toBeNull();
   });
 
   it("does not fall back when a workflow pool pin is ineligible", async () => {

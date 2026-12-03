@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import request from "supertest";
@@ -11,7 +11,7 @@ import {
   resolveStepRouting
 } from "../src/core/agents/stage-agents.ts";
 import type { ModelPoolConfig } from "../src/core/agents/config/types.ts";
-import { upsertModelPool } from "../src/core/agents/config/store.ts";
+import { loadAgentConfig, saveAgentConfig, upsertModelPool } from "../src/core/agents/config/store.ts";
 import { createServer } from "../src/server/app.ts";
 import {
   clearTaskStageModelPoolOverride,
@@ -20,6 +20,11 @@ import {
   setTaskStageModelPoolOverride
 } from "../src/core/tasks/tasks.ts";
 import { resetWorkflowCache } from "../src/core/workflows/index.ts";
+import { loadWorkflow, workflowFilePath } from "../src/core/workflows/cache.ts";
+import { serializeWorkflow } from "../src/core/workflows/serialize.ts";
+import { inspectStepRoutingDecision } from "../src/core/runs/routing-inspect.ts";
+import { AgentCapacityError, requireStepAgent } from "../src/daemon/agent-turn.ts";
+import { stubEnabledAgentToolsAsInstalled } from "./helpers/installed-agent-tools.ts";
 
 function codexPool(overrides: Partial<ModelPoolConfig>): ModelPoolConfig {
   return {
@@ -42,6 +47,7 @@ describe("task stage model pools", () => {
   let root: string;
 
   beforeEach(async () => {
+    stubEnabledAgentToolsAsInstalled();
     root = await mkdtemp(path.join(tmpdir(), "harness-task-stage-models-"));
     resetWorkflowCache();
     await ensureHarnessRepository(root);
@@ -170,6 +176,145 @@ describe("task stage model pools", () => {
 
     expect(routing?.toolId).toBe("claude");
     expect(routing?.source).toBe("preferred");
+  });
+
+  it("revalidates and persists a one-stage lower reasoning exception", async () => {
+    const workflow = await loadWorkflow(root, "code-feature");
+    workflow.steps["plan"]!.minimumReasoningClass = "advanced";
+    await writeFile(workflowFilePath(root, "code-feature"), serializeWorkflow(workflow), "utf8");
+    resetWorkflowCache();
+    const task = await createTask(root, {
+      title: "Accept lower reasoning",
+      description: "Allow a standard model for this plan stage.",
+      source: "manual",
+      workflowId: "code-feature",
+      links: []
+    });
+    const config = await loadAgentConfig(root);
+    await saveAgentConfig(root, {
+      ...config,
+      tools: config.tools.map((tool) => ({ ...tool, enabled: tool.id === "codex" })),
+      pools: config.pools.map((pool) => ({ ...pool, enabled: false }))
+    });
+    await upsertModelPool(root, codexPool({
+      id: "codex-standard",
+      reasoningClass: "standard",
+      tier: "free",
+      enabled: true
+    }));
+
+    const response = await request(createServer({ root, testMode: true }))
+      .post(`/api/tasks/${task.id}/stage-reasoning-exceptions/plan`)
+      .send({ poolId: "codex-standard" });
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    const accepted = response.body as typeof task;
+    expect(accepted.stageReasoningExceptions?.["plan"]).toMatchObject({ modelPoolId: "codex-standard" });
+    const routing = await resolveStepRouting(
+      root, "code-feature", "plan", { plan: "codex" }, undefined, undefined, undefined,
+      accepted.stageReasoningExceptions
+    );
+    expect(routing).toMatchObject({
+      toolId: "codex", modelPoolId: "codex-standard", source: "quality-exception"
+    });
+  });
+
+  it("keeps OpenCode out of the UX scope routing preview and selects Codex", async () => {
+    const config = await loadAgentConfig(root);
+    await saveAgentConfig(root, {
+      ...config,
+      tools: config.tools.map((tool) => ({
+        ...tool, enabled: ["codex", "opencode"].includes(tool.id)
+      })),
+      pools: config.pools.map((pool) => ({
+        ...pool,
+        enabled: ["codex", "opencode"].includes(pool.toolId),
+        ...(pool.toolId === "opencode" ? { tier: "free" as const } : {})
+      }))
+    });
+    const task = await createTask(root, {
+      title: "UX scope routing",
+      description: "Preview safe planning route.",
+      source: "manual",
+      workflowId: "frontend-ui-change",
+      links: []
+    });
+
+    const view = await inspectStepRoutingDecision(root, task, "ux_scope");
+
+    expect(view?.decision?.harness).toBe("codex");
+    expect(view?.decision?.rejected).toContainEqual(
+      expect.objectContaining({ toolId: "opencode", reason: "unsupported-mode" })
+    );
+  });
+
+  it("blocks the daemon before launch when only OpenCode lacks read-only support", async () => {
+    const config = await loadAgentConfig(root);
+    await saveAgentConfig(root, {
+      ...config,
+      tools: config.tools.map((tool) => ({ ...tool, enabled: tool.id === "opencode" })),
+      pools: config.pools.map((pool) => ({ ...pool, enabled: pool.toolId === "opencode" }))
+    });
+    const task = await createTask(root, {
+      title: "Unsafe UX scope route",
+      description: "No safe planning provider is enabled.",
+      source: "manual",
+      workflowId: "frontend-ui-change",
+      links: []
+    });
+
+    await expect(requireStepAgent(root, task, "ux_scope")).rejects.toMatchObject({
+      constructor: AgentCapacityError
+    });
+  });
+
+  it("returns a blocked routing explanation with eligible alternatives when no safe route exists", async () => {
+    const config = await loadAgentConfig(root);
+    await saveAgentConfig(root, {
+      ...config,
+      tools: config.tools.map((tool) => ({ ...tool, enabled: tool.id === "opencode" })),
+      pools: config.pools.map((pool) => ({ ...pool, enabled: pool.toolId === "opencode" }))
+    });
+    const task = await createTask(root, {
+      title: "Blocked routing preview",
+      description: "Explain why the safe planning stage cannot launch.",
+      source: "manual",
+      workflowId: "frontend-ui-change",
+      links: []
+    });
+
+    const view = await inspectStepRoutingDecision(root, task, "ux_scope");
+    expect(view).toMatchObject({ blocked: { reason: expect.any(String), alternatives: [] } });
+
+    const response = await request(createServer({ root, testMode: true }))
+      .get(`/api/tasks/${task.id}/steps/ux_scope/routing`)
+      .expect(200);
+    expect(response.body.blocked).toMatchObject({ reason: view?.blocked?.reason, alternatives: [] });
+  });
+
+  it("includes lower-reasoning alternatives in a blocked routing view", async () => {
+    const config = await loadAgentConfig(root);
+    await saveAgentConfig(root, {
+      ...config,
+      tools: config.tools.map((tool) => ({ ...tool, enabled: tool.id === "codex" })),
+      pools: config.pools.map((pool) => ({
+        ...pool,
+        enabled: pool.toolId === "codex",
+        ...(pool.toolId === "codex" ? { reasoningClass: "standard" as const } : {})
+      }))
+    });
+    const task = await createTask(root, {
+      title: "Quality exception route",
+      description: "Show the eligible lower-class alternative before operator approval.",
+      source: "manual",
+      workflowId: "frontend-ui-change",
+      links: []
+    });
+    await setTaskStageAgentOverride(root, task.id, "implementation_plan", "codex");
+    const pinned = await setTaskStageModelPoolOverride(root, task.id, "implementation_plan", "codex-default");
+
+    const view = await inspectStepRoutingDecision(root, pinned, "implementation_plan");
+    expect(view?.blocked?.reason).toContain("Pinned model pool");
+    expect(view?.blocked?.alternatives).toContainEqual({ toolId: "codex", modelPoolId: "codex-default" });
   });
 
   it("sets and clears the model pool override over HTTP", async () => {

@@ -3,7 +3,14 @@ import os from "node:os";
 import path from "node:path";
 
 import type { AgentRunner, AgentTurnRequest, AgentTurnResult } from "../../runners/types.ts";
-import { approvePlanForImplementation, createTask, getTask, updateTask } from "../tasks/tasks.ts";
+import {
+  approvePlanForImplementation,
+  createTask,
+  getTask,
+  setTaskStageAgentOverride,
+  setTaskStageModelPoolOverride,
+  updateTask
+} from "../tasks/tasks.ts";
 import { listAllRuns } from "../tasks/runs.ts";
 import { ensureHarnessRepository } from "../bootstrap/repository.ts";
 import { advanceTaskWorkflowStep } from "../tasks/tasks.ts";
@@ -228,6 +235,21 @@ async function runtimeReplay(
       links: [],
       targets: [{ raw: "@replay-workspace", path: workspace, kind: "directory" }]
     });
+    for (const stepId of reviewStepIds) {
+      await setTaskStageAgentOverride(replayRoot, task.id, stepId, "claude");
+    }
+    for (const [stepId, step] of Object.entries(workflow.steps)) {
+      if (step.agent !== "none" && step.kind !== "review") {
+        await setTaskStageModelPoolOverride(replayRoot, task.id, stepId, "codex-default");
+      } else if (step.kind === "review") {
+        await setTaskStageModelPoolOverride(replayRoot, task.id, stepId, "claude-fable-5");
+      }
+    }
+    const reviewerRunner: AgentRunner = {
+      agent: "claude",
+      abort: () => runner.abort(),
+      runTurn: (request) => runner.runTurn(request)
+    };
     await approveReplaySteps(replayRoot, task.id, workflow);
     for (let attempt = 0; attempt < 48; attempt += 1) {
       const current = await getTask(replayRoot, task.id);
@@ -256,6 +278,8 @@ async function runtimeReplay(
       const { runTaskTurn } = await import("../../daemon/processor.ts");
       const summary = await runTaskTurn(replayRoot, task.id, {
         runner,
+        reviewerRunner,
+        installedToolIds: new Set(["codex", "claude"]),
         wait: true,
         replayExternalSteps: true
       });

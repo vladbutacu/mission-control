@@ -14,6 +14,8 @@ import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 import { onboardProject } from "../src/core/projects/registry.ts";
 import { approveTask, createTask } from "../src/core/tasks/tasks.ts";
 import { DeterministicAgentRunner } from "./helpers/deterministic-runner.ts";
+import { loadAgentConfig, saveAgentConfig } from "../src/core/agents/config/store.ts";
+import * as autoCapture from "../src/memory/auto-capture.ts";
 import type { HarnessTask } from "../src/core/types.ts";
 
 async function onboard(root: string, name: string): Promise<string> {
@@ -27,6 +29,7 @@ describe("memory recall", () => {
   let projectId: string;
 
   beforeEach(async () => {
+    vi.spyOn(autoCapture, "captureProjectContextFromTask").mockResolvedValue(null);
     root = await mkdtemp(path.join(tmpdir(), "harness-memory-recall-"));
     execSync("git init", { cwd: root });
     await ensureHarnessRepository(root);
@@ -149,6 +152,21 @@ describe("memory recall", () => {
   });
 
   it("injects recalled wiki pages into daemon turn prompts", async () => {
+    const config = await loadAgentConfig(root);
+    await saveAgentConfig(root, {
+      ...config,
+      pools: [
+        ...config.pools,
+        {
+          ...config.pools.find((pool) => pool.id === "codex-default")!,
+          id: "codex-investigation-fixture",
+          displayName: "Codex investigation fixture",
+          reasoningClass: "advanced",
+          effortSettings: { kind: "configurable" },
+          features: ["tool-use", "large-context"]
+        }
+      ]
+    });
     await captureMemoryPage(root, projectId, {
       slug: "overview",
       type: "project",

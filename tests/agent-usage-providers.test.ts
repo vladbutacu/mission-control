@@ -13,7 +13,8 @@ import {
   type UsageProviderDeps
 } from "../src/core/agents/config/usage-providers.ts";
 import { refreshUsageSnapshots } from "../src/core/agents/config/usage-refresh.ts";
-import { loadUsageSnapshots } from "../src/core/agents/config/usage-store.ts";
+import { loadUsageSnapshots, markPoolExhaustedFromFailure } from "../src/core/agents/config/usage-store.ts";
+import { listProviderConditions } from "../src/core/agents/provider-conditions.ts";
 import { capacityStatus } from "../src/core/agents/config/usage.ts";
 import { normalizeModelPool, normalizeTool } from "../src/core/agents/config/normalize.ts";
 
@@ -24,13 +25,13 @@ describe("usage provider mappers", () => {
   it("maps a codex model/list result into model entries", () => {
     const raw = {
       data: [
-        { id: "gpt-5.6-sol", model: "gpt-5.6-sol", displayName: "GPT-5.6-Sol", isDefault: true },
+        { id: "gpt-5.6-sol", model: "gpt-5.6-sol", displayName: "GPT-5.6-Sol", isDefault: true, supportedReasoningEfforts: [{ reasoningEffort: "high" }, { reasoningEffort: "unsupported" }] },
         { id: "gpt-5.6-terra", model: "gpt-5.6-terra", displayName: "GPT-5.6-Terra" },
         { id: "item-no-display", model: "gpt-bare" }
       ]
     };
     expect(mapCodexModels(raw)).toEqual([
-      { id: "gpt-5.6-sol", displayName: "GPT-5.6-Sol" },
+      { id: "gpt-5.6-sol", displayName: "GPT-5.6-Sol", effortLevels: ["high"] },
       { id: "gpt-5.6-terra", displayName: "GPT-5.6-Terra" },
       { id: "gpt-bare", displayName: "gpt-bare" }
     ]);
@@ -155,6 +156,9 @@ describe("refreshUsageSnapshots", () => {
     // claude has no subscription token → no snapshot.
     expect(usage.snapshots.some((s) => s.toolId === "claude")).toBe(false);
     expect(usage.snapshots.map((s) => s.toolId).sort()).toEqual(["codex"]);
+    expect(await listProviderConditions(root)).toMatchObject({
+      entries: [{ scope: { kind: "tool", toolId: "claude" }, reason: "usage-unknown", state: "open" }]
+    });
   });
 
   it("stores one account-level snapshot per tool even when many models share the source", async () => {
@@ -176,5 +180,92 @@ describe("refreshUsageSnapshots", () => {
     expect(claudeSnaps[0]?.modelPoolId).toBeUndefined();
     expect(claudeSnaps[0]?.usedPercent).toBe(41);
     expect(claudeFetches).toBe(1);
+    expect(await listProviderConditions(root)).toMatchObject({
+      entries: [{ scope: { kind: "tool", toolId: "codex" }, reason: "usage-unknown", state: "open" }]
+    });
+  });
+
+  it("keeps model-specific runtime exhaustion when account usage refresh succeeds", async () => {
+    await markPoolExhaustedFromFailure(root, "claude", "claude-opus", "Your account has run out of credits.");
+    await refreshUsageSnapshots(root, {
+      fetchCodexRateLimits: async () => ({ rateLimits: { primary: { usedPercent: 40 } } }),
+      fetchCodexModels: async () => null,
+      readClaudeOAuthToken: async () => "tok",
+      fetchClaudeUsage: async () => ({ five_hour: { utilization: 40 } })
+    });
+    expect((await loadUsageSnapshots(root)).snapshots).toEqual(expect.arrayContaining([
+      expect.objectContaining({ toolId: "claude", modelPoolId: "claude-opus", usedPercent: 100, windowLabel: "runtime-detected" })
+    ]));
+  });
+
+  it("preserves a concurrent runtime failure when live refresh commits later", async () => {
+    let beginFetch!: () => void;
+    let finishFetch!: (value: unknown) => void;
+    const started = new Promise<void>((resolve) => { beginFetch = resolve; });
+    const rateLimits = new Promise<unknown>((resolve) => { finishFetch = resolve; });
+    const refreshing = refreshUsageSnapshots(root, {
+      fetchCodexRateLimits: async () => { beginFetch(); return rateLimits; },
+      fetchCodexModels: async () => null,
+      readClaudeOAuthToken: async () => "tok",
+      fetchClaudeUsage: async () => ({ five_hour: { utilization: 40 } })
+    });
+    await started;
+    await markPoolExhaustedFromFailure(root, "claude", "claude-opus", "Your account has run out of credits.");
+    finishFetch({ rateLimits: { primary: { usedPercent: 40 } } });
+    await refreshing;
+    expect((await loadUsageSnapshots(root)).snapshots).toEqual(expect.arrayContaining([
+      expect.objectContaining({ toolId: "claude", modelPoolId: "claude-opus", usedPercent: 100, windowLabel: "runtime-detected" })
+    ]));
+  });
+
+  it("records exhausted live quota without inventing a reset time", async () => {
+    await refreshUsageSnapshots(root, {
+      fetchCodexRateLimits: async () => ({ rateLimits: { primary: { usedPercent: 100 } } }),
+      fetchCodexModels: async () => null,
+      readClaudeOAuthToken: async () => null,
+      fetchClaudeUsage: async () => ({})
+    });
+    const condition = (await listProviderConditions(root)).entries.find((entry) => entry.scope.toolId === "codex");
+    expect(condition).toMatchObject({ scope: { kind: "tool", toolId: "codex" }, reason: "credits-exhausted", state: "open" });
+    expect(condition?.resetAt).toBeUndefined();
+  });
+
+  it("keeps arbitrary provider error text out of stored warnings and usage snapshots", async () => {
+    await refreshUsageSnapshots(root, {
+      fetchCodexRateLimits: async () => { throw new Error("private provider trace token opaque-value"); },
+      fetchCodexModels: async () => null,
+      readClaudeOAuthToken: async () => null,
+      fetchClaudeUsage: async () => ({})
+    });
+
+    const condition = (await listProviderConditions(root)).entries.find((entry) => entry.scope.toolId === "codex");
+    const snapshot = (await loadUsageSnapshots(root)).snapshots.find((entry) => entry.toolId === "codex");
+    expect(condition?.summary).not.toContain("private provider trace");
+    expect(condition?.summary).not.toContain("opaque-value");
+    expect(snapshot?.error).not.toContain("private provider trace");
+    expect(snapshot?.error).toContain("details were omitted");
+  });
+});
+
+describe("runtime usage exhaustion evidence", () => {
+  let root: string;
+
+  beforeEach(async () => {
+    root = await mkdtemp(path.join(tmpdir(), "harness-usage-failure-"));
+    await ensureHarnessRepository(root);
+  });
+
+  afterEach(async () => rm(root, { recursive: true, force: true }));
+
+  it("marks only explicit credit exhaustion and does not invent a reset time", async () => {
+    expect(await markPoolExhaustedFromFailure(root, "claude", "claude-opus", "This document mentions credit cards.")).toBe(false);
+    expect(await markPoolExhaustedFromFailure(root, "claude", "claude-opus", "HTTP 429 rate limit. Retry soon.")).toBe(false);
+    expect(await loadUsageSnapshots(root)).toMatchObject({ snapshots: [] });
+
+    expect(await markPoolExhaustedFromFailure(root, "claude", "claude-opus", "Your account has run out of credits.")).toBe(true);
+    const snapshot = (await loadUsageSnapshots(root)).snapshots[0];
+    expect(snapshot).toMatchObject({ toolId: "claude", modelPoolId: "claude-opus", usedPercent: 100, windowLabel: "runtime-detected" });
+    expect(snapshot?.resetsAt).toBeUndefined();
+    expect(snapshot?.windowMinutes).toBeUndefined();
   });
 });

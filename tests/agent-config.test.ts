@@ -14,12 +14,14 @@ import {
   loadAgentConfig,
   removeModelPool,
   removeTool,
+  saveRoutingPolicy,
   saveAgentConfig,
   upsertModelPool,
   upsertRoutingProfile,
   upsertTool
 } from "../src/core/agents/config/store.ts";
 import { resolveRunnerLaunch } from "../src/core/agents/config/launch.ts";
+import { stubEnabledAgentToolsAsInstalled } from "./helpers/installed-agent-tools.ts";
 import type { AgentToolConfig, ModelPoolConfig } from "../src/core/agents/config/types.ts";
 import {
   loadUsageSnapshots,
@@ -43,6 +45,20 @@ describe("agent config normalization", () => {
     const pool = normalizeModelPool({ id: "kilo.free", toolId: "kilo-cli", tier: "free" });
     expect(pool.id).toBe("kilo.free");
     expect(pool.tier).toBe("free");
+  });
+
+  it("normalizes and validates per-model configurable effort levels", () => {
+    const pool = normalizeModelPool({
+      id: "custom-effort",
+      toolId: "codex",
+      effortSettings: { kind: "configurable", levels: ["high", "low", "high"] }
+    });
+    expect(pool.effortSettings).toEqual({ kind: "configurable", levels: ["high", "low"] });
+    expect(() => normalizeModelPool({
+      id: "bad-effort",
+      toolId: "codex",
+      effortSettings: { kind: "configurable", levels: ["fast"] }
+    })).toThrow(/non-empty list of valid effort levels/);
   });
 
   it("rejects invalid identifiers", () => {
@@ -137,6 +153,7 @@ describe("agent config store", () => {
   let root: string;
 
   beforeEach(async () => {
+    stubEnabledAgentToolsAsInstalled();
     root = await mkdtemp(path.join(tmpdir(), "harness-agent-config-"));
     await ensureHarnessRepository(root);
   });
@@ -285,6 +302,23 @@ describe("agent config store", () => {
     });
     const profile = bundle.profiles.find((entry) => entry.role === "author")!;
     expect(profile.requiredCapability).toBe("code");
+  });
+
+  it("persists routing policy and model corrections across builtin catalog refresh", async () => {
+    const bundle = await loadAgentConfig(root);
+    await saveAgentConfig(root, {
+      ...bundle,
+      pools: bundle.pools.map((pool) => pool.id === "codex-default"
+        ? { ...pool, reasoningClass: "advanced", effortSettings: { kind: "configurable" }, cost: "included" }
+        : pool)
+    });
+    await saveRoutingPolicy(root, { costPreference: "no-extra-spend", allowMetered: false });
+
+    const refreshed = await loadAgentConfig(root);
+    expect(refreshed.pools.find((pool) => pool.id === "codex-default")).toMatchObject({
+      reasoningClass: "advanced", effortSettings: { kind: "configurable" }, cost: "included"
+    });
+    expect(refreshed.routingPolicy).toEqual({ costPreference: "no-extra-spend", allowMetered: false });
   });
 
   it("saves a full bundle atomically", async () => {

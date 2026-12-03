@@ -8,14 +8,14 @@ plan_review:
 
 defaults:
   agents:
-    author: claude
-    reviewer: codex
+    author: auto
+    reviewer: auto
   effort: medium
 
 steps:
   triage:
     kind: agent_turn
-    agent: codex
+    agent: author
     effort: medium
     skill: tech-debt-capture
     approval: none
@@ -23,7 +23,7 @@ steps:
 
   plan:
     kind: agent_turn
-    agent: codex
+    agent: author
     effort: high
     skill: technical-investigation
     modifies_repo: false
@@ -32,7 +32,7 @@ steps:
 
   implement:
     kind: agent_turn
-    agent: claude
+    agent: author
     effort: high
     skill: pr-driven-execution
     approval: required
@@ -65,7 +65,7 @@ steps:
 
   capture_followups:
     kind: agent_turn
-    agent: claude
+    agent: author
     effort: low
     skill: tech-debt-capture
     approval: none

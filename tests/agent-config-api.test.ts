@@ -124,6 +124,41 @@ describe("agent config API", () => {
     expect(Array.isArray(response.body.usage.snapshots)).toBe(true);
   });
 
+  it("preserves operator model effort and cost choices when rediscovering Codex models", async () => {
+    const app = createServer({
+      root,
+      testMode: true,
+      usageProviderDeps: {
+        fetchCodexRateLimits: async () => null,
+        fetchCodexModels: async () => ({ data: [{ id: "gpt-custom", model: "gpt-custom", displayName: "Provider label" }] }),
+        readClaudeOAuthToken: async () => null,
+        fetchClaudeUsage: async () => ({})
+      }
+    });
+    await request(app).put("/api/agent-config/pools").send({
+      id: "gpt-custom",
+      toolId: "codex",
+      displayName: "Operator label",
+      modelArgs: ["--model", "gpt-custom"],
+      capabilities: ["author"],
+      tier: "paid",
+      cost: "included",
+      reasoningClass: "advanced",
+      effortSettings: { kind: "configurable", levels: ["low", "high"] },
+      enabled: false
+    }).expect(200);
+
+    const response = await request(app).post("/api/agent-config/models/discover").send({ toolId: "codex" }).expect(200);
+
+    expect(response.body.config.pools.find((pool: { id: string }) => pool.id === "gpt-custom")).toMatchObject({
+      displayName: "Operator label",
+      cost: "included",
+      reasoningClass: "advanced",
+      effortSettings: { kind: "configurable", levels: ["low", "high"] },
+      enabled: false
+    });
+  });
+
   it("CRUDs extension registry entries", async () => {
     const app = createServer({ root, testMode: true });
     const created = await request(app)

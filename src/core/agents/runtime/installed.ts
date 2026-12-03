@@ -8,14 +8,15 @@ import { resolveRuntimeCommand } from "./launch.ts";
  */
 export function resolveInstalledToolIds(
   tools: AgentToolConfig[],
-  cwd: string
-): Set<ToolId> | undefined {
+  cwd: string,
+  resolveCommand: typeof resolveRuntimeCommand = resolveRuntimeCommand
+): Set<ToolId> {
   const installed = new Set<ToolId>();
   for (const tool of tools) {
     if (!tool.enabled) continue;
-    if (resolveRuntimeCommand(tool, cwd).command) {
+    if (resolveCommand(tool, cwd).command) {
       installed.add(tool.id);
     }
   }
-  return installed.size > 0 ? installed : undefined;
+  return installed;
 }

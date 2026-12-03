@@ -99,7 +99,12 @@ export function capabilityForWorkflowStep(
     case "agent_turn": {
       const primary = authorCapability(workflowId, step);
       const requiredFeatures = requiredFeaturesFor(primary, step);
-      return { primary, ...(requiredFeatures ? { requiredFeatures } : {}) };
+      const minimumReasoningClass = primary === "technical-investigation" ? "advanced" : undefined;
+      return {
+        primary,
+        ...(requiredFeatures ? { requiredFeatures } : {}),
+        ...(minimumReasoningClass ? { minimumReasoningClass } : {})
+      };
     }
     case "create_merge_request":
     case "resolve_conflicts":

@@ -28,6 +28,9 @@ export async function routingDecisionForTurn(
       source: internal.routingContext.routing.source,
       reason: internal.routingContext.routing.routeReason ?? internal.routingContext.routing.source,
       identity,
+      ...(internal.routingContext.routing.effectiveEffort
+        ? { effectiveEffort: internal.routingContext.routing.effectiveEffort }
+        : {}),
       quotaState: quotaStateForPool(bundle, usage, internal.agent, internal.modelPoolId),
       explanation: internal.routingContext.explanation
     });
@@ -39,7 +42,11 @@ export async function routingDecisionForTurn(
     internal.step.id,
     task.stageAgentOverrides,
     task.stageModelPoolOverrides,
-    internal.workspace.cwd
+    internal.workspace.cwd,
+    undefined,
+    task.stageReasoningExceptions,
+    task,
+    { installedToolIds: new Set([internal.resolvedRunner.agent]) }
   );
   if (!context) return undefined;
 
@@ -53,6 +60,7 @@ export async function routingDecisionForTurn(
     source: context.routing.source,
     reason: context.routing.routeReason ?? context.routing.source,
     identity,
+    ...(context.routing.effectiveEffort ? { effectiveEffort: context.routing.effectiveEffort } : {}),
     quotaState: quotaStateForPool(bundle, usage, internal.agent, internal.modelPoolId),
     explanation: context.explanation
   });

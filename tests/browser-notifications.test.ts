@@ -4,11 +4,13 @@ import { renderToString } from "preact-render-to-string";
 
 import {
   createBrowserNotificationController,
+  dispatchNotificationSettings,
   dispatchNotificationTask,
   notificationRequestsFor,
   type BrowserNotificationEnvironment,
   type NotificationRequest
 } from "../src/ui/features/home/browser-notifications.ts";
+import type { ProviderConditionEntry, ProviderConditionSnapshot } from "../src/core/agents/provider-conditions.ts";
 import { NotificationControl, notificationStatusText } from "../src/ui/features/home/notification-control.tsx";
 import type { HarnessTask } from "../src/ui/app/types.ts";
 
@@ -118,6 +120,49 @@ describe("browser notifications", () => {
       { id: "forge-2:forge:sha-2", taskId: "forge-2", kind: "forge", title: "Pull request #42 is ready for review" },
       { id: "artifact-3:artifact:4", taskId: "artifact-3", kind: "artifact", title: "Deliverable v4 needs review" }
     ]);
+  });
+
+  it("delivers tool-only provider warnings to Settings without requiring a task id", async () => {
+    const condition = {
+      id: "episode-1",
+      scope: { kind: "tool", toolId: "claude" },
+      reason: "authentication-failed",
+      evidenceAt: "2026-12-01T00:00:00.000Z",
+      severity: "warning",
+      summary: "Claude authentication failed.",
+      affectedStages: [],
+      suggestedAction: { kind: "open-settings", label: "Open agent settings" },
+      state: "open",
+      firstSeenAt: "2026-12-01T00:00:00.000Z",
+      lastSeenAt: "2026-12-01T00:00:00.000Z",
+      read: false
+    } as ProviderConditionEntry;
+    const snapshot: ProviderConditionSnapshot = {
+      entries: [condition], unreadCount: 1, totalCount: 1, pageSize: 50, nextCursor: null
+    };
+    const runtime = environment({ listProviderConditions: async () => snapshot });
+    const openSettings = vi.fn();
+    const controller = createBrowserNotificationController(runtime.env, vi.fn(), openSettings);
+    await controller.enable();
+    await controller.sync([]);
+
+    expect(runtime.shown[0]?.request).toMatchObject({
+      id: "episode-1", kind: "provider-condition", target: "settings", title: "Claude authentication failed."
+    });
+    runtime.shown[0]?.onClick?.();
+    expect(openSettings).toHaveBeenCalledOnce();
+  });
+
+  it("dispatches taskless provider notification clicks to the Settings event", () => {
+    const dispatchEvent = vi.fn();
+    vi.stubGlobal("CustomEvent", class {
+      type: string;
+      constructor(type: string) { this.type = type; }
+    });
+    vi.stubGlobal("document", { dispatchEvent });
+    dispatchNotificationSettings();
+    expect(dispatchEvent).toHaveBeenCalledWith(expect.objectContaining({ type: "harness:open-settings" }));
+    vi.unstubAllGlobals();
   });
 
   it("requires opt-in and background visibility, and deduplicates a revision across controller instances", async () => {

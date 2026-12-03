@@ -2,32 +2,13 @@ import { useEffect, useState } from "preact/hooks";
 import { api } from "@ui/data/api.js";
 import type { HarnessRun } from "@ui/app/types.js";
 
-export interface RoutingDecisionRecord {
-  harness: string;
-  modelPoolId: string;
-  capability: string;
-  source: "pin" | "preferred" | "optimizer-fallback";
-  reason: string;
-  provider: string;
-  configuredModel: string;
-  resolvedModel: string;
-  quotaState: string;
-  rankingBasis?: string;
-  rejected: Array<{
-    toolId: string;
-    modelPoolId: string;
-    reason: string;
-    detail?: string;
-  }>;
-}
-
-export interface RoutingDecisionView {
-  decision: RoutingDecisionRecord;
-  effort?: string;
-}
+import type { RoutingDecisionRecord, RoutingDecisionView } from "../../../../../../core/runs/routing-decision.ts";
+import { BlockedRouting } from "./blocked-routing.js";
 
 function sourceLabel(source: RoutingDecisionRecord["source"]): string {
   switch (source) {
+    case "quality-exception":
+      return "stage exception";
     case "pin":
       return "pinned";
     case "optimizer-fallback":
@@ -51,7 +32,7 @@ export function RoutingSummaryLine({
         {decision.harness}/{decision.modelPoolId}
       </span>
       <span class="muted">
-        {decision.provider}/{decision.resolvedModel} · {decision.capability}
+        {decision.provider}/{decision.configuredModel} · {decision.capability}
         {effort ? ` · effort ${effort}` : ""} · quota {decision.quotaState}
       </span>
     </p>
@@ -61,16 +42,21 @@ export function RoutingSummaryLine({
 export function RoutingDecisionPanel({
   taskId,
   stepId,
+  updatedAt,
   run
 }: {
   taskId?: string;
   stepId?: string;
+  updatedAt?: string;
   run?: HarnessRun;
 }) {
   const [view, setView] = useState<RoutingDecisionView | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [revision, setRevision] = useState(0);
   useEffect(() => {
+    setView(null);
+    setError(null);
     let cancelled = false;
     async function load(): Promise<void> {
       try {
@@ -93,10 +79,12 @@ export function RoutingDecisionPanel({
     return () => {
       cancelled = true;
     };
-  }, [taskId, stepId, run?.id]);
+  }, [taskId, stepId, run?.id, revision, updatedAt]);
 
   if (error) return null;
-  if (!view) return null;
+  if (view?.blocked && taskId && stepId) return <BlockedRouting blocked={view.blocked} taskId={taskId}
+    stepId={stepId} onChanged={() => setRevision(value => value + 1)} />;
+  if (!view?.decision) return null;
 
   const rejected = view.decision.rejected ?? [];
 
@@ -106,14 +94,14 @@ export function RoutingDecisionPanel({
         <span class="k">Routing</span>
         <RoutingSummaryLine
           decision={view.decision}
-          {...(view.effort ? { effort: view.effort } : {})}
+          {...(view.decision.effectiveEffort ? { effort: view.decision.effectiveEffort } : {})}
         />
       </summary>
       <div class="wf-routing-body" role="region" aria-label="Routing decision details">
         <p class="wf-routing-reason">{view.decision.reason}</p>
-        {view.effort ? (
+        {view.decision.effectiveEffort ? (
           <p class="wf-routing-effort">
-            Effort <span class="mono">{view.effort}</span>
+            Effort <span class="mono">{view.decision.effectiveEffort}</span>
           </p>
         ) : null}
         {rejected.length ? (

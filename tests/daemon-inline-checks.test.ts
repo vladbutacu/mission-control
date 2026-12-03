@@ -34,13 +34,13 @@ describe("implementation turn inline checks visibility", () => {
       });
 
       const runner = {
-        agent: "grok" as const,
+        agent: "codex" as const,
         abort() {},
         async runTurn() {
           return {
             reply: "Done. All changes are complete; no further action needed.",
             exitCode: 0,
-            command: "fake-grok",
+            command: "fake-codex",
             rawLog: ""
           };
         }
@@ -97,13 +97,13 @@ describe("implementation turn inline checks visibility", () => {
       });
 
       const runner = {
-        agent: "grok" as const,
+        agent: "codex" as const,
         abort() {},
         async runTurn() {
           return {
             reply: "Done. All changes are complete; no further action needed.",
             exitCode: 0,
-            command: "fake-grok",
+            command: "fake-codex",
             rawLog: ""
           };
         }
@@ -157,7 +157,7 @@ describe("implementation turn inline checks visibility", () => {
       });
 
       const runner = {
-        agent: "grok" as const,
+      agent: "codex" as const,
         abort() {},
         async runTurn() {
           return {

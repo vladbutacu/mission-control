@@ -10,6 +10,7 @@ import {
   updateTask
 } from "../../core/tasks/tasks.ts";
 import { loadWorkflow, type WorkflowStep } from "../../core/workflows/index.ts";
+import { loadHarnessSettings } from "../../core/settings.ts";
 import { usesStructuredExecution } from "../../core/workflows/review-policy.ts";
 import {
   defaultBaseBranch,
@@ -65,9 +66,12 @@ export async function executeCreateMergeRequestStep(
 
   try {
     const workflow = await loadWorkflow(root, task.workflowRun!.workflowId);
+    const defaultToolId = workflow.defaults.author === "auto"
+      ? (await loadHarnessSettings(root)).defaultAgent
+      : workflow.defaults.author;
     const composer = step.mergeRequestTitle?.trim() ? undefined : await createOperationRunner(root, "merge-request", {
       ...(options?.runner ? { runner: options.runner } : {}),
-      legacy: { toolId: workflow.defaults.author, effort: "low" },
+      legacy: { toolId: defaultToolId, effort: "low" },
       cwd: workspace.repoPath
     });
     const targetBranch = await defaultBaseBranch(workspace.repoPath);

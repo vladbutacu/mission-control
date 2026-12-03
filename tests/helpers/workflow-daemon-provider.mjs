@@ -12,6 +12,14 @@ let result;
 if (prompt.includes("Respond with strict JSON only: {\"title\"")) {
   result = { title: "fix: handle missing payload", description: payload };
   await appendFile(logFile, "compose\n");
+} else if (prompt.includes('Return a JSON object with outcome "plan"')) {
+  await appendFile(logFile, "plan\n");
+  result = {
+    outcome: "plan", content: "Return a stable error for a missing payload.",
+    references: ["verify.mjs"], scope: "unchanged", openDecision: null,
+    reviewRecommendation: { mode: "final_only", reason: "The behavior is bounded by the regression check.",
+      openDecision: null, uncertainty: null }
+  };
 } else if (role === "author") {
   const branch = git("branch", "--show-current");
   const fixed = await readFile("payload.txt", "utf8").catch(() => "");
@@ -25,14 +33,6 @@ if (prompt.includes("Respond with strict JSON only: {\"title\"")) {
     await appendFile(logFile, "verify " + git("rev-parse", "HEAD") + "\n");
   }
   result = { outcome: "artifact", content: payload };
-} else if (prompt.includes('Return a JSON object with outcome "plan"')) {
-  await appendFile(logFile, "plan\n");
-  result = {
-    outcome: "plan", content: "Return a stable error for a missing payload.",
-    references: ["verify.mjs"], scope: "unchanged", openDecision: null,
-    reviewRecommendation: { mode: "final_only", reason: "The behavior is bounded by the regression check.",
-      openDecision: null, uncertainty: null }
-  };
 } else {
   await appendFile(logFile, "review " + git("rev-parse", "HEAD") + "\n");
   result = { decision: "approve", summary: "The checked revision handles missing payloads.", comments: [] };

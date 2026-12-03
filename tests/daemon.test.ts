@@ -88,7 +88,10 @@ describe("daemon processor", () => {
     // match what routing resolves for the step that executed ...
     const workflowId = task.workflowRun!.workflowId;
     const stepId = task.workflowRun!.currentStepId;
-    const routing = await resolveStepRouting(root, workflowId, stepId);
+    const routing = await resolveStepRouting(
+      root, workflowId, stepId, undefined, undefined, undefined, undefined, undefined, undefined,
+      { installedToolIds: new Set(["codex"]) }
+    );
     expect(routing?.modelPoolId).toBeTruthy();
     expect(run!.modelPoolId).toBe(routing!.modelPoolId);
 

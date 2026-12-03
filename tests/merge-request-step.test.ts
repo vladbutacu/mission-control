@@ -3,19 +3,17 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { connectWithToken } from "../src/connectors/connections.ts";
-import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 import { createTask, getTask, updateTask } from "../src/core/tasks/tasks.ts";
 import { runTaskTurn } from "../src/daemon/processor.ts";
 import { loadWorkflow } from "../src/core/workflows/index.ts";
 import { DeterministicAgentRunner } from "./helpers/deterministic-runner.ts";
-import { persistLegacyWorkflowRun } from "./helpers/workflow-daemon-helpers.ts";
+import { createWorkflowDaemonRoot, persistLegacyWorkflowRun } from "./helpers/workflow-daemon-helpers.ts";
 
 describe("create_merge_request workflow step", () => {
   let root: string;
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(tmpdir(), "harness-mr-step-"));
-    await ensureHarnessRepository(root);
+    root = await createWorkflowDaemonRoot();
   });
 
   afterEach(async () => {
@@ -164,14 +162,15 @@ describe("create_merge_request workflow step", () => {
         pushedAt: new Date().toISOString(),
       }));
 
-      const reviewerRunner = new DeterministicAgentRunner("codex");
+      const reviewerRunner = new DeterministicAgentRunner("claude");
       reviewerRunner.setReplies([
         '```json\n{"decision":"approve","summary":"Looks good.","comments":[]}\n```'
       ]);
 
       const summary = await runTaskTurn(root, task.id, {
-        runner: new DeterministicAgentRunner("grok"),
+        runner: new DeterministicAgentRunner("codex"),
         reviewerRunner,
+        installedToolIds: new Set(["codex", "claude"]),
         wait: true
       });
       const updated = await getTask(root, task.id);
@@ -250,14 +249,15 @@ describe("create_merge_request workflow step", () => {
         pushedAt: new Date().toISOString()
       }));
 
-      const reviewerRunner = new DeterministicAgentRunner("codex");
+      const reviewerRunner = new DeterministicAgentRunner("claude");
       reviewerRunner.setReplies([
         '```json\n{"decision":"approve","summary":"No remaining comments.","comments":[]}\n```'
       ]);
 
       const summary = await runTaskTurn(root, task.id, {
-        runner: new DeterministicAgentRunner("grok"),
+        runner: new DeterministicAgentRunner("codex"),
         reviewerRunner,
+        installedToolIds: new Set(["codex", "claude"]),
         wait: true
       });
       const updated = await getTask(root, task.id);
@@ -302,7 +302,7 @@ describe("create_merge_request workflow step", () => {
 
       const reviewerReply =
         '```json\n{"decision":"changes_requested","summary":"Needs work.","comments":["Fix edge case."]}\n```';
-      const reviewerRunner = new DeterministicAgentRunner("codex");
+      const reviewerRunner = new DeterministicAgentRunner("claude");
       reviewerRunner.setReplies([reviewerReply]);
 
       const task = await createTask(root, {
@@ -334,8 +334,9 @@ describe("create_merge_request workflow step", () => {
       }));
 
       await runTaskTurn(root, task.id, {
-        runner: new DeterministicAgentRunner("grok"),
+        runner: new DeterministicAgentRunner("codex"),
         reviewerRunner,
+        installedToolIds: new Set(["codex", "claude"]),
         wait: true
       });
       const updated = await getTask(root, task.id);

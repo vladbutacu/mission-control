@@ -8,20 +8,20 @@ plan_review:
   implementation_step: implement_ui
 defaults:
   agents:
-    author: kiro
-    reviewer: codex
+    author: auto
+    reviewer: auto
   effort: medium
 steps:
   ux_scope:
     kind: conversation
-    agent: kiro
+    agent: author
     effort: medium
     skill: product-discovery
     approval: none
     next: implementation_plan
   implementation_plan:
     kind: agent_turn
-    agent: kiro
+    agent: author
     effort: high
     skill: technical-investigation
     modifies_repo: false
@@ -29,7 +29,7 @@ steps:
     next: implement_ui
   implement_ui:
     kind: agent_turn
-    agent: claude
+    agent: author
     effort: high
     skill: pr-driven-execution
     approval: required

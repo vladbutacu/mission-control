@@ -14,6 +14,15 @@ import {
   type WorkflowStepKind
 } from "./types.ts";
 
+const WORKFLOW_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+export function validateWorkflowId(id: string): string {
+  if (!WORKFLOW_ID_PATTERN.test(id)) {
+    throw new Error("Workflow id must contain lowercase letters, numbers, and single hyphens only.");
+  }
+  return id;
+}
+
 function parseEffortLevel(value: unknown, label: string): EffortLevel | undefined {
   if (value === undefined || value === null || value === "") return undefined;
   const effort = typeof value === "string" ? value.trim() : "";
@@ -48,6 +57,7 @@ export function validateWorkflow(raw: unknown): WorkflowDefinition {
   const name = typeof doc["name"] === "string" ? doc["name"].trim() : id;
   const initial = typeof doc["initial"] === "string" ? doc["initial"].trim() : "";
   if (!id) throw new Error("Workflow id is required.");
+  validateWorkflowId(id);
   if (!initial) throw new Error("Workflow initial step is required.");
 
   const stepsRaw = asRecord(doc["steps"], "Workflow steps")!;
@@ -123,6 +133,10 @@ export function validateWorkflow(raw: unknown): WorkflowDefinition {
     const modifiesRepo =
       step["modifies_repo"] === true ? true : step["modifies_repo"] === false ? false : undefined;
     const effort = parseEffortLevel(step["effort"], `Workflow step "${stepId}"`);
+    const minimumReasoningClassRaw = step["minimum_reasoning_class"];
+    if (minimumReasoningClassRaw !== undefined && minimumReasoningClassRaw !== "standard" && minimumReasoningClassRaw !== "advanced") {
+      throw new Error(`Workflow step "${stepId}" minimum_reasoning_class must be standard or advanced.`);
+    }
     const mergeRequestTitle =
       typeof step["merge_request_title"] === "string" ? step["merge_request_title"].trim() || undefined : undefined;
     const mergeRequestDescription =
@@ -200,6 +214,7 @@ export function validateWorkflow(raw: unknown): WorkflowDefinition {
       ...(extensions !== undefined ? { extensions } : {}),
       ...(modifiesRepo !== undefined ? { modifiesRepo } : {}),
       ...(effort !== undefined ? { effort } : {}),
+      ...(minimumReasoningClassRaw ? { minimumReasoningClass: minimumReasoningClassRaw } : {}),
       ...(mergeRequestTitle ? { mergeRequestTitle } : {}),
       ...(mergeRequestDescription ? { mergeRequestDescription } : {}),
       ...(reviewProfile !== undefined ? { reviewProfile } : {}),
@@ -247,8 +262,16 @@ export function validateWorkflow(raw: unknown): WorkflowDefinition {
     defaultsRaw["agents"] && typeof defaultsRaw["agents"] === "object"
       ? asRecord(defaultsRaw["agents"], "Workflow defaults.agents")!
       : {};
-  const authorDefault = typeof agentsRaw["author"] === "string" ? agentsRaw["author"].trim() : "claude";
-  const reviewerDefault = typeof agentsRaw["reviewer"] === "string" ? agentsRaw["reviewer"].trim() : "claude";
+  const authorDefault = agentsRaw["author"] === undefined
+    ? "auto"
+    : typeof agentsRaw["author"] === "string"
+      ? agentsRaw["author"].trim()
+      : "";
+  const reviewerDefault = agentsRaw["reviewer"] === undefined
+    ? "auto"
+    : typeof agentsRaw["reviewer"] === "string"
+      ? agentsRaw["reviewer"].trim()
+      : "";
   if (!authorDefault) {
     throw new Error(`Workflow defaults.agents.author has invalid agent "${authorDefault}".`);
   }

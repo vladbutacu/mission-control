@@ -1,4 +1,3 @@
-import { resolveWorkflowStepEffort } from "../core/agents/workflow-effort.ts";
 import crypto from "node:crypto";
 
 import { sanitizeAgentMessageBody } from "../core/agents/output.ts";
@@ -81,14 +80,13 @@ export async function runInlineRemediationTurn(params: InlineRemediationParams):
   blockedReason?: string;
   task: HarnessTask;
 }> {
-  const { root, internal, resolvedRunner, run, workspace, step, onOutput, onActivity, onSessionId } = params;
+  const { root, internal, resolvedRunner, run, workspace, onOutput, onActivity, onSessionId } = params;
   let task = params.task;
   const turnNumber = (task.turnCount ?? 0) + 1;
-  const effort = internal.supportsEffort
-    ? await resolveWorkflowStepEffort(root, params.workflow, step.id, task)
-    : undefined;
+  const effort = internal.effectiveEffort;
   const { effort: _taskEffort, ...taskWithoutEffort } = task;
-  const runnerTask: HarnessTask = effort ? { ...task, effort } : taskWithoutEffort;
+  const launchEffort = internal.supportsEffort ? effort : undefined;
+  const runnerTask: HarnessTask = launchEffort ? { ...task, effort: launchEffort } : taskWithoutEffort;
 
   if (effort) {
     await updateRun(root, run.id, { effort });

@@ -96,6 +96,8 @@ Every route below is served under `/api`, except the browser devtools probe in t
 | POST | `/api/tasks/:id/revert-step` | path `id`; body `stepId` required; `message` string, `attachmentIds`, optional; `run` boolean, optional (false skips the turn) | `{ task, turn }` | 400 missing stepId; 404 not found; 409 while running or if the revert fails |
 | POST | `/api/tasks/:id/messages` | path `id`; body `author` (`operator`, `agent` or `system`, default `operator`), `body` string, `stepId` string, `noteOnly` boolean, `attachmentIds`, `targetRunId`, `commandId`, `requiresPlanReview`, all optional | 201 with `{ message, turn, steering }` for a correction to a structured active run; otherwise `{ message, turn }` | 400; 409 stale attempt or command conflict |
 | GET | `/api/tasks/:id/steps/:stepId/routing` | path `id`, `stepId` | Routing decision view | 404 task or decision not found |
+| POST | `/api/tasks/:id/stage-reasoning-exceptions/:stage` | path `id`, `stage`; body `poolId`, required | Updated task with the accepted one-stage exception | 400 missing poolId; 404 task not found; 409 if the model no longer meets the exception constraints |
+| DELETE | `/api/tasks/:id/stage-reasoning-exceptions/:stage` | path `id`, `stage` | Updated task | 400 |
 | POST | `/api/tasks/:id/stage-agents/:stage` | path `id`, `stage`; body `agent`, a registered agent id, required | Updated task | 400 unregistered agent |
 | DELETE | `/api/tasks/:id/stage-agents/:stage` | path `id`, `stage` | Updated task | 400 |
 | POST | `/api/tasks/:id/stage-effort/:stage` | path `id`, `stage`; body `effort`, a valid effort level, required | Updated task | 400 invalid effort |
@@ -162,6 +164,8 @@ Every route below is served under `/api`, except the browser devtools probe in t
 | POST | `/api/proposals/:id/reject` | path `id` | Proposal record | 404 not a proposal |
 | GET | `/api/runtime-assets` | none | `{ manifest, migration }` | 400 |
 | POST | `/api/runtime-assets/migrate` | none | Migration result | 400 |
+| POST | `/api/runtime-assets/workflow-routing/preview` | body `workflowIds` string array, optional (omit to preview all) | `{ workflows, errors }`. Each workflow includes a source hash, selectable provider-to-role changes, and preserved stage pins | 400 invalid or unknown workflow ids |
+| POST | `/api/runtime-assets/workflow-routing/apply` | body `workflows` array of `{ workflowId, sourceHash, paths }`, required | `{ converted }` with changed workflow IDs and paths | 400 invalid selection; 409 stale source hash, with `staleWorkflowIds` |
 | GET | `/api/runtime-assets/:kind/:id/diff` | path `kind` (`workflow` or `skill`), `id` | Diff against the shipped asset | 400 unknown kind |
 | POST | `/api/runtime-assets/:kind/:id/keep` | path `kind`, `id` | Updated asset state | 400 |
 | POST | `/api/runtime-assets/:kind/:id/reset` | path `kind`, `id` | Updated asset state | 400 |
@@ -179,14 +183,14 @@ Every route below is served under `/api`, except the browser devtools probe in t
 | Method | Path | Input | Response | Errors |
 | --- | --- | --- | --- | --- |
 | GET | `/api/workflows` | none | Workflow summaries | 400 |
-| GET | `/api/workflows/:id` | path `id` | Workflow definition | 404 unknown workflow |
+| GET | `/api/workflows/:id` | path `id` | Workflow definition with an `ETag` revision | 404 unknown workflow |
 | POST | `/api/workflows/sync` | none | `{ synced, workflows }` | 400 |
 | POST | `/api/workflows/validate` | body: workflow definition | `{ valid: true, workflow }`, or 400 with `{ valid: false, error }` | 400 |
 | POST | `/api/workflows/serialize` | body: workflow definition | `{ yaml }` | 400 |
 | POST | `/api/workflows/parse` | body `yaml` string, required | `{ workflow }` | 400 |
 | POST | `/api/workflows` | body: workflow definition with `id` | 201 with the saved workflow | 400 invalid; 409 id already exists |
-| PUT | `/api/workflows/:id` | path `id`; body: workflow definition whose `id` equals the path | Saved workflow | 400 invalid or id mismatch; 404 unknown |
-| DELETE | `/api/workflows/:id` | path `id` | 204 with no body. The default workflow cannot be deleted. Rate limited (60/min) | 400 default workflow; 404 unknown |
+| PUT | `/api/workflows/:id` | path `id`; body: workflow definition whose `id` equals the path; `If-Match` header from the matching GET response, required | Saved workflow | 400 invalid or id mismatch; 404 unknown; 412 stale revision; 428 missing revision |
+| DELETE | `/api/workflows/:id` | path `id`; `If-Match` header from the matching GET response, required | 204 with no body. The default workflow cannot be deleted. Rate limited (60/min) | 400 default workflow; 404 unknown; 412 stale revision; 428 missing revision |
 
 ### Agent configuration
 
@@ -195,18 +199,27 @@ Every route below is served under `/api`, except the browser devtools probe in t
 | GET | `/api/agent-config` | none | `{ config, usage, runtimeDiagnostics }`. Diagnostics are empty in test mode | 400 |
 | POST | `/api/agent-config/probe` | body `toolId` string, optional (omit to probe all) | `{ runtimeDiagnostics }` | 404 unknown tool |
 | PUT | `/api/agent-config/tools` | body: tool definition | `{ config }` | 400 |
+| POST | `/api/agent-config/tools/:id/enabled` | path `id`; body `enabled` boolean, required | `{ config }` | 400 invalid enabled; 404 unknown tool |
 | DELETE | `/api/agent-config/tools/:id` | path `id` | `{ config }` | 400 |
 | PUT | `/api/agent-config/pools` | body: model pool definition | `{ config }` | 400 |
 | DELETE | `/api/agent-config/pools/:id` | path `id` | `{ config }` | 400 |
 | POST | `/api/agent-config/pools/bulk-enabled` | body `toolId` string and `enabled` boolean, both required | `{ config }` | 400 missing or invalid fields; 404 unknown tool |
 | POST | `/api/agent-config/models/discover` | body `toolId`, required (`codex` or `cursor`) | `{ config, discovered }` | 400 unsupported tool; 404 unknown tool; 500 discovery failed |
 | PUT | `/api/agent-config/profiles` | body: routing profile | `{ config }` | 400 |
+| PUT | `/api/agent-config/routing-policy` | body `costPreference` (`included-first`, `no-extra-spend` or `balanced`) and `allowMetered` boolean | `{ config }` | 400 invalid or contradictory policy |
 | POST | `/api/agent-config/usage/refresh` | none | `{ usage }` | 400 |
 | GET | `/api/agent-config/extensions` | none | `{ registry, tools }` | 400 |
 | POST | `/api/agent-config/extensions/discover` | none | `{ registry, results }`. No discovery runs in test mode | 400 |
 | PUT | `/api/agent-config/extensions` | body: extension definition | `{ registry }` | 400 |
 | POST | `/api/agent-config/extensions/install` | body `toolId` and `source`, required; `confirmed` must be `true`; `marketplace`, `marketplaceSource`, optional | `{ install, registry, discovery }`. Runs the tool's plugin install command | 400 without confirmation or with unknown tool |
 | DELETE | `/api/agent-config/extensions/:id` | path `id` | `{ registry }` | 400 |
+
+### Provider conditions
+
+| Method | Path | Input | Response | Errors |
+| --- | --- | --- | --- | --- |
+| GET | `/api/provider-conditions` | query `pageSize` (1 to 100, default 50) and opaque `cursor`, optional | Provider condition page with unread and total counts and continuation cursor | 400 invalid page size or cursor |
+| POST | `/api/provider-conditions/read` | body `episodeIds` string array, at most 100 entries | `{ marked }` | 400 invalid episodeIds |
 
 ### Terminal
 

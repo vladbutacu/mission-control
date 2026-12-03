@@ -1,5 +1,5 @@
 import type { AgentRunner } from "../runners/types.ts";
-import type { ExecutionState, HarnessTask } from "../core/types.ts";
+import type { EffortLevel, ExecutionState, HarnessTask } from "../core/types.ts";
 import type { ModelPoolId, ToolId } from "../core/types.ts";
 import type { RouteRequest, RoutingExplanation } from "../core/agents/config/optimizer.ts";
 import type { ResolvedRouting } from "../core/agents/stage-agents.ts";
@@ -17,6 +17,8 @@ export interface ProcessOptions {
   replayExternalSteps?: boolean;
   /** Override the autonomous attempt's provider deadline for deterministic tests. */
   attemptTimeoutMs?: number;
+  /** Deterministic CLI availability for routing integration tests. */
+  installedToolIds?: Set<ToolId>;
 }
 
 export interface TurnSummary {
@@ -29,7 +31,9 @@ export interface RunTurnInternal {
   prompt: string;
   agent: ToolId;
   modelPoolId: ModelPoolId;
+  /** Whether the selected model accepts a mutable effort setting. */
   supportsEffort: boolean;
+  effectiveEffort?: EffortLevel;
   workspace: PreparedWorkspace;
   resolvedRunner: AgentRunner;
   options?: ProcessOptions;

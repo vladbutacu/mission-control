@@ -1,5 +1,5 @@
 export * from "./types.ts";
-export { validateWorkflow } from "./validate.ts";
+export { validateWorkflow, validateWorkflowId } from "./validate.ts";
 export {
   workflowFilePath,
   ensureWorkflowFiles,

@@ -3,29 +3,110 @@
  * Shared by usage exhaustion tracking, blockedReason enrichment, and UI hints.
  */
 
-export const PROVIDER_LIMIT_PATTERNS: RegExp[] = [
-  /rate.?limit/i,
-  /429\b/,
-  /too many requests/i,
-  /quota\s+(exceeded|exhausted|depleted)/i,
-  /usage\s+limit/i,
-  /out\s+of\s+(usage|credits)/i,
-  /credit/i,
-  /upgrade\s+(your|the\s)?plan/i,
-  /billing/i,
-  /payment/i,
-  /subscription/i,
-  /capacity/i,
-  /insufficient/i,
-  /unauthorized/i,
-  /forbidden/i,
-  /payment_required/i,
-  /error_max_budget/i,
-  /billing_error/i
-];
+export type ProviderFailureReason =
+  | "credits-exhausted"
+  | "rate-limited"
+  | "authentication-failed"
+  | "missing-executable"
+  | "execution-mode-unsupported";
 
+export interface ProviderFailureClassification {
+  reason: ProviderFailureReason;
+  resetAt?: string;
+}
+
+const QUOTA_CODES = new Set(["insufficient_quota", "usage_limit_exceeded", "credits_exhausted", "payment_required", "billing_error"]);
+const RATE_LIMIT_CODES = new Set(["rate_limit", "rate_limit_exceeded", "too_many_requests"]);
+const AUTH_CODES = new Set(["authentication_error", "invalid_api_key", "invalid_authentication", "token_expired"]);
+const QUOTA_TEXT = /\b(?:out of|no|insufficient) (?:usage )?credits?\b|\bcredits? (?:are )?(?:exhausted|depleted|used up)\b|\bquota (?:has been )?(?:exceeded|exhausted|depleted)\b|\busage limit (?:has been )?(?:reached|exceeded)\b|\b(?:HTTP\s*402|status 402|returned 402)\b(?!\s+items?\b)/i;
+const RATE_LIMIT_TEXT = /\b(?:rate[- ]limit(?:ed|ing)?|too many requests)\b|\b(?:HTTP\s*429|status 429|returned 429)\b(?!\s+items?\b)/i;
+const AUTH_TEXT = /\b(?:HTTP\s*401|status 401|returned 401|401\s+unauthorized|invalid API key|authentication failed|expired (?:API )?token|token expired)\b(?!\s+items?\b)/i;
+
+function parseRecord(line: string): Record<string, unknown> | undefined {
+  try {
+    const parsed: unknown = JSON.parse(line);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function structuredCode(record: Record<string, unknown>): string | undefined {
+  const error = record["error"] && typeof record["error"] === "object"
+    ? record["error"] as Record<string, unknown>
+    : undefined;
+  const code = record["code"] ?? record["error_code"] ?? error?.["code"] ?? error?.["type"];
+  return typeof code === "string" ? code.toLowerCase() : undefined;
+}
+
+function structuredStatus(record: Record<string, unknown>): number | undefined {
+  const error = record["error"] && typeof record["error"] === "object"
+    ? record["error"] as Record<string, unknown>
+    : undefined;
+  const status = record["status"] ?? record["status_code"] ?? record["api_error_status"] ??
+    record["error_status"] ?? error?.["status"] ?? error?.["status_code"];
+  return typeof status === "number" ? status : undefined;
+}
+
+function structuredResetAt(record: Record<string, unknown>): string | undefined {
+  const error = record["error"] && typeof record["error"] === "object"
+    ? record["error"] as Record<string, unknown>
+    : undefined;
+  const value = record["resetAt"] ?? record["reset_at"] ?? record["resets_at"] ?? error?.["resetAt"] ?? error?.["reset_at"];
+  if (typeof value === "number" && Number.isFinite(value)) {
+    const milliseconds = value < 10_000_000_000 ? value * 1000 : value;
+    const date = new Date(milliseconds);
+    return Number.isFinite(date.getTime()) ? date.toISOString() : undefined;
+  }
+  if (typeof value === "string" && Number.isFinite(Date.parse(value))) return new Date(value).toISOString();
+  return undefined;
+}
+
+function classifyStructured(record: Record<string, unknown>): ProviderFailureClassification | undefined {
+  if (!(["error", "turn.failed", "system", "result", "final"].includes(String(record["type"])))) return undefined;
+  const code = structuredCode(record);
+  const status = structuredStatus(record);
+  const resetAt = structuredResetAt(record);
+  if ((code && QUOTA_CODES.has(code)) || status === 402) return { reason: "credits-exhausted", ...(resetAt ? { resetAt } : {}) };
+  if ((code && RATE_LIMIT_CODES.has(code)) || status === 429) return { reason: "rate-limited", ...(resetAt ? { resetAt } : {}) };
+  if ((code && AUTH_CODES.has(code)) || status === 401) return { reason: "authentication-failed", ...(resetAt ? { resetAt } : {}) };
+  const message = typeof record["message"] === "string" ? record["message"] :
+    record["error"] && typeof record["error"] === "object" && typeof (record["error"] as Record<string, unknown>)["message"] === "string"
+      ? (record["error"] as Record<string, unknown>)["message"] as string
+      : "";
+  return classifyText(message);
+}
+
+function classifyText(text: string): ProviderFailureClassification | undefined {
+  if (QUOTA_TEXT.test(text)) return { reason: "credits-exhausted" };
+  if (RATE_LIMIT_TEXT.test(text)) return { reason: "rate-limited" };
+  if (AUTH_TEXT.test(text)) return { reason: "authentication-failed" };
+  if (/\b(?:ENOENT|command not found|executable not found|could not find executable)\b/i.test(text)) {
+    return { reason: "missing-executable" };
+  }
+  if (/\b(?:read[- ]only execution (?:mode )?(?:is )?not supported|execution mode unsupported|cannot enforce read[- ]only)\b/i.test(text)) {
+    return { reason: "execution-mode-unsupported" };
+  }
+  return undefined;
+}
+
+/** Classify unambiguous provider evidence without treating incidental words as failures. */
+export function classifyProviderFailure(text: string): ProviderFailureClassification | undefined {
+  for (const line of text.split(/\r?\n/)) {
+    const record = parseRecord(line.trim());
+    if (!record) continue;
+    const structured = classifyStructured(record);
+    if (structured) return structured;
+  }
+  return classifyText(text);
+}
+
+/** Compatibility predicate for callers that only need to know about capacity limits. */
 export function matchesProviderLimit(text: string): boolean {
-  return PROVIDER_LIMIT_PATTERNS.some((pattern) => pattern.test(text));
+  const reason = classifyProviderFailure(text)?.reason;
+  return reason === "credits-exhausted" || reason === "rate-limited";
 }
 
 function tryJson(line: string): Record<string, unknown> | undefined {

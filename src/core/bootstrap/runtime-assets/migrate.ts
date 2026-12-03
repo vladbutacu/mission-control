@@ -4,6 +4,7 @@ import path from "node:path";
 import { ensureDir } from "../../infra/fs.ts";
 import { resetWorkflowCache } from "../../workflows/cache.ts";
 import { workflowsDir } from "../../workflows/paths.ts";
+import { withRuntimeAssetMutationLock } from "./mutation-lock.ts";
 import {
   bundledSkillHash,
   bundledSkillIds,
@@ -321,7 +322,7 @@ export async function inspectRuntimeAssets(root: string): Promise<RuntimeAssetMi
   return result;
 }
 
-export async function migrateRuntimeAssets(root: string): Promise<RuntimeAssetMigrationResult> {
+async function migrateRuntimeAssetsUnlocked(root: string): Promise<RuntimeAssetMigrationResult> {
   const manifest = await readRuntimeAssetsManifest(root);
   const result: RuntimeAssetMigrationResult = {
     upgraded: { workflows: [], skills: [] },
@@ -444,4 +445,8 @@ export async function migrateRuntimeAssets(root: string): Promise<RuntimeAssetMi
   result.untouched.skills = sortUnique(result.untouched.skills);
 
   return result;
+}
+
+export function migrateRuntimeAssets(root: string): Promise<RuntimeAssetMigrationResult> {
+  return withRuntimeAssetMutationLock(root, () => migrateRuntimeAssetsUnlocked(root));
 }

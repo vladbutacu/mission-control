@@ -5,6 +5,7 @@ import { ensureDir } from "../../infra/fs.ts";
 import { containedPath } from "../../paths/contained.ts";
 import { resetWorkflowCache } from "../../workflows/cache.ts";
 import { workflowsDir } from "../../workflows/paths.ts";
+import { withRuntimeAssetMutationLock } from "./mutation-lock.ts";
 import {
   bundledSkillHash,
   readBundledSkillBody,
@@ -160,7 +161,7 @@ export async function diffRuntimeAsset(
   };
 }
 
-export async function resetRuntimeAsset(
+async function resetRuntimeAssetUnlocked(
   root: string,
   kind: RuntimeAssetKind,
   id: string
@@ -209,7 +210,15 @@ export async function resetRuntimeAsset(
   return { kind, id, backupPath };
 }
 
-export async function keepRuntimeAsset(
+export function resetRuntimeAsset(
+  root: string,
+  kind: RuntimeAssetKind,
+  id: string
+): Promise<RuntimeAssetResetResult> {
+  return withRuntimeAssetMutationLock(root, () => resetRuntimeAssetUnlocked(root, kind, id));
+}
+
+async function keepRuntimeAssetUnlocked(
   root: string,
   kind: RuntimeAssetKind,
   id: string
@@ -227,4 +236,12 @@ export async function keepRuntimeAsset(
   }
   await writeRuntimeAssetsManifest(root, manifest);
   return { kind, id, bundledHash: diff.runtimeHash };
+}
+
+export function keepRuntimeAsset(
+  root: string,
+  kind: RuntimeAssetKind,
+  id: string
+): Promise<{ kind: RuntimeAssetKind; id: string; bundledHash: string }> {
+  return withRuntimeAssetMutationLock(root, () => keepRuntimeAssetUnlocked(root, kind, id));
 }

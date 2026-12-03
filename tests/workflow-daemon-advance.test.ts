@@ -87,7 +87,7 @@ describe("workflow-driven daemon", () => {
   });
 
   it("versionless approve-plan continues existing bugfix runs", async () => {
-    const runner = new DeterministicAgentRunner("grok");
+    const runner = new DeterministicAgentRunner("codex");
     runner.setReplies([
       "Reproduced the crash in test env.",
       "<proposed_plan>\n# Root cause\nNull pointer in handler.\n## Reproduction\nRepro route.\n## Root Cause\nNull pointer in handler.\n## Evidence\nStack trace line 42.\n## Affected Surface\nhandler.\n## Test Strategy\nRegression test.\n## Confidence\nhigh\n</proposed_plan>",
@@ -165,10 +165,9 @@ describe("workflow-driven daemon", () => {
     expect(parseReviewerVerdict(reviewerReply).decision).toBe("changes_requested");
 
     const runner = new DeterministicAgentRunner("codex");
-    runner.setReplies([
-      reviewerReply,
-      "**Remediation.** Fixed locale coverage and reconnect sentinel handling."
-    ]);
+    runner.setReplies(["**Remediation.** Fixed locale coverage and reconnect sentinel handling."]);
+    const reviewerRunner = new DeterministicAgentRunner("claude");
+    reviewerRunner.setReplies([reviewerReply]);
 
     const task = await createTask(root, {
       title: "Localization follow-up",
@@ -204,7 +203,9 @@ describe("workflow-driven daemon", () => {
       turnCount: 3
     }));
 
-    const summary = await runTaskTurn(root, task.id, { runner, reviewerRunner: runner, wait: true });
+    const summary = await runTaskTurn(root, task.id, {
+      runner, reviewerRunner, installedToolIds: new Set(["codex", "claude"]), wait: true
+    });
     const updated = await getTask(root, task.id);
 
     expect(summary?.execution).not.toBe("blocked");

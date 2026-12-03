@@ -1,20 +1,22 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Router } from "express";
 import { parse as parseYaml } from "yaml";
 
 import {
   DEFAULT_WORKFLOW_ID,
+  ensureWorkflowFiles,
   listWorkflowSummaries,
-  loadAllWorkflows,
-  loadWorkflow,
   resetWorkflowCache,
   serializeWorkflow,
   syncWorkflowFiles,
   validateWorkflow,
+  validateWorkflowId,
   workflowFilePath,
   type WorkflowDefinition
 } from "../../core/workflows/index.ts";
+import { withRuntimeAssetMutationLock } from "../../core/bootstrap/runtime-assets/mutation-lock.ts";
 import { asyncRoute, param, type ServerOptions } from "./helpers.ts";
 import { createRouteRateLimiter } from "../rate-limit.ts";
 
@@ -28,16 +30,41 @@ function errorMessage(error: unknown): string {
  * document form (modifies_repo, join_policy, merge_request_*), so this ensures
  * the bytes on disk are valid and no field is silently dropped.
  */
-function persistWorkflow(root: string, def: WorkflowDefinition): Promise<WorkflowDefinition> {
+function prepareWorkflow(def: WorkflowDefinition): { text: string; workflow: WorkflowDefinition } {
   const text = serializeWorkflow(def);
   const validated = validateWorkflow(parseYaml(text));
+  return { text, workflow: validated };
+}
+
+async function persistWorkflow(
+  root: string,
+  text: string,
+  validated: WorkflowDefinition
+): Promise<WorkflowDefinition> {
   const file = workflowFilePath(root, validated.id);
-  return mkdir(path.dirname(file), { recursive: true })
-    .then(() => writeFile(file, text, "utf8"))
-    .then(() => {
-      resetWorkflowCache();
-      return validated;
-    });
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file, text, "utf8");
+  resetWorkflowCache();
+  return validated;
+}
+
+function sourceHash(text: string): string {
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+function expectedSourceHash(value: string | undefined): string | null {
+  if (!value) return null;
+  const unquoted = value.startsWith('"') && value.endsWith('"') ? value.slice(1, -1) : value;
+  return /^[a-f0-9]{64}$/.test(unquoted) ? unquoted : null;
+}
+
+async function readWorkflowSource(filePath: string): Promise<string | null> {
+  try {
+    return await readFile(filePath, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
 }
 
 export function createWorkflowsRouter(options: ServerOptions): Router {
@@ -56,7 +83,24 @@ export function createWorkflowsRouter(options: ServerOptions): Router {
     asyncRoute(async (req, res) => {
       const id = param(req.params["id"], "id");
       try {
-        res.json(await loadWorkflow(options.root, id));
+        validateWorkflowId(id);
+      } catch (error) {
+        res.status(400).json({ error: errorMessage(error) });
+        return;
+      }
+      try {
+        await ensureWorkflowFiles(options.root);
+        const loaded = await withRuntimeAssetMutationLock(options.root, async () => {
+          const text = await readWorkflowSource(workflowFilePath(options.root, id));
+          if (text === null) return null;
+          return { text, workflow: validateWorkflow(parseYaml(text)) };
+        });
+        if (!loaded) {
+          res.status(404).json({ error: `Unknown workflow: ${id}` });
+          return;
+        }
+        res.setHeader("ETag", `"${sourceHash(loaded.text)}"`);
+        res.json(loaded.workflow);
       } catch {
         res.status(404).json({ error: `Unknown workflow: ${id}` });
       }
@@ -116,13 +160,20 @@ export function createWorkflowsRouter(options: ServerOptions): Router {
     "/workflows",
     asyncRoute(async (req, res) => {
       const def = req.body as WorkflowDefinition;
-      const existing = await loadAllWorkflows(options.root);
-      if (def.id && existing.has(def.id)) {
-        res.status(409).json({ error: `Workflow already exists: ${def.id}` });
-        return;
-      }
       try {
-        res.status(201).json(await persistWorkflow(options.root, def));
+        await ensureWorkflowFiles(options.root);
+        const prepared = prepareWorkflow(def);
+        const created = await withRuntimeAssetMutationLock(options.root, async () => {
+          const file = workflowFilePath(options.root, prepared.workflow.id);
+          if (await readWorkflowSource(file) !== null) return false;
+          await persistWorkflow(options.root, prepared.text, prepared.workflow);
+          return true;
+        });
+        if (!created) {
+          res.status(409).json({ error: `Workflow already exists: ${prepared.workflow.id}` });
+          return;
+        }
+        res.status(201).json(prepared.workflow);
       } catch (error) {
         res.status(400).json({ error: errorMessage(error) });
       }
@@ -133,18 +184,43 @@ export function createWorkflowsRouter(options: ServerOptions): Router {
     "/workflows/:id",
     asyncRoute(async (req, res) => {
       const id = param(req.params["id"], "id");
+      try {
+        validateWorkflowId(id);
+      } catch (error) {
+        res.status(400).json({ error: errorMessage(error) });
+        return;
+      }
       const def = req.body as WorkflowDefinition;
       if (def.id !== id) {
         res.status(400).json({ error: "Workflow id in body must match the route id." });
         return;
       }
-      const existing = await loadAllWorkflows(options.root);
-      if (!existing.has(id)) {
-        res.status(404).json({ error: `Unknown workflow: ${id}` });
-        return;
-      }
+      const expectedHash = expectedSourceHash(req.header("If-Match"));
       try {
-        res.status(200).json(await persistWorkflow(options.root, def));
+        await ensureWorkflowFiles(options.root);
+        const prepared = prepareWorkflow(def);
+        const outcome = await withRuntimeAssetMutationLock(options.root, async () => {
+          const file = workflowFilePath(options.root, id);
+          const current = await readWorkflowSource(file);
+          if (current === null) return "missing" as const;
+          if (!expectedHash) return "revision-required" as const;
+          if (sourceHash(current) !== expectedHash) return "stale" as const;
+          await persistWorkflow(options.root, prepared.text, prepared.workflow);
+          return "saved" as const;
+        });
+        if (outcome === "missing") {
+          res.status(404).json({ error: `Unknown workflow: ${id}` });
+          return;
+        }
+        if (outcome === "revision-required") {
+          res.status(428).json({ error: "If-Match with the workflow revision is required." });
+          return;
+        }
+        if (outcome === "stale") {
+          res.status(412).json({ error: "Workflow changed since it was opened. Reload it before saving." });
+          return;
+        }
+        res.status(200).json(prepared.workflow);
       } catch (error) {
         res.status(400).json({ error: errorMessage(error) });
       }
@@ -156,17 +232,40 @@ export function createWorkflowsRouter(options: ServerOptions): Router {
     deleteLimiter,
     asyncRoute(async (req, res) => {
       const id = param(req.params["id"], "id");
+      try {
+        validateWorkflowId(id);
+      } catch (error) {
+        res.status(400).json({ error: errorMessage(error) });
+        return;
+      }
       if (id === DEFAULT_WORKFLOW_ID) {
         res.status(400).json({ error: `Default workflow "${id}" cannot be deleted.` });
         return;
       }
-      const existing = await loadAllWorkflows(options.root);
-      if (!existing.has(id)) {
+      const expectedHash = expectedSourceHash(req.header("If-Match"));
+      await ensureWorkflowFiles(options.root);
+      const outcome = await withRuntimeAssetMutationLock(options.root, async () => {
+        const file = workflowFilePath(options.root, id);
+        const current = await readWorkflowSource(file);
+        if (current === null) return "missing" as const;
+        if (!expectedHash) return "revision-required" as const;
+        if (sourceHash(current) !== expectedHash) return "stale" as const;
+        await rm(file, { force: true });
+        resetWorkflowCache();
+        return "deleted" as const;
+      });
+      if (outcome === "missing") {
         res.status(404).json({ error: `Unknown workflow: ${id}` });
         return;
       }
-      await rm(workflowFilePath(options.root, id), { force: true });
-      resetWorkflowCache();
+      if (outcome === "revision-required") {
+        res.status(428).json({ error: "If-Match with the workflow revision is required." });
+        return;
+      }
+      if (outcome === "stale") {
+        res.status(412).json({ error: "Workflow changed since it was opened. Reload it before deleting." });
+        return;
+      }
       res.status(204).end();
     })
   );

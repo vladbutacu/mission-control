@@ -157,6 +157,10 @@ document.addEventListener("harness:open-task", (event) => {
   if (detail?.taskId) navigate("task", detail.taskId);
 });
 
+document.addEventListener("harness:open-settings", () => {
+  navigate("settings");
+});
+
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     void browserNotificationController.sync(ui.data?.tasks ?? []);

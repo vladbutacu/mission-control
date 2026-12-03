@@ -15,6 +15,7 @@ const demoWorkflow: WorkflowDefinition = {
       kind: "agent_turn",
       agent: "author",
       effort: "high",
+      minimumReasoningClass: "advanced",
       skill: "demo-skill",
       extensions: ["claude:plugin:demo@market"],
       approval: "required",

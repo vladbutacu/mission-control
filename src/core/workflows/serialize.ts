@@ -8,6 +8,7 @@ const STEP_FIELDS: ReadonlyArray<readonly [yamlKey: string, field: keyof Workflo
   ["kind", "kind"],
   ["agent", "agent"],
   ["effort", "effort"],
+  ["minimum_reasoning_class", "minimumReasoningClass"],
   ["skill", "skill"],
   ["objective", "objective"],
   ["required_artifact", "requiredArtifact"],

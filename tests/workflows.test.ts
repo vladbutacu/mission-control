@@ -61,6 +61,31 @@ describe("workflow types", () => {
     expect(codeFeature.steps['resolve_conflicts']?.next).toBe("review");
   });
 
+  it("routes omitted workflow provider defaults through the configured default tool", () => {
+    const workflow = validateWorkflow({
+      id: "automatic-defaults",
+      name: "Automatic defaults",
+      initial: "start",
+      steps: {
+        start: { kind: "agent_turn", agent: "author", approval: "none", next: "done" },
+        done: { kind: "terminal", agent: "none", approval: "none" }
+      }
+    });
+    expect(workflow.defaults).toMatchObject({ author: "auto", reviewer: "auto" });
+    expect(resolveStepAgent(workflow, { overrides: {} }, "start", "codex")).toBe("codex");
+  });
+
+  it("ships bundled workflows with automatic provider defaults and role-based stages", async () => {
+    await ensureHarnessRepository(root);
+    const workflows = await loadAllWorkflows(root);
+    for (const [id, workflow] of workflows) {
+      expect(workflow.defaults, id).toMatchObject({ author: "auto", reviewer: "auto" });
+      for (const [stepId, step] of Object.entries(workflow.steps)) {
+        expect(["none", "author", "reviewer"], `${id}:${stepId}`).toContain(step.agent);
+      }
+    }
+  });
+
   it("round-trips the planning boundary on each bundled workflow", async () => {
     await ensureHarnessRepository(root);
     const workflows = await loadAllWorkflows(root);
@@ -301,7 +326,7 @@ describe("workflow types", () => {
       isWorkflowAgentTool(workflow.steps['review']!.agent) ? "step" : "workflow-default"
     );
     if (workflow.steps['review']!.agent === "reviewer") {
-      expect(review.agent).toBe(workflow.defaults.reviewer);
+      expect(review.agent).toBe(workflow.defaults.reviewer === "auto" ? "grok" : workflow.defaults.reviewer);
     }
   });
 
@@ -333,10 +358,10 @@ describe("workflow types", () => {
           expect(entry.agent).toBe(declared);
           expect(entry.source).toBe("step");
         } else if (declared === "author") {
-          expect(entry.agent).toBe(workflow.defaults.author);
+          expect(entry.agent).toBe(workflow.defaults.author === "auto" ? defaultAgent : workflow.defaults.author);
           expect(entry.source).toBe("workflow-default");
         } else if (declared === "reviewer") {
-          expect(entry.agent).toBe(workflow.defaults.reviewer);
+          expect(entry.agent).toBe(workflow.defaults.reviewer === "auto" ? defaultAgent : workflow.defaults.reviewer);
           expect(entry.source).toBe("workflow-default");
         }
       }

@@ -40,7 +40,7 @@ describe("workflow-driven daemon", () => {
   });
 
   it("versionless approve-plan continues existing Code Feature runs", async () => {
-    const runner = new DeterministicAgentRunner("grok");
+    const runner = new DeterministicAgentRunner("codex");
     runner.setReplies([
       "<proposed_plan>\n# Plan\nAdd tests/core.test.ts.\n## Acceptance Criteria\nTests exist.\n## Verification\nRun the suite.\n## Risks\nNone.\n</proposed_plan>",
       "Added tests/core.test.ts and extended tests/quality.test.ts."
@@ -231,9 +231,9 @@ describe("workflow-driven daemon", () => {
 \`\`\`json
 {"decision":"approve","summary":"Ready to merge.","comments":[]}
 \`\`\``;
-    const reviewerRunner = new DeterministicAgentRunner("codex");
+    const reviewerRunner = new DeterministicAgentRunner("claude");
     reviewerRunner.setReplies([reviewerReply]);
-    const composeRunner = new DeterministicAgentRunner("grok");
+    const composeRunner = new DeterministicAgentRunner("codex");
     composeRunner.setReplies(["Title\n\nDescription body"]);
 
     try {
@@ -287,6 +287,7 @@ describe("workflow-driven daemon", () => {
       const summary = await runTaskTurn(root, task.id, {
         runner: composeRunner,
         reviewerRunner,
+        installedToolIds: new Set(["codex", "claude"]),
         wait: true
       });
       const updated = await getTask(root, task.id);
@@ -330,7 +331,7 @@ describe("workflow-driven daemon", () => {
 
       let turns = 0;
       const runner = {
-        agent: "grok" as const,
+        agent: "codex" as const,
         abort() {},
         async runTurn(request: { cwd: string }) {
           turns += 1;
@@ -338,7 +339,7 @@ describe("workflow-driven daemon", () => {
           return {
             reply: "**Pushed.** harness/test · done.",
             exitCode: 0,
-            command: "fake-grok",
+            command: "fake-codex",
             rawLog: ""
           };
         }

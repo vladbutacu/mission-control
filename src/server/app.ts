@@ -21,6 +21,7 @@ import { createVersionRouter } from "./routes/version.ts";
 import { createWorkflowsRouter } from "./routes/workflows.ts";
 import { createTerminalRouter } from "./routes/terminal.ts";
 import { createReviewInboxRouter } from "./routes/review-inbox.ts";
+import { createProviderConditionsRouter } from "./routes/provider-conditions.ts";
 import { createBackupScheduleRouter } from "./routes/backup-schedule.ts";
 import type { ServerOptions } from "./routes/helpers.ts";
 import { PlanDecisionConflict } from "../core/tasks/plan-decisions.ts";
@@ -96,6 +97,7 @@ export function createServer(options: ServerOptions): express.Express {
   app.use("/api", createIntakeRouter(options));
   app.use("/api", createTasksRouter(options));
   app.use("/api", createReviewInboxRouter(options));
+  app.use("/api", createProviderConditionsRouter(options));
   app.use("/api", createBackupScheduleRouter(options));
   app.use("/api", createRunsRouter(options));
   app.use("/api", createMemoryRouter(options));

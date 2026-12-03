@@ -21,7 +21,7 @@ export async function resolveOperationLaunch(
     !settings.aiPreferences?.[operation]?.toolId && !choice.modelPoolId && !choice.effort;
   const request = await enrichRouteRequest(root, bundle, {
     role: "author", capability: "author", preferredToolId
-  }, options?.cwd, allowFallback ? { includeInstalledToolIds: false } : {});
+  }, options?.cwd);
   const routed = choice.modelPoolId ? undefined : routeAgent(bundle, usage, request);
   const toolId = routed && allowFallback ? routed.toolId : preferredToolId;
   const tool = bundle.tools.find((entry) => entry.id === toolId);
@@ -36,7 +36,7 @@ export async function resolveOperationLaunch(
     pool = bundle.pools.find((entry) => entry.id === routed.modelPoolId);
   }
   if (!tool || !pool) {
-    if (allowFallback) throw new Error(formatNoRouteMessage(bundle, "author"));
+    if (allowFallback) throw new Error(formatNoRouteMessage(bundle, "author", usage, request));
     throw new Error(`No eligible model pool for tool "${toolId}" (role "author"). Check Settings → Agents for "${operation}".`);
   }
   return { tool, pool, ...(choice.effort && tool.supportsEffort ? { effort: choice.effort } : {}) };

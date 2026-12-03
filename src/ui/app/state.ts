@@ -1,6 +1,6 @@
 import { appModelPoolForTool, workflowEffortKey } from "../../core/agents/config/preferences.ts";
 import type { TaskFilter } from "@ui/features/tasks/filters.js";
-import { taskIsRunning } from "./task-status.js";
+import { taskIsRunning, uiLegacyStatus } from "./task-status.js";
 import type { AppState, HarnessRun, HarnessTask, WorkflowSummary } from "./types.js";
 
 export type ViewName =
@@ -179,10 +179,12 @@ function workflowStepAgentWithoutOverrides(task: HarnessTask, stage: string): st
 
   const agent = step.agent;
   if (agent === "author") {
-    return summary?.defaults.author ?? defaultHarnessAgent();
+    const preferred = summary?.defaults.author;
+    return preferred ?? defaultHarnessAgent();
   }
   if (agent === "reviewer") {
-    return summary?.defaults.reviewer ?? defaultHarnessAgent();
+    const preferred = summary?.defaults.reviewer;
+    return preferred ?? defaultHarnessAgent();
   }
   return agent;
 }
@@ -221,7 +223,13 @@ export function preferredStepModelPool(task: HarnessTask, stepId?: string): stri
 }
 
 export function resolvedStepAgent(task: HarnessTask, stepId?: string): string | null {
-  return preferredStepAgent(task, stepId);
+  const stage = stepId ?? task.workflowRun?.currentStepId;
+  if (!stage) return null;
+  if (task.workflowRun?.completedSteps.includes(stage) || (isStepActive(task, stage) && taskIsRunning(task) && uiLegacyStatus(task) !== "blocked")) {
+    const run = stepRunForStep(task, stage);
+    if (run) return run.agent;
+  }
+  return preferredStepAgent(task, stage);
 }
 
 export function stepAgentCapacityNote(_task: HarnessTask, _stepId?: string): string | null {

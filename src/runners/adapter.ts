@@ -29,6 +29,37 @@ export interface LaunchSpec {
 
 export type RuntimeCapabilityProbe = Record<string, boolean>;
 
+/** Return why an adapter cannot enforce the requested execution mode. */
+export function launchModeFailure(
+  tool: AgentToolConfig,
+  mode: LaunchRequest["mode"]
+): string | undefined {
+  if (mode === "execute") return undefined;
+  switch (tool.adapter) {
+    case "opencode":
+      return tool.readOnlyCommandTemplate?.length
+        ? undefined
+        : `OpenCode cannot enforce read-only ${mode} mode: configure tool.readOnlyCommandTemplate or select an agent with verified read-only support.`;
+    case "generic":
+      return tool.readOnlyCommandTemplate?.length || ["plan", "read-only"].includes(tool.cli.permissionModes?.plan ?? "")
+        ? undefined
+        : `Tool "${tool.id}" cannot enforce read-only ${mode} mode: configure a readOnlyCommandTemplate or a verified read-only permission mode.`;
+    case "grok":
+      return [undefined, "plan", "read-only"].includes(tool.cli.permissionModes?.plan)
+        ? undefined
+        : `Grok cannot enforce read-only ${mode} mode (configured mode: ${tool.cli.permissionModes?.plan}).`;
+    case "codex":
+      return (tool.cli.permissionModes?.plan ?? "read-only") === "read-only"
+        ? undefined
+        : `Codex planning mode is not read-only (configured sandbox: ${tool.cli.permissionModes?.plan}).`;
+    case "claude":
+      return undefined;
+    case "acp":
+      // ACP requests are mediated by AcpAgentRunner's workspace permission handlers.
+      return undefined;
+  }
+}
+
 function uniqueDirs(request: LaunchRequest): string[] {
   const dirs = new Set<string>([path.resolve(request.cwd)]);
   for (const dir of request.allowedDirs ?? []) {
@@ -114,11 +145,6 @@ function codexArgs(tool: AgentToolConfig, pool: ModelPoolConfig, request: Launch
 
 function opencodeArgs(tool: AgentToolConfig, pool: ModelPoolConfig, request: LaunchRequest): LaunchSpec {
   if (request.mode !== "execute") {
-    if (!tool.readOnlyCommandTemplate?.length) {
-      throw new Error(
-        `OpenCode cannot enforce read-only ${request.mode} mode: configure tool.readOnlyCommandTemplate or select an agent with verified read-only support.`
-      );
-    }
     return genericArgs(tool, pool, request);
   }
   const cli = tool.cli;
@@ -157,11 +183,6 @@ function substituteToken(token: string, pool: ModelPoolConfig, request: LaunchRe
 function genericArgs(tool: AgentToolConfig, pool: ModelPoolConfig, request: LaunchRequest): LaunchSpec {
   const isReadOnly = request.mode !== "execute";
   const template = isReadOnly ? tool.readOnlyCommandTemplate ?? tool.commandTemplate : tool.commandTemplate;
-  if (isReadOnly && !tool.readOnlyCommandTemplate && !tool.cli.permissionModes?.plan) {
-    throw new Error(
-      `Tool "${tool.id}" cannot enforce read-only ${request.mode} mode: configure readOnlyCommandTemplate or cli.permissionModes.plan.`
-    );
-  }
 
   if (!template?.length) {
     throw new Error(`Tool "${tool.id}" has no command template for ${request.mode} mode.`);
@@ -192,6 +213,8 @@ export function buildLaunchArgs(
   request: LaunchRequest,
   runtimeCapabilities: RuntimeCapabilityProbe = {}
 ): LaunchSpec {
+  const modeFailure = launchModeFailure(tool, request.mode);
+  if (modeFailure) throw new Error(modeFailure);
   switch (tool.adapter) {
     case "grok":
       return grokArgs(tool, pool, request);

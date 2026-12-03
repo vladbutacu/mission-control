@@ -50,12 +50,13 @@ import {
   findImplementationStepId,
   loadWorkflow
 } from "../core/workflows/index.ts";
-import type { HarnessTask } from "../core/types.ts";
+import type { HarnessTask, ToolId } from "../core/types.ts";
 import { isWorkflowPlanningStep, usesStructuredExecution } from "../core/workflows/review-policy.ts";
 import { assertPublishedRevision } from "./author-attempt.ts";
 import { withTaskExecution } from "../runtime/task-execution.ts";
 import { listInflightTaskIds } from "../runtime/sessions.ts";
 import { createRunnerForRouting } from "../runners/index.ts";
+import type { AgentRunner } from "../runners/types.ts";
 import type { ResolvedRouting } from "../core/agents/stage-agents.ts";
 import { resolveStepRoutingContext } from "../core/runs/routing-inspect.ts";
 import { buildMemoryRecallSection } from "../memory/recall.ts";
@@ -81,11 +82,12 @@ async function executionRoutingContext(
   root: string,
   task: HarnessTask,
   stepId: string,
-  cwd: string
+  cwd: string,
+  runner?: AgentRunner,
+  installedToolIds?: Set<ToolId>
 ) {
   if (!task.workflowRun) return undefined;
-  return (
-    (await resolveStepRoutingContext(
+  const context = await resolveStepRoutingContext(
       root,
       task.workflowRun.workflowId,
       stepId,
@@ -94,9 +96,14 @@ async function executionRoutingContext(
       cwd,
       task.agentSessionId && task.agentSessionAgent && task.agentSessionModelPool
         ? { agent: task.agentSessionAgent, modelPoolId: task.agentSessionModelPool }
-        : undefined
-    )) ?? undefined
-  );
+        : undefined,
+      task.stageReasoningExceptions,
+      task,
+      installedToolIds
+        ? { installedToolIds }
+        : runner ? { installedToolIds: new Set([runner.agent]) } : undefined
+    );
+  return context ?? undefined;
 }
 export { looksLikeFinalAnswer } from "./final-answer.ts";
 
@@ -244,7 +251,7 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
 
   if (step.kind === "conversation") {
     conversation = true;
-    const agentResult = await resolveTurnAgent(root, refreshed, step.id);
+    const agentResult = await resolveTurnAgent(root, refreshed, step.id, options?.runner, options?.installedToolIds);
     if ("execution" in agentResult) return agentResult;
     routing = agentResult;
     prompt = operatorFollowup
@@ -273,10 +280,10 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
     }
 
     const authorStepId = findArtifactProducingStepId(workflow, step.id) ?? step.id;
-    const reviewerResult = await resolveTurnAgent(root, refreshed, step.id);
+    const reviewerResult = await resolveTurnAgent(root, refreshed, step.id, options?.reviewerRunner ?? options?.runner, options?.installedToolIds);
     if ("execution" in reviewerResult) return reviewerResult;
     const reviewerRouting = reviewerResult;
-    const authorResult = await resolveTurnAgent(root, refreshed, authorStepId);
+    const authorResult = await resolveTurnAgent(root, refreshed, authorStepId, options?.runner, options?.installedToolIds);
     if ("execution" in authorResult) return authorResult;
     const authorRouting = await persistedAuthorRouting(root, refreshed.id, authorStepId, authorResult);
     const authorAgent = authorRouting.toolId;
@@ -324,13 +331,16 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
       options?.runner ??
       (await createRunnerForRouting(root, reviewerRouting));
     const reviewerTask = (await getTask(root, refreshed.id))!;
-    const reviewerRoutingContext = await executionRoutingContext(root, reviewerTask, step.id, workspace.cwd);
+    const reviewerRoutingContext = await executionRoutingContext(
+      root, reviewerTask, step.id, workspace.cwd, reviewerRunner, options?.installedToolIds
+    );
     return executeAgentTurn(root, {
       task: reviewerTask,
       prompt,
       agent: reviewerRouting.toolId,
       modelPoolId: reviewerRouting.modelPoolId,
       supportsEffort: reviewerRouting.supportsEffort,
+      ...(reviewerRouting.effectiveEffort ? { effectiveEffort: reviewerRouting.effectiveEffort } : {}),
       workspace,
       resolvedRunner: reviewerRunner,
       ...(options !== undefined ? { options } : {}),
@@ -382,7 +392,7 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
     }
     return resolveSummary;
   } else {
-    const agentResult = await resolveTurnAgent(root, refreshed, step.id);
+      const agentResult = await resolveTurnAgent(root, refreshed, step.id, options?.runner, options?.installedToolIds);
     if ("execution" in agentResult) return agentResult;
     routing = agentResult;
     if (step.skill === "tech-debt-capture") {
@@ -441,13 +451,14 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
     }
   }
   const executionTask = (await getTask(root, refreshed.id))!;
-  const routingContext = await executionRoutingContext(root, executionTask, step.id, workspace.cwd);
+  const routingContext = await executionRoutingContext(root, executionTask, step.id, workspace.cwd, resolvedRunner, options?.installedToolIds);
   return executeAgentTurn(root, {
     task: executionTask,
     prompt,
     agent: routing!.toolId,
     modelPoolId: routing!.modelPoolId,
     supportsEffort: routing!.supportsEffort,
+    ...(routing!.effectiveEffort ? { effectiveEffort: routing!.effectiveEffort } : {}),
     workspace,
     resolvedRunner,
     ...(options !== undefined ? { options } : {}),

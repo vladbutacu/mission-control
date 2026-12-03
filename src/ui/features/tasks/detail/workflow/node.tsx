@@ -65,7 +65,7 @@ export function WorkflowNode({
     >
       {agent ? (
         <span class="wf-node-agent" title="Agent">
-          {agent}
+          {agent === "auto" ? "Automatic" : agent}
         </span>
       ) : (
         <span class="wf-node-agent is-none" title="No agent for this step">

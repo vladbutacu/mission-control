@@ -1,4 +1,4 @@
-import type { ModelPoolId, ToolId } from "../../types.ts";
+import type { EffortLevel, ModelPoolId, ToolId } from "../../types.ts";
 import type { CapabilityFeature } from "../capability-profiles/types.ts";
 import type { ModelPoolIdentity } from "../identity-types.ts";
 
@@ -42,6 +42,17 @@ export type UsagePolicyKind = "quota" | "usage-only" | "unavailable";
 export type QuotaPeriod = "daily" | "weekly" | "monthly";
 
 export type ModelTier = "free" | "paid";
+export type ReasoningClass = "standard" | "advanced";
+export type ModelCostClass = "free" | "included" | "metered" | "unknown";
+export type ModelEffortSettings =
+  | { kind: "configurable"; levels?: EffortLevel[] }
+  | { kind: "fixed"; value: EffortLevel }
+  | { kind: "unknown" };
+
+export interface RoutingPolicyConfig {
+  costPreference: "included-first" | "no-extra-spend" | "balanced";
+  allowMetered: boolean;
+}
 
 /** Capability tags a model pool can satisfy (workflow roles + free-form capabilities). */
 export type Capability = string;
@@ -134,6 +145,12 @@ export interface ModelPoolConfig {
   capabilities: Capability[];
   /** Explicit routing features (vision/tool-use/large-context/custom-provider). */
   features?: CapabilityFeature[];
+  /** Curated reasoning class. Missing means unknown and cannot meet an advanced minimum. */
+  reasoningClass?: ReasoningClass;
+  /** Effective reasoning effort behavior for this model, independent of reasoning class. */
+  effortSettings?: ModelEffortSettings;
+  /** Operator-verified spend class. Missing paid-model data is treated as unknown. */
+  cost?: ModelCostClass;
   tier: ModelTier;
   /** Per-pool usage policy. May differ from the owning tool (e.g. capless GLM-5.1). */
   usage: UsagePolicy;
@@ -162,4 +179,5 @@ export interface AgentConfigBundle {
   tools: AgentToolConfig[];
   pools: ModelPoolConfig[];
   profiles: RoutingProfileConfig[];
+  routingPolicy?: RoutingPolicyConfig;
 }

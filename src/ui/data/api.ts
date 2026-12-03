@@ -1,15 +1,20 @@
-export async function api<T = unknown>(path: string, options: RequestInit = {}): Promise<T | null> {
+export async function apiWithHeaders<T = unknown>(
+  path: string,
+  options: RequestInit = {}
+): Promise<{ data: T | null; headers: Headers }> {
   let response: Response;
   try {
+    const headers = new Headers(options.headers);
+    if (!headers.has("content-type")) headers.set("content-type", "application/json");
     response = await fetch(path, {
-      headers: { "content-type": "application/json" },
-      ...options
+      ...options,
+      headers
     });
   } catch (e) {
     throw new Error(`Network error calling ${path}: ${(e as Error).message}. Is the backend running on port 4827?`);
   }
 
-  if (response.status === 204) return null;
+  if (response.status === 204) return { data: null, headers: response.headers };
 
   const text = await response.text();
   let data: unknown = null;
@@ -39,5 +44,9 @@ export async function api<T = unknown>(path: string, options: RequestInit = {}):
     throw new Error(errorMessage || `Request to ${path} failed with status ${response.status}`);
   }
 
-  return data as T;
+  return { data: data as T, headers: response.headers };
+}
+
+export async function api<T = unknown>(path: string, options: RequestInit = {}): Promise<T | null> {
+  return (await apiWithHeaders<T>(path, options)).data;
 }
