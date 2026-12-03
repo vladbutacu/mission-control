@@ -7,7 +7,7 @@ import { BackupSchedulePanel } from "./backup-schedule.js";
 import { OperationalHistory } from "./operational-history.js";
 
 /**
- * Settings → System → Maintenance. Surfaces the daemon-wide background jobs
+ * Settings → Daemon jobs. Surfaces the daemon-wide background jobs
  * (worktree cleanup, workflow reconcile, merge status, ClickUp sync) and their
  * run history. These are cross-cutting infrastructure with no owning project, so
  * they live here rather than in any project's tabs.

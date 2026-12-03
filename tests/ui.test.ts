@@ -1159,8 +1159,7 @@ describe("ui task actions", () => {
       path.join(process.cwd(), "src/ui/features/workflows/step-overrides.tsx"),
       "utf8"
     );
-    const agents = readFileSync(path.join(process.cwd(), "src/ui/features/settings/agents/config-section.tsx"), "utf8");
-    const settings = readFileSync(path.join(process.cwd(), "src/ui/features/settings/page.tsx"), "utf8");
+    const agents = readFileSync(path.join(process.cwd(), "src/ui/features/settings/agents/tools-models.tsx"), "utf8");
 
     expect(detail).toContain("<WorkflowStepOverrides key={summary.id} config={config} workflow={summary} />");
     expect(detail).toContain("Per-step agents &amp; models");
@@ -1177,16 +1176,16 @@ describe("ui task actions", () => {
     expect(defaults).toContain('aria-label="Model override for workflow step"');
     expect(defaults).toContain('aria-label="Reasoning effort override for workflow step"');
     expect(agents).not.toContain("<WorkflowStepOverrides");
-    expect(agents).toContain("#/settings?section=workflows");
-    expect(settings).toContain('sub: "Workflow definitions · step overrides"');
+    // The Workflows tab mounts the catalog pane that owns the step overrides.
+    expect(readFileSync(path.join(process.cwd(), "src/ui/features/settings/page.tsx"), "utf8")).toContain("<WorkflowsPanel />");
   });
 
   it("model pool rows surface harness identity routes and verification state", () => {
     const source = readFileSync(
-      path.join(process.cwd(), "src/ui/features/settings/agents/model-pools.tsx"),
+      path.join(process.cwd(), "src/ui/features/settings/agents/tool-models.tsx"),
       "utf8"
     );
-    expect(source).toContain("pool-identity-route");
+    expect(source).toContain("pool.identity.provider");
     expect(source).toContain("pool-verification");
     expect(source).toContain("verificationState");
     expect(source).toContain("→");
@@ -1490,31 +1489,17 @@ describe("ui project surfaces", () => {
     expect(tree).toContain("data-new-project");
     expect(tree).toContain("addProjectViaPicker");
     expect(tree).toContain("/api/projects/pick-folder");
-    // Settings keeps the management table but no longer hosts an add form.
-    expect(tree).toContain("projects-table");
-    expect(tree).toContain("project-status-chip");
+    // Settings manages repositories as clickable rows that open an edit dialog, with no add form.
+    expect(tree).toContain("RepositoriesSection");
     expect(tree).toContain("/api/projects");
-    expect(tree).toContain("Remove project?");
+    expect(tree).toContain("Remove project…");
     expect(tree).not.toContain("projects-form");
     expect(tree).not.toContain("handleAddProject");
   });
 
-  it("keeps the projects table from clipping row actions on narrow detail panes", async () => {
-    const settingsCss = await readFile(path.join(process.cwd(), "src/ui/styles/settings.css"), "utf8");
-    // Fixed layout + min-width + a scroll wrapper: the table truncates the path
-    // and scrolls rather than pushing the Repoint/Pause/Remove actions off-screen.
-    expect(settingsCss).toContain(".projects-table-scroll");
-    expect(settingsCss).toContain("overflow-x: auto");
-    expect(settingsCss).toContain("table-layout: fixed");
-    expect(settingsCss).toContain("min-width: 620px");
-    // The Settings detail pane is wrapped in the scroll container.
-    const tree = await readClientTree();
-    expect(tree).toContain("projects-table-scroll");
-  });
-
   it("lays out the workflow editor as graph-on-top and uses the full Settings canvas", async () => {
-    const workflowsCss = await readFile(path.join(process.cwd(), "src/ui/styles/workflows.css"), "utf8");
     const settingsCss = await readFile(path.join(process.cwd(), "src/ui/styles/settings.css"), "utf8");
+    const workflowsCss = await readFile(path.join(process.cwd(), "src/ui/styles/workflows.css"), "utf8");
     const responsiveCss = await readFile(path.join(process.cwd(), "src/ui/styles/responsive.css"), "utf8");
     expect(workflowsCss).toContain("flex-direction: column");
     expect(workflowsCss).toMatch(/\.wf-editor-split \{[^}]*flex-direction: column/s);
@@ -1590,27 +1575,6 @@ describe("ui project surfaces", () => {
     // Unconditional desktop two-column would leave Skills/Workflows squeezed on phone.
     expect(responsiveCss).not.toMatch(
       /^\.catalog-shell \{[^}]*grid-template-columns:\s*300px/m
-    );
-  });
-
-  it("wraps AI preference controls and stacks their settings rows through 1080px", async () => {
-    const css = await readFile(path.join(process.cwd(), "src/ui/styles/settings.css"), "utf8");
-    expect(css).toMatch(/\.ai-preference-controls\s*\{[^}]*flex-wrap:\s*wrap/);
-    expect(css).toMatch(
-      /@media \(max-width: 1080px\)\s*\{\s*\.settings-row\.ai-preference-row\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/
-    );
-  });
-
-  it("stacks workflow override rows and wraps legacy targets in narrow detail panes", async () => {
-    const css = await readFile(path.join(process.cwd(), "src/ui/styles/settings.css"), "utf8");
-    expect(css).toMatch(
-      /\.settings-section\[data-settings-panel="workflow-defaults"\] \.settings-row\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/s
-    );
-    expect(css).toMatch(
-      /\.settings-section\[data-settings-panel="workflow-defaults"\] \.settings-row-control\s*\{[^}]*flex-wrap:\s*wrap/s
-    );
-    expect(css).toMatch(
-      /\.settings-section\[data-settings-panel="workflow-defaults"\] \.settings-row-control > \.btn\s*\{[^}]*white-space:\s*normal/s
     );
   });
 
@@ -1918,7 +1882,6 @@ describe("ui rail resize", () => {
 
   it("stacks project tickets and contains wide-table scroll on narrow viewports", async () => {
     const projectsCss = await readFile(path.join(process.cwd(), "src/ui/styles/projects.css"), "utf8");
-    const settingsCss = await readFile(path.join(process.cwd(), "src/ui/styles/settings.css"), "utf8");
     const responsiveCss = await readFile(path.join(process.cwd(), "src/ui/styles/responsive.css"), "utf8");
     const page = await readFile(path.join(process.cwd(), "src/ui/features/projects/project-tickets.tsx"), "utf8");
     const canvasCss = await readFile(
@@ -1937,7 +1900,6 @@ describe("ui rail resize", () => {
       /@media \(max-width: 640px\)\s*\{[\s\S]*\.project-ticket-row\s*\{[\s\S]*display: grid/
     );
 
-    expect(settingsCss).toMatch(/\.projects-table-scroll \{[^}]*overscroll-behavior-x: contain/s);
     expect(responsiveCss).toMatch(/\.connector-map-scroll \{[^}]*overscroll-behavior-x: contain/s);
 
     expect(canvasCss).toMatch(/@media \(pointer: coarse\), \(max-width: 720px\)/);
@@ -1950,7 +1912,6 @@ describe("ui rail resize", () => {
       "utf8"
     );
     const terminalCss = await readFile(path.join(process.cwd(), "src/ui/styles/terminal.css"), "utf8");
-    const settingsCss = await readFile(path.join(process.cwd(), "src/ui/styles/settings.css"), "utf8");
     const shortcuts = await readFile(path.join(process.cwd(), "src/ui/overlays/shortcuts.ts"), "utf8");
     const paletteCss = await readFile(path.join(process.cwd(), "src/ui/styles/palette.css"), "utf8");
 
@@ -1959,9 +1920,6 @@ describe("ui rail resize", () => {
     expect(terminal).toContain('matchMedia("(max-width: 720px)")');
     expect(terminalCss).toMatch(/@media \(max-width: 720px\)\s*\{[\s\S]*\.term-host[\s\S]*min-height:\s*120px/);
 
-    expect(settingsCss).toMatch(
-      /@media \(max-width: 720px\)\s*\{[\s\S]*\.cli-setup-dialog[\s\S]*100dvh/
-    );
     expect(shortcuts).toContain("On touch, use Search and the rail");
     expect(paletteCss).toMatch(/@media \(max-width: 520px\)\s*\{[\s\S]*\.shortcuts-row/);
   });
@@ -2038,11 +1996,11 @@ describe("ui navigation restructure", () => {
       path.join(process.cwd(), "src/ui/features/settings/page.tsx"),
       "utf8"
     );
-    expect(settings).toContain('label: "System"');
-    expect(settings).toContain('id: "connectors"');
-    expect(settings).toContain('id: "skills"');
-    expect(settings).toContain('id: "workflows"');
-    expect(settings).toContain('id: "maintenance"');
+    const sections = await readFile(path.join(process.cwd(), "src/ui/features/settings/sections.ts"), "utf8");
+    expect(sections).toContain('label: "Connectors"');
+    expect(sections).toContain('label: "Skills"');
+    expect(sections).toContain('label: "Workflows"');
+    expect(sections).toContain('route: "maintenance"');
     expect(settings).toContain("ConnectorsPanel");
     expect(settings).toContain("SkillsPanel");
     expect(settings).toContain("WorkflowsPanel");
@@ -2341,13 +2299,14 @@ describe("ui maintenance view", () => {
     vi.unstubAllGlobals();
   });
 
-  it("exposes Maintenance under Settings → System and keeps the view registry entry", async () => {
+  it("exposes Daemon jobs under Settings and keeps the view registry entry", async () => {
     const settings = await readFile(
       path.join(process.cwd(), "src/ui/features/settings/page.tsx"),
       "utf8"
     );
-    expect(settings).toContain('id: "maintenance"');
-    expect(settings).toContain('name: "Maintenance"');
+    const sections = await readFile(path.join(process.cwd(), "src/ui/features/settings/sections.ts"), "utf8");
+    expect(sections).toContain('route: "maintenance"');
+    expect(sections).toContain('label: "Daemon jobs"');
     expect(settings).toContain("MaintenancePanel");
 
     const layout = await readFile(path.join(process.cwd(), "src/ui/shell/layout.ts"), "utf8");
@@ -2402,6 +2361,43 @@ describe("project intake review preference layout", () => {
     const css = await readFile(new URL("../src/ui/styles/home.css", import.meta.url), "utf8");
     expect(css).toMatch(/\.intake-composer-bar\s*\{[^}]*flex-wrap:\s*wrap/s);
     expect(css).toMatch(/\.intake-review-choice\s+\.select\s*\{[^}]*max-width:/s);
+  });
+});
+
+describe("settings v2 layout", () => {
+  const css = () => readFile(path.join(process.cwd(), "src/ui/styles/settings.css"), "utf8");
+
+  it("stacks Tools & models through 1080px and splits list and detail from 1081px", async () => {
+    const text = await css();
+    expect(text).toMatch(/\.settings-split \{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/s);
+    expect(text).toMatch(/@media \(min-width: 1081px\)\s*\{\s*\.settings-split \{[^}]*grid-template-columns:\s*clamp\(/s);
+    // The back-to-list button exists only where the list is stacked above the detail.
+    expect(text).toMatch(/\.settings-back-btn \{[^}]*display:\s*none/s);
+    expect(text).toMatch(/@media \(max-width: 1080px\)\s*\{\s*\.settings-back-btn \{[^}]*display:\s*inline-flex/s);
+  });
+
+  it("fills the canvas for catalog tabs only from 1081px and keeps them content-sized below", async () => {
+    const text = await css();
+    expect(text).toMatch(/@media \(min-width: 1081px\)\s*\{\s*\.settings-body \{[^}]*overflow:\s*auto[\s\S]*?\.settings-body-catalog \{[^}]*overflow:\s*hidden/);
+    expect(text).not.toMatch(/^\.settings-body(-catalog)? \{[^}]*overflow:\s*hidden/m);
+  });
+
+  it("shows keyboard focus on tabs, pills and tool items, and sheets dialogs on phones", async () => {
+    const text = await css();
+    expect(text).toMatch(/\.settings-tab:focus-visible/);
+    expect(text).toMatch(/\.settings-pill:focus-visible/);
+    expect(text).toMatch(/\.settings-tool-item:focus-visible/);
+    // Settings uses the shared edit dialog; it is a full-screen sheet at 700px and below.
+    const overlays = await readFile(path.join(process.cwd(), "src/ui/styles/overlays.css"), "utf8");
+    expect(overlays).toMatch(/@media \(max-width: 700px\)[\s\S]*\.edit-dialog \{/);
+    const chrome = await readFile(path.join(process.cwd(), "src/ui/features/settings/chrome.tsx"), "utf8");
+    expect(chrome).not.toContain("<dialog");
+  });
+
+  it("keeps the three Settings catalog embeds stacked through 1080px and split from 1081px", async () => {
+    const text = await css();
+    expect(text).toMatch(/@media \(max-width: 1080px\)\s*\{[\s\S]*\.settings-embedded-panel > \.catalog-shell[\s\S]*grid-template-columns:\s*1fr/);
+    expect(text).toMatch(/@media \(min-width: 1081px\)\s*\{[\s\S]*\.settings-embedded-panel > \.catalog-shell \{[\s\S]*grid-template-columns:\s*minmax\(220px, 280px\) minmax\(0, 1fr\)/);
   });
 });
 

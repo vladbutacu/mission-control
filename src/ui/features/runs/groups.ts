@@ -15,7 +15,7 @@ const ROLL_UP_PRIORITY = ["running", "paused", "blocked"] as const;
  * Daemon-maintenance runs are produced by the cross-cutting autonomy jobs
  * (worktree cleanup, workflow reconcile, merge status, ClickUp sync, …). They carry an
  * `autonomy:<job>` task id and have no owning project, so they surface in
- * Settings → System → Maintenance rather than any project's Runs tab. Per-project
+ * Settings → Daemon jobs rather than any project's Runs tab. Per-project
  * autonomy runs use an `autonomy:project:<id>:…` task id and are excluded.
  */
 export function isMaintenanceRun(run: HarnessRun): boolean {
