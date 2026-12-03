@@ -32,6 +32,21 @@ jobs:
         with:
           node-version: "22"
           cache: npm
+      - name: Install the pinned Rust toolchain (npm run build compiles engine/ to Wasm)
+        run: rustup toolchain install
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: wasm-pack@0.15.1
+      - name: Cache cargo
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-wasm-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-wasm-
       - name: Install dependencies
         run: npm ci
       - name: Quality gate (lint, typecheck, test, knip, build)

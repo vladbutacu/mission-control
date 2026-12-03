@@ -71,6 +71,7 @@ Tasks require at least one supported agent CLI available in the shell that launc
 ## Prerequisites
 
 - Node.js `>=20` and npm `>=10`.
+- To build from source: Rust, installed with [rustup](https://rustup.rs) (it reads `rust-toolchain.toml` and fetches the pinned version and the Wasm target), and `wasm-pack` (`cargo install wasm-pack --locked`). The published npm package needs neither.
 - git on your `PATH`.
 - One or more agent CLIs such as `claude`, `codex`, `grok`, `opencode`, or an ACP-compatible tool.
 - Optional for GitHub: `gh auth login` or a token with `repo` scope.
