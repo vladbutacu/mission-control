@@ -1,0 +1,250 @@
+/* ---------- attention colours: one hue per kind of attention ----------
+   Elements opt in with data-attn="plan|review|merge|reply|blocked|degraded|running|idle".
+   They read --c (text, icon), --ct (tint) and --cb (border). Tokens: --a-* in theme.css. */
+
+[data-attn="plan"],
+[data-attn="review"] {
+  --c: var(--a-decide);
+}
+
+[data-attn="merge"] {
+  --c: var(--a-merge);
+}
+
+[data-attn="reply"] {
+  --c: var(--a-reply);
+}
+
+[data-attn="blocked"] {
+  --c: var(--a-blocked);
+}
+
+[data-attn="degraded"] {
+  --c: var(--a-warn);
+}
+
+[data-attn="running"] {
+  --c: var(--a-running);
+}
+
+[data-attn="idle"] {
+  --c: var(--a-idle);
+}
+
+[data-attn] {
+  --ct: color-mix(in srgb, var(--c) var(--a-tint), var(--surface));
+  --cb: color-mix(in srgb, var(--c) 34%, var(--hairline));
+}
+
+.icon-slot {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .icon.spin {
+    animation: attn-spin 1.6s linear infinite;
+  }
+
+  @keyframes attn-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}
+
+/* ---------- top bar: brand mark and chips ---------- */
+
+.app-bar {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.app-bar .brand {
+  flex: none;
+  white-space: nowrap;
+}
+
+.brand-mark {
+  display: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: var(--w-bold, 700);
+  line-height: 1;
+}
+
+.status-pills-wrap {
+  position: relative;
+  flex: none;
+}
+
+.app-bar .status-pills {
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
+.status-pill {
+  flex: none;
+  white-space: nowrap;
+  gap: 7px;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-sm);
+}
+
+.status-pill .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.status-pill-count {
+  color: inherit;
+  font-weight: var(--w-semi);
+}
+
+.status-pill-label {
+  color: inherit;
+}
+
+.status-pill[data-tone="running"] {
+  color: var(--a-running);
+  background: color-mix(in srgb, var(--a-running) var(--a-tint), var(--bg-elev));
+  border-color: color-mix(in srgb, var(--a-running) 34%, var(--hairline));
+}
+
+button.status-pill[data-tone="running"]:hover {
+  background: color-mix(in srgb, var(--a-running) 20%, var(--bg-elev));
+  border-color: color-mix(in srgb, var(--a-running) 50%, var(--hairline));
+}
+
+.status-pill[data-tone="need"] {
+  color: var(--a-decide);
+  background: color-mix(in srgb, var(--a-decide) var(--a-tint), var(--bg-elev));
+  border-color: color-mix(in srgb, var(--a-decide) 34%, var(--hairline));
+}
+
+button.status-pill[data-tone="need"]:hover {
+  background: color-mix(in srgb, var(--a-decide) 20%, var(--bg-elev));
+}
+
+.status-pill[data-tone="clear"] {
+  color: var(--a-merge);
+  background: color-mix(in srgb, var(--a-merge) var(--a-tint), var(--bg-elev));
+  border-color: color-mix(in srgb, var(--a-merge) 34%, var(--hairline));
+  cursor: default;
+}
+
+span.status-pill {
+  cursor: default;
+}
+
+@media (max-width: 700px) {
+  .brand-mark {
+    display: grid;
+  }
+
+  .app-bar .brand-wordmark,
+  .app-bar .status-pill-label {
+    display: none;
+  }
+
+  .app-bar .status-pill {
+    padding: 4px 9px;
+  }
+
+  .app-bar .palette-trigger {
+    flex: none;
+  }
+}
+
+/* ---------- running list (opens from the top-bar chip) ---------- */
+
+.running-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 30;
+  display: grid;
+  gap: 2px;
+  width: min(340px, calc(100vw - 24px));
+  padding: 8px;
+  background: var(--surface);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-popover);
+}
+
+.running-menu h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  font-size: var(--t-sm);
+  color: var(--a-running);
+}
+
+.running-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.running-row:hover {
+  background: color-mix(in srgb, var(--a-running) 8%, var(--surface));
+}
+
+.running-row:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+
+.running-row-main {
+  display: grid;
+  min-width: 0;
+}
+
+.running-row-main b,
+.running-row-main small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.running-row-main small,
+.running-row-age {
+  color: var(--ink-muted);
+  font-size: var(--t-sm);
+}
+
+.running-row-age {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 700px) {
+  .status-pills-wrap {
+    position: static;
+  }
+
+  .running-menu {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    top: 56px;
+    width: auto;
+  }
+}

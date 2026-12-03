@@ -1,6 +1,17 @@
 // Inline SVG icon set inspired by Lucide. Single style: 1.75 stroke, 24 viewBox.
 
 const PATHS: Record<string, string> = {
+  plan: '<path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5M9 14l2 2 4-4"/>',
+  package: '<path d="M3 7.5L12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5L12 12l9-4.5M12 12v9"/>',
+  "pull-request":
+    '<circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="18" r="2.2"/><path d="M6 8.2v7.6M18 15.8V10a3 3 0 00-3-3h-3m0 0l2.2-2.2M12 7l2.2 2.2"/>',
+  merge: '<circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="12" r="2.2"/><path d="M6 8.2v7.6M8 7.5c5 .5 7 2 8 4"/>',
+  reply: '<path d="M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z"/>',
+  ban: '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>',
+  wrench: '<path d="M14.7 6.3a4 4 0 005 5L21 13l-8 8a2.8 2.8 0 01-4-4l8-8z"/><path d="M14.7 6.3L17 4l3 3-2.3 2.3"/>',
+  spinner: '<path d="M21 12a9 9 0 11-6.2-8.55"/>',
+  pause: '<circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>',
   play: '<polygon points="6 4 20 12 6 20"/>',
   square: '<rect x="6" y="6" width="12" height="12" rx="1"/>',
   check: '<polyline points="20 6 9 17 4 12"/>',

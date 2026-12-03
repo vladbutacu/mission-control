@@ -3,6 +3,8 @@ import { icon } from "@ui/shell/icons.js";
 import { ui, type ViewName } from "@ui/app/state.js";
 import { navigate } from "@ui/app/router.js";
 import { countTaskBuckets, type TaskFilter } from "@ui/features/tasks/filters.js";
+import { startToolConditions } from "@ui/features/home/tool-conditions.js";
+import { bindStatusPills, updateStatusPills } from "@ui/shell/status-pills.js";
 import { taskIsComplete, uiLegacyStatus } from "@ui/app/task-status.js";
 import type { HarnessTask } from "@ui/app/types.js";
 import { updatePillHtml, bindUpdatePill } from "@ui/shell/update-pill.js";
@@ -18,30 +20,11 @@ export function updateConnectionStatus(connected: boolean): void {
   if (indicator) indicator.classList.toggle("is-visible", !connected);
 }
 
-/** Patch status pill counts in-place without rebuilding chrome DOM. */
+/** Redraw the top-bar chips and rail counts in place, without rebuilding chrome DOM. */
 export function updateChromeCounts(): void {
   const data = ui.data;
   if (!data) return;
-
-  const buckets = countTaskBuckets(data.tasks);
-  const { running, awaiting, blocked, resumable } = buckets;
-
-  const pills: Record<string, number> = {
-    running,
-    awaiting,
-    blocked,
-    resumable
-  };
-
-  $("#appBar")?.querySelectorAll<HTMLButtonElement>(".status-pill").forEach((pill) => {
-    const filter = pill.dataset["filter"];
-    if (!filter || !(filter in pills)) return;
-    const count = pills[filter]!;
-    const countEl = pill.querySelector(".status-pill-count");
-    if (countEl) countEl.textContent = String(count);
-    pill.hidden = filter === "blocked" || filter === "resumable" ? count === 0 : false;
-  });
-
+  updateStatusPills();
   updateRailCounts(data);
 }
 
@@ -70,42 +53,22 @@ function updateRailCounts(data: NonNullable<typeof ui.data>): void {
 export function renderAppBar(): void {
   const bar = $("#appBar");
   if (!bar) return;
-  const data = ui.data;
-  const buckets = countTaskBuckets(data?.tasks ?? []);
-  const { running, awaiting, blocked, resumable } = buckets;
 
   bar.innerHTML = `
-    <button class="brand brand-btn" id="brandHome" type="button" title="Mission Control — Home">
+    <button class="brand brand-btn" id="brandHome" type="button" title="Mission Control — Home" aria-label="Mission Control, Home">
+      <span class="brand-mark" aria-hidden="true">MC</span>
       <span class="brand-wordmark">Mission Control</span>
     </button>
     ${updatePillHtml()}
     <div class="app-bar-spacer"></div>
-    <button class="palette-trigger" id="paletteTrigger" title="Open command palette">
+    <button class="palette-trigger" id="paletteTrigger" title="Open command palette" aria-label="Search">
       ${icon("search", 14)}
       <span>Search…</span>
       <kbd>⌘K</kbd>
     </button>
-    <div class="status-pills">
-      <button class="status-pill" data-tone="running" data-filter="running" title="Running tasks">
-        <span class="dot"></span>
-        <span class="status-pill-count">${running}</span>
-        <span class="status-pill-label">running</span>
-      </button>
-      <button class="status-pill" data-tone="awaiting" data-filter="awaiting" title="Awaiting reply / review">
-        <span class="dot"></span>
-        <span class="status-pill-count">${awaiting}</span>
-        <span class="status-pill-label">await</span>
-      </button>
-      ${
-        blocked > 0
-          ? `<button class="status-pill" data-tone="blocked" data-filter="blocked" title="Blocked tasks"><span class="dot"></span><span class="status-pill-count">${blocked}</span><span class="status-pill-label">blocked</span></button>`
-          : ""
-      }
-      ${
-        resumable > 0
-          ? `<button class="status-pill" data-tone="resumable" data-filter="resumable" title="Paused / interrupted tasks"><span class="dot"></span><span class="status-pill-count">${resumable}</span><span class="status-pill-label">resumable</span></button>`
-          : ""
-      }
+    <div class="status-pills-wrap">
+      <div class="status-pills"></div>
+      <div id="runningMenuHost"></div>
     </div>
     <span class="connection-status${eventsConnected ? "" : " is-visible"}" id="connectionStatus">
       ${icon("refresh", 12)}
@@ -117,16 +80,8 @@ export function renderAppBar(): void {
   $("#paletteTrigger")?.addEventListener("click", () => {
     document.dispatchEvent(new CustomEvent("harness:open-palette"));
   });
-  bar.querySelectorAll<HTMLButtonElement>(".status-pill").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const filter = btn.dataset["filter"];
-      if (filter) {
-        navigate("home", null, { filter: filter as TaskFilter });
-      } else {
-        navigate("home");
-      }
-    });
-  });
+  bindStatusPills();
+  startToolConditions();
 
   bindUpdatePill();
 }

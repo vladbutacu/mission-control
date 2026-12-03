@@ -1,8 +1,8 @@
 import {
-  attentionFocusIds,
   attentionSections,
   awaitingMergeTasks,
-  mergeAttentionState
+  mergeAttentionState,
+  needsYouCount
 } from "../src/ui/features/home/selectors.ts";
 import type { HarnessTask } from "../src/ui/app/types.ts";
 
@@ -86,30 +86,32 @@ describe("home awaiting-merge data mapping", () => {
 });
 
 describe("home attention sections", () => {
-  it("assigns each task to at most one section with merge taking priority", () => {
+  it("assigns each task to at most one group, most urgent group first", () => {
     const merge = task("merge", {
       mergeRequest: { provider: "github", url: "u", number: 1, state: "open" },
       blockedReason: "should not win"
     });
     const blocked = task("blocked", { blockedReason: "need credentials" });
     const paused = task("paused", { pausedAt: "2026-01-02T00:00:00.000Z" });
+    const plan = task("plan", { workflowRun: { planDecision: { status: "pending", version: 1 } } } as Partial<HarnessTask>);
 
-    const sections = attentionSections([merge, blocked, paused]);
-    expect(sections.map((s) => s.id)).toEqual(["merge", "blocked", "resumable"]);
+    const sections = attentionSections([merge, paused, plan, blocked]);
+    expect(sections.map((s) => s.id)).toEqual(["blocked", "plan_review", "merge", "resumable"]);
+    expect(sections.map((s) => s.title)).toEqual(["Blocked", "Approve plan", "Merge", "Resume"]);
     expect(sections.find((s) => s.id === "merge")?.tasks.map((t) => t.id)).toEqual(["merge"]);
-    expect(sections.find((s) => s.id === "blocked")?.tasks.map((t) => t.id)).toEqual(["blocked"]);
-    expect(sections.find((s) => s.id === "resumable")?.tasks.map((t) => t.id)).toEqual(["paused"]);
   });
 
-  it("maps app-bar filters to focus section ids", () => {
-    expect([...attentionFocusIds("awaiting")].sort()).toEqual([
-      "artifact_review",
-      "awaiting",
-      "forge_review",
-      "merge",
-      "plan_review"
-    ]);
-    expect([...attentionFocusIds("running")].sort()).toEqual(["running", "stalled"]);
-    expect([...attentionFocusIds("all")]).toEqual([]);
+  it("keeps running work out of the queue", () => {
+    const running = task("run", { status: "running" } as Partial<HarnessTask>);
+    const ids = attentionSections([running]).flatMap((s) => s.tasks.map((t) => t.id));
+    expect(ids).not.toContain("run");
+  });
+
+  it("counts queue tickets plus open tool warnings for the top-bar chip", () => {
+    const blocked = task("blocked", { blockedReason: "need credentials" });
+    const paused = task("paused", { pausedAt: "2026-01-02T00:00:00.000Z" });
+    expect(needsYouCount([blocked, paused], 0)).toBe(2);
+    expect(needsYouCount([blocked, paused], 3)).toBe(5);
+    expect(needsYouCount([], 0)).toBe(0);
   });
 });

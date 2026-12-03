@@ -1,25 +1,40 @@
 import { forgeReviewIsInactive } from "../../../core/merge-request/review-lifecycle.ts";
 import { liveness } from "@ui/app/state.js";
 import { isMergePending, uiLegacyStatus } from "@ui/app/task-status.js";
-import type { TaskFilter } from "@ui/features/tasks/filters.js";
+import type { AttentionKind } from "@ui/shared/attention.js";
 import type { HarnessTask } from "@ui/app/types.js";
 
 export type AttentionSectionId =
-  | "artifact_review"
-  | "plan_review"
-  | "forge_review"
-  | "merge"
-  | "awaiting"
   | "blocked"
+  | "plan_review"
+  | "artifact_review"
+  | "forge_review"
+  | "awaiting"
+  | "merge"
   | "stalled"
-  | "resumable"
-  | "running";
+  | "tools"
+  | "resumable";
+
+/** Heading, colour kind and icon for each group. Array order is the order on Home: most urgent first. */
+export const ATTENTION_GROUPS: ReadonlyArray<{ id: AttentionSectionId; title: string; kind: AttentionKind; icon: string }> = [
+  { id: "blocked", title: "Blocked", kind: "blocked", icon: "ban" },
+  { id: "plan_review", title: "Approve plan", kind: "plan", icon: "plan" },
+  { id: "artifact_review", title: "Review deliverable", kind: "review", icon: "package" },
+  { id: "forge_review", title: "Review pull request", kind: "review", icon: "pull-request" },
+  { id: "awaiting", title: "Reply", kind: "reply", icon: "reply" },
+  { id: "merge", title: "Merge", kind: "merge", icon: "merge" },
+  { id: "stalled", title: "Stalled", kind: "degraded", icon: "clock" },
+  { id: "tools", title: "Tools", kind: "degraded", icon: "wrench" },
+  { id: "resumable", title: "Resume", kind: "idle", icon: "pause" }
+];
+
+export function attentionGroup(id: AttentionSectionId) {
+  return ATTENTION_GROUPS.find((group) => group.id === id)!;
+}
 
 export interface AttentionSection {
   id: AttentionSectionId;
   title: string;
-  /** App-bar pill filter that should scroll/focus this section. */
-  filters: TaskFilter[];
   tasks: HarnessTask[];
 }
 
@@ -53,8 +68,7 @@ function byUpdatedDesc(a: HarnessTask, b: HarnessTask): number {
 export function forgeReviewSection(tasks: HarnessTask[]): AttentionSection {
   return {
     id: "forge_review",
-    title: "Forge review",
-    filters: ["awaiting"],
+    title: attentionGroup("forge_review").title,
     tasks: tasks.filter((task) =>
       !forgeReviewIsInactive(task) && (
         task.forgeReview?.status === "ready" ||
@@ -68,8 +82,10 @@ export function forgeReviewSection(tasks: HarnessTask[]): AttentionSection {
 }
 
 /**
- * Cross-project attention buckets for Home. A task appears in at most one
- * section (priority: merge → blocked → stalled → awaiting → resumable → running).
+ * The Needs you queue: what waits on the operator, most urgent group first.
+ * A task appears in at most one group (priority: plan, deliverable, pull
+ * request, merge, blocked, stalled, reply, resume). Running work is not asked
+ * of anyone and comes from {@link runningTasks}.
  */
 export function attentionSections(tasks: HarnessTask[]): AttentionSection[] {
   const artifactReview = tasks.filter((task) =>
@@ -86,98 +102,41 @@ export function attentionSections(tasks: HarnessTask[]): AttentionSection[] {
   const merge = awaitingMergeTasks(tasks).filter((task) => !claimed.has(task.id));
   for (const task of merge) claimed.add(task.id);
 
-  const take = (predicate: (task: HarnessTask) => boolean): HarnessTask[] =>
-    tasks.filter((task) => !claimed.has(task.id) && predicate(task)).sort(byUpdatedDesc);
+  const take = (predicate: (task: HarnessTask) => boolean): HarnessTask[] => {
+    const taken = tasks.filter((task) => !claimed.has(task.id) && predicate(task)).sort(byUpdatedDesc);
+    for (const task of taken) claimed.add(task.id);
+    return taken;
+  };
 
-  const blocked = take((task) => uiLegacyStatus(task) === "blocked");
-  for (const task of blocked) claimed.add(task.id);
+  const byId: Partial<Record<AttentionSectionId, HarnessTask[]>> = {
+    artifact_review: artifactReview,
+    plan_review: planReview,
+    forge_review: forgeReview.tasks,
+    merge,
+    blocked: take((task) => uiLegacyStatus(task) === "blocked"),
+    stalled: take((task) => Boolean(liveness(task)?.warn)),
+    awaiting: take((task) => {
+      const status = uiLegacyStatus(task);
+      return status === "awaiting_operator" || status === "awaiting_review";
+    }),
+    resumable: take((task) => {
+      const status = uiLegacyStatus(task);
+      return status === "paused" || status === "interrupted";
+    })
+  };
 
-  const stalled = take((task) => {
-    const live = liveness(task);
-    return Boolean(live?.warn);
-  });
-  for (const task of stalled) claimed.add(task.id);
-
-  const awaiting = take((task) => {
-    const status = uiLegacyStatus(task);
-    return status === "awaiting_operator" || status === "awaiting_review";
-  });
-  for (const task of awaiting) claimed.add(task.id);
-
-  const resumable = take((task) => {
-    const status = uiLegacyStatus(task);
-    return status === "paused" || status === "interrupted";
-  });
-  for (const task of resumable) claimed.add(task.id);
-
-  const running = take((task) => uiLegacyStatus(task) === "running");
-
-  const sections: AttentionSection[] = [
-    {
-      id: "artifact_review",
-      title: "Deliverables to review",
-      filters: ["awaiting"],
-      tasks: artifactReview
-    },
-    {
-      id: "plan_review",
-      title: "Plan review",
-      filters: ["awaiting"],
-      tasks: planReview
-    },
-    forgeReview,
-    {
-      id: "merge",
-      title: "Needs merge",
-      filters: ["awaiting"],
-      tasks: merge
-    },
-    {
-      id: "awaiting",
-      title: "Awaiting reply",
-      filters: ["awaiting"],
-      tasks: awaiting
-    },
-    {
-      id: "blocked",
-      title: "Blocked",
-      filters: ["blocked"],
-      tasks: blocked
-    },
-    {
-      id: "stalled",
-      title: "Stalled / long-running",
-      filters: ["running"],
-      tasks: stalled
-    },
-    {
-      id: "resumable",
-      title: "Resumable",
-      filters: ["resumable"],
-      tasks: resumable
-    },
-    {
-      id: "running",
-      title: "Running",
-      filters: ["running"],
-      tasks: running
-    }
-  ];
-  return sections.filter((section) => section.tasks.length > 0);
+  return ATTENTION_GROUPS
+    .map((group) => ({ id: group.id, title: group.title, tasks: byId[group.id] ?? [] }))
+    .filter((section) => section.tasks.length > 0);
 }
 
-/** Section ids that should be emphasized for a given app-bar filter. */
-export function attentionFocusIds(filter: TaskFilter): Set<AttentionSectionId> {
-  switch (filter) {
-    case "awaiting":
-      return new Set(["artifact_review", "plan_review", "forge_review", "merge", "awaiting"]);
-    case "blocked":
-      return new Set(["blocked"]);
-    case "running":
-      return new Set(["stalled", "running"]);
-    case "resumable":
-      return new Set(["resumable"]);
-    default:
-      return new Set();
-  }
+/** Tickets an agent is working on, newest first. Those that are stalled or need you are in the queue instead. */
+export function runningTasks(tasks: HarnessTask[]): HarnessTask[] {
+  const queued = new Set(attentionSections(tasks).flatMap((section) => section.tasks.map((task) => task.id)));
+  return tasks.filter((task) => !queued.has(task.id) && uiLegacyStatus(task) === "running").sort(byUpdatedDesc);
+}
+
+/** The one number behind the top-bar "need you" chip and the Home heading: queue tickets plus open tool warnings. */
+export function needsYouCount(tasks: HarnessTask[], openToolWarnings: number): number {
+  return attentionSections(tasks).reduce((sum, section) => sum + section.tasks.length, 0) + openToolWarnings;
 }

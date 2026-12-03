@@ -309,12 +309,12 @@
 
 .liveness-stale,
 .liveness-long {
-  color: var(--status-await-review);
-  background: color-mix(in srgb, var(--status-await-review) 14%, transparent);
+  color: var(--a-warn);
+  background: color-mix(in srgb, var(--a-warn) 14%, transparent);
 }
 
 .liveness-warn-text {
-  color: var(--status-await-review);
+  color: var(--a-warn);
 }
 
 .task-row .live-line {
@@ -322,7 +322,7 @@
 }
 
 .task-row .live-line.warn {
-  color: var(--status-await-review);
+  color: var(--a-warn);
 }
 
 .run-history {

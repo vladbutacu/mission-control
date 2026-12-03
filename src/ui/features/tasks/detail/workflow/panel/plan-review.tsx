@@ -2,7 +2,7 @@ import { useState } from "preact/hooks";
 
 import { relativeTime } from "@ui/app/state.js";
 import type { HarnessTask } from "@ui/app/types.js";
-import { planWasRevised } from "../../signal-state.js";
+import { planWasRevised } from "@ui/app/task-status.js";
 import { currentPlanArtifact, isPlanDecisionPending } from "./step-state.js";
 
 function reviewModeLabel(mode: string): string {

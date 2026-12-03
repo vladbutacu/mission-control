@@ -1,6 +1,7 @@
 import { liveness, resolvedStepAgent, ui } from "@ui/app/state.js";
-import { taskIsRunning, uiLegacyStatus } from "@ui/app/task-status.js";
+import { planWasRevised, taskIsRunning, uiLegacyStatus } from "@ui/app/task-status.js";
 import { getPrimaryAction, type PrimaryActionSpec } from "@ui/shared/components/task-actions.js";
+import type { AttentionKind } from "@ui/shared/attention.js";
 import type { HarnessTask } from "@ui/app/types.js";
 import type { RoutingDecisionView } from "../../../../core/runs/routing-decision.ts";
 
@@ -23,6 +24,8 @@ export type SignalMode =
 
 export interface TicketSignal {
   tone: SignalTone;
+  /** Colour and icon of the header state, shared with Home and the top bar. */
+  attn: AttentionKind;
   word: string;
   headline: string;
   detail: string;
@@ -42,13 +45,6 @@ export function stepLabel(stepId: string | null | undefined): string {
 export function agentName(task: HarnessTask, stepId?: string): string {
   const id = resolvedStepAgent(task, stepId) ?? task.agent;
   return ui.data?.agents?.find((agent) => agent.id === id)?.displayName ?? id;
-}
-
-/** The revised wording is true only when the operator already asked for changes once. */
-export function planWasRevised(task: HarnessTask): boolean {
-  const run = task.workflowRun;
-  return Boolean(run?.planDecisionHistory?.some((entry) => entry.status === "changes_requested")) ||
-    (run?.planArtifacts?.length ?? 0) > 1;
 }
 
 function hasInteractiveSession(task: HarnessTask): boolean {
@@ -71,13 +67,14 @@ export function ticketSignal(task: HarnessTask, routing?: RoutingDecisionView | 
     const handoff = task.artifactHandoff;
     if (!cancelled && handoff?.status === "pending" && !task.mergeRequest) {
       return {
-        ...base, tone: "need", word: "Needs you", mode: "deliverable",
+        ...base, tone: "need", attn: "review", word: "Needs you", mode: "deliverable",
         headline: "Review the deliverable",
         detail: "Read it on the right, then acknowledge it."
       };
     }
     return {
       tone: cancelled ? "idle" : "ok",
+      attn: cancelled ? "idle" : "merge",
       word: cancelled ? "Cancelled" : "Finished",
       headline: "Nothing needed from you",
       detail: `Resolution: ${task.resolution.replace(/_/g, " ")}.`,
@@ -87,7 +84,7 @@ export function ticketSignal(task: HarnessTask, routing?: RoutingDecisionView | 
 
   if (stepId && isPlanDecisionPending(task, stepId)) {
     return {
-      ...base, tone: "need", word: "Needs you", mode: "plan",
+      ...base, tone: "need", attn: "plan", word: "Needs you", mode: "plan",
       headline: planWasRevised(task) ? "Approve the revised plan" : "Approve the plan",
       detail: "Read the plan, then approve it or ask for changes."
     };
@@ -95,7 +92,7 @@ export function ticketSignal(task: HarnessTask, routing?: RoutingDecisionView | 
 
   if (routing?.blocked && stepId) {
     return {
-      ...base, tone: "need", word: "Needs you", mode: "quota",
+      ...base, tone: "need", attn: "degraded", word: "Needs you", mode: "quota",
       headline: `${agentName(task, stepId)} cannot run this step`,
       detail: `${routing.blocked.reason} Pick a model to continue now, or resume once the limit resets.`
     };
@@ -104,7 +101,7 @@ export function ticketSignal(task: HarnessTask, routing?: RoutingDecisionView | 
   if (task.blockedReason) {
     const formatted = formatBlockedReason(task.blockedReason);
     return {
-      ...base, tone: "bad", word: "Failed", mode: "failed",
+      ...base, tone: "bad", attn: "blocked", word: "Failed", mode: "failed",
       headline: `${step} stopped: ${formatted.message}`,
       detail: formatted.hint ?? "Retry the step, or retry with a different agent."
     };
@@ -117,6 +114,7 @@ export function ticketSignal(task: HarnessTask, routing?: RoutingDecisionView | 
     const interactive = hasInteractiveSession(task);
     return {
       tone: "run",
+      attn: "running",
       word: started ? "Running" : "Starting",
       headline: interactive ? "Mark the turn done when you are finished" : "Nothing needed from you",
       detail: started
@@ -130,7 +128,7 @@ export function ticketSignal(task: HarnessTask, routing?: RoutingDecisionView | 
 
   if (status === "paused" || status === "interrupted") {
     return {
-      tone: "need", word: "Paused", headline: `${step} is paused`,
+      tone: "need", attn: "idle", word: "Paused", headline: `${step} is paused`,
       detail: "Resume to continue from where it stopped.",
       mode: "action", action: spec, actionIsPrimary: true
     };
@@ -138,7 +136,7 @@ export function ticketSignal(task: HarnessTask, routing?: RoutingDecisionView | 
 
   if (spec?.action === "approve" || spec?.action === "approve-plan") {
     return {
-      tone: "need", word: "Needs you", headline: `${spec.label} to continue`,
+      tone: "need", attn: "plan", word: "Needs you", headline: `${spec.label} to continue`,
       detail: `${step} waits for your approval.`,
       mode: "action", action: spec, actionIsPrimary: true
     };
@@ -146,14 +144,14 @@ export function ticketSignal(task: HarnessTask, routing?: RoutingDecisionView | 
 
   if (status === "awaiting_operator" || status === "awaiting_review") {
     return {
-      tone: "need", word: "Needs you", headline: "Waiting for your reply",
+      tone: "need", attn: "reply", word: "Needs you", headline: "Waiting for your reply",
       detail: `Reply to ${agentName(task, stepId ?? undefined)} in the conversation.`,
       mode: "action", action: spec, actionIsPrimary: false
     };
   }
 
   return {
-    tone: "idle", word: "Ready", headline: "Not running",
+    tone: "idle", attn: "idle", word: "Ready", headline: "Not running",
     detail: spec ? `${spec.label} to start ${step.toLowerCase()}.` : "Nothing to do here yet.",
     mode: "action", action: spec, actionIsPrimary: Boolean(spec && spec.tone === "primary")
   };
