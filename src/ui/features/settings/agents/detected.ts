@@ -1,54 +1,19 @@
 import { api } from "@ui/data/api.js";
 import type { AgentToolConfig, ModelPoolConfig } from "../../../../core/agents/config/types.ts";
+import type { DetectedModel, DetectedTool } from "../../../../core/agents/detect/types.ts";
 
-/**
- * Response of `GET /api/agent-config/detected` (shape from the approved Tools & models findings, 4.5).
- * Mirrored here so the UI can be built and tested before the detection backend lands;
- * switch to the shared type once that branch is merged.
- */
-export type DetectedStatus = "ok" | "not-installed" | "broken-install" | "needs-login" | "read-error" | "no-detector";
-
-export interface DetectedModel {
-  id: string;
-  displayName?: string;
-  provider: string;
-  role?: "opus" | "sonnet" | "haiku" | "default" | "small";
-  effortLevels?: string[];
-  verification: "verified" | "unverified" | "unknown";
-  verifiedBy: "tool-list" | "config" | "template";
-  inPoolId?: string;
-}
-
-export interface DetectedSource {
-  kind: "settings-file" | "process-env" | "tool-config" | "cli-list";
-  path?: string;
-  keys?: string[];
-}
-
-export interface DetectedTool {
-  toolId: string;
-  status: DetectedStatus;
-  command?: { path: string; version?: string };
-  provider: { id: string; label: string; host?: string; isOverride: boolean };
-  sources: DetectedSource[];
-  models: DetectedModel[];
-  /** Saved pools the tool's override makes obsolete. Hidden everywhere; never deleted from saved config. */
-  supersededPoolIds?: string[];
-  scannedAt: string;
-  error?: string;
-}
+export type { DetectedModel, DetectedTool } from "../../../../core/agents/detect/types.ts";
 
 export type DetectedMap = Record<string, DetectedTool>;
 
 /** Fetch detection for all tools, or one tool. `refresh` skips the server cache (Re-scan). */
-export async function fetchDetected(opts: { toolId?: string; refresh?: boolean } = {}): Promise<DetectedTool[]> {
+export async function fetchDetected(opts: { toolId?: string; refresh?: boolean; projectId?: string } = {}): Promise<DetectedTool[]> {
   const query = new URLSearchParams();
   if (opts.toolId) query.set("tool", opts.toolId);
   if (opts.refresh) query.set("refresh", "1");
+  if (opts.projectId) query.set("project", opts.projectId);
   const suffix = query.size ? `?${query}` : "";
-  const result = await api<DetectedTool[] | { tools: DetectedTool[] }>(`/api/agent-config/detected${suffix}`);
-  if (!result) return [];
-  return Array.isArray(result) ? result : result.tools ?? [];
+  return (await api<DetectedTool[]>(`/api/agent-config/detected${suffix}`)) ?? [];
 }
 
 export type ToolChip = { text: string; tone: "ok" | "info" | "warn" | "bad" };

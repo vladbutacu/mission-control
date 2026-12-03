@@ -1,4 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
+import { ui } from "@ui/app/state.js";
 import { fetchDetected, type DetectedMap, type DetectedTool } from "./detected.js";
 
 /**
@@ -20,6 +21,15 @@ function merge(tools: DetectedTool[], replaceAll: boolean): void {
   for (const tool of tools) map[tool.toolId] = tool;
 }
 
+/**
+ * Claude Code reads the open project's .claude settings too. Settings is not project-scoped.
+ * shortcut: only a lone onboarded project is used; with several, detection shows user settings only.
+ */
+function projectScope(): { projectId?: string } {
+  const projects = ui.data?.projects ?? [];
+  return projects.length === 1 && projects[0] ? { projectId: projects[0].id } : {};
+}
+
 /** Scan one tool, or all tools. `refresh` skips the server cache (the Re-scan buttons). */
 export async function scanDetected(toolId?: string, refresh = false, toolIds: string[] = []): Promise<void> {
   const ids = toolId ? [toolId] : toolIds;
@@ -27,7 +37,7 @@ export async function scanDetected(toolId?: string, refresh = false, toolIds: st
   if (!ids.length) scanning.add("*");
   emit();
   try {
-    const tools = await fetchDetected({ ...(toolId ? { toolId } : {}), refresh });
+    const tools = await fetchDetected({ ...(toolId ? { toolId } : {}), refresh, ...projectScope() });
     merge(tools, false);
     unavailable = null;
   } catch (error) {

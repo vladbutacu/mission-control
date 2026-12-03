@@ -35,12 +35,13 @@ const opencode: DetectedTool = {
     { id: "glm-5.4", provider: "zai-coding-plan", verification: "verified", verifiedBy: "tool-list" },
     { id: "qwen/qwen3.5-9b", provider: "lmstudio", verification: "verified", verifiedBy: "tool-list" }
   ],
+  supersededPoolIds: [],
   scannedAt: AT
 };
 const cursorBroken: DetectedTool = {
   toolId: "cursor", status: "broken-install",
   provider: { id: "unknown", label: "Can't detect", isOverride: false }, sources: [], models: [],
-  error: "~/.local/bin/cursor-agent points to a missing file", scannedAt: AT
+  error: "~/.local/bin/cursor-agent points to a missing file", supersededPoolIds: [], scannedAt: AT
 };
 const kiroSignIn: DetectedTool = { ...cursorBroken, toolId: "kiro", status: "needs-login", error: undefined } as DetectedTool;
 const codexUnreadable: DetectedTool = {
@@ -151,11 +152,13 @@ describe("tools and models: what each tool really uses", () => {
   });
 
   it("asks the server for one tool and skips its cache on Re-scan", async () => {
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ tools: [claude] }), { status: 200 }));
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify([claude]), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     expect(await fetchDetected({ toolId: "claude", refresh: true })).toEqual([claude]);
     expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/agent-config/detected?tool=claude&refresh=1");
     await fetchDetected();
     expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/agent-config/detected");
+    await fetchDetected({ projectId: "p1" });
+    expect(fetchMock.mock.calls[2]?.[0]).toBe("/api/agent-config/detected?project=p1");
   });
 });
