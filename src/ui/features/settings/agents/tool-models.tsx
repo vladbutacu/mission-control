@@ -3,7 +3,9 @@ import { useState } from "preact/hooks";
 import type { AgentToolConfig, ModelPoolConfig } from "../../../../core/agents/config/types.ts";
 import { api } from "@ui/data/api.js";
 import { toast } from "@ui/overlays/toast.js";
-import { Chip, EditDialog, RowButton } from "../chrome.js";
+import { EditDialog, EditField, EditGroup } from "@ui/shared/components/edit-dialog.js";
+import { EditRow, EditRowSwitch } from "@ui/shared/components/edit-row.js";
+import { Chip } from "../chrome.js";
 import { groupByProvider, modelPoolId, poolForModel, type DetectedModel, type DetectedTool } from "./detected.js";
 import { CostEffortDialog } from "./routing-preferences.js";
 
@@ -59,13 +61,7 @@ function PoolSwitch({ pool }: { pool: ModelPoolConfig }): VNode {
       setBusy(false);
     }
   }
-  return (
-    <label class="settings-switch" title={pool.enabled ? "Shown in step model dropdown" : "Hidden from step model dropdown"}>
-      <input type="checkbox" aria-label={`${pool.displayName} enabled`} checked={pool.enabled} disabled={busy}
-        onChange={() => void toggle()} />
-      <span class="settings-switch-track" />
-    </label>
-  );
+  return <EditRowSwitch label={`${pool.displayName} enabled`} checked={pool.enabled} disabled={busy} onChange={() => void toggle()} />;
 }
 
 /** A model that is in the pool: the row opens Cost & effort; the switch acts on the spot. */
@@ -75,9 +71,9 @@ export function PooledModelRow({ pool, note, chips }: { pool: ModelPoolConfig; n
   const state = pool.identity?.verificationState;
   return (
     <>
-      <RowButton
+      <EditRow
         label={pool.displayName}
-        description={[note ?? modelPoolId(pool), identity].filter(Boolean).join(" · ")}
+        hint={[note ?? modelPoolId(pool), identity].filter(Boolean).join(" · ")}
         value={<>
           {chips}
           {state && state !== "verified" ? <span class={`pool-verification is-${state}`} title={`Identity ${state}`}>{state}</span> : null}
@@ -111,12 +107,12 @@ function DetectedModelRow({ tool, model, pools }: { tool: AgentToolConfig; model
     }
   }
   return (
-    <div class="settings-static-row">
-      <span class="settings-rowbtn-copy">
-        <span class="settings-rowbtn-label">{name}</span>
-        <span class="settings-rowbtn-desc">{model.id} · {meta}</span>
+    <div class="edit-row is-static">
+      <span class="edit-row-main">
+        <span class="edit-row-label">{name}</span>
+        <span class="edit-row-hint">{model.id} · {meta}</span>
       </span>
-      <span class="settings-rowbtn-value">{verified}<Chip>Not in pool</Chip></span>
+      <span class="edit-row-value">{verified}<Chip>Not in pool</Chip></span>
       <button type="button" class="btn btn-sm" disabled={busy} aria-label={`Add ${name} to pool`} onClick={() => void add()}>
         {busy ? "Adding…" : "Add to pool"}
       </button>
@@ -132,27 +128,29 @@ export function DetectedModels({ tool, detected, pools }: { tool: AgentToolConfi
   const match = (model: DetectedModel): boolean =>
     !needle || `${model.id} ${model.displayName ?? ""} ${model.provider}`.toLowerCase().includes(needle);
   if (groups.length <= 1) {
-    return <div class="settings-rows">{detected.models.map((model) => (
+    return <>{detected.models.map((model) => (
       <DetectedModelRow key={`${model.provider}/${model.id}/${model.role ?? ""}`} tool={tool} model={model} pools={pools} />
-    ))}</div>;
+    ))}</>;
   }
   return (
-    <div class="settings-stack">
+    <>
+      <div class="settings-filter">
       <input class="input" type="search" placeholder={`Filter ${detected.models.length} models…`}
         aria-label="Filter models" value={filter} onInput={(e) => setFilter(e.currentTarget.value)} />
+      </div>
       {groups.map((group, index) => {
         const shown = group.models.filter(match);
         if (!shown.length) return null;
         return (
           <details key={group.provider} class="settings-group-details" open={index < 2 || Boolean(needle)}>
             <summary>{group.provider} <span class="settings-count">{shown.length}</span></summary>
-            <div class="settings-rows">{shown.map((model) => (
+            {shown.map((model) => (
               <DetectedModelRow key={model.id} tool={tool} model={model} pools={pools} />
-            ))}</div>
+            ))}
           </details>
         );
       })}
-    </div>
+    </>
   );
 }
 
@@ -162,8 +160,13 @@ export function AddModelDialog({ toolId, onClose }: { toolId: string; onClose: (
   const [modelId, setModelId] = useState("");
   const [envRaw, setEnvRaw] = useState("");
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function create(): Promise<void> {
+    if (!displayName.trim() || !modelId.trim()) {
+      setError("Display name and model id are required.");
+      return;
+    }
     let env: Record<string, string> = {};
     if (envRaw.trim()) {
       try {
@@ -171,18 +174,19 @@ export function AddModelDialog({ toolId, onClose }: { toolId: string; onClose: (
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not an object");
         env = parsed as Record<string, string>;
       } catch {
-        toast('Model env must be a JSON object, e.g. {"ANTHROPIC_BASE_URL":"https://..."}', { tone: "error" });
+        setError('Environment must be a JSON object, e.g. {"ANTHROPIC_BASE_URL":"https://..."}');
         return;
       }
     }
+    setError(null);
     setSaving(true);
     try {
       await addPool(toolId, displayName.trim(), modelId.trim(), env);
       toast(`Added model "${displayName.trim()}".`, { tone: "success" });
       refresh();
       onClose();
-    } catch (error) {
-      toast(error instanceof Error ? error.message : "Failed to add model.", { tone: "error" });
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Failed to add model.", { tone: "error" });
     } finally {
       setSaving(false);
     }
@@ -190,31 +194,32 @@ export function AddModelDialog({ toolId, onClose }: { toolId: string; onClose: (
 
   return (
     <EditDialog
+      open
       title="Add model"
       description="Add a model by hand. It is switched on once added."
-      saveLabel="Create"
-      saving={saving}
-      saveDisabled={!displayName.trim() || !modelId.trim()}
+      primaryLabel="Create"
+      busy={saving}
+      error={error}
+      dirty={Boolean(displayName || modelId || envRaw)}
       onClose={onClose}
-      onSave={create}
+      onSubmit={create}
+      advanced={
+        <EditGroup title="Custom provider">
+          <EditField label="Environment (JSON, optional)" htmlFor="settings-model-env">
+            <textarea id="settings-model-env" class="input" rows={3} value={envRaw}
+              placeholder='{"ANTHROPIC_BASE_URL":"https://..."}' onInput={(e) => setEnvRaw(e.currentTarget.value)} />
+          </EditField>
+        </EditGroup>
+      }
     >
-      <label class="settings-field">
-        <span>Display name</span>
-        <input class="input" value={displayName} placeholder="GLM 5.2" onInput={(e) => setDisplayName(e.currentTarget.value)} />
-      </label>
-      <label class="settings-field">
-        <span>Model id</span>
-        <input class="input" value={modelId} placeholder="glm-5.2" onInput={(e) => setModelId(e.currentTarget.value)} />
-        <small>Passed to <code>--model</code>.</small>
-      </label>
-      <details class="settings-advanced">
-        <summary>Advanced · custom provider</summary>
-        <label class="settings-field">
-          <span>Environment (JSON, optional)</span>
-          <textarea class="input" rows={3} value={envRaw} onInput={(e) => setEnvRaw(e.currentTarget.value)}
-            placeholder='{"ANTHROPIC_BASE_URL":"https://..."}' />
-        </label>
-      </details>
+      <EditField label="Display name" htmlFor="settings-model-name">
+        <input id="settings-model-name" class="input" value={displayName} placeholder="GLM 5.2"
+          onInput={(e) => setDisplayName(e.currentTarget.value)} />
+      </EditField>
+      <EditField label="Model id" htmlFor="settings-model-id" hint="Passed to --model.">
+        <input id="settings-model-id" class="input" value={modelId} placeholder="glm-5.2"
+          onInput={(e) => setModelId(e.currentTarget.value)} />
+      </EditField>
     </EditDialog>
   );
 }

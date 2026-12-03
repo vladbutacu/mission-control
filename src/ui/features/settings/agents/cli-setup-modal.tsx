@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "@ui/data/api.js";
 import { toast } from "@ui/overlays/toast.js";
-import { bindDialogDismiss } from "@ui/overlays/dialog.js";
+import { EditDialog } from "@ui/shared/components/edit-dialog.js";
 import { TerminalPane, type TerminalSessionInfo } from "@ui/shared/components/terminal-pane.js";
 import type { AgentToolConfig } from "../../../../core/agents/config/types.ts";
 import { setupShellCommand, type ToolSetupMode } from "./tool-setup.js";
@@ -23,23 +23,11 @@ export function AgentCliSetupModal({
   onClose: () => void;
   onProbed?: (toolId: string) => void;
 }) {
-  const dlgRef = useRef<HTMLDialogElement>(null);
   const sessionIdRef = useRef<string | undefined>(undefined);
   const finishingRef = useRef(false);
   const [sessionId, setSessionId] = useState<string | undefined>();
   const [error, setError] = useState<string | null>(null);
   const command = setupShellCommand(tool, mode);
-
-  useEffect(() => {
-    const dlg = dlgRef.current;
-    if (!dlg) return;
-    if (open && !dlg.open) {
-      bindDialogDismiss(dlg);
-      dlg.showModal();
-    } else if (!open && dlg.open) {
-      dlg.close();
-    }
-  }, [open]);
 
   useEffect(() => {
     if (!open) {
@@ -109,16 +97,6 @@ export function AgentCliSetupModal({
     onClose();
   }
 
-  useEffect(() => {
-    const dlg = dlgRef.current;
-    if (!dlg) return;
-    const handleClose = (): void => {
-      void finish();
-    };
-    dlg.addEventListener("close", handleClose);
-    return () => dlg.removeEventListener("close", handleClose);
-  });
-
   const title = mode === "install" ? `Install ${tool.displayName}` : `Log in to ${tool.displayName}`;
   const copy =
     mode === "install"
@@ -126,33 +104,16 @@ export function AgentCliSetupModal({
       : `Complete vendor login in the terminal below. Credentials stay in the CLI — Mission Control does not store API keys.`;
 
   return (
-    <dialog ref={dlgRef} class="cli-setup-dialog" aria-labelledby={`cli-setup-title-${tool.id}`}>
-      <div class="cli-setup-panel">
-        <div class="cli-setup-head">
-          <div class="cli-setup-titles">
-            <h2 id={`cli-setup-title-${tool.id}`} class="cli-setup-title">
-              {title}
-            </h2>
-            <p class="cli-setup-sub muted">{copy}</p>
-            {tool.setup?.docsUrl ? (
-              <p class="cli-setup-docs">
-                <a href={tool.setup.docsUrl} target="_blank" rel="noreferrer">
-                  Installation docs
-                </a>
-              </p>
-            ) : null}
-          </div>
-          <button class="btn btn-sm btn-ghost" type="button" onClick={() => void finish()}>
-            Done
-          </button>
-        </div>
-        <div class="cli-setup-body">
-          {error ? <p class="cli-setup-error">{error}</p> : null}
-          <div class="cli-setup-term">
-            <TerminalPane sessionId={sessionId} active={open} bootstrapCommand={command} />
-          </div>
-        </div>
+    <EditDialog open={open} title={title} description={copy} readOnly onClose={() => void finish()}>
+      {tool.setup?.docsUrl ? (
+        <p class="cli-setup-docs">
+          <a href={tool.setup.docsUrl} target="_blank" rel="noreferrer">Installation docs</a>
+        </p>
+      ) : null}
+      {error ? <p class="cli-setup-error">{error}</p> : null}
+      <div class="cli-setup-term">
+        <TerminalPane sessionId={sessionId} active={open} bootstrapCommand={command} />
       </div>
-    </dialog>
+    </EditDialog>
   );
 }

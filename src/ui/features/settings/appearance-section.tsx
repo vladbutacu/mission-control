@@ -1,6 +1,6 @@
 import type { VNode } from "preact";
 import type { HarnessSettings } from "../../../core/settings.ts";
-import { SettingsBlock } from "./chrome.js";
+import { EditRowList } from "@ui/shared/components/edit-row.js";
 
 const THEME_OPTIONS = ["dark", "light"] as const;
 
@@ -10,11 +10,11 @@ export function AppearanceSection({ theme, onChange }: {
   onChange: (theme: HarnessSettings["theme"]) => void;
 }): VNode {
   return (
-    <SettingsBlock title="Appearance">
-      <div class="settings-static-row">
-        <span class="settings-rowbtn-copy">
-          <span class="settings-rowbtn-label">Color theme</span>
-          <span class="settings-rowbtn-desc">Choose between dark and light interface themes.</span>
+    <EditRowList title="Appearance">
+      <div class="edit-row is-static">
+        <span class="edit-row-main">
+          <span class="edit-row-label">Color theme</span>
+          <span class="edit-row-hint">Choose between dark and light interface themes.</span>
         </span>
         <div class="settings-segmented" role="group" aria-label="Theme">
           {THEME_OPTIONS.map((option) => (
@@ -25,6 +25,6 @@ export function AppearanceSection({ theme, onChange }: {
           ))}
         </div>
       </div>
-    </SettingsBlock>
+    </EditRowList>
   );
 }

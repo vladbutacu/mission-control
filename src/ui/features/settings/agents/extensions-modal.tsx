@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import { api } from "@ui/data/api.js";
 import { toast } from "@ui/overlays/toast.js";
 import { confirm } from "@ui/overlays/confirm.js";
-import { bindDialogDismiss } from "@ui/overlays/dialog.js";
+import { EditDialog } from "@ui/shared/components/edit-dialog.js";
 import type { AgentToolConfig } from "../../../../core/agents/config/types.ts";
 import type { ToolExtension } from "../../../../core/agents/extensions/types.ts";
 
@@ -128,58 +128,24 @@ export function ExtensionsModal({
   open: boolean;
   onClose: () => void;
 }) {
-  const dlgRef = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    const dlg = dlgRef.current;
-    if (!dlg) return;
-    if (open && !dlg.open) {
-      bindDialogDismiss(dlg);
-      dlg.showModal();
-    } else if (!open && dlg.open) {
-      dlg.close();
-    }
-  }, [open]);
-
-  useEffect(() => {
-    const dlg = dlgRef.current;
-    if (!dlg) return;
-    const handleClose = (): void => onClose();
-    dlg.addEventListener("close", handleClose);
-    return () => dlg.removeEventListener("close", handleClose);
-  }, [onClose]);
-
   return (
-    <dialog ref={dlgRef} class="extensions-dialog" aria-labelledby={`ext-title-${tool.id}`}>
-      <div class="extensions-panel">
-        <div class="extensions-panel-head">
-          <div class="extensions-panel-titles">
-            <h2 id={`ext-title-${tool.id}`} class="extensions-panel-title">
-              {tool.displayName} extensions
-            </h2>
-            <p class="extensions-panel-sub muted">
-              Defaults apply to MC-managed launches. Toggle off to require opt-in per step.
-            </p>
-          </div>
-          <button class="btn btn-sm btn-ghost" type="button" onClick={onClose}>
-            Close
-          </button>
-        </div>
-        <div class="extensions-panel-body">
-          <InstallMarketplaceForm toolId={tool.id} adapter={tool.adapter} />
-          {extensions.length ? (
-            <ul class="extension-list">
-              {extensions.map((extension) => (
-                <ExtensionRow key={extension.id} extension={extension} />
-              ))}
-            </ul>
-          ) : (
-            <p class="extension-empty muted">
-              No extensions discovered yet — install above or use Refresh extensions.
-            </p>
-          )}
-        </div>
-      </div>
-    </dialog>
+    <EditDialog
+      open={open}
+      title={`${tool.displayName} extensions`}
+      description="Defaults apply to MC-managed launches. Toggle off to require opt-in per step."
+      readOnly
+      onClose={onClose}
+    >
+      <InstallMarketplaceForm toolId={tool.id} adapter={tool.adapter} />
+      {extensions.length ? (
+        <ul class="extension-list">
+          {extensions.map((extension) => (
+            <ExtensionRow key={extension.id} extension={extension} />
+          ))}
+        </ul>
+      ) : (
+        <p class="extension-empty muted">No extensions discovered yet — install above or use Refresh extensions.</p>
+      )}
+    </EditDialog>
   );
 }

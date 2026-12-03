@@ -3,7 +3,7 @@ import type { ModelPoolConfig, ModelEffortSettings } from "../../../../core/agen
 import { EFFORT_LEVELS, isEffortLevel } from "../../../../core/types.ts";
 import { api } from "@ui/data/api.js";
 import { toast } from "@ui/overlays/toast.js";
-import { EditDialog } from "../chrome.js";
+import { EditDialog, EditField } from "@ui/shared/components/edit-dialog.js";
 
 /** Cost & effort for one model, in a dialog opened from its row. */
 export function CostEffortDialog({ pool, onClose }: { pool: ModelPoolConfig; onClose: () => void }) {
@@ -11,9 +11,17 @@ export function CostEffortDialog({ pool, onClose }: { pool: ModelPoolConfig; onC
   const [reasoning, setReasoning] = useState(pool.reasoningClass ?? "");
   const [cost, setCost] = useState(pool.cost ?? (pool.tier === "free" ? "free" : "unknown"));
   const [effort, setEffort] = useState<ModelEffortSettings | undefined>(pool.effortSettings);
-  const noLevels = effort?.kind === "configurable" && effort.levels?.length === 0;
+  const [error, setError] = useState<string | null>(null);
+  const initialCost = pool.cost ?? (pool.tier === "free" ? "free" : "unknown");
+  const dirty = reasoning !== (pool.reasoningClass ?? "") || cost !== initialCost ||
+    JSON.stringify(effort) !== JSON.stringify(pool.effortSettings);
 
   async function save(): Promise<void> {
+    if (effort?.kind === "configurable" && effort.levels?.length === 0) {
+      setError("Pick at least one supported effort level.");
+      return;
+    }
+    setError(null);
     setSaving(true);
     try {
       await api("/api/agent-config/pools", {
@@ -32,33 +40,32 @@ export function CostEffortDialog({ pool, onClose }: { pool: ModelPoolConfig; onC
 
   return (
     <EditDialog
+      open
       title={`${pool.displayName}: cost & effort`}
       description="How routing treats this model."
-      saving={saving}
-      saveDisabled={noLevels}
+      busy={saving}
+      error={error}
+      dirty={dirty}
       onClose={onClose}
-      onSave={save}
+      onSubmit={save}
     >
-      <label class="settings-field">
-        <span>Reasoning class</span>
-        <select class="select" value={reasoning} onChange={(e) => setReasoning(e.currentTarget.value as typeof reasoning)}>
+      <EditField label="Reasoning class" htmlFor="settings-reasoning">
+        <select id="settings-reasoning" class="select" value={reasoning} onChange={(e) => setReasoning(e.currentTarget.value as typeof reasoning)}>
           <option value="">Unknown</option>
           <option value="standard">Standard</option>
           <option value="advanced">Advanced</option>
         </select>
-      </label>
-      <label class="settings-field">
-        <span>Usage cost</span>
-        <select class="select" value={cost} onChange={(e) => setCost(e.currentTarget.value as typeof cost)}>
+      </EditField>
+      <EditField label="Usage cost" htmlFor="settings-cost">
+        <select id="settings-cost" class="select" value={cost} onChange={(e) => setCost(e.currentTarget.value as typeof cost)}>
           <option value="unknown">Unknown</option>
           <option value="free">Free</option>
           <option value="included">Included in subscription</option>
           <option value="metered">Metered</option>
         </select>
-      </label>
-      <label class="settings-field">
-        <span>Model effort</span>
-        <select class="select" value={effort?.kind === "fixed" ? effort.value : effort?.kind ?? ""}
+      </EditField>
+      <EditField label="Model effort" htmlFor="settings-effort">
+        <select id="settings-effort" class="select" value={effort?.kind === "fixed" ? effort.value : effort?.kind ?? ""}
           onChange={(e) => {
             const value = e.currentTarget.value;
             setEffort(isEffortLevel(value) ? { kind: "fixed", value } : value === "unknown" ? { kind: "unknown" }
@@ -69,7 +76,7 @@ export function CostEffortDialog({ pool, onClose }: { pool: ModelPoolConfig; onC
           <option value="configurable">Configurable</option>
           {EFFORT_LEVELS.map((level) => <option key={level} value={level}>Fixed at {level}</option>)}
         </select>
-      </label>
+      </EditField>
       {effort?.kind === "configurable" ? (
         <fieldset class="settings-field settings-levels">
           <legend>Supported effort levels</legend>

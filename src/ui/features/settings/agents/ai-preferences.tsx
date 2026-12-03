@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { AI_OPERATIONS, effectiveAiPreference, type AiPreference } from "../../../../core/agents/config/preferences.ts";
 import type { AgentConfigBundle } from "../../../../core/agents/config/types.ts";
 import type { HarnessSettings } from "../../../../core/settings.ts";
@@ -6,6 +6,7 @@ import { EFFORT_LEVELS, isEffortLevel } from "../../../../core/types.ts";
 import { ui } from "@ui/app/state.js";
 import { api } from "@ui/data/api.js";
 import { toast } from "@ui/overlays/toast.js";
+import { EditDialog } from "@ui/shared/components/edit-dialog.js";
 import { supersededPoolIds } from "./use-detected.js";
 import { TerminalPane, type TerminalSessionInfo } from "@ui/shared/components/terminal-pane.js";
 
@@ -102,7 +103,7 @@ export function AgentTerminal({ settings, config }: { settings: HarnessSettings;
   const [draft, setDraft] = useState<AiPreference>({});
   const [busy, setBusy] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
 
   async function start(): Promise<void> {
     setBusy(true);
@@ -127,27 +128,26 @@ export function AgentTerminal({ settings, config }: { settings: HarnessSettings;
 
   return (
     <>
-      <button type="button" class="btn btn-sm" onClick={() => dialog.current?.showModal()}>Open agent terminal</button>
-      <dialog ref={dialog} class="cli-setup-dialog" aria-label="Open agent terminal" onClose={() => setSessionId(null)}
-        onCancel={(event) => { if (busy) event.preventDefault(); }}>
-        <div class="cli-setup-panel">
-          <div class="cli-setup-head">
-            <h2 class="cli-setup-title">Agent terminal</h2>
-            <button type="button" class="btn btn-sm btn-ghost" disabled={busy} onClick={() => dialog.current?.close()}>Close</button>
+      <button type="button" class="btn btn-sm" onClick={() => { setSessionId(null); setOpen(true); }}>Open agent terminal</button>
+      <EditDialog
+        open={open}
+        title="Agent terminal"
+        description="Pick a tool, model and effort, then launch."
+        busy={busy}
+        primaryLabel="Launch"
+        readOnly={Boolean(sessionId)}
+        onClose={() => { setOpen(false); setSessionId(null); }}
+        onSubmit={sessionId ? () => undefined : start}
+      >
+        {sessionId ? (
+          <div class="cli-setup-term"><TerminalPane sessionId={sessionId} active /></div>
+        ) : (
+          <div class="settings-fields">
+            <ChoiceEditor {...{ config, settings, draft }} operation="terminal" change={setDraft} disabled={busy} launch
+              hiddenPoolIds={supersededPoolIds()} />
           </div>
-          <div class="cli-setup-body">
-            {sessionId ? (
-              <div class="cli-setup-term"><TerminalPane sessionId={sessionId} active /></div>
-            ) : (
-              <div class="settings-row-control ai-preference-controls">
-                <ChoiceEditor {...{ config, settings, draft }} operation="terminal" change={setDraft} disabled={busy} launch
-                  hiddenPoolIds={supersededPoolIds()} />
-                <button type="button" class="btn btn-sm" disabled={busy} onClick={() => void start()}>Launch</button>
-              </div>
-            )}
-          </div>
-        </div>
-      </dialog>
+        )}
+      </EditDialog>
     </>
   );
 }

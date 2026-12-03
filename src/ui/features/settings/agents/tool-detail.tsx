@@ -8,7 +8,8 @@ import { toast } from "@ui/overlays/toast.js";
 import { confirm } from "@ui/overlays/confirm.js";
 import { AgentLogo, isKnownAgentLogo } from "@ui/features/tasks/detail/workflow/panel/agent-logo.js";
 import { agentVisual } from "@ui/features/tasks/detail/workflow/panel/step-setting-visual.js";
-import { Chip, RowButton, SettingsBlock } from "../chrome.js";
+import { EditRow, EditRowList, FactRow } from "@ui/shared/components/edit-row.js";
+import { Chip } from "../chrome.js";
 import { AgentCliSetupModal } from "./cli-setup-modal.js";
 import { ExtensionsModal } from "./extensions-modal.js";
 import {
@@ -89,31 +90,23 @@ function ToolNotices({ tool, detected, presence, onSetup }: {
 
 function SourceRows({ detected }: { detected: DetectedTool }): VNode {
   return (
-    <div class="settings-rows">
-      <div class="settings-static-row">
-        <span class="settings-rowbtn-copy">
-          <span class="settings-rowbtn-label">Provider</span>
-          <span class="settings-rowbtn-desc">
-            {detected.provider.isOverride ? "Differs from the tool's own default." : "The tool's own default."}
-          </span>
-        </span>
-        <span class="settings-rowbtn-value">
-          {detected.provider.isOverride ? <Chip tone="ok">Override</Chip> : null}
+    <>
+      <FactRow
+        label="Provider"
+        value={<>
+          {detected.provider.isOverride ? <Chip tone="ok">Override</Chip> : null}{" "}
           {detected.provider.label}{detected.provider.host ? ` · ${detected.provider.host}` : ""}
-        </span>
-      </div>
+        </>}
+      />
       {detected.sources.map((source, index) => (
-        <div class="settings-static-row" key={`${source.kind}-${index}`}>
-          <span class="settings-rowbtn-copy">
-            <span class="settings-rowbtn-label">
-              {source.kind === "cli-list" ? "Model list command" : source.kind === "process-env" ? "Shell environment" : "Settings read"}
-            </span>
-            {source.keys?.length ? <span class="settings-rowbtn-desc">{source.keys.join(", ")} (names only)</span> : null}
-          </span>
-          <span class="settings-rowbtn-value settings-mono">{source.path ?? ""}</span>
-        </div>
+        <FactRow
+          key={`${source.kind}-${index}`}
+          label={source.kind === "cli-list" ? "Model list command" : source.kind === "process-env" ? "Shell environment" : "Settings read"}
+          value={[source.path, source.keys?.length ? `${source.keys.join(", ")} (names only)` : ""].filter(Boolean).join(" · ")}
+          mono
+        />
       ))}
-    </div>
+    </>
   );
 }
 
@@ -201,58 +194,38 @@ export function ToolDetail({ tool, config, detected, scanning, presence, extensi
 
       <ToolNotices tool={tool} detected={detected} presence={presence} onSetup={setSetupMode} />
 
-      <SettingsBlock
+      <EditRowList
         title="Models it can use"
-        help="“In pool” means the model can be picked in workflow steps. Add a detected model to the pool to use it."
+        description="“In pool” means the model can be picked in workflow steps. Add a detected model to the pool to use it."
         actions={<button type="button" class="btn btn-sm" onClick={() => setAdding(true)}>Add model</button>}
       >
         {hasModels && detected ? <DetectedModels tool={tool} detected={detected} pools={pools} /> : null}
-        {unmatched.length ? (
-          <div class="settings-stack">
-            {hasModels ? (
-              <h3 class="settings-subhead">
-                {detected?.provider.isOverride ? "Saved in your pool" : "Saved in your pool · from the built-in list"}
-              </h3>
-            ) : null}
-            <div class="settings-rows">
-              {unmatched.map((pool) => (
-                <PooledModelRow key={pool.id} pool={pool} note={hasModels ? undefined : "as saved"} />
-              ))}
-            </div>
-          </div>
+        {unmatched.length && hasModels ? (
+          <h3 class="settings-subhead">
+            {detected?.provider.isOverride ? "Saved in your pool" : "Saved in your pool · from the built-in list"}
+          </h3>
         ) : null}
+        {unmatched.map((pool) => (
+          <PooledModelRow key={pool.id} pool={pool} note={hasModels ? undefined : "as saved"} />
+        ))}
         {!hasModels && !unmatched.length ? <p class="settings-muted">No models yet. Use Add model.</p> : null}
-      </SettingsBlock>
+      </EditRowList>
 
-      {detected ? <SettingsBlock title="Where this comes from"><SourceRows detected={detected} /></SettingsBlock> : null}
+      {detected ? <EditRowList title="Where this comes from"><SourceRows detected={detected} /></EditRowList> : null}
 
       {supportsExtensions ? (
-        <SettingsBlock title="Extensions">
-          <div class="settings-rows">
-            <RowButton label="Extensions" description="Install and switch tool extensions."
-              value={`${extensions.length} installed`} onOpen={() => setExtensionsOpen(true)} />
-          </div>
-        </SettingsBlock>
+        <EditRowList title="Extensions">
+          <EditRow label="Extensions" hint="Install and switch tool extensions."
+            value={`${extensions.length} installed`} onOpen={() => setExtensionsOpen(true)} />
+        </EditRowList>
       ) : null}
 
       <details class="settings-advanced">
         <summary>Advanced · command, usage{tool.builtin ? "" : ", delete"}</summary>
-        <div class="settings-rows">
-          <div class="settings-static-row">
-            <span class="settings-rowbtn-copy"><span class="settings-rowbtn-label">Command</span></span>
-            <span class="settings-rowbtn-value settings-mono">{presence?.command ?? tool.command}</span>
-          </div>
-          <div class="settings-static-row">
-            <span class="settings-rowbtn-copy"><span class="settings-rowbtn-label">Usage</span></span>
-            <span class="settings-rowbtn-value">{toolUsageText(tool, usage)}</span>
-          </div>
-          {detected ? (
-            <div class="settings-static-row">
-              <span class="settings-rowbtn-copy"><span class="settings-rowbtn-label">Last scan</span>
-                <span class="settings-rowbtn-desc">Scans are cached for 5 minutes. Re-scan skips the cache.</span></span>
-              <span class="settings-rowbtn-value">{scanned || "unknown"}</span>
-            </div>
-          ) : null}
+        <div class="edit-row-list">
+          <FactRow label="Command" value={presence?.command ?? tool.command} mono />
+          <FactRow label="Usage" value={toolUsageText(tool, usage)} />
+          {detected ? <FactRow label="Last scan (cached 5 min; Re-scan skips the cache)" value={scanned || "unknown"} /> : null}
         </div>
         <div class="settings-inline-actions">
           <button type="button" class="btn btn-sm" onClick={onRefreshUsage}>Refresh usage</button>

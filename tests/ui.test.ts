@@ -2413,11 +2413,16 @@ describe("settings v2 layout", () => {
     expect(text).not.toMatch(/^\.settings-body(-catalog)? \{[^}]*overflow:\s*hidden/m);
   });
 
-  it("turns edit dialogs into full-screen sheets on phones and shows focus on every control", async () => {
+  it("shows keyboard focus on tabs, pills and tool items, and sheets dialogs on phones", async () => {
     const text = await css();
-    expect(text).toMatch(/@media \(max-width: 700px\)\s*\{\s*\.settings-dialog \{[^}]*height:\s*100dvh/s);
-    expect(text).toMatch(/\.settings-rowbtn:focus-visible[^{]*\{[^}]*(box-shadow|outline)/s);
     expect(text).toMatch(/\.settings-tab:focus-visible/);
+    expect(text).toMatch(/\.settings-pill:focus-visible/);
+    expect(text).toMatch(/\.settings-tool-item:focus-visible/);
+    // Settings uses the shared edit dialog; it is a full-screen sheet at 700px and below.
+    const overlays = await readFile(path.join(process.cwd(), "src/ui/styles/overlays.css"), "utf8");
+    expect(overlays).toMatch(/@media \(max-width: 700px\)[\s\S]*\.edit-dialog \{/);
+    const chrome = await readFile(path.join(process.cwd(), "src/ui/features/settings/chrome.tsx"), "utf8");
+    expect(chrome).not.toContain("<dialog");
   });
 
   it("keeps the three Settings catalog embeds stacked through 1080px and split from 1081px", async () => {
