@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.14.0
+
+### Minor Changes
+
+- f96d363: Skills, Connectors and Workflows now use clickable rows that open edit dialogs instead of Edit buttons and full-page editors. Dialogs warn before discarding unsaved changes, keep destructive actions at the lower left behind a confirm, and become full-screen sheets on phones. Search says what it covers and offers Clear filter. A failed load shows the server's message with Retry, next to the selected row on narrow layouts. In Settings, the catalog detail no longer gets squeezed between 1081 and 1440 px. You can create skills, preview Markdown while editing, and optionally search inside skill text.
+- 94f2ce5: Reorganize Settings into top tabs (Agents, Workflows, Skills, Connectors, Projects, System). Rows open edit dialogs instead of Edit buttons. Tools & models now shows each tool's detected provider, source and models, with per-tool and all-tool Re-scan and Add to pool.
+- 3fbdcbd: Add GET /api/agent-config/detected, a read-only view of the provider and models each agent tool really has configured (Claude Code overrides such as Z.AI, opencode providers, Codex config, Kiro models). Saved pools that do not fit an overridden provider are no longer routed to.
+
+### Patch Changes
+
+- dd7fd6d: The in-progress ticket screen is rebuilt around one signal. The header band says the ticket's state, whether you need to act and what to do, with one primary action. A slim stepper replaces the workflow canvas, except for workflows with parallel lanes. The conversation fills the height and opens on the newest message, with the message box pinned below it. "Propose a plan change" replaces the plan-change checkbox. The plan sits beside the conversation in plain words, with its history one click deeper. Agent, model and effort show once, in a row that opens a dialog, and the dialog asks before it discards unsaved changes. From 1800 px the Live log and Timeline get their own column.
+
 ## 0.13.0
 
 ### Minor Changes
