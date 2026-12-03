@@ -1146,14 +1146,16 @@ describe("ui task actions", () => {
       path.join(process.cwd(), "src/ui/features/workflows/step-overrides.tsx"),
       "utf8"
     );
-    expect(source).toContain("/api/settings/stage-agents/${encodeURIComponent(stepId)}");
+    expect(source).toContain("/api/settings/stage-agents/${enc(stepId)}");
     expect(source).toContain("ambiguousStageAgentOverrides");
-    expect(source).toContain("event.currentTarget.value ? saveAgent(event.currentTarget.value) : clearAgent()");
-    expect(source).toContain("event.currentTarget.value ? save(event.currentTarget.value) : clear()");
+    // An emptied field clears the override; a set one saves it, agent before model.
+    expect(source).toContain("after.agent\n      ? api(`/api/settings/stage-agents/${enc(stepId)}`");
+    expect(source).toContain("after.pool\n      ? api(`/api/settings/stage-model-pools/${enc(stepId)}`");
+    expect(source).toContain('aria-label="Clear override"');
   });
 
   it("keeps workflow step overrides inside the selected workflow detail", () => {
-    const workflows = readFileSync(path.join(process.cwd(), "src/ui/features/workflows/page.tsx"), "utf8");
+    const detail = readFileSync(path.join(process.cwd(), "src/ui/features/workflows/detail.tsx"), "utf8");
     const defaults = readFileSync(
       path.join(process.cwd(), "src/ui/features/workflows/step-overrides.tsx"),
       "utf8"
@@ -1161,29 +1163,20 @@ describe("ui task actions", () => {
     const agents = readFileSync(path.join(process.cwd(), "src/ui/features/settings/agents/config-section.tsx"), "utf8");
     const settings = readFileSync(path.join(process.cwd(), "src/ui/features/settings/page.tsx"), "utf8");
 
-    expect(workflows).toContain("<WorkflowStepOverrides key={summary.id} config={config} workflow={summary} />");
-    expect(workflows).toContain("Workflow definition defaults");
-    expect(defaults).toContain("Step overrides");
+    expect(detail).toContain("<WorkflowStepOverrides key={summary.id} config={config} workflow={summary} />");
+    expect(detail).toContain("Per-step agents &amp; models");
+    expect(defaults).toContain('title="Per-step agents & models"');
     expect(defaults).toContain("workflow: WorkflowSummary");
-    expect(defaults).toContain("resolveWorkflowStepId(steps.map(([id]) => id), selectedStepId)");
     expect(defaults).not.toContain("useEffect");
     expect(defaults).toContain("This workflow has no agent-enabled steps to override.");
-    expect(defaults).toContain("steps.length ? (");
-    expect(defaults).not.toContain("setWorkflowId");
     expect(defaults).toContain("ambiguousStageAgentOverrides");
     expect(defaults).toContain("ambiguousStageModelPoolOverrides");
     expect(defaults).toContain('candidate.agent !== "none"');
-    expect(defaults).toContain("Adopt for {entry.name}");
     expect(defaults).toContain("No current workflow has an agent-enabled step with this id.");
-    expect(defaults).toContain("YAML step requirements remain independent");
-    expect(defaults).toContain("Changes save immediately");
-    expect(defaults).toContain("Agent override");
-    expect(defaults).toContain("Model override");
-    expect(defaults).toContain("Reasoning effort override");
+    expect(defaults).toContain("The workflow file is not changed.");
     expect(defaults).toContain('aria-label="Agent override for workflow step"');
     expect(defaults).toContain('aria-label="Model override for workflow step"');
-    expect(defaults).toContain('aria-label="Clear agent override"');
-    expect(defaults).toContain('aria-label="Clear model override"');
+    expect(defaults).toContain('aria-label="Reasoning effort override for workflow step"');
     expect(agents).not.toContain("<WorkflowStepOverrides");
     expect(agents).toContain("#/settings?section=workflows");
     expect(settings).toContain('sub: "Workflow definitions · step overrides"');
@@ -1442,7 +1435,8 @@ describe("ui slice 1 safety and theme", () => {
     expect(detailHeader).toContain("Delete ticket");
     expect(tree).toContain("Active runs will stop before their tickets are deleted.");
     expect(tree).toContain("Clean all runs?");
-    expect(tree).toContain("Disconnect connector?");
+    // Disconnect asks inline in the connection dialog (EditDialog destructive confirm).
+    expect(tree).toContain("Imported bindings stay, but live sync stops until you reconnect.");
     expect(tree).toContain("Import connector tasks?");
     expect(tree).toContain("/pm-status");
   });
