@@ -26,7 +26,8 @@ export type RejectReason =
   | "missing-reasoning-class"
   | "effort-mismatch"
   | "metered-not-allowed"
-  | "unknown-cost";
+  | "unknown-cost"
+  | "superseded-by-override";
 
 export interface RejectedCandidate {
   toolId: ToolId;
@@ -53,6 +54,8 @@ export interface RouteRequest {
   installedToolIds?: Set<ToolId>;
   /** Tools with a current, tool-scoped authentication failure. */
   unavailableToolIds?: Set<ToolId>;
+  /** Pools whose provider does not fit the tool's detected override (never routed). */
+  supersededPoolIds?: Set<ModelPoolId>;
   /** Workflow tool preference; ranked first but may fall back when ineligible. */
   preferredToolId?: ToolId;
   /** Actual runner mode, so adapter guarantees are filtered before ranking. */
@@ -153,6 +156,10 @@ function evaluatePool(
 ): Candidate | null {
   if (!pool.enabled) {
     rejected.push(reject(pool.toolId, pool.id, "disabled"));
+    return null;
+  }
+  if (request.supersededPoolIds?.has(pool.id)) {
+    rejected.push(reject(pool.toolId, pool.id, "superseded-by-override"));
     return null;
   }
   if (capability && !pool.capabilities.includes(capability)) {

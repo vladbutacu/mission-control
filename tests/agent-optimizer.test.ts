@@ -57,6 +57,26 @@ function usage(snapshots: UsageSnapshots["snapshots"], refreshedAt?: string): Us
   return { snapshots, refreshedAt: refreshedAt ?? new Date().toISOString() };
 }
 
+describe("superseded pools (provider override)", () => {
+  it("never routes or pins a superseded pool and explains why", () => {
+    const config = bundle();
+    const request: RouteRequest = {
+      role: "author",
+      preferredToolId: "claude",
+      supersededPoolIds: new Set(["claude-default"])
+    };
+    const result = routeAgent(config, usage([]), request);
+    expect(result?.toolId).not.toBe("claude");
+    expect(result?.explanation.rejected).toContainEqual(
+      expect.objectContaining({ modelPoolId: "claude-default", reason: "superseded-by-override" })
+    );
+    const pin = validatePinnedPool(config, usage([]), request, "claude", "claude-default");
+    expect(pin).toMatchObject({ ok: false, reason: "superseded-by-override" });
+    // Saved config is untouched.
+    expect(config.pools.some((pool) => pool.id === "claude-default")).toBe(true);
+  });
+});
+
 describe("routing optimizer", () => {
   it("routes read-only planning around disabled and unverified adapters before launch", () => {
     const planningBundle = normalizeBundle({

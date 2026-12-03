@@ -1,5 +1,6 @@
 import type { RouteRequest } from "./config/optimizer.ts";
 import type { AgentConfigBundle } from "./config/types.ts";
+import { supersededPoolsForRouting } from "./detect/index.ts";
 import { resolveInstalledToolIds } from "./runtime/installed.ts";
 import { unavailableToolsForRouting } from "./provider-conditions.ts";
 import { capabilityForWorkflowStep } from "./capability-profiles/index.ts";
@@ -37,6 +38,7 @@ export interface EnrichRouteRequestOptions {
   /** Explicit runtime evidence for deterministic callers such as tests. */
   installedToolIds?: Set<ToolId>;
   unavailableToolIds?: Set<ToolId>;
+  supersededPoolIds?: Set<string>;
   resolveInstalledToolIds?: typeof resolveInstalledToolIds;
 }
 
@@ -49,13 +51,17 @@ export async function enrichRouteRequest(
   options: EnrichRouteRequestOptions = {}
 ): Promise<RouteRequest> {
   const probeCwd = cwd ?? root;
-  const [installedToolIds, unavailableToolIds] = await Promise.all([
+  const [installedToolIds, unavailableToolIds, supersededPoolIds] = await Promise.all([
     options.installedToolIds ?? (options.resolveInstalledToolIds ?? resolveInstalledToolIds)(bundle.tools, probeCwd),
-    options.unavailableToolIds ?? unavailableToolsForRouting(root)
+    options.unavailableToolIds ?? unavailableToolsForRouting(root),
+    // Detection must never block routing: on any failure nothing is superseded.
+    options.supersededPoolIds ??
+      supersededPoolsForRouting(root, bundle.tools, bundle.pools, cwd).catch(() => new Set<string>())
   ]);
   return {
     ...base,
     installedToolIds,
-    unavailableToolIds
+    unavailableToolIds,
+    supersededPoolIds
   };
 }
