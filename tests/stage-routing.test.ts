@@ -37,5 +37,13 @@ describe("stage routing runtime eligibility", () => {
       unavailableToolIds: new Set()
     });
     expect(request.installedToolIds).toEqual(new Set());
+    expect(request.supersededPoolIds).toEqual(new Set());
+
+    const passed = await enrichRouteRequest(root, bundle, { role: "author" }, root, {
+      installedToolIds: new Set(),
+      unavailableToolIds: new Set(),
+      supersededPoolIds: new Set(["claude-opus-4-8"])
+    });
+    expect(passed.supersededPoolIds).toEqual(new Set(["claude-opus-4-8"]));
   });
 });

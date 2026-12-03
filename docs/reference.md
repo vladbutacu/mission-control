@@ -206,6 +206,7 @@ Every route below is served under `/api`, except the browser devtools probe in t
 | DELETE | `/api/agent-config/pools/:id` | path `id` | `{ config }` | 400 |
 | POST | `/api/agent-config/pools/bulk-enabled` | body `toolId` string and `enabled` boolean, both required | `{ config }` | 400 missing or invalid fields; 404 unknown tool |
 | POST | `/api/agent-config/models/discover` | body `toolId`, required (`codex` or `cursor`) | `{ config, discovered }` | 400 unsupported tool; 404 unknown tool; 500 discovery failed |
+| GET | `/api/agent-config/detected` | query `tool` optional, `project` optional registered project id (adds its `.claude/settings*.json`), `refresh=1` bypasses the 5 minute cache | `DetectedTool[]` (provider, sources, models, `supersededPoolIds`; read-only, nothing saved) | 404 unknown tool or project |
 | PUT | `/api/agent-config/profiles` | body: routing profile | `{ config }` | 400 |
 | PUT | `/api/agent-config/routing-policy` | body `costPreference` (`included-first`, `no-extra-spend` or `balanced`) and `allowMetered` boolean | `{ config }` | 400 invalid or contradictory policy |
 | POST | `/api/agent-config/usage/refresh` | none | `{ usage }` | 400 |
