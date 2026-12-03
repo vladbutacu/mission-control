@@ -83,7 +83,7 @@ export function PooledModelRow({ pool, note, chips }: { pool: ModelPoolConfig; n
         hint={<Words text={[note ?? modelPoolId(pool), identity].filter(Boolean).join(" · ")} />}
         value={<>
           {chips}
-          {state && state !== "verified" ? <span class={`pool-verification is-${state}`} title={`Identity ${state}`}>{state}</span> : null}
+          {state && state !== "verified" ? <span class={`settings-chip pool-verification is-${state}`} title={`Identity ${state}`}>{`Identity ${state}`}</span> : null}
           {tag ? <Chip>{tag}</Chip> : null}
           <Chip tone="ok">In pool</Chip>
         </>}
@@ -204,7 +204,6 @@ export function AddModelDialog({ toolId, onClose }: { toolId: string; onClose: (
     <EditDialog
       open
       title="Add model"
-      description="Add a model by hand. It is switched on once added."
       primaryLabel="Create"
       busy={saving}
       error={error}
@@ -224,7 +223,7 @@ export function AddModelDialog({ toolId, onClose }: { toolId: string; onClose: (
         <input id="settings-model-name" class="input" value={displayName} placeholder="GLM 5.2"
           onInput={(e) => setDisplayName(e.currentTarget.value)} />
       </EditField>
-      <EditField label="Model id" htmlFor="settings-model-id" hint="Passed to --model.">
+      <EditField label="Model id" htmlFor="settings-model-id">
         <input id="settings-model-id" class="input" value={modelId} placeholder="glm-5.2"
           onInput={(e) => setModelId(e.currentTarget.value)} />
       </EditField>

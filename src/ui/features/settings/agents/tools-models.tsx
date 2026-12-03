@@ -118,15 +118,14 @@ export function ToolsAndModels(): VNode | null {
       <div class="settings-split-list">
         <div class="settings-list-head">
           <h2 class="settings-block-title">Tools <span class="settings-count">{config.tools.filter((tool) => tool.enabled).length} of {config.tools.length} on</span></h2>
-          <button type="button" class="btn btn-sm" disabled={anyScanning || probing} onClick={() => void rescan()}>
-            {anyScanning ? "Scanning…" : "Re-scan all"}
-          </button>
+          <span class="v4-scan">
+            {scannedAt ? <span class="settings-muted">Scanned {scanClock(scannedAt)}</span> : null}
+            <button type="button" class="btn btn-sm" disabled={anyScanning || probing} onClick={() => void rescan()}>
+              {anyScanning ? "Scanning…" : "Re-scan all"}
+            </button>
+          </span>
         </div>
-        <p class="settings-block-help">
-          {unavailable
-            ? "Detection is not available right now. Showing saved models."
-            : `Detected from each tool's own settings.${scannedAt ? ` Scanned ${scanClock(scannedAt)}.` : ""}`}
-        </p>
+        {unavailable ? <p class="settings-block-help">Detection is not available right now. Showing saved models.</p> : null}
         <ul class="settings-tool-list">
           {config.tools.map((tool) => {
             const det = detected[tool.id];

@@ -1,5 +1,5 @@
 import { api } from "@ui/data/api.js";
-import type { AgentToolConfig, ModelPoolConfig } from "../../../../core/agents/config/types.ts";
+import type { ModelPoolConfig } from "../../../../core/agents/config/types.ts";
 import type { DetectedModel, DetectedTool } from "../../../../core/agents/detect/types.ts";
 
 export type { DetectedModel, DetectedTool } from "../../../../core/agents/detect/types.ts";
@@ -127,15 +127,6 @@ export function toolRowLines(
     default:
       return { provider: detected.provider.label, source: sourceLine(detected), models: modelsLine(detected) };
   }
-}
-
-/** One plain sentence for the detail header. */
-export function providerSentence(tool: AgentToolConfig, detected: DetectedTool | undefined): string {
-  if (!detected || detected.status !== "ok") return "";
-  if (detected.provider.isOverride) {
-    return `Uses ${detected.provider.label} models instead of ${tool.displayName}'s own, as set in your settings.`;
-  }
-  return `Uses ${detected.provider.label}.`;
 }
 
 /** A failed re-scan that still carries older data to show. */

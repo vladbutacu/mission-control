@@ -119,8 +119,7 @@ button.v4-card:hover, .v4-row:hover, .v4-exc:hover { background: var(--surface-2
   .settings-split .edit-row.is-static .edit-row-main { flex: 1 1 100%; }
   .settings-split .edit-row.is-static .edit-row-value { flex: 1 1 100%; max-width: 100%; text-align: left; overflow-wrap: break-word; }
 }
-.settings-split .settings-subhead { font-size: var(--t-sm); color: var(--ink-muted); }
-.settings-split .pool-verification { font-size: var(--t-sm); }
+.settings-split .pool-verification { font-size: var(--t-sm); text-transform: none; letter-spacing: 0; font-weight: 400; }
 .settings-split .pool-verification.is-unknown { color: var(--ink-muted); }
 @media (max-width: 520px) {
   .v4-tool { flex-wrap: wrap; }
@@ -156,3 +155,7 @@ button.v4-card:hover, .v4-row:hover, .v4-exc:hover { background: var(--surface-2
 .settings-split .edit-row-hint { overflow-wrap: break-word; }
 
 .v4-nb { white-space: nowrap; }
+
+/* Subheadings in the tool detail read like the other headings: sentence case, same weight */
+.settings-split .settings-subhead { text-transform: none; letter-spacing: 0; font-size: var(--t-base); font-weight: 600; color: var(--ink-strong); }
+.v4-scan { display: inline-flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; justify-content: flex-end; }

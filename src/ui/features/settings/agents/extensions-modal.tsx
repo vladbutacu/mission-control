@@ -132,7 +132,6 @@ export function ExtensionsModal({
     <EditDialog
       open={open}
       title={`${tool.displayName} extensions`}
-      description="Defaults apply to MC-managed launches. Toggle off to require opt-in per step."
       readOnly
       onClose={onClose}
     >
@@ -144,7 +143,7 @@ export function ExtensionsModal({
           ))}
         </ul>
       ) : (
-        <p class="extension-empty muted">No extensions discovered yet — install above or use Refresh extensions.</p>
+        <p class="extension-empty muted">No extensions found.</p>
       )}
     </EditDialog>
   );
