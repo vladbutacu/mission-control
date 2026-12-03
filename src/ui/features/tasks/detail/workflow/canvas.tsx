@@ -12,8 +12,6 @@ import {
 import { layoutFromWorkflowSummary } from "./layout.js";
 import { WorkflowNode } from "./node.js";
 import { decorateLayoutEdges } from "./state.js";
-import { stepShowsAutoAdvanceNote } from "@ui/app/workflow-steps.js";
-import { icon } from "@ui/shell/icons.js";
 import type { HarnessTask, WorkflowSummary } from "@ui/app/types.js";
 
 export interface WorkflowCanvasProps {
@@ -65,9 +63,6 @@ export function WorkflowCanvas({
   const maxBranchBow = branchGeometry.reduce((max, edge) => Math.max(max, edge.bowY), 0);
   const edgeLayerW = layout.bounds.width;
   const edgeLayerH = Math.max(layout.bounds.height, maxBranchBow > 0 ? maxBranchBow + 18 : 0);
-  const autoNoteStep = task.workflowRun?.currentStepId;
-  const showAutoNote =
-    autoNoteStep && stepShowsAutoAdvanceNote(task, workflow, autoNoteStep);
 
   function activeFitConfig(viewportWidth: number) {
     return fitMode === "contain" ? CONTAIN_FIT : panelFitForViewport(viewportWidth);
@@ -275,17 +270,6 @@ export function WorkflowCanvas({
         );
       }}
     >
-      {showAutoNote ? (
-        <div class="wf-auto-note">
-          <span class="dot" />
-          <span
-            dangerouslySetInnerHTML={{
-              __html: `${icon("zap", 12)} Advancing automatically — no action needed`
-            }}
-          />
-        </div>
-      ) : null}
-
       <div class="wf-canvas-toolbar">
         <button class="wf-ctl" type="button" title="Zoom in" onClick={() => zoomBy(1.15)}>
           +

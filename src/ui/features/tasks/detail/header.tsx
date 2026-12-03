@@ -1,108 +1,91 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "@ui/data/api.js";
-import { navigate } from "@ui/app/router.js";
 import { ui, workflowForTask } from "@ui/app/state.js";
-import { taskExecution, taskPmStatus } from "@ui/app/task-status.js";
+import { canOpenWorktree, taskPmStatus } from "@ui/app/task-status.js";
 import { requestRefresh } from "@ui/data/refresh.js";
+import { confirm } from "@ui/overlays/confirm.js";
 import { confirmDeleteTickets } from "../delete-tickets.js";
-import { toast } from "@ui/overlays/toast.js";
-import { DetailPrimaryActionButton, getPrimaryAction } from "@ui/shared/components/task-actions.js";
-import { WorktreeHandoffMenu } from "./worktree-handoff.js";
-import type { HarnessTask, PmStatus } from "@ui/app/types.js";
+import { errorToast, toast } from "@ui/overlays/toast.js";
+import { MergeRequestChip } from "@ui/shared/components/task-chips.js";
+import type { EditorOption, HarnessTask, PmStatus } from "@ui/app/types.js";
+import type { RoutingDecisionView } from "../../../../core/runs/routing-decision.ts";
+
+import { TicketSignalBand } from "./signal.js";
+import type { TicketSignal } from "./signal-state.js";
 
 function pmStatusLabel(status: PmStatus): string {
   switch (status) {
     case "backlog":
       return "Backlog";
-    case "in_progress":
-      return "In Progress";
     case "in_review":
-      return "In Review";
+      return "In review";
     case "done":
       return "Done";
     default:
-      return status;
+      return "In progress";
   }
 }
 
-function pmStatusSwatch(status: PmStatus): string {
-  switch (status) {
-    case "backlog":
-      return "sw-backlog";
-    case "in_progress":
-      return "sw-progress";
-    case "in_review":
-      return "sw-review";
-    case "done":
-      return "sw-done";
-    default:
-      return "sw-progress";
-  }
-}
-
-function execLabel(task: HarnessTask): string {
-  const execution = taskExecution(task);
-  const run = task.workflowRun;
-  const parallel = run?.activeStepIds?.length ?? (run ? 1 : 0);
-  if (execution === "running" && parallel > 1) {
-    return `Running · ${parallel} parallel jobs`;
-  }
-  if (execution === "running") return "Running";
-  if (execution === "blocked") return "Blocked";
-  if (execution === "paused") return "Paused";
-  return "Idle";
-}
-
-const OPERATOR_ACTIONS: Array<{ value: "backlog" | "cancelled"; label: string; hint: string }> = [
-  { value: "backlog", label: "Move to Backlog", hint: "Park this ticket — the pipeline won't move it back" },
-  { value: "cancelled", label: "Cancel ticket", hint: "Abandon as won't-fix / duplicate" }
-];
-
-export function TaskTicketHeader({ task }: { task: HarnessTask }) {
-  const workflow = workflowForTask(task);
-  const derivedPm = workflow ? taskPmStatus(task) : "in_progress";
-  const override = task.statusOverride?.value;
-  const effective = derivedPm;
-  const statusNote = override
-    ? "Status set manually by operator (override)"
-    : "Status auto-derived from workflow · click to override";
-
+/** Ticket-level actions: worktree hand-off, then the destructive ones below a rule. */
+function TicketMenu({ task }: { task: HarnessTask }) {
+  const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const primaryAction = getPrimaryAction(task);
+  const ref = useRef<HTMLDivElement>(null);
+  const editors = canOpenWorktree(task) ? ui.data?.editors ?? [] : [];
 
   useEffect(() => {
     function onDocClick(event: MouseEvent): void {
-      if (!menuRef.current?.contains(event.target as Node)) {
-        setMenuOpen(false);
-      }
+      if (!ref.current?.contains(event.target as Node)) setOpen(false);
     }
     document.addEventListener("click", onDocClick);
     return () => document.removeEventListener("click", onDocClick);
   }, []);
 
-  async function runOperatorAction(value: "backlog" | "cancelled"): Promise<void> {
+  async function openIn(editor: EditorOption): Promise<void> {
+    setOpen(false);
     try {
-      if (value === "cancelled") {
-        await api(`/api/tasks/${task.id}/cancel`, { method: "POST" });
-      } else {
-        await api(`/api/tasks/${task.id}/pm-status`, {
-          method: "POST",
-          body: JSON.stringify({ value })
-        });
-      }
+      await api(`/api/tasks/${task.id}/open-in-editor`, { method: "POST", body: JSON.stringify({ editor: editor.id }) });
+      toast(`Opening worktree in ${editor.label}`);
+    } catch (err) {
+      errorToast((err as Error).message);
+    }
+  }
+
+  async function moveToBacklog(): Promise<void> {
+    setOpen(false);
+    try {
+      await api(`/api/tasks/${task.id}/pm-status`, { method: "POST", body: JSON.stringify({ value: "backlog" }) });
       requestRefresh();
     } catch (err) {
-      toast((err as Error).message);
+      errorToast((err as Error).message);
+    }
+  }
+
+  async function cancelTicket(): Promise<void> {
+    setOpen(false);
+    const ok = await confirm({
+      title: "Cancel this ticket?",
+      message: "The ticket is closed as won't-fix. You can requeue it later.",
+      confirmLabel: "Cancel ticket",
+      tone: "danger"
+    });
+    if (!ok) return;
+    try {
+      await api(`/api/tasks/${task.id}/cancel`, { method: "POST" });
+      requestRefresh();
+    } catch (err) {
+      errorToast((err as Error).message);
     }
   }
 
   async function deleteTicket(): Promise<void> {
+    setOpen(false);
     setDeleting(true);
     try {
       const removed = await confirmDeleteTickets([task]);
       if (removed.length && ui.view === "task" && ui.taskId === task.id) {
+        // Loaded on demand: the router binds window listeners at import time.
+        const { navigate } = await import("@ui/app/router.js");
         if (task.projectId) navigate("project", task.projectId);
         else navigate("tasks");
       }
@@ -112,81 +95,62 @@ export function TaskTicketHeader({ task }: { task: HarnessTask }) {
   }
 
   return (
-    <div class="ticket-head" id="taskDetailHeader">
-      <div class="ticket-head-main">
-        <div class="ticket-head-identity">
-          <h1 class="ticket-title">{task.title}</h1>
-          <span class="ticket-id">
-            {task.id.slice(0, 8).toUpperCase()} · {workflow?.name ?? "workflow"}
-          </span>
-        </div>
-        <div class="ticket-head-actions">
-          <div class="statuswrap" ref={menuRef}>
-            <button
-              class={`status-badge status-badge-btn${menuOpen ? " open" : ""}`}
-              type="button"
-              title={statusNote}
-              aria-label="Operator actions"
-              aria-haspopup="menu"
-              aria-expanded={menuOpen}
-              onClick={(event) => {
-                event.stopPropagation();
-                setMenuOpen((open) => !open);
-              }}
-            >
-              <span class={`swatch ${pmStatusSwatch(effective)}`} />
-              <span class="lbl">{pmStatusLabel(effective)}</span>
+    <div class="tk-menu" ref={ref}>
+      <button class="btn btn-ghost btn-sm" type="button" aria-label="Ticket actions" aria-haspopup="menu"
+        aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        ⋯
+      </button>
+      {open ? (
+        <div class="tk-menu-pop" role="menu">
+          {editors.map((editor) => (
+            <button key={editor.id} type="button" role="menuitem" class="tk-menu-item" onClick={() => void openIn(editor)}>
+              {`Open worktree in ${editor.label}`}
             </button>
-            <div class={`status-menu${menuOpen ? " open" : ""}`} role="menu">
-              <div class="status-menu-title">Operator actions</div>
-              {OPERATOR_ACTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  class="status-opt"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    void runOperatorAction(opt.value);
-                  }}
-                >
-                  <span class={`swatch ${opt.value === "cancelled" ? "sw-cancel" : "sw-backlog"}`} />
-                  <span class="status-opt-body">
-                    <span class="status-opt-label">{opt.label}</span>
-                    <small>{opt.hint}</small>
-                  </span>
-                </button>
-              ))}
-              <button
-                type="button"
-                role="menuitem"
-                class="status-opt"
-                disabled={deleting}
-                onClick={() => {
-                  setMenuOpen(false);
-                  void deleteTicket();
-                }}
-              >
-                <span class="swatch sw-cancel" />
-                <span class="status-opt-label">Delete ticket</span>
-              </button>
-            </div>
+          ))}
+          {editors.length ? <hr /> : null}
+          <button type="button" role="menuitem" class="tk-menu-item" onClick={() => void moveToBacklog()}>Move to Backlog</button>
+          {task.resolution ? null : (
+            <button type="button" role="menuitem" class="tk-menu-item is-danger" onClick={() => void cancelTicket()}>Cancel ticket…</button>
+          )}
+          <button type="button" role="menuitem" class="tk-menu-item is-danger" disabled={deleting} onClick={() => void deleteTicket()}>
+            Delete ticket…
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function TicketHeader({
+  task,
+  signal,
+  routing
+}: {
+  task: HarnessTask;
+  signal: TicketSignal;
+  routing: RoutingDecisionView | null;
+}) {
+  const workflow = workflowForTask(task);
+  const pm = workflow ? taskPmStatus(task) : "in_progress";
+  return (
+    <header class="tk-head" id="taskDetailHeader">
+      <div class="tk-head-row">
+        <div class="tk-head-id">
+          <h1 class="tk-title">{task.title}</h1>
+          <div class="tk-meta">
+            <span class="mono">{task.id.slice(0, 8).toUpperCase()}</span>
+            <span>{workflow?.name ?? "workflow"}</span>
+            {task.mergeRequest ? <MergeRequestChip mergeRequest={task.mergeRequest} /> : null}
           </div>
-
-          <span class="exec-badge" data-exec={taskExecution(task)}>
-            <span class="dot" />
-            {execLabel(task)}
+        </div>
+        <div class="tk-head-acts">
+          <span class={`tk-pm is-${pm}`} title={task.statusOverride ? "Status set by an operator" : "Status from the workflow"}>
+            <i aria-hidden="true" />{pmStatusLabel(pm)}
           </span>
-
-          {task.resolution ? (
-            <span class="resolution-pill">Resolution · {task.resolution.replace(/_/g, " ")}</span>
-          ) : null}
-
-          {primaryAction ? <DetailPrimaryActionButton spec={primaryAction} /> : null}
-
-          <WorktreeHandoffMenu task={task} />
+          <TicketMenu task={task} />
         </div>
       </div>
-    </div>
+      <TicketSignalBand task={task} signal={signal} routing={routing} />
+    </header>
   );
 }

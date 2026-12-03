@@ -44,4 +44,16 @@ describe("settings defaults and overrides", () => {
     // Closed rows render no dialog: it mounts on open, so fields start from the saved values.
     expect(html).not.toContain("settings-dialog");
   });
+
+  it("disables metered spillover in the Spending dialog when extra spending is prohibited", async () => {
+    stubBrowser();
+    const state = await import("../src/ui/app/state.ts");
+    const { AgentDefaults } = await import("../src/ui/features/settings/agents/defaults.tsx");
+    state.ui.data = {
+      settings, agents: [], autonomyJobs: [], projects: [],
+      agentConfig: { tools: [], pools: [], profiles: [], routingPolicy: { costPreference: "no-extra-spend", allowMetered: false } } as unknown as AgentConfigBundle
+    } as never;
+    const html = renderToString(h(AgentDefaults, { settings: settings as never, applyPatch: async () => {} }));
+    expect(html).toMatch(/<input[^>]*type="checkbox"[^>]*disabled/);
+  });
 });

@@ -4,25 +4,30 @@ import { defaultHarnessAgent, resolvedStepAgent, ui } from "@ui/app/state.js";
 import { uiLegacyStatus } from "@ui/app/task-status.js";
 import { toast, errorToast } from "@ui/overlays/toast.js";
 import { requestRefresh } from "@ui/data/refresh.js";
-import { icon } from "@ui/shell/icons.js";
 import { formatBlockedReason } from "./blocked-reason.js";
-import type { HarnessTask } from "@ui/app/types.js";
+import type { AgentSummary, HarnessTask } from "@ui/app/types.js";
 
-function Icon({ name, size = 16 }: { name: string; size?: number }) {
-  return <span dangerouslySetInnerHTML={{ __html: icon(name, size) }} />;
+function retryAlternatives(task: HarnessTask): AgentSummary[] {
+  const currentAgent = resolvedStepAgent(task) ?? defaultHarnessAgent();
+  return (ui.data?.agents ?? []).filter((agent) => agent.id !== currentAgent);
 }
 
-export function BlockedRecovery({ task }: { task: HarnessTask }) {
-  const formatted = formatBlockedReason(task.blockedReason ?? "");
-  const currentAgent = resolvedStepAgent(task) ?? defaultHarnessAgent();
-  const agents = ui.data?.agents ?? [];
-  const alternatives = agents.filter((agent) => agent.id !== currentAgent);
+/** True when a blocked step can be retried on a different agent. */
+export function canRetryWithAnotherAgent(task: HarnessTask): boolean {
+  return uiLegacyStatus(task) === "blocked" &&
+    formatBlockedReason(task.blockedReason ?? "").recoverable &&
+    Boolean(task.workflowRun?.currentStepId) &&
+    retryAlternatives(task).length > 0;
+}
+
+/** Pick another agent for the blocked step, then resume. Shown inside the header signal. */
+export function BlockedRecovery({ task, onCancel }: { task: HarnessTask; onCancel: () => void }) {
+  const alternatives = retryAlternatives(task);
   const stepId = task.workflowRun?.currentStepId;
   const [retryAgent, setRetryAgent] = useState(alternatives[0]?.id ?? "");
 
-  if (uiLegacyStatus(task) !== "blocked" || !formatted.recoverable || !stepId || alternatives.length === 0) {
-    return null;
-  }
+  if (!canRetryWithAnotherAgent(task) || !stepId) return null;
+  const chosen = alternatives.find((agent) => agent.id === retryAgent)?.displayName ?? retryAgent;
 
   async function handleRetry(): Promise<void> {
     if (!retryAgent || !stepId) return;
@@ -40,12 +45,9 @@ export function BlockedRecovery({ task }: { task: HarnessTask }) {
   }
 
   return (
-    <section class="wf-blocked-recovery">
-      <div class="wf-sec-title">Recovery</div>
-      <p class="wf-desc muted">
-        Retry this step with a different agent, then resume the task.
-      </p>
-      <div class="wf-step-actions">
+    <div class="tk-sig-more tk-sig-inline">
+      <label class="tk-field">
+        <span>Agent for the retry</span>
         <select
           class="select"
           value={retryAgent}
@@ -57,11 +59,13 @@ export function BlockedRecovery({ task }: { task: HarnessTask }) {
             </option>
           ))}
         </select>
-        <button class="btn btn-sm btn-primary" type="button" onClick={() => void handleRetry()}>
-          <Icon name="rotate-ccw" size={12} />
-          <span>Retry with agent</span>
+      </label>
+      <span class="tk-sig-acts">
+        <button class="btn btn-ghost" type="button" onClick={onCancel}>Cancel</button>
+        <button class="btn btn-primary" type="button" onClick={() => void handleRetry()}>
+          {`Retry with ${chosen}`}
         </button>
-      </div>
-    </section>
+      </span>
+    </div>
   );
 }
