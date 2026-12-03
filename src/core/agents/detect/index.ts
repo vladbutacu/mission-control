@@ -60,7 +60,8 @@ export function defaultDetectDeps(
   root: string,
   fetchCodexModels: DetectDeps["fetchCodexModels"]
 ): DetectDeps {
-  const home = os.homedir();
+  // HARNESS_DETECT_HOME keeps the operator's real home out of tests.
+  const home = process.env["HARNESS_DETECT_HOME"] ?? os.homedir();
   return {
     home,
     env: process.env,
@@ -145,4 +146,23 @@ export function createDetector(deps: DetectDeps): Detector {
         supersededPoolIds: supersededPoolIds(value, pools)
       }))
   };
+}
+
+let routingDetector: Detector | undefined;
+
+/**
+ * Pools to skip when routing because their tool runs on an overridden provider.
+ * shortcut: Claude only (file and env reads, no CLI spawn); extend to Codex when its
+ * config override needs the same treatment.
+ */
+export async function supersededPoolsForRouting(
+  root: string,
+  tools: AgentToolConfig[],
+  pools: ModelPoolConfig[]
+): Promise<Set<string>> {
+  const claude = tools.filter((tool) => tool.id === "claude" && tool.enabled);
+  if (claude.length === 0) return new Set();
+  routingDetector ??= createDetector(defaultDetectDeps(root, async () => null));
+  const detected = await routingDetector.detect(claude, pools);
+  return new Set(detected.flatMap((entry) => entry.supersededPoolIds));
 }
