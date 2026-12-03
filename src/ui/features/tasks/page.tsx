@@ -20,6 +20,7 @@ import {
   PrimaryActionButton
 } from "@ui/shared/components/task-actions.js";
 import { BranchChip, MergeRequestChip, StatusBadge } from "@ui/shared/components/task-chips.js";
+import { attentionFor } from "@ui/features/home/selectors.js";
 import { bucketTasks, executionBadgeLabel } from "@ui/features/tasks/filters.js";
 import { requestRefresh } from "@ui/data/refresh.js";
 import type { HarnessTask } from "@ui/app/types.js";
@@ -143,6 +144,7 @@ function TaskRow({
   const tone = uiLegacyStatus(task);
   const pmStatus = taskPmStatus(task);
   const execLabel = executionBadgeLabel(task);
+  const attention = attentionFor(task);
   const turnLabel = `${task.turnCount ?? 0} ${task.turnCount === 1 ? "turn" : "turns"}`;
   const ageLabel = relativeTime(task.updatedAt ?? task.createdAt);
   const live = liveness(task);
@@ -206,8 +208,15 @@ function TaskRow({
         </div>
         <div class="description">{task.description.split("\n")[0] ?? ""}</div>
         <div class="meta-line" style="margin-top:6px">
-          <StatusBadge status={pmStatus} className="badge badge-pm" />
-          {execLabel ? (
+          {attention ? (
+            <span class="attn-chip" data-attn={attention.kind}>
+              <Icon name={attention.icon} size={12} />
+              {attention.title}
+            </span>
+          ) : (
+            <StatusBadge status={pmStatus} className="badge badge-pm" />
+          )}
+          {execLabel && !attention ? (
             <span class="exec-badge exec-badge-inline" data-exec={execLabel.split(" ·")[0]}>
               <span class="dot" />
               {execLabel}

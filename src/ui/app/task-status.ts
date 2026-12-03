@@ -146,3 +146,10 @@ export function uiLegacyStatus(task: HarnessTask): string {
   if (!task.approvedAt) return "queued";
   return "approved";
 }
+
+/** The revised wording is true only when the operator already asked for changes once. */
+export function planWasRevised(task: HarnessTask): boolean {
+  const run = task.workflowRun;
+  return Boolean(run?.planDecisionHistory?.some((entry) => entry.status === "changes_requested")) ||
+    (run?.planArtifacts?.length ?? 0) > 1;
+}

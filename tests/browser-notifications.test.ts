@@ -11,7 +11,7 @@ import {
   type NotificationRequest
 } from "../src/ui/features/home/browser-notifications.ts";
 import type { ProviderConditionEntry, ProviderConditionSnapshot } from "../src/core/agents/provider-conditions.ts";
-import { NotificationControl, notificationStatusText } from "../src/ui/features/home/notification-control.tsx";
+import { NotificationControl, alertsView } from "../src/ui/features/home/notification-control.tsx";
 import type { HarnessTask } from "../src/ui/app/types.ts";
 
 function task(id: string, extra: Record<string, unknown> = {}): HarnessTask {
@@ -87,13 +87,8 @@ const artifact = task("artifact-3", {
 });
 
 describe("browser notifications", () => {
-  it("exposes an accessible opt-in control and live permission status", () => {
-    const markup = renderToString(h(NotificationControl, {}));
-    expect(markup).toContain('aria-label="Browser notifications unavailable"');
-    expect(markup).toContain('disabled');
-    expect(markup).toContain('role="status"');
-    expect(markup).toContain('aria-live="polite"');
-    expect(markup).toContain("Browser notifications are unavailable.");
+  it("renders nothing where the browser has no notifications, and a named switch elsewhere", () => {
+    expect(renderToString(h(NotificationControl, {}))).toBe("");
   });
 
   it("dispatches notification clicks on the event target used by app navigation", () => {
@@ -198,7 +193,7 @@ describe("browser notifications", () => {
 
     expect(requestPermission).not.toHaveBeenCalled();
     expect(controller.getState()).toMatchObject({ enabled: false, coordinationAvailable: false });
-    expect(notificationStatusText(controller.getState())).toBe("Cross-tab notification locking is unavailable. Use the in-app attention list.");
+    expect(alertsView(controller.getState())).toBe("blocked");
     expect(runtime.shown).toHaveLength(0);
   });
 

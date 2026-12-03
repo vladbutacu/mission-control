@@ -124,7 +124,7 @@
 /* Rework back-edges: orthogonal U under the graph. Amber dashed = sent back. */
 .wf-branch-path {
   fill: none;
-  stroke: var(--status-await-review);
+  stroke: var(--a-warn);
   stroke-width: 1.5;
   stroke-dasharray: 3 4;
   stroke-linecap: square;
@@ -133,17 +133,17 @@
 }
 
 .wf-branch-arrow {
-  fill: var(--status-await-review);
+  fill: var(--a-warn);
 }
 
 .wf-branch-label rect {
   fill: var(--bg-elev);
-  stroke: color-mix(in srgb, var(--status-await-review) 50%, var(--hairline));
+  stroke: color-mix(in srgb, var(--a-warn) 50%, var(--hairline));
   stroke-width: 1;
 }
 
 .wf-branch-label text {
-  fill: var(--status-await-review);
+  fill: var(--a-warn);
   font-size: 9px;
   font-weight: var(--w-semi);
   letter-spacing: 0.1em;

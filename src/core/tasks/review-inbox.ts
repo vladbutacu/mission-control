@@ -229,20 +229,3 @@ export async function listReviewInbox(
     nextCursor: hasMore && page.length ? encodeCursor(page.at(-1)!) : null
   };
 }
-
-export async function markReviewInboxRead(root: string, eventIds: string[]): Promise<number> {
-  const events = await readJsonFile<HistoryEventStore>(root, EVENTS_PATH, { version: 1, events: [] });
-  const knownIds = new Set(events.events.filter(isReviewInboxEvent).map((event) => event.id));
-  const timestamp = new Date().toISOString();
-  let marked = 0;
-  await updateJsonFile<ReviewReadStore>(root, READS_PATH, { version: 1, readAtByEventId: {} }, (current) => {
-    const readAtByEventId = { ...current.readAtByEventId };
-    for (const id of new Set(eventIds)) {
-      if (!knownIds.has(id) || readAtByEventId[id]) continue;
-      readAtByEventId[id] = timestamp;
-      marked += 1;
-    }
-    return { version: 1, readAtByEventId };
-  });
-  return marked;
-}

@@ -119,40 +119,15 @@
   box-shadow: var(--ring);
 }
 
-.status-pill .dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--status-neutral);
-}
-
-.status-pill[data-tone="running"] .dot {
-  background: var(--status-running);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--status-running) 20%, transparent);
-  animation: pulse-dot 1.6s ease-in-out infinite;
-}
-
-.status-pill[data-tone="awaiting"] .dot {
-  background: var(--status-await-operator);
-}
-
-.status-pill[data-tone="blocked"] .dot {
-  background: var(--status-blocked);
-}
-
-.status-pill[data-tone="resumable"] .dot {
-  background: var(--status-interrupted);
-}
-
 .connection-status {
   display: none;
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
   border-radius: var(--r-pill);
-  background: color-mix(in srgb, var(--status-await-review) 12%, var(--surface));
-  border: 1px solid color-mix(in srgb, var(--status-await-review) 35%, var(--hairline));
-  color: var(--status-await-review);
+  background: color-mix(in srgb, var(--a-warn) 12%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--a-warn) 35%, var(--hairline));
+  color: var(--a-warn);
   font-size: var(--t-sm);
   white-space: nowrap;
 }
@@ -172,7 +147,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .status-pill[data-tone="running"] .dot,
   .autonomy-live-dot {
     animation: none;
     opacity: 1;
@@ -474,19 +448,18 @@ body.rail-resizing {
   font-variant-numeric: tabular-nums;
 }
 
-.rail-project-status span[data-tone="active"] {
-  color: var(--status-running);
-  background: color-mix(in srgb, var(--status-running) 14%, transparent);
+.rail-project-status span {
+  white-space: nowrap;
 }
 
-.rail-project-status span[data-tone="warn"] {
-  color: var(--status-await-operator);
-  background: color-mix(in srgb, var(--status-await-operator) 14%, transparent);
+.rail-project-status span[data-tone="running"] {
+  color: var(--a-running);
+  background: color-mix(in srgb, var(--a-running) var(--a-tint), transparent);
 }
 
-.rail-project-status span[data-tone="blocked"] {
-  color: var(--status-blocked);
-  background: color-mix(in srgb, var(--status-blocked) 14%, transparent);
+.rail-project-status span[data-tone="need"] {
+  color: var(--a-decide);
+  background: color-mix(in srgb, var(--a-decide) var(--a-tint), transparent);
 }
 
 .rail-project-tickets {
@@ -915,15 +888,6 @@ body.rail-resizing {
   .app-bar .palette-trigger {
     padding: 6px;
     gap: 0;
-  }
-
-  .app-bar .status-pill-label {
-    display: none;
-  }
-
-  .app-bar .status-pill {
-    padding: 4px 8px;
-    gap: 5px;
   }
 
   .app-bar {

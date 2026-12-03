@@ -483,7 +483,7 @@ dialog[open] {
   color: var(--accent);
 }
 .tail-row.tone-warn .tail-ico {
-  color: var(--status-await-review);
+  color: var(--a-warn);
 }
 .tail-row.tone-error .tail-ico {
   color: var(--status-blocked);

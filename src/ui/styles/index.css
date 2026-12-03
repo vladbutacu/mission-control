@@ -1,5 +1,6 @@
 /* Mission Control UI styles — modular partials */
 @import "./shell.css";
+@import "./attention.css";
 @import "./components.css";
 @import "./projects.css";
 @import "./tasks.css";
@@ -12,5 +13,6 @@
 @import "./overlays.css";
 @import "./palette.css";
 @import "./home.css";
+@import "./home-queue.css";
 @import "./workflows.css";
 @import "./responsive.css";

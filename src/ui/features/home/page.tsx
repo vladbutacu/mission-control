@@ -1,65 +1,76 @@
 import { render } from "preact";
-import { useEffect } from "preact/hooks";
 
 import { ui } from "@ui/app/state.js";
 import { navigate } from "@ui/app/router.js";
 import { $ } from "@ui/shell/dom.js";
-import { attentionFocusIds, attentionSections } from "./selectors.js";
-import { AttentionSectionBlock } from "./attention-section.js";
+import { icon } from "@ui/shell/icons.js";
+import { RUNNING_MENU_EVENT } from "@ui/shell/running-menu.js";
+import { attentionSections, runningTasks } from "./selectors.js";
+import { AttentionSectionBlock, Icon } from "./attention-section.js";
 import { SetupChecklist } from "./setup-checklist.js";
 import { NotificationControl } from "./notification-control.js";
-import { ReviewInbox } from "./review-inbox.js";
-import { ProviderConditionInbox } from "./provider-condition-inbox.js";
+import { ToolsGroup, useToolConditions } from "./tool-rows.js";
 
 let homeHost: HTMLElement | null = null;
 
+function AllClear({ running }: { running: number }) {
+  return (
+    <div class="home-clear">
+      <span class="home-clear-mark"><Icon name="check" size={18} /></span>
+      <div>
+        <b>All clear</b>
+        {running > 0 ? (
+          <button
+            type="button"
+            class="home-clear-link"
+            data-opens-running
+            onClick={() => document.dispatchEvent(new Event(RUNNING_MENU_EVENT))}
+          >
+            <span dangerouslySetInnerHTML={{ __html: icon("spinner", 14, "icon spin") }} />
+            {running} running
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 function HomeView() {
   const projects = ui.data?.projects ?? [];
-  const sections = attentionSections(ui.data?.tasks ?? []);
-  const focusIds = attentionFocusIds(ui.tasksFilter);
-  const total = sections.reduce((sum, section) => sum + section.tasks.length, 0);
-
-  useEffect(() => {
-    if (focusIds.size === 0) return;
-    const first = sections.find((section) => focusIds.has(section.id));
-    if (!first) return;
-    document.getElementById(`home-section-${first.id}`)?.scrollIntoView({
-      behavior: "smooth",
-      block: "start"
-    });
-  }, [ui.tasksFilter, sections.map((s) => s.id).join(",")]);
+  const tasks = ui.data?.tasks ?? [];
+  const sections = attentionSections(tasks);
+  const tools = useToolConditions();
+  const total = sections.reduce((sum, section) => sum + section.tasks.length, 0) + tools.length;
+  const wide = total >= 8;
+  // Tools sit between Stalled and Resume in the urgency order.
+  const beforeTools = sections.filter((s) => s.id !== "resumable");
+  const afterTools = sections.filter((s) => s.id === "resumable");
 
   return (
     <div class="view intake-view" id="homeView">
       <div class="intake-layout">
-        <header class="intake-header">
-          <div>
-            <h1 class="view-title">Needs attention</h1>
-          </div>
-          <div class="home-attention-header-actions">
+        <header class="home-head">
+          <h1 class="view-title">
+            Needs you
+            {total > 0 ? <span class="home-head-count">{total}</span> : null}
+          </h1>
+          <div class="home-head-actions">
+            <button type="button" class="home-link" onClick={() => navigate("maintenance")}>Review history</button>
             <NotificationControl />
-            {total > 0 ? <span class="badge">{total}</span> : null}
           </div>
         </header>
 
         <SetupChecklist hasProjects={projects.length > 0} />
 
-        {sections.length ? (
-          sections.map((section) => (
-            <AttentionSectionBlock
-              key={section.id}
-              section={section}
-              focused={focusIds.has(section.id)}
-            />
-          ))
-        ) : (
-          <div class="empty-state home-clear">
-            <h3>All clear</h3>
-            <p>Nothing needs attention right now. Open a project in the sidebar to create a ticket.</p>
+        {total > 0 ? (
+          <div class={`queue${wide ? " is-wide" : ""}`}>
+            {beforeTools.map((section) => <AttentionSectionBlock key={section.id} section={section} />)}
+            <ToolsGroup entries={tools} />
+            {afterTools.map((section) => <AttentionSectionBlock key={section.id} section={section} />)}
           </div>
+        ) : (
+          <AllClear running={runningTasks(tasks).length} />
         )}
-        <ReviewInbox />
-        <ProviderConditionInbox />
       </div>
     </div>
   );

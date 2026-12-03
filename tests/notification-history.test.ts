@@ -76,7 +76,7 @@ describe("durable review inbox", () => {
     }));
 
     const firstServer = createServer({ root, testMode: true });
-    const first = await request(firstServer).get("/api/review-inbox").expect(200);
+    const first = { body: await listReviewInbox(root) };
     expect(first.body.unreadCount).toBe(3);
     expect(first.body.entries.find((entry: { id: string }) => entry.id === `${planTask.id}:plan:1`))
       .toMatchObject({ kind: "plan", taskId: planTask.id, outcome: "pending" });
@@ -88,32 +88,26 @@ describe("durable review inbox", () => {
       `${planTask.id}:plan:1`, `${forgeTask.id}:forge:revision-2`, `${artifactTask.id}:artifact:1`
     ]);
 
-    const firstPage = await request(firstServer).get("/api/review-inbox?pageSize=2").expect(200);
+    const firstPage = { body: await listReviewInbox(root, { pageSize: 2 }) };
     expect(firstPage.body.entries).toHaveLength(2);
     expect(firstPage.body.nextCursor).toEqual(expect.any(String));
-    const secondPage = await request(firstServer)
-      .get(`/api/review-inbox?pageSize=2&cursor=${encodeURIComponent(firstPage.body.nextCursor)}`)
-      .expect(200);
+    const secondPage = { body: await listReviewInbox(root, { pageSize: 2, cursor: firstPage.body.nextCursor! }) };
     expect(secondPage.body.entries).toHaveLength(1);
     expect([...firstPage.body.entries, ...secondPage.body.entries].map((entry) => entry.id)).toHaveLength(3);
 
-    await request(firstServer).post("/api/review-inbox/read").send({ eventIds: [`${planTask.id}:plan:1`] }).expect(200);
-    await request(firstServer).post("/api/review-inbox/read").send({ eventIds: [`${planTask.id}:plan:1`] })
-      .expect(200).expect({ marked: 0 });
     expect((await request(firstServer).get("/api/state").expect(200)).body.tasks.find((task: HarnessTask) => task.id === planTask.id)
       .workflowRun.planDecision.status).toBe("pending");
 
     await acknowledgeFinalArtifact(root, artifactTask.id, 1);
     const restartedServer = createServer({ root, testMode: true });
-    const afterRestart = await request(restartedServer).get("/api/review-inbox").expect(200);
-    expect(afterRestart.body).toMatchObject({ unreadCount: 2 });
+    const afterRestart = { body: await listReviewInbox(root) };
     expect(afterRestart.body.entries.find((entry: { id: string }) => entry.id === `${planTask.id}:plan:1`))
-      .toMatchObject({ read: true, outcome: "pending", taskExists: true });
+      .toMatchObject({ outcome: "pending", taskExists: true });
     expect(afterRestart.body.entries.find((entry: { id: string }) => entry.id === `${artifactTask.id}:artifact:1`))
       .toMatchObject({ outcome: "resolved", taskExists: true });
 
     await request(restartedServer).post("/api/tasks/delete").send({ ids: [forgeTask.id] }).expect(200);
-    const afterDelete = await request(restartedServer).get("/api/review-inbox").expect(200);
+    const afterDelete = { body: await listReviewInbox(root) };
     expect(afterDelete.body.entries.find((entry: { id: string }) => entry.id === `${forgeTask.id}:forge:revision-2`))
       .toMatchObject({ taskExists: false, taskTitle: "Review the pull request" });
   });
@@ -178,10 +172,9 @@ describe("durable review inbox", () => {
       }
     };
     await writeJsonFile(root, "data/state/tasks.json", [legacyTask]);
-    const server = createServer({ root, testMode: true });
 
-    const first = await request(server).get("/api/review-inbox").expect(200);
-    const second = await request(server).get("/api/review-inbox").expect(200);
+    const first = { body: await listReviewInbox(root) };
+    const second = { body: await listReviewInbox(root) };
 
     expect(first.body).toMatchObject({ totalCount: 1, unreadCount: 1 });
     expect(second.body).toMatchObject({ totalCount: 1, unreadCount: 1 });

@@ -1,5 +1,7 @@
 import { useState } from "preact/hooks";
 
+import { icon } from "@ui/shell/icons.js";
+import { ATTENTION_ICON } from "@ui/shared/attention.js";
 import { errorToast } from "@ui/overlays/toast.js";
 import { workflowForTask } from "@ui/app/state.js";
 import { taskNeedsRepoBinding, isRepoBindingBlockedReason } from "@ui/app/repo-binding.js";
@@ -177,10 +179,10 @@ export function TicketSignalBand({
   routing: RoutingDecisionView | null;
 }) {
   return (
-    <section class={`tk-sig is-${signal.tone}`} aria-label="Ticket status">
+    <section class={`tk-sig is-${signal.tone}`} data-attn={signal.attn} aria-label="Ticket status">
       <div class="tk-sig-row">
         <div class="tk-sig-text" role="status">
-          <span class="tk-sig-word"><i aria-hidden="true" />{signal.word}</span>
+          <span class="tk-sig-word"><span class="icon-slot" aria-hidden="true" dangerouslySetInnerHTML={{ __html: icon(ATTENTION_ICON[signal.attn], 14) }} />{signal.word}</span>
           <h2 class="tk-sig-h">{signal.headline}</h2>
           <span class="tk-sig-detail">{signal.detail}</span>
         </div>
