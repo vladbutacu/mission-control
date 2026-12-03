@@ -1159,7 +1159,6 @@ describe("ui task actions", () => {
       "utf8"
     );
     const agents = readFileSync(path.join(process.cwd(), "src/ui/features/settings/agents/config-section.tsx"), "utf8");
-    const settings = readFileSync(path.join(process.cwd(), "src/ui/features/settings/page.tsx"), "utf8");
 
     expect(workflows).toContain("<WorkflowStepOverrides key={summary.id} config={config} workflow={summary} />");
     expect(workflows).toContain("Workflow definition defaults");
@@ -1186,7 +1185,9 @@ describe("ui task actions", () => {
     expect(defaults).toContain('aria-label="Clear model override"');
     expect(agents).not.toContain("<WorkflowStepOverrides");
     expect(agents).toContain("#/settings?section=workflows");
-    expect(settings).toContain('sub: "Workflow definitions · step overrides"');
+    expect(readFileSync(path.join(process.cwd(), "src/ui/features/settings/menu.tsx"), "utf8")).toContain(
+      'sub: "Workflow definitions · step overrides"'
+    );
   });
 
   it("model pool rows surface harness identity routes and verification state", () => {
@@ -2048,11 +2049,12 @@ describe("ui navigation restructure", () => {
       path.join(process.cwd(), "src/ui/features/settings/page.tsx"),
       "utf8"
     );
-    expect(settings).toContain('label: "System"');
-    expect(settings).toContain('id: "connectors"');
-    expect(settings).toContain('id: "skills"');
-    expect(settings).toContain('id: "workflows"');
-    expect(settings).toContain('id: "maintenance"');
+    const menu = await readFile(path.join(process.cwd(), "src/ui/features/settings/menu.tsx"), "utf8");
+    expect(menu).toContain('label: "Catalogs & integrations"');
+    expect(menu).toContain('id: "connectors"');
+    expect(menu).toContain('id: "skills"');
+    expect(menu).toContain('id: "workflows"');
+    expect(menu).toContain('id: "maintenance"');
     expect(settings).toContain("ConnectorsPanel");
     expect(settings).toContain("SkillsPanel");
     expect(settings).toContain("WorkflowsPanel");
@@ -2351,13 +2353,14 @@ describe("ui maintenance view", () => {
     vi.unstubAllGlobals();
   });
 
-  it("exposes Maintenance under Settings → System and keeps the view registry entry", async () => {
+  it("exposes Daemon jobs under Settings and keeps the view registry entry", async () => {
     const settings = await readFile(
       path.join(process.cwd(), "src/ui/features/settings/page.tsx"),
       "utf8"
     );
-    expect(settings).toContain('id: "maintenance"');
-    expect(settings).toContain('name: "Maintenance"');
+    const menu = await readFile(path.join(process.cwd(), "src/ui/features/settings/menu.tsx"), "utf8");
+    expect(menu).toContain('id: "maintenance"');
+    expect(menu).toContain('name: "Daemon jobs"');
     expect(settings).toContain("MaintenancePanel");
 
     const layout = await readFile(path.join(process.cwd(), "src/ui/shell/layout.ts"), "utf8");

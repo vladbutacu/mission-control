@@ -1599,3 +1599,30 @@
   color: var(--ink-muted);
   font-size: var(--t-sm);
 }
+
+/* ---------- settings menu (distinct from the catalog rail) ---------- */
+
+.settings-rail-item:focus-visible,
+.settings-back-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+
+.settings-rail-item[aria-current="page"] .catalog-item-name {
+  font-weight: 600;
+}
+
+/* Back-to-menu only makes sense while the menu is stacked above the detail. */
+.settings-back-btn {
+  display: none;
+  align-self: flex-start;
+  margin-bottom: var(--s-2);
+}
+
+@media (max-width: 1080px) {
+  .settings-back-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-1);
+  }
+}

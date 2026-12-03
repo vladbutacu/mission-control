@@ -1,67 +1,24 @@
 import type { HarnessSettings } from "../../../core/settings.ts";
-import type { ComponentChildren, VNode } from "preact";
+import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { render } from "preact";
 import { api } from "@ui/data/api.js";
 import { $ } from "@ui/shell/dom.js";
 import { icon } from "@ui/shell/icons.js";
 import { AboutSettings } from "./about.js";
-import { setTheme, ui, relativeTime, type SettingsSection } from "@ui/app/state.js";
+import { setTheme, ui, type SettingsSection } from "@ui/app/state.js";
 import { navigate } from "@ui/app/router.js";
 import { toast } from "@ui/overlays/toast.js";
-import { confirm } from "@ui/overlays/confirm.js";
 import { DefaultAgentSelect } from "./agents/section.js";
 import { AgentConfigSection } from "./agents/config-section.js";
 import { ConnectorsPanel } from "@ui/features/connectors/page.js";
 import { SkillsPanel } from "@ui/features/skills/page.js";
 import { WorkflowsPanel } from "@ui/features/workflows/page.js";
 import { MaintenancePanel } from "@ui/features/system/page.js";
-import type { ProjectSummary } from "@ui/app/types.js";
+import { ProjectsSection } from "./projects-section.js";
+import { SettingsMenu, SettingsBackButton, SYSTEM_SECTIONS } from "./menu.js";
 
 const THEME_OPTIONS = ["dark", "light"] as const;
-
-const SYSTEM_SECTIONS = new Set<SettingsSection>([
-  "connectors",
-  "skills",
-  "workflows",
-  "maintenance"
-]);
-
-const SECTION_GROUPS: Array<{
-  label: string;
-  items: Array<{ id: SettingsSection; icon: string; name: string; sub: string }>;
-}> = [
-  {
-    label: "Agents & execution",
-    items: [
-      { id: "agents", icon: "bot", name: "Agents", sub: "Default agent · tools & pools" },
-      { id: "monitoring", icon: "clock", name: "Monitoring", sub: "Stall & long-run warnings" }
-    ]
-  },
-  {
-    label: "Workspace",
-    items: [
-      { id: "projects", icon: "inbox", name: "Projects", sub: "Onboarded repositories" },
-      { id: "workspace", icon: "folder", name: "Workspace", sub: "Projects root path" }
-    ]
-  },
-  {
-    label: "System",
-    items: [
-      { id: "connectors", icon: "external-link", name: "Connectors", sub: "GitHub, ClickUp, and more" },
-      { id: "skills", icon: "sparkles", name: "Skills", sub: "Agent skill catalog" },
-      { id: "workflows", icon: "workflow", name: "Workflows", sub: "Workflow definitions · step overrides" },
-      { id: "maintenance", icon: "activity", name: "Maintenance", sub: "Daemon jobs" }
-    ]
-  },
-  {
-    label: "Application",
-    items: [
-      { id: "appearance", icon: "sun", name: "Appearance", sub: "Theme" },
-      { id: "about", icon: "settings", name: "About", sub: "Environment details" }
-    ]
-  }
-];
 
 const DEFAULT_SETTINGS: HarnessSettings = {
   defaultAgent: "grok",
@@ -98,130 +55,6 @@ function SettingsRow({
         <div class="settings-row-desc">{description}</div>
       </div>
       <div class="settings-row-control">{children}</div>
-    </div>
-  );
-}
-
-function ProjectsSection(): VNode {
-  const projects = ui.data?.projects ?? [];
-
-  async function handleToggleStatus(project: ProjectSummary): Promise<void> {
-    const next = project.status === "active" ? "paused" : "active";
-    try {
-      await api(`/api/projects/${project.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ status: next })
-      });
-      document.dispatchEvent(new CustomEvent("harness:refresh"));
-    } catch (err) {
-      toast(err instanceof Error ? err.message : "Failed to update project.", { tone: "error" });
-    }
-  }
-
-  async function handleRemoveProject(project: ProjectSummary): Promise<void> {
-    const ok = await confirm({
-      title: "Remove project?",
-      message: `Remove "${project.name}" and delete its autonomy state (quality grades, tech debt, run history).`,
-      confirmLabel: "Remove",
-      tone: "danger"
-    });
-    if (!ok) return;
-    try {
-      await api(`/api/projects/${project.id}`, { method: "DELETE" });
-      toast(`Project "${project.name}" removed.`, { tone: "success" });
-      document.dispatchEvent(new CustomEvent("harness:refresh"));
-    } catch (err) {
-      toast(err instanceof Error ? err.message : "Failed to remove project.", { tone: "error" });
-    }
-  }
-
-  async function handleRepointPath(project: ProjectSummary): Promise<void> {
-    let pick: { path?: string; canceled?: boolean } | null;
-    try {
-      pick = await api<{ path?: string; canceled?: boolean }>("/api/projects/pick-folder", {
-        method: "POST"
-      });
-    } catch (err) {
-      toast(err instanceof Error ? err.message : "Could not open the folder picker.", { tone: "error" });
-      return;
-    }
-    if (!pick || pick.canceled || !pick.path || pick.path === project.repoPath) return;
-    try {
-      await api(`/api/projects/${project.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ repoPath: pick.path })
-      });
-      toast(`Project "${project.name}" repointed to ${pick.path}.`, { tone: "success" });
-      document.dispatchEvent(new CustomEvent("harness:refresh"));
-    } catch (err) {
-      toast(err instanceof Error ? err.message : "Failed to repoint project.", { tone: "error" });
-    }
-  }
-
-  if (!projects.length) {
-    return (
-      <div class="catalog-panel">
-        <div class="projects-empty">No projects onboarded yet. Use the + next to Projects in the sidebar to select a folder.</div>
-      </div>
-    );
-  }
-
-  return (
-    <div class="projects-table-scroll">
-    <table class="projects-table">
-      <thead>
-        <tr>
-          <th>Name</th>
-          <th>Path</th>
-          <th>Status</th>
-          <th>Last seen</th>
-          <th></th>
-        </tr>
-      </thead>
-      <tbody>
-        {projects.map((project) => (
-          <tr key={project.id}>
-            <td>{project.name}</td>
-            <td><span class="project-repo-path" title={project.repoPath}>{project.repoPath}</span></td>
-            <td>
-              <span class={`project-status-chip is-${project.status}`}>
-                <span class="project-status-dot" />
-                {project.status}
-              </span>
-            </td>
-            <td>{relativeTime(project.lastSeenAt || project.updatedAt)}</td>
-            <td>
-              <div class="project-actions">
-                <button
-                  class="btn btn-sm btn-ghost"
-                  type="button"
-                  onClick={() => void handleRepointPath(project)}
-                  title="Repoint to a new folder"
-                >
-                  Repoint
-                </button>
-                <button
-                  class="btn btn-sm btn-ghost"
-                  type="button"
-                  onClick={() => void handleToggleStatus(project)}
-                  title={project.status === "active" ? "Pause" : "Resume"}
-                >
-                  {project.status === "active" ? "Pause" : "Resume"}
-                </button>
-                <button
-                  class="btn btn-sm btn-danger"
-                  type="button"
-                  onClick={() => void handleRemoveProject(project)}
-                  title="Remove"
-                >
-                  Remove
-                </button>
-              </div>
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
     </div>
   );
 }
@@ -292,32 +125,10 @@ function SettingsView() {
   return (
     <div class="view catalog-view settings-view">
       <div class={`catalog-shell${systemSection ? " settings-shell-system" : ""}`}>
-        <aside class="catalog-rail" aria-label="Settings sections">
-          {SECTION_GROUPS.map((group) => (
-            <div class="catalog-group" key={group.label}>
-              <div class="catalog-group-head">{group.label}</div>
-              {group.items.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  class={`catalog-item${activeSection === item.id ? " is-selected" : ""}`}
-                  data-settings-section={item.id}
-                  onClick={() => selectSection(item.id)}
-                >
-                  <span class="catalog-item-logo">
-                    <Icon name={item.icon} size={18} />
-                  </span>
-                  <span class="catalog-item-meta">
-                    <span class="catalog-item-name">{item.name}</span>
-                    <span class="catalog-item-sub">{item.sub}</span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          ))}
-        </aside>
+        <SettingsMenu active={activeSection} onSelect={selectSection} />
 
         <main class={`catalog-detail${systemSection ? " settings-detail-system" : ""}`}>
+          <SettingsBackButton active={activeSection} />
           {systemSection ? (
             <div class="catalog-detail-inner settings-system-inner">
               {activeSection === "connectors" ? <ConnectorsPanel /> : null}
@@ -418,8 +229,8 @@ function SettingsView() {
               {activeSection === "workspace" && (
                 <div class="settings-group">
                 <SettingsRow
-                  label="Projects root"
-                  description="Directory scanned when you type @ paths or rebuild the memory index."
+                  label="Projects directory"
+                  description="Folder where your projects live. Scanned when you type @ paths or rebuild the memory index."
                 >
                   <div class="settings-control-row">
                     <input
