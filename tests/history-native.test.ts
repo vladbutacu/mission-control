@@ -117,6 +117,25 @@ describe("native history loader falls back with one log line", () => {
     }
   });
 
+  it("stops calling native after 3 call errors in a row and logs once", () => {
+    const historyPage = vi.fn(() => { throw new Error("segment unreadable"); });
+    const { loader, log } = setup({}, { ...goodBinding, historyPage });
+    for (let i = 0; i < 6; i++) expect(loader.page(request("/r"))).toBeNull();
+    expect(historyPage).toHaveBeenCalledTimes(3);
+    expect(log.mock.calls.filter(([line]) => String(line).includes("disabled for this process"))).toHaveLength(1);
+  });
+
+  it("a success resets the error count", () => {
+    let calls = 0;
+    const historyPage = vi.fn(() => {
+      if (++calls % 3 === 0) return JSON.stringify({ entries: [], next: null });
+      throw new Error("x");
+    });
+    const { loader } = setup({}, { ...goodBinding, historyPage });
+    for (let i = 0; i < 9; i++) loader.page(request("/r"));
+    expect(historyPage).toHaveBeenCalledTimes(9);
+  });
+
   it("keeps the build output out of the published package", async () => {
     const manifest = JSON.parse(await readFile(path.join(REPO, "package.json"), "utf8")) as { files: string[] };
     expect(manifest.files.filter((entry) => /^(target|crates|native|Cargo)/.test(entry))).toEqual([]);
@@ -156,7 +175,7 @@ describe.skipIf(!existsSync(built) && !requireNative)("history native parity", (
       return { error: (error as Error).message };
     }
   }
-  /** Same query on both paths. Equal results, equal JSON bytes, and the native module answered. */
+  /** Same query on both paths. Equal parsed results (and equal re-serialized text), and the native module answered. */
   async function same(rootDir: string, query: Query, expectNative = true) {
     const expected = await page(rootDir, query, false);
     native.mockClear();
@@ -216,13 +235,37 @@ describe.skipIf(!existsSync(built) && !requireNative)("history native parity", (
     expect(result.page?.entries.map((entry) => entry.id)).toEqual(["r-3", "r-2", "r-1", "r-0"]);
   });
 
-  it("returns the same bytes for key order, 1e21 and non-BMP text", async () => {
+  it("returns the same parsed numbers for 1e19 to 1e21, 1.0 and -0", async () => {
+    const root = await newRoot([{ id: "n", eventTime: "2026-04-04T00:00:00.000Z", actor: "Ada", action: "x", outcome: "ok", summary: "Numbers" }]);
+    await listOperationalHistory(root, {}); // the real writer builds the index
+    const dir = path.join(root, "data/state/history-index");
+    const [file] = await readdir(dir);
+    // Hand-written number text: the TS writer would normalize these, the native scan prints its own form.
+    const numbers = '"a":123456789012345680000,"b":18446744073709551616,"c":1.0,"d":-0,"e":1e19,"f":1e21,"g":1E+20';
+    await writeFile(path.join(dir, file!), `{"version":1,"events":[{"id":"n","eventTime":"2026-04-04T00:00:00.000Z","actor":"Ada","action":"x","outcome":"ok","summary":"Numbers",${numbers}}]}`);
+    const expected = await page(root, {}, false);
+    native.mockClear();
+    const actual = await page(root, {}, true);
+    expect(native.mock.results.at(-1)!.value).not.toBeNull();
+    // Text can differ (1.0 against 1, -0.0 against 0); the parsed values may not.
+    const entry = (actual.page!.entries[0] as unknown) as Record<string, number>;
+    expect(actual).toEqual(expected);
+    expect(entry["a"]).toBe(123456789012345680000);
+    expect(entry["b"]).toBe(18446744073709552000);
+    expect(entry["c"]).toBe(1);
+    expect(Object.is(entry["d"], -0)).toBe(true);
+    expect(entry["e"]).toBe(1e19);
+    expect(entry["f"]).toBe(1e21);
+    expect(entry["g"]).toBe(1e20);
+  });
+
+  it("returns the same bytes for key order, strings and non-BMP text", async () => {
     const odd = { zeta: 1, id: "a", eventTime: "2026-03-03T00:00:00.000Z", big: 1e21, small: 1e-7, neg: -0.5, emoji: "😀 \u{1F9D1}\u200D\u{1F4BB}", actor: "Ada", action: "x", outcome: "ok", summary: "Odd", alpha: 0 };
     const root = await newRoot([odd, { ...odd, id: "b", zeta: 2 }]);
     const result = await same(root, {});
     const text = JSON.stringify(result.page);
     expect(text).toContain('"zeta":1,"id":"a"'); // written order, not sorted
-    expect(text).toContain('"big":1e+21');
+    expect(text).toContain('"big":1e+21'); // same text only because both print 1e+21
     expect(text).toContain("😀");
   });
 

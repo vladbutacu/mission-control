@@ -130,7 +130,12 @@ fn segment_path(root: &Path, file: &str) -> Result<PathBuf, Error> {
 }
 
 fn read_segment(root: &Path, file: &str) -> Result<Vec<Value>, Error> {
-    let raw = match fs::read(segment_path(root, file)?) {
+    let path = segment_path(root, file)?;
+    // A named pipe or device would block this synchronous read inside the Node process.
+    if !fs::metadata(&path).is_ok_and(|meta| meta.is_file()) {
+        return fallback("segment is not a regular file");
+    }
+    let raw = match fs::read(&path) {
         Ok(raw) => raw,
         Err(_) => return fallback("segment file unreadable"),
     };
@@ -421,6 +426,42 @@ mod tests {
         assert_eq!(caught(|| panic!("boom")), Err("panic: boom".into()));
         assert_eq!(caught(|| panic!("{}", 7)), Err("panic: 7".into()));
         assert!(page_json_caught("{").unwrap_err().starts_with("request:"));
+    }
+
+    #[test]
+    fn refuses_a_segment_that_is_not_a_regular_file() {
+        let root = Root::new();
+        let key = || Key {
+            event_time: "t".into(),
+            id: "a".into(),
+        };
+        let dir = root.0.join(SEGMENT_PREFIX).join("dir.json");
+        fs::create_dir(&dir).unwrap();
+        let mut names = vec!["dir.json"];
+        #[cfg(unix)]
+        {
+            let fifo = root.0.join(SEGMENT_PREFIX).join("pipe.json");
+            let made = std::process::Command::new("mkfifo")
+                .arg(&fifo)
+                .status()
+                .unwrap();
+            assert!(made.success());
+            names.push("pipe.json");
+        }
+        for name in names {
+            let request = root.request(vec![Segment {
+                file: format!("{SEGMENT_PREFIX}{name}"),
+                first: key(),
+                last: key(),
+            }]);
+            // Returns at once: a read of the pipe would hang this test.
+            match run(&request) {
+                Err(Error::Fallback(message)) => {
+                    assert!(message.contains("regular file"), "{name}: {message}")
+                }
+                other => panic!("{name}: {other:?}"),
+            }
+        }
     }
 
     #[test]
