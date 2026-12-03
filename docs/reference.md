@@ -56,7 +56,8 @@ Every route below is served under `/api`, except the browser devtools probe in t
 | POST | `/api/update/apply` | body `mode`: `now` or `idle`, required | `now`: `{ applying, stopped }`. `idle`: `{ queued, idleQueued }` | 400 if mode is invalid; 409 if self-update is unavailable; 500 if the updater did not start |
 | POST | `/api/shutdown` | Same Origin as the app, including port, and JSON body `{"confirmed":true}` | 202, then starts graceful shutdown | 400 confirmation missing, 403 origin mismatch, 415 JSON required, 503 unavailable |
 | GET | `/api/targets/complete` | query `prefix` string, optional | Path completion candidates | 400 |
-| GET | `/api/skills` | none | `{ skills, kernelSections }` | 400 |
+| GET | `/api/skills` | query `q` string, optional (max 200 characters) | `{ skills, kernelSections }`; with `q`, also `textMatches`, the names of skills whose body contains `q` (case-insensitive) | 400 |
+| POST | `/api/skills` | body `name` string (lower-case letters, digits, dashes), `description` string, `content` string, all required; `category` string, optional | 201 with the created skill record, written to `skills/<name>/SKILL.md` under the harness root with frontmatter | 400 invalid name, empty description or non-string fields; 409 name taken |
 | GET | `/api/skills/:name` | path `name` | Skill record | 400 invalid name; 404 not found |
 | PUT | `/api/skills/:name` | path `name`; body `content` string, required | Written skill record | 400 invalid name or non-string content; 404 not found |
 | GET | `/api/kernel/:section` | path `section` | `{ name, content }` | 404 not found. Rate limited (60/min) |
