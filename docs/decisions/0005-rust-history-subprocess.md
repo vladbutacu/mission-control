@@ -1,15 +1,15 @@
 # Operational history page query in a Rust subprocess: no-go, keep TypeScript
 
 - Date: 2026-12-03
-- Status: accepted (spike). The Rust path ships off by default.
+- Status: accepted. This record is all that lands on main. The code stays on the branch `spike/rust-history-subprocess` (head fd11243).
 
 ## Decision
 
 - `listOperationalHistory` keeps running in TypeScript. Do not turn the subprocess on.
-- The spike stays in the repo behind `MC_NATIVE_HISTORY=1`, so round 2 can reuse the executable, the adapter and the parity tests.
+- The spike is not merged. It lives on [`spike/rust-history-subprocess`](https://github.com/vladbutacu/mission-control/tree/spike/rust-history-subprocess), so a later round can reuse the scan port (`crates/mc-history/src/lib.rs`) and the parity tests.
 - Do not move the next domain on the strength of this spike. A subprocess per call is 2 to 4 times slower than the current scan at every size measured.
 
-## What was built
+## What was built (on the spike branch)
 
 - `crates/mc-history`: a read-only executable. It reads one JSON request on stdin and writes one JSON page on stdout.
 - `src/core/tasks/history-native.ts`: the Node adapter. One spawn per page, never per event.
@@ -48,6 +48,8 @@ Apple M1 Pro, Node 26.13.1, 40 timed runs after 5 warm-ups, release build, `crat
 - Process floor: `spawnSync` of the binary with an empty request takes 2.57 ms median, 3.97 ms p95. An empty Node process takes 112.78 ms for scale.
 - Serialization: the whole segment list goes in the request (about 100 bytes per segment) and the page comes back as JSON. Each adds a parse and a stringify, and the worst case parses 16 segment files in Rust and again in Node.
 - The worst page reads about 4,000 events. Node does that in about 6 ms. A 50 ms to 100 ms bar for porting (the owner guideline) is never reached.
+- An independent rerun (40 runs, quiet machine, same host) gave TS medians of 1.29 to 6.26 ms and native medians of 5.13 to 13.06 ms. Native was slower in all nine rows, by 1.9x to 4.1x.
+- Load matters: a 20-run pass right after the full test suite was noisy (1.1x to 2.7x). Trust quiet 40-run passes.
 - Not measured: peak memory under load, Windows, a cold disk cache.
 
 ## Why
@@ -56,14 +58,25 @@ The scan is small and already fast. Spawn and two JSON hops cost more than the R
 
 ## Finding outside this issue
 
-The index sorts events with `localeCompare`, and the cursor compares code units. When tied events have ids that differ only in case, a cursor walk can skip some of them: 692 of 700 events came back in the fixture. TypeScript and Rust do the same, so parity holds, but it is a bug to file.
+The index sorts events with `localeCompare`, and the cursor compares code units. When tied events have ids that differ only in case, a cursor walk can skip events. Four events with ids `a`, `B`, `b`, `A` at one time and a page size of 1 return only `B`. It reproduces on main with no Rust involved. Tracked in #51. Not fixed here.
+
+## Notes for any future rollout
+
+- Key order: Rust re-serializes each event and sorts keys alphabetically. TypeScript keeps the written order. JSON readers see the same object, but anything that compares text would not. Turn on serde_json `preserve_order` if that matters. The parity tests use `toEqual`, which ignores key order.
+- Locale: Rust lower-cases with Unicode default rules. TypeScript `toLocaleLowerCase()` follows the process locale. They differ for Turkish, Azeri and Lithuanian. No test sets a locale.
+- Hung binary: a stuck child costs the full timeout (10 s) on every call, with the index lock held, and the TypeScript scan then runs inside the same lock. The lock goes stale at 30 s. A rollout needs a failure counter that stops trying after a few failures, and a timeout well under the lock's stale time.
+- The `signal` option added to `listOperationalHistory` had no caller. Wire a request abort in, or leave it out.
+- CI lane: give a Rust workflow a path filter so it does not run on every PR.
+- The walk test could only assert "more than 600 of 700 events" because of #51. Once #51 is fixed, assert every event exactly once.
 
 ## Consequences
 
 - Revisit only with a persistent process or a native binding, and only if a profile shows a page above 50 ms.
 - Packaging a per-OS binary, release provenance and a platform matrix are not solved here. `MC_NATIVE_HISTORY_BIN` points at a binary; the default path works from a source checkout only.
-- CI has a `rust` job: `cargo fmt --check`, `clippy -D warnings`, build and test with `--locked`, then the parity tests against the built binary.
+- On the spike branch the CI `rust` job runs `cargo fmt --check`, `clippy -D warnings`, build and test with `--locked`, then the parity tests against the built binary.
 
 ## Links
 
 - Issue #36 (bullets 2 and 3)
+- Issue #51 (cursor skip bug, found during #36)
+- Branch `spike/rust-history-subprocess`

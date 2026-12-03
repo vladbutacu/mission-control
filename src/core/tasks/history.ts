@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import path from "node:path";
 
 import { updateJsonFile } from "../infra/fs.ts";
 import type { HarnessTask } from "../types.ts";
@@ -11,7 +10,6 @@ import {
   withOperationalHistorySegments,
   OperationalHistoryIndexStaleError
 } from "./history-index.ts";
-import { nativeHistoryEnabled, queryHistoryNative } from "./history-native.ts";
 
 const EVENTS_PATH = "data/state/history-events.json";
 const OUTBOX_PATH = "data/state/operational-history-outbox.json";
@@ -101,7 +99,7 @@ function taskHash(task: HarnessTask): string {
   return createHash("sha256").update(JSON.stringify(task)).digest("hex");
 }
 
-function encodeCursor(event: { eventTime: string; id: string }): string {
+function encodeCursor(event: HistoryEvent): string {
   return Buffer.from(JSON.stringify({ eventTime: event.eventTime, id: event.id }), "utf8").toString("base64url");
 }
 
@@ -169,7 +167,7 @@ export async function recordOperationalEvent(root: string, input: OperationalHis
 /** Return a stable, bounded page and retain immutable labels after source deletion. */
 export async function listOperationalHistory(
   root: string,
-  options: OperationalHistoryFilters & { pageSize?: number; cursor?: string; signal?: AbortSignal } = {}
+  options: OperationalHistoryFilters & { pageSize?: number; cursor?: string } = {}
 ): Promise<OperationalHistoryPage> {
   const requested = options.pageSize ?? DEFAULT_PAGE_SIZE;
   const pageSize = Number.isFinite(requested) ? Math.max(1, Math.min(MAX_PAGE_SIZE, Math.floor(requested))) : DEFAULT_PAGE_SIZE;
@@ -183,27 +181,6 @@ export async function listOperationalHistory(
       await syncOperationalHistoryIndex(root, [], undefined, forceRebuild);
       forceRebuild = false;
       return await withOperationalHistorySegments(root, async (segments) => {
-        // The index lock is held here, so the executable reads a stable set of segment files.
-        if (nativeHistoryEnabled()) {
-          const outcome = await queryHistoryNative({
-            root: path.resolve(root),
-            segments,
-            cursor,
-            pageSize,
-            maxSegments: MAX_SEGMENTS_PER_QUERY,
-            filters: {
-              taskId: options.taskId, projectId: options.projectId, runId: options.runId,
-              actor, action, from: options.from, to: options.to, terms
-            }
-          }, { signal: options.signal });
-          if (outcome.ok) {
-            return {
-              entries: outcome.entries as OperationalHistoryEvent[],
-              pageSize,
-              nextCursor: outcome.next ? encodeCursor(outcome.next) : null
-            };
-          }
-        }
         const entries: HistoryEvent[] = [];
         let lastScanned: HistoryEvent | undefined;
         let segmentsVisited = 0;
