@@ -19,7 +19,7 @@ export const SETTINGS_TABS: ReadonlyArray<{ id: SettingsTabId; label: string; ro
 export const TAB_SECTIONS = {
   agents: [
     { id: "defaults", label: "Defaults & overrides", route: "agents" },
-    { id: "tools", label: "Tools & models", route: "agents" }
+    { id: "tools", label: "Tools & models", route: "tools" }
   ],
   projects: [
     { id: "repositories", label: "Repositories", route: "projects" },
@@ -37,6 +37,7 @@ export type SettingsLocation = { tab: SettingsTabId; section: string };
 /** Where each existing section id lives now. Every old id stays reachable. */
 const LOCATIONS: Record<SettingsSection, SettingsLocation> = {
   agents: { tab: "agents", section: "defaults" },
+  tools: { tab: "agents", section: "tools" },
   monitoring: { tab: "agents", section: "defaults" },
   projects: { tab: "projects", section: "repositories" },
   workspace: { tab: "projects", section: "directory" },

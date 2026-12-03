@@ -1,4 +1,5 @@
 import type { ComponentChildren, VNode } from "preact";
+import type { SettingsSection } from "@ui/app/state.js";
 import { icon } from "@ui/shell/icons.js";
 import { settingsHref, SETTINGS_TABS, TAB_SECTIONS, type SettingsTabId } from "./sections.js";
 
@@ -24,30 +25,23 @@ export function SettingsTabBar({ active }: { active: SettingsTabId }): VNode {
   );
 }
 
-/** Pills for the sections of a tab (only tabs with more than one view). */
-export function SettingsSectionPills({
-  tab,
-  active,
-  onSelect
-}: {
-  tab: SettingsTabId;
-  active: string;
-  onSelect: (id: string) => void;
-}): VNode | null {
-  const sections = (TAB_SECTIONS as Partial<Record<SettingsTabId, ReadonlyArray<{ id: string; label: string }>>>)[tab];
+/** Pills for the sections of a tab (only tabs with more than one view). Each is a link, so each has its own URL. */
+export function SettingsSectionPills({ tab, active }: { tab: SettingsTabId; active: string }): VNode | null {
+  const sections = (TAB_SECTIONS as Partial<
+    Record<SettingsTabId, ReadonlyArray<{ id: string; label: string; route: SettingsSection }>>
+  >)[tab];
   if (!sections) return null;
   return (
     <nav class="settings-pills" aria-label={`${SETTINGS_TABS.find((t) => t.id === tab)?.label ?? ""} sections`}>
       {sections.map((section) => (
-        <button
+        <a
           key={section.id}
-          type="button"
           class={`settings-pill${active === section.id ? " is-active" : ""}`}
+          href={settingsHref(section.route)}
           aria-current={active === section.id ? "page" : undefined}
-          onClick={() => onSelect(section.id)}
         >
           {section.label}
-        </button>
+        </a>
       ))}
     </nav>
   );

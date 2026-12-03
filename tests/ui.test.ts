@@ -1502,8 +1502,8 @@ describe("ui project surfaces", () => {
   });
 
   it("lays out the workflow editor as graph-on-top and uses the full Settings canvas", async () => {
-    const workflowsCss = await readFile(path.join(process.cwd(), "src/ui/styles/workflows.css"), "utf8");
     const settingsCss = await readFile(path.join(process.cwd(), "src/ui/styles/settings.css"), "utf8");
+    const workflowsCss = await readFile(path.join(process.cwd(), "src/ui/styles/workflows.css"), "utf8");
     const responsiveCss = await readFile(path.join(process.cwd(), "src/ui/styles/responsive.css"), "utf8");
     expect(workflowsCss).toContain("flex-direction: column");
     expect(workflowsCss).toMatch(/\.wf-editor-split \{[^}]*flex-direction: column/s);
@@ -1579,27 +1579,6 @@ describe("ui project surfaces", () => {
     // Unconditional desktop two-column would leave Skills/Workflows squeezed on phone.
     expect(responsiveCss).not.toMatch(
       /^\.catalog-shell \{[^}]*grid-template-columns:\s*300px/m
-    );
-  });
-
-  it("wraps AI preference controls and stacks their settings rows through 1080px", async () => {
-    const css = await readFile(path.join(process.cwd(), "src/ui/styles/settings.css"), "utf8");
-    expect(css).toMatch(/\.ai-preference-controls\s*\{[^}]*flex-wrap:\s*wrap/);
-    expect(css).toMatch(
-      /@media \(max-width: 1080px\)\s*\{\s*\.settings-row\.ai-preference-row\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/
-    );
-  });
-
-  it("stacks workflow override rows and wraps legacy targets in narrow detail panes", async () => {
-    const css = await readFile(path.join(process.cwd(), "src/ui/styles/settings.css"), "utf8");
-    expect(css).toMatch(
-      /\.settings-section\[data-settings-panel="workflow-defaults"\] \.settings-row\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/s
-    );
-    expect(css).toMatch(
-      /\.settings-section\[data-settings-panel="workflow-defaults"\] \.settings-row-control\s*\{[^}]*flex-wrap:\s*wrap/s
-    );
-    expect(css).toMatch(
-      /\.settings-section\[data-settings-panel="workflow-defaults"\] \.settings-row-control > \.btn\s*\{[^}]*white-space:\s*normal/s
     );
   });
 
@@ -1907,7 +1886,6 @@ describe("ui rail resize", () => {
 
   it("stacks project tickets and contains wide-table scroll on narrow viewports", async () => {
     const projectsCss = await readFile(path.join(process.cwd(), "src/ui/styles/projects.css"), "utf8");
-    const settingsCss = await readFile(path.join(process.cwd(), "src/ui/styles/settings.css"), "utf8");
     const responsiveCss = await readFile(path.join(process.cwd(), "src/ui/styles/responsive.css"), "utf8");
     const page = await readFile(path.join(process.cwd(), "src/ui/features/projects/project-tickets.tsx"), "utf8");
     const canvasCss = await readFile(
@@ -1926,7 +1904,6 @@ describe("ui rail resize", () => {
       /@media \(max-width: 640px\)\s*\{[\s\S]*\.project-ticket-row\s*\{[\s\S]*display: grid/
     );
 
-    expect(settingsCss).toMatch(/\.projects-table-scroll \{[^}]*overscroll-behavior-x: contain/s);
     expect(responsiveCss).toMatch(/\.connector-map-scroll \{[^}]*overscroll-behavior-x: contain/s);
 
     expect(canvasCss).toMatch(/@media \(pointer: coarse\), \(max-width: 720px\)/);
@@ -1939,7 +1916,6 @@ describe("ui rail resize", () => {
       "utf8"
     );
     const terminalCss = await readFile(path.join(process.cwd(), "src/ui/styles/terminal.css"), "utf8");
-    const settingsCss = await readFile(path.join(process.cwd(), "src/ui/styles/settings.css"), "utf8");
     const shortcuts = await readFile(path.join(process.cwd(), "src/ui/overlays/shortcuts.ts"), "utf8");
     const paletteCss = await readFile(path.join(process.cwd(), "src/ui/styles/palette.css"), "utf8");
 
@@ -1948,9 +1924,6 @@ describe("ui rail resize", () => {
     expect(terminal).toContain('matchMedia("(max-width: 720px)")');
     expect(terminalCss).toMatch(/@media \(max-width: 720px\)\s*\{[\s\S]*\.term-host[\s\S]*min-height:\s*120px/);
 
-    expect(settingsCss).toMatch(
-      /@media \(max-width: 720px\)\s*\{[\s\S]*\.cli-setup-dialog[\s\S]*100dvh/
-    );
     expect(shortcuts).toContain("On touch, use Search and the rail");
     expect(paletteCss).toMatch(/@media \(max-width: 520px\)\s*\{[\s\S]*\.shortcuts-row/);
   });

@@ -4,6 +4,7 @@ import { EFFORT_LEVELS, isEffortLevel } from "../../../../core/types.ts";
 import { api } from "@ui/data/api.js";
 import { toast } from "@ui/overlays/toast.js";
 import { EditDialog, EditField } from "@ui/shared/components/edit-dialog.js";
+import { applyModelEdit, modelEditFields, type ModelEditFields } from "./pool-edit.js";
 
 /** Cost & effort for one model, in a dialog opened from its row. */
 export function CostEffortDialog({ pool, onClose }: { pool: ModelPoolConfig; onClose: () => void }) {
@@ -12,13 +13,21 @@ export function CostEffortDialog({ pool, onClose }: { pool: ModelPoolConfig; onC
   const [cost, setCost] = useState(pool.cost ?? (pool.tier === "free" ? "free" : "unknown"));
   const [effort, setEffort] = useState<ModelEffortSettings | undefined>(pool.effortSettings);
   const [error, setError] = useState<string | null>(null);
+  const initialFields = modelEditFields(pool);
+  const [fields, setFields] = useState<ModelEditFields>(initialFields);
   const initialCost = pool.cost ?? (pool.tier === "free" ? "free" : "unknown");
   const dirty = reasoning !== (pool.reasoningClass ?? "") || cost !== initialCost ||
-    JSON.stringify(effort) !== JSON.stringify(pool.effortSettings);
+    JSON.stringify(effort) !== JSON.stringify(pool.effortSettings) ||
+    JSON.stringify(fields) !== JSON.stringify(initialFields);
 
   async function save(): Promise<void> {
     if (effort?.kind === "configurable" && effort.levels?.length === 0) {
       setError("Pick at least one supported effort level.");
+      return;
+    }
+    const edited = applyModelEdit(pool, fields);
+    if (!edited.ok) {
+      setError(edited.error);
       return;
     }
     setError(null);
@@ -26,7 +35,7 @@ export function CostEffortDialog({ pool, onClose }: { pool: ModelPoolConfig; onC
     try {
       await api("/api/agent-config/pools", {
         method: "PUT",
-        body: JSON.stringify({ ...pool, reasoningClass: reasoning || undefined, cost, effortSettings: effort })
+        body: JSON.stringify({ ...edited.pool, reasoningClass: reasoning || undefined, cost, effortSettings: effort })
       });
       document.dispatchEvent(new Event("harness:refresh"));
       toast("Model routing settings saved.", { tone: "success" });
@@ -48,6 +57,23 @@ export function CostEffortDialog({ pool, onClose }: { pool: ModelPoolConfig; onC
       dirty={dirty}
       onClose={onClose}
       onSubmit={save}
+      advanced={
+        <>
+          <EditField label="Display name" htmlFor="settings-pool-name">
+            <input id="settings-pool-name" class="input" value={fields.displayName}
+              onInput={(e) => setFields({ ...fields, displayName: e.currentTarget.value })} />
+          </EditField>
+          <EditField label="Model id" htmlFor="settings-pool-model" hint="Passed to --model.">
+            <input id="settings-pool-model" class="input" value={fields.modelId}
+              onInput={(e) => setFields({ ...fields, modelId: e.currentTarget.value })} />
+          </EditField>
+          <EditField label="Environment (JSON, optional)" htmlFor="settings-pool-env"
+            hint="Variables set when this model launches, for a custom provider.">
+            <textarea id="settings-pool-env" class="input" rows={4} value={fields.envRaw}
+              onInput={(e) => setFields({ ...fields, envRaw: e.currentTarget.value })} />
+          </EditField>
+        </>
+      }
     >
       <EditField label="Reasoning class" htmlFor="settings-reasoning">
         <select id="settings-reasoning" class="select" value={reasoning} onChange={(e) => setReasoning(e.currentTarget.value as typeof reasoning)}>

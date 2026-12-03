@@ -15,7 +15,7 @@ import { ToolsAndModels } from "./agents/tools-models.js";
 import { AppearanceSection } from "./appearance-section.js";
 import { SettingsSectionPills, SettingsTabBar } from "./chrome.js";
 import { DirectorySection, RepositoriesSection } from "./projects-section.js";
-import { CATALOG_TABS, locateSection, TAB_SECTIONS, type SettingsTabId } from "./sections.js";
+import { CATALOG_TABS, locateSection } from "./sections.js";
 
 const DEFAULT_SETTINGS: HarnessSettings = {
   defaultAgent: "grok",
@@ -24,22 +24,11 @@ const DEFAULT_SETTINGS: HarnessSettings = {
   projectsRoot: ""
 };
 
-function firstSection(tab: SettingsTabId): string {
-  const sections = (TAB_SECTIONS as Partial<Record<SettingsTabId, ReadonlyArray<{ id: string }>>>)[tab];
-  return sections?.[0]?.id ?? "";
-}
-
 function SettingsView() {
   const settings = ui.data?.settings ?? DEFAULT_SETTINGS;
   const where = locateSection(ui.settingsSection);
-  const [section, setSection] = useState(where.section);
   const [theme, setThemeValue] = useState<HarnessSettings["theme"]>(settings.theme);
   const tab = where.tab;
-
-  // A new route (tab link, deep link, old section id) resets the section pill.
-  useEffect(() => {
-    setSection(locateSection(ui.settingsSection).section || firstSection(locateSection(ui.settingsSection).tab));
-  }, [ui.settingsSection]);
 
   useEffect(() => {
     setThemeValue(settings.theme);
@@ -63,13 +52,13 @@ function SettingsView() {
     document.dispatchEvent(new CustomEvent("harness:refresh-render"));
   }
 
-  const catalog = CATALOG_TABS.has(tab) || (tab === "system" && section === "jobs");
-  const current = section || firstSection(tab);
+  const current = where.section;
+  const catalog = CATALOG_TABS.has(tab) || (tab === "system" && current === "jobs");
 
   return (
     <div class="view catalog-view settings-view">
       <SettingsTabBar active={tab} />
-      <SettingsSectionPills tab={tab} active={current} onSelect={setSection} />
+      <SettingsSectionPills tab={tab} active={current} />
       <div class={`settings-body${catalog ? " settings-body-catalog" : ""}`}>
         {catalog ? (
           <main class="catalog-detail settings-detail-system">

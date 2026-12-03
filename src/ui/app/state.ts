@@ -32,6 +32,7 @@ export type ProjectTab = "overview" | "runs" | "autonomy" | "memory" | "quality"
 /** Sections inside Settings (including System destinations). */
 export type SettingsSection =
   | "agents"
+  | "tools"
   | "monitoring"
   | "projects"
   | "workspace"
@@ -44,6 +45,7 @@ export type SettingsSection =
 
 const SETTINGS_SECTIONS = new Set<SettingsSection>([
   "agents",
+  "tools",
   "monitoring",
   "projects",
   "workspace",

@@ -5,7 +5,7 @@ import { SettingsSectionPills, SettingsTabBar } from "../src/ui/features/setting
 import { CATALOG_TABS, locateSection, SETTINGS_TABS, settingsHref, TAB_SECTIONS } from "../src/ui/features/settings/sections.ts";
 
 const OLD_IDS = [
-  "agents", "monitoring", "projects", "workspace", "connectors",
+  "agents", "tools", "monitoring", "projects", "workspace", "connectors",
   "skills", "workflows", "maintenance", "appearance", "about"
 ] as const;
 
@@ -36,6 +36,7 @@ describe("settings navigation", () => {
 
   it("lands each walkthrough task on its tab by label", () => {
     expect(locateSection("agents")).toEqual({ tab: "agents", section: "defaults" });      // change the default agent
+    expect(locateSection("tools")).toEqual({ tab: "agents", section: "tools" });          // pick a model for a tool
     expect(locateSection("monitoring")).toEqual({ tab: "agents", section: "defaults" });  // adjust a stall warning
     expect(locateSection("workspace")).toEqual({ tab: "projects", section: "directory" }); // change the projects directory
     expect(locateSection("connectors").tab).toBe("connectors");                            // configure a connector
@@ -60,10 +61,11 @@ describe("settings navigation", () => {
       expect(html.match(/aria-current="page"/g)).toHaveLength(1);
       expect(html).toContain(`href="${settingsHref(tab.route)}"`);
     }
-    const pills = renderToString(h(SettingsSectionPills, { tab: "agents", active: "tools", onSelect: () => {} }));
+    const pills = renderToString(h(SettingsSectionPills, { tab: "agents", active: "tools" }));
     expect(pills.match(/aria-current="page"/g)).toHaveLength(1);
-    expect(pills).toMatch(/aria-current="page"[^>]*>Tools &amp; models|Tools &amp; models<\/button>/);
-    expect(renderToString(h(SettingsSectionPills, { tab: "skills", active: "", onSelect: () => {} }))).toBe("");
+    expect(pills).toContain('href="#/settings?section=tools"');
+    expect(pills).toMatch(/aria-current="page"[^>]*>Tools &amp; models<\/a>/);
+    expect(renderToString(h(SettingsSectionPills, { tab: "skills", active: "" }))).toBe("");
   });
 
   it("opens every section id from its URL", async () => {
