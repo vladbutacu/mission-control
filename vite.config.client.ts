@@ -1,12 +1,18 @@
 import preact from "@preact/preset-vite";
 import { defineConfig } from "vite";
+import wasm from "vite-plugin-wasm";
 import path from "node:path";
 
 export default defineConfig({
-  plugins: [preact()],
+  plugins: [preact(), wasm()],
+  // The worker is its own bundle, so it needs the wasm plugin too.
+  worker: { format: "es", plugins: () => [wasm()] },
+  // The generated wasm-pack package is not a dependency to pre-bundle.
+  optimizeDeps: { exclude: ["engine"] },
   root: "src/ui",
   resolve: {
     alias: {
+      engine: path.resolve(__dirname, "engine/pkg/engine.js"),
       "@harness/core": path.resolve(__dirname, "src/core"),
       "@ui/app": path.resolve(__dirname, "src/ui/app"),
       "@ui/data": path.resolve(__dirname, "src/ui/data"),

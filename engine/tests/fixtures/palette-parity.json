@@ -1,0 +1,1506 @@
+{
+  "cases": [
+    {
+      "name": "exact",
+      "query": "task",
+      "items": [
+        {
+          "label": "Create new task",
+          "section": "Actions",
+          "meta": "N"
+        },
+        {
+          "label": "Capture memory",
+          "section": "Actions"
+        },
+        {
+          "label": "Go to home (attention)",
+          "section": "Navigate",
+          "meta": "g h"
+        },
+        {
+          "label": "Go to skills",
+          "section": "Navigate",
+          "meta": "g s"
+        },
+        {
+          "label": "Go to settings",
+          "section": "Navigate",
+          "meta": "g s"
+        },
+        {
+          "label": "Switch to light theme",
+          "section": "Actions"
+        },
+        {
+          "label": "Fix login/redirect-bug",
+          "section": "Tasks",
+          "meta": "blocked"
+        }
+      ],
+      "hits": [
+        {
+          "id": 6,
+          "score": 1250
+        },
+        {
+          "id": 0,
+          "score": 1189
+        }
+      ]
+    },
+    {
+      "name": "prefix",
+      "query": "go",
+      "items": [
+        {
+          "label": "Create new task",
+          "section": "Actions",
+          "meta": "N"
+        },
+        {
+          "label": "Capture memory",
+          "section": "Actions"
+        },
+        {
+          "label": "Go to home (attention)",
+          "section": "Navigate",
+          "meta": "g h"
+        },
+        {
+          "label": "Go to skills",
+          "section": "Navigate",
+          "meta": "g s"
+        },
+        {
+          "label": "Go to settings",
+          "section": "Navigate",
+          "meta": "g s"
+        },
+        {
+          "label": "Switch to light theme",
+          "section": "Actions"
+        },
+        {
+          "label": "Fix login/redirect-bug",
+          "section": "Tasks",
+          "meta": "blocked"
+        }
+      ],
+      "hits": [
+        {
+          "id": 2,
+          "score": 1250
+        },
+        {
+          "id": 3,
+          "score": 1250
+        },
+        {
+          "id": 4,
+          "score": 1250
+        }
+      ]
+    },
+    {
+      "name": "subsequence",
+      "query": "gts",
+      "items": [
+        {
+          "label": "Create new task",
+          "section": "Actions",
+          "meta": "N"
+        },
+        {
+          "label": "Capture memory",
+          "section": "Actions"
+        },
+        {
+          "label": "Go to home (attention)",
+          "section": "Navigate",
+          "meta": "g h"
+        },
+        {
+          "label": "Go to skills",
+          "section": "Navigate",
+          "meta": "g s"
+        },
+        {
+          "label": "Go to settings",
+          "section": "Navigate",
+          "meta": "g s"
+        },
+        {
+          "label": "Switch to light theme",
+          "section": "Actions"
+        },
+        {
+          "label": "Fix login/redirect-bug",
+          "section": "Tasks",
+          "meta": "blocked"
+        }
+      ],
+      "hits": [
+        {
+          "id": 3,
+          "score": 50
+        },
+        {
+          "id": 4,
+          "score": 50
+        }
+      ]
+    },
+    {
+      "name": "no match",
+      "query": "zzz",
+      "items": [
+        {
+          "label": "Create new task",
+          "section": "Actions",
+          "meta": "N"
+        },
+        {
+          "label": "Capture memory",
+          "section": "Actions"
+        },
+        {
+          "label": "Go to home (attention)",
+          "section": "Navigate",
+          "meta": "g h"
+        },
+        {
+          "label": "Go to skills",
+          "section": "Navigate",
+          "meta": "g s"
+        },
+        {
+          "label": "Go to settings",
+          "section": "Navigate",
+          "meta": "g s"
+        },
+        {
+          "label": "Switch to light theme",
+          "section": "Actions"
+        },
+        {
+          "label": "Fix login/redirect-bug",
+          "section": "Tasks",
+          "meta": "blocked"
+        }
+      ],
+      "hits": []
+    },
+    {
+      "name": "mixed case",
+      "query": "GO TO",
+      "items": [
+        {
+          "label": "Create new task",
+          "section": "Actions",
+          "meta": "N"
+        },
+        {
+          "label": "Capture memory",
+          "section": "Actions"
+        },
+        {
+          "label": "Go to home (attention)",
+          "section": "Navigate",
+          "meta": "g h"
+        },
+        {
+          "label": "Go to skills",
+          "section": "Navigate",
+          "meta": "g s"
+        },
+        {
+          "label": "Go to settings",
+          "section": "Navigate",
+          "meta": "g s"
+        },
+        {
+          "label": "Switch to light theme",
+          "section": "Actions"
+        },
+        {
+          "label": "Fix login/redirect-bug",
+          "section": "Tasks",
+          "meta": "blocked"
+        }
+      ],
+      "hits": [
+        {
+          "id": 2,
+          "score": 1250
+        },
+        {
+          "id": 3,
+          "score": 1250
+        },
+        {
+          "id": 4,
+          "score": 1250
+        }
+      ]
+    },
+    {
+      "name": "trim spaces",
+      "query": "  go  ",
+      "items": [
+        {
+          "label": "Create new task",
+          "section": "Actions",
+          "meta": "N"
+        },
+        {
+          "label": "Capture memory",
+          "section": "Actions"
+        },
+        {
+          "label": "Go to home (attention)",
+          "section": "Navigate",
+          "meta": "g h"
+        },
+        {
+          "label": "Go to skills",
+          "section": "Navigate",
+          "meta": "g s"
+        },
+        {
+          "label": "Go to settings",
+          "section": "Navigate",
+          "meta": "g s"
+        },
+        {
+          "label": "Switch to light theme",
+          "section": "Actions"
+        },
+        {
+          "label": "Fix login/redirect-bug",
+          "section": "Tasks",
+          "meta": "blocked"
+        }
+      ],
+      "hits": [
+        {
+          "id": 2,
+          "score": 1250
+        },
+        {
+          "id": 3,
+          "score": 1250
+        },
+        {
+          "id": 4,
+          "score": 1250
+        }
+      ]
+    },
+    {
+      "name": "separators",
+      "query": "fix/r",
+      "items": [
+        {
+          "label": "Create new task",
+          "section": "Actions",
+          "meta": "N"
+        },
+        {
+          "label": "Capture memory",
+          "section": "Actions"
+        },
+        {
+          "label": "Go to home (attention)",
+          "section": "Navigate",
+          "meta": "g h"
+        },
+        {
+          "label": "Go to skills",
+          "section": "Navigate",
+          "meta": "g s"
+        },
+        {
+          "label": "Go to settings",
+          "section": "Navigate",
+          "meta": "g s"
+        },
+        {
+          "label": "Switch to light theme",
+          "section": "Actions"
+        },
+        {
+          "label": "Fix login/redirect-bug",
+          "section": "Tasks",
+          "meta": "blocked"
+        }
+      ],
+      "hits": [
+        {
+          "id": 6,
+          "score": 66
+        }
+      ]
+    },
+    {
+      "name": "hyphen boundary",
+      "query": "fxb",
+      "items": [
+        {
+          "label": "Create new task",
+          "section": "Actions",
+          "meta": "N"
+        },
+        {
+          "label": "Capture memory",
+          "section": "Actions"
+        },
+        {
+          "label": "Go to home (attention)",
+          "section": "Navigate",
+          "meta": "g h"
+        },
+        {
+          "label": "Go to skills",
+          "section": "Navigate",
+          "meta": "g s"
+        },
+        {
+          "label": "Go to settings",
+          "section": "Navigate",
+          "meta": "g s"
+        },
+        {
+          "label": "Switch to light theme",
+          "section": "Actions"
+        },
+        {
+          "label": "Fix login/redirect-bug",
+          "section": "Tasks",
+          "meta": "blocked"
+        }
+      ],
+      "hits": [
+        {
+          "id": 6,
+          "score": 36
+        }
+      ]
+    },
+    {
+      "name": "whitespace only",
+      "query": "   ",
+      "items": [
+        {
+          "label": "Create new task",
+          "section": "Actions",
+          "meta": "N"
+        },
+        {
+          "label": "Capture memory",
+          "section": "Actions"
+        },
+        {
+          "label": "Go to home (attention)",
+          "section": "Navigate",
+          "meta": "g h"
+        },
+        {
+          "label": "Go to skills",
+          "section": "Navigate",
+          "meta": "g s"
+        },
+        {
+          "label": "Go to settings",
+          "section": "Navigate",
+          "meta": "g s"
+        },
+        {
+          "label": "Switch to light theme",
+          "section": "Actions"
+        },
+        {
+          "label": "Fix login/redirect-bug",
+          "section": "Tasks",
+          "meta": "blocked"
+        }
+      ],
+      "hits": []
+    },
+    {
+      "name": "empty",
+      "query": "",
+      "items": [
+        {
+          "label": "Create new task",
+          "section": "Actions",
+          "meta": "N"
+        },
+        {
+          "label": "Capture memory",
+          "section": "Actions"
+        },
+        {
+          "label": "Go to home (attention)",
+          "section": "Navigate",
+          "meta": "g h"
+        },
+        {
+          "label": "Go to skills",
+          "section": "Navigate",
+          "meta": "g s"
+        },
+        {
+          "label": "Go to settings",
+          "section": "Navigate",
+          "meta": "g s"
+        },
+        {
+          "label": "Switch to light theme",
+          "section": "Actions"
+        },
+        {
+          "label": "Fix login/redirect-bug",
+          "section": "Tasks",
+          "meta": "blocked"
+        }
+      ],
+      "hits": []
+    },
+    {
+      "name": "meta match",
+      "query": "blocked",
+      "items": [
+        {
+          "label": "Create new task",
+          "section": "Actions",
+          "meta": "N"
+        },
+        {
+          "label": "Capture memory",
+          "section": "Actions"
+        },
+        {
+          "label": "Go to home (attention)",
+          "section": "Navigate",
+          "meta": "g h"
+        },
+        {
+          "label": "Go to skills",
+          "section": "Navigate",
+          "meta": "g s"
+        },
+        {
+          "label": "Go to settings",
+          "section": "Navigate",
+          "meta": "g s"
+        },
+        {
+          "label": "Switch to light theme",
+          "section": "Actions"
+        },
+        {
+          "label": "Fix login/redirect-bug",
+          "section": "Tasks",
+          "meta": "blocked"
+        }
+      ],
+      "hits": [
+        {
+          "id": 6,
+          "score": 1250
+        }
+      ]
+    },
+    {
+      "name": "section match",
+      "query": "navigate",
+      "items": [
+        {
+          "label": "Create new task",
+          "section": "Actions",
+          "meta": "N"
+        },
+        {
+          "label": "Capture memory",
+          "section": "Actions"
+        },
+        {
+          "label": "Go to home (attention)",
+          "section": "Navigate",
+          "meta": "g h"
+        },
+        {
+          "label": "Go to skills",
+          "section": "Navigate",
+          "meta": "g s"
+        },
+        {
+          "label": "Go to settings",
+          "section": "Navigate",
+          "meta": "g s"
+        },
+        {
+          "label": "Switch to light theme",
+          "section": "Actions"
+        },
+        {
+          "label": "Fix login/redirect-bug",
+          "section": "Tasks",
+          "meta": "blocked"
+        }
+      ],
+      "hits": [
+        {
+          "id": 2,
+          "score": 1250
+        },
+        {
+          "id": 3,
+          "score": 1250
+        },
+        {
+          "id": 4,
+          "score": 1250
+        }
+      ]
+    },
+    {
+      "name": "ties",
+      "query": "same",
+      "items": [
+        {
+          "label": "Ünïcode café",
+          "section": "Tasks",
+          "meta": "ready"
+        },
+        {
+          "label": "İstanbul plan",
+          "section": "Tasks"
+        },
+        {
+          "label": "ΟΔΟΣ",
+          "section": "Tasks",
+          "meta": "ΣΑΣ"
+        },
+        {
+          "label": "😀 smile task",
+          "section": "Tasks"
+        },
+        {
+          "label": "日本語のタスク",
+          "section": "Tasks",
+          "meta": "実行中"
+        },
+        {
+          "label": "",
+          "section": "Empty label",
+          "meta": "only meta"
+        },
+        {
+          "label": "same",
+          "section": "Tie",
+          "meta": ""
+        },
+        {
+          "label": "same",
+          "section": "Tie",
+          "meta": ""
+        },
+        {
+          "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxneedle",
+          "section": "Long"
+        },
+        {
+          "label": "aaa bbb",
+          "section": "Rep"
+        },
+        {
+          "label": "line nbsp",
+          "section": "Space"
+        }
+      ],
+      "hits": [
+        {
+          "id": 6,
+          "score": 1250
+        },
+        {
+          "id": 7,
+          "score": 1250
+        }
+      ]
+    },
+    {
+      "name": "non-ascii exact",
+      "query": "café",
+      "items": [
+        {
+          "label": "Ünïcode café",
+          "section": "Tasks",
+          "meta": "ready"
+        },
+        {
+          "label": "İstanbul plan",
+          "section": "Tasks"
+        },
+        {
+          "label": "ΟΔΟΣ",
+          "section": "Tasks",
+          "meta": "ΣΑΣ"
+        },
+        {
+          "label": "😀 smile task",
+          "section": "Tasks"
+        },
+        {
+          "label": "日本語のタスク",
+          "section": "Tasks",
+          "meta": "実行中"
+        },
+        {
+          "label": "",
+          "section": "Empty label",
+          "meta": "only meta"
+        },
+        {
+          "label": "same",
+          "section": "Tie",
+          "meta": ""
+        },
+        {
+          "label": "same",
+          "section": "Tie",
+          "meta": ""
+        },
+        {
+          "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxneedle",
+          "section": "Long"
+        },
+        {
+          "label": "aaa bbb",
+          "section": "Rep"
+        },
+        {
+          "label": "line nbsp",
+          "section": "Space"
+        }
+      ],
+      "hits": [
+        {
+          "id": 0,
+          "score": 1192
+        }
+      ]
+    },
+    {
+      "name": "non-ascii folded",
+      "query": "ünï",
+      "items": [
+        {
+          "label": "Ünïcode café",
+          "section": "Tasks",
+          "meta": "ready"
+        },
+        {
+          "label": "İstanbul plan",
+          "section": "Tasks"
+        },
+        {
+          "label": "ΟΔΟΣ",
+          "section": "Tasks",
+          "meta": "ΣΑΣ"
+        },
+        {
+          "label": "😀 smile task",
+          "section": "Tasks"
+        },
+        {
+          "label": "日本語のタスク",
+          "section": "Tasks",
+          "meta": "実行中"
+        },
+        {
+          "label": "",
+          "section": "Empty label",
+          "meta": "only meta"
+        },
+        {
+          "label": "same",
+          "section": "Tie",
+          "meta": ""
+        },
+        {
+          "label": "same",
+          "section": "Tie",
+          "meta": ""
+        },
+        {
+          "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxneedle",
+          "section": "Long"
+        },
+        {
+          "label": "aaa bbb",
+          "section": "Rep"
+        },
+        {
+          "label": "line nbsp",
+          "section": "Space"
+        }
+      ],
+      "hits": [
+        {
+          "id": 0,
+          "score": 1250
+        }
+      ]
+    },
+    {
+      "name": "dotted I",
+      "query": "istan",
+      "items": [
+        {
+          "label": "Ünïcode café",
+          "section": "Tasks",
+          "meta": "ready"
+        },
+        {
+          "label": "İstanbul plan",
+          "section": "Tasks"
+        },
+        {
+          "label": "ΟΔΟΣ",
+          "section": "Tasks",
+          "meta": "ΣΑΣ"
+        },
+        {
+          "label": "😀 smile task",
+          "section": "Tasks"
+        },
+        {
+          "label": "日本語のタスク",
+          "section": "Tasks",
+          "meta": "実行中"
+        },
+        {
+          "label": "",
+          "section": "Empty label",
+          "meta": "only meta"
+        },
+        {
+          "label": "same",
+          "section": "Tie",
+          "meta": ""
+        },
+        {
+          "label": "same",
+          "section": "Tie",
+          "meta": ""
+        },
+        {
+          "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxneedle",
+          "section": "Long"
+        },
+        {
+          "label": "aaa bbb",
+          "section": "Rep"
+        },
+        {
+          "label": "line nbsp",
+          "section": "Space"
+        }
+      ],
+      "hits": [
+        {
+          "id": 1,
+          "score": 65
+        }
+      ]
+    },
+    {
+      "name": "final sigma",
+      "query": "οδοσ",
+      "items": [
+        {
+          "label": "Ünïcode café",
+          "section": "Tasks",
+          "meta": "ready"
+        },
+        {
+          "label": "İstanbul plan",
+          "section": "Tasks"
+        },
+        {
+          "label": "ΟΔΟΣ",
+          "section": "Tasks",
+          "meta": "ΣΑΣ"
+        },
+        {
+          "label": "😀 smile task",
+          "section": "Tasks"
+        },
+        {
+          "label": "日本語のタスク",
+          "section": "Tasks",
+          "meta": "実行中"
+        },
+        {
+          "label": "",
+          "section": "Empty label",
+          "meta": "only meta"
+        },
+        {
+          "label": "same",
+          "section": "Tie",
+          "meta": ""
+        },
+        {
+          "label": "same",
+          "section": "Tie",
+          "meta": ""
+        },
+        {
+          "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxneedle",
+          "section": "Long"
+        },
+        {
+          "label": "aaa bbb",
+          "section": "Rep"
+        },
+        {
+          "label": "line nbsp",
+          "section": "Space"
+        }
+      ],
+      "hits": []
+    },
+    {
+      "name": "surrogate pair",
+      "query": "😀",
+      "items": [
+        {
+          "label": "Ünïcode café",
+          "section": "Tasks",
+          "meta": "ready"
+        },
+        {
+          "label": "İstanbul plan",
+          "section": "Tasks"
+        },
+        {
+          "label": "ΟΔΟΣ",
+          "section": "Tasks",
+          "meta": "ΣΑΣ"
+        },
+        {
+          "label": "😀 smile task",
+          "section": "Tasks"
+        },
+        {
+          "label": "日本語のタスク",
+          "section": "Tasks",
+          "meta": "実行中"
+        },
+        {
+          "label": "",
+          "section": "Empty label",
+          "meta": "only meta"
+        },
+        {
+          "label": "same",
+          "section": "Tie",
+          "meta": ""
+        },
+        {
+          "label": "same",
+          "section": "Tie",
+          "meta": ""
+        },
+        {
+          "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxneedle",
+          "section": "Long"
+        },
+        {
+          "label": "aaa bbb",
+          "section": "Rep"
+        },
+        {
+          "label": "line nbsp",
+          "section": "Space"
+        }
+      ],
+      "hits": [
+        {
+          "id": 3,
+          "score": 1250
+        }
+      ]
+    },
+    {
+      "name": "surrogate gap",
+      "query": "😀t",
+      "items": [
+        {
+          "label": "Ünïcode café",
+          "section": "Tasks",
+          "meta": "ready"
+        },
+        {
+          "label": "İstanbul plan",
+          "section": "Tasks"
+        },
+        {
+          "label": "ΟΔΟΣ",
+          "section": "Tasks",
+          "meta": "ΣΑΣ"
+        },
+        {
+          "label": "😀 smile task",
+          "section": "Tasks"
+        },
+        {
+          "label": "日本語のタスク",
+          "section": "Tasks",
+          "meta": "実行中"
+        },
+        {
+          "label": "",
+          "section": "Empty label",
+          "meta": "only meta"
+        },
+        {
+          "label": "same",
+          "section": "Tie",
+          "meta": ""
+        },
+        {
+          "label": "same",
+          "section": "Tie",
+          "meta": ""
+        },
+        {
+          "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxneedle",
+          "section": "Long"
+        },
+        {
+          "label": "aaa bbb",
+          "section": "Rep"
+        },
+        {
+          "label": "line nbsp",
+          "section": "Space"
+        }
+      ],
+      "hits": [
+        {
+          "id": 3,
+          "score": 41
+        }
+      ]
+    },
+    {
+      "name": "cjk",
+      "query": "日本",
+      "items": [
+        {
+          "label": "Ünïcode café",
+          "section": "Tasks",
+          "meta": "ready"
+        },
+        {
+          "label": "İstanbul plan",
+          "section": "Tasks"
+        },
+        {
+          "label": "ΟΔΟΣ",
+          "section": "Tasks",
+          "meta": "ΣΑΣ"
+        },
+        {
+          "label": "😀 smile task",
+          "section": "Tasks"
+        },
+        {
+          "label": "日本語のタスク",
+          "section": "Tasks",
+          "meta": "実行中"
+        },
+        {
+          "label": "",
+          "section": "Empty label",
+          "meta": "only meta"
+        },
+        {
+          "label": "same",
+          "section": "Tie",
+          "meta": ""
+        },
+        {
+          "label": "same",
+          "section": "Tie",
+          "meta": ""
+        },
+        {
+          "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxneedle",
+          "section": "Long"
+        },
+        {
+          "label": "aaa bbb",
+          "section": "Rep"
+        },
+        {
+          "label": "line nbsp",
+          "section": "Space"
+        }
+      ],
+      "hits": [
+        {
+          "id": 4,
+          "score": 1250
+        }
+      ]
+    },
+    {
+      "name": "cjk subsequence",
+      "query": "日タ",
+      "items": [
+        {
+          "label": "Ünïcode café",
+          "section": "Tasks",
+          "meta": "ready"
+        },
+        {
+          "label": "İstanbul plan",
+          "section": "Tasks"
+        },
+        {
+          "label": "ΟΔΟΣ",
+          "section": "Tasks",
+          "meta": "ΣΑΣ"
+        },
+        {
+          "label": "😀 smile task",
+          "section": "Tasks"
+        },
+        {
+          "label": "日本語のタスク",
+          "section": "Tasks",
+          "meta": "実行中"
+        },
+        {
+          "label": "",
+          "section": "Empty label",
+          "meta": "only meta"
+        },
+        {
+          "label": "same",
+          "section": "Tie",
+          "meta": ""
+        },
+        {
+          "label": "same",
+          "section": "Tie",
+          "meta": ""
+        },
+        {
+          "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxneedle",
+          "section": "Long"
+        },
+        {
+          "label": "aaa bbb",
+          "section": "Rep"
+        },
+        {
+          "label": "line nbsp",
+          "section": "Space"
+        }
+      ],
+      "hits": [
+        {
+          "id": 4,
+          "score": 27
+        }
+      ]
+    },
+    {
+      "name": "empty label meta",
+      "query": "only",
+      "items": [
+        {
+          "label": "Ünïcode café",
+          "section": "Tasks",
+          "meta": "ready"
+        },
+        {
+          "label": "İstanbul plan",
+          "section": "Tasks"
+        },
+        {
+          "label": "ΟΔΟΣ",
+          "section": "Tasks",
+          "meta": "ΣΑΣ"
+        },
+        {
+          "label": "😀 smile task",
+          "section": "Tasks"
+        },
+        {
+          "label": "日本語のタスク",
+          "section": "Tasks",
+          "meta": "実行中"
+        },
+        {
+          "label": "",
+          "section": "Empty label",
+          "meta": "only meta"
+        },
+        {
+          "label": "same",
+          "section": "Tie",
+          "meta": ""
+        },
+        {
+          "label": "same",
+          "section": "Tie",
+          "meta": ""
+        },
+        {
+          "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxneedle",
+          "section": "Long"
+        },
+        {
+          "label": "aaa bbb",
+          "section": "Rep"
+        },
+        {
+          "label": "line nbsp",
+          "section": "Space"
+        }
+      ],
+      "hits": [
+        {
+          "id": 5,
+          "score": 1250
+        }
+      ]
+    },
+    {
+      "name": "far index",
+      "query": "needle",
+      "items": [
+        {
+          "label": "Ünïcode café",
+          "section": "Tasks",
+          "meta": "ready"
+        },
+        {
+          "label": "İstanbul plan",
+          "section": "Tasks"
+        },
+        {
+          "label": "ΟΔΟΣ",
+          "section": "Tasks",
+          "meta": "ΣΑΣ"
+        },
+        {
+          "label": "😀 smile task",
+          "section": "Tasks"
+        },
+        {
+          "label": "日本語のタスク",
+          "section": "Tasks",
+          "meta": "実行中"
+        },
+        {
+          "label": "",
+          "section": "Empty label",
+          "meta": "only meta"
+        },
+        {
+          "label": "same",
+          "section": "Tie",
+          "meta": ""
+        },
+        {
+          "label": "same",
+          "section": "Tie",
+          "meta": ""
+        },
+        {
+          "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxneedle",
+          "section": "Long"
+        },
+        {
+          "label": "aaa bbb",
+          "section": "Rep"
+        },
+        {
+          "label": "line nbsp",
+          "section": "Space"
+        }
+      ],
+      "hits": [
+        {
+          "id": 8,
+          "score": 940
+        }
+      ]
+    },
+    {
+      "name": "repeat chars",
+      "query": "ab",
+      "items": [
+        {
+          "label": "Ünïcode café",
+          "section": "Tasks",
+          "meta": "ready"
+        },
+        {
+          "label": "İstanbul plan",
+          "section": "Tasks"
+        },
+        {
+          "label": "ΟΔΟΣ",
+          "section": "Tasks",
+          "meta": "ΣΑΣ"
+        },
+        {
+          "label": "😀 smile task",
+          "section": "Tasks"
+        },
+        {
+          "label": "日本語のタスク",
+          "section": "Tasks",
+          "meta": "実行中"
+        },
+        {
+          "label": "",
+          "section": "Empty label",
+          "meta": "only meta"
+        },
+        {
+          "label": "same",
+          "section": "Tie",
+          "meta": ""
+        },
+        {
+          "label": "same",
+          "section": "Tie",
+          "meta": ""
+        },
+        {
+          "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxneedle",
+          "section": "Long"
+        },
+        {
+          "label": "aaa bbb",
+          "section": "Rep"
+        },
+        {
+          "label": "line nbsp",
+          "section": "Space"
+        }
+      ],
+      "hits": [
+        {
+          "id": 5,
+          "score": 1193
+        },
+        {
+          "id": 9,
+          "score": 33
+        },
+        {
+          "id": 1,
+          "score": 19
+        }
+      ]
+    },
+    {
+      "name": "nbsp query",
+      "query": " same ",
+      "items": [
+        {
+          "label": "Ünïcode café",
+          "section": "Tasks",
+          "meta": "ready"
+        },
+        {
+          "label": "İstanbul plan",
+          "section": "Tasks"
+        },
+        {
+          "label": "ΟΔΟΣ",
+          "section": "Tasks",
+          "meta": "ΣΑΣ"
+        },
+        {
+          "label": "😀 smile task",
+          "section": "Tasks"
+        },
+        {
+          "label": "日本語のタスク",
+          "section": "Tasks",
+          "meta": "実行中"
+        },
+        {
+          "label": "",
+          "section": "Empty label",
+          "meta": "only meta"
+        },
+        {
+          "label": "same",
+          "section": "Tie",
+          "meta": ""
+        },
+        {
+          "label": "same",
+          "section": "Tie",
+          "meta": ""
+        },
+        {
+          "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxneedle",
+          "section": "Long"
+        },
+        {
+          "label": "aaa bbb",
+          "section": "Rep"
+        },
+        {
+          "label": "line nbsp",
+          "section": "Space"
+        }
+      ],
+      "hits": [
+        {
+          "id": 6,
+          "score": 1250
+        },
+        {
+          "id": 7,
+          "score": 1250
+        }
+      ]
+    },
+    {
+      "name": "query longer than text",
+      "query": "same same same",
+      "items": [
+        {
+          "label": "Ünïcode café",
+          "section": "Tasks",
+          "meta": "ready"
+        },
+        {
+          "label": "İstanbul plan",
+          "section": "Tasks"
+        },
+        {
+          "label": "ΟΔΟΣ",
+          "section": "Tasks",
+          "meta": "ΣΑΣ"
+        },
+        {
+          "label": "😀 smile task",
+          "section": "Tasks"
+        },
+        {
+          "label": "日本語のタスク",
+          "section": "Tasks",
+          "meta": "実行中"
+        },
+        {
+          "label": "",
+          "section": "Empty label",
+          "meta": "only meta"
+        },
+        {
+          "label": "same",
+          "section": "Tie",
+          "meta": ""
+        },
+        {
+          "label": "same",
+          "section": "Tie",
+          "meta": ""
+        },
+        {
+          "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxneedle",
+          "section": "Long"
+        },
+        {
+          "label": "aaa bbb",
+          "section": "Rep"
+        },
+        {
+          "label": "line nbsp",
+          "section": "Space"
+        }
+      ],
+      "hits": []
+    },
+    {
+      "name": "nothing",
+      "query": "a",
+      "items": [],
+      "hits": []
+    }
+  ],
+  "pairs": [
+    {
+      "query": "",
+      "text": "",
+      "score": 0
+    },
+    {
+      "query": "",
+      "text": "abc",
+      "score": 0
+    },
+    {
+      "query": "a",
+      "text": "",
+      "score": -1
+    },
+    {
+      "query": "abc",
+      "text": "ABC",
+      "score": 1250
+    },
+    {
+      "query": "b",
+      "text": "abc",
+      "score": 1199
+    },
+    {
+      "query": "ac",
+      "text": "abc",
+      "score": 29
+    },
+    {
+      "query": "ca",
+      "text": "abc",
+      "score": -1
+    },
+    {
+      "query": "😀",
+      "text": "x😀",
+      "score": 1199
+    },
+    {
+      "query": "ς",
+      "text": "ΟΔΟΣ",
+      "score": 1197
+    },
+    {
+      "query": "﻿a",
+      "text": "a",
+      "score": 1250
+    },
+    {
+      "query": "a",
+      "text": "a",
+      "score": -1
+    }
+  ]
+}

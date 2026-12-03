@@ -1,3 +1,5 @@
+// Frozen copy of src/ui/overlays/palette-fuzzy.ts as it was before the Rust engine replaced it.
+// It is the parity oracle for engine/tests/fixtures/palette-parity.json. Do not edit the rules.
 export function fuzzyScore(query: string, text: string): number {
   const q = query.toLowerCase().trim();
   const t = text.toLowerCase();

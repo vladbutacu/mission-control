@@ -17,3 +17,6 @@ js-sys = "0.3"
 # shortcut: stub crate, its dependencies have no caller yet; delete this table when the first function lands.
 [lints.cargo]
 unused_dependencies = "allow"
+
+[dev-dependencies]
+serde_json = "1"

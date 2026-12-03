@@ -833,31 +833,6 @@ describe("ui workflow graph state", () => {
   });
 });
 
-describe("ui palette fuzzy", () => {
-  let fuzzy: typeof import("../src/ui/overlays/palette-fuzzy.ts");
-
-  beforeEach(async () => {
-    vi.resetModules();
-    fuzzy = await import("../src/ui/overlays/palette-fuzzy.ts");
-  });
-
-  it("scores exact and prefix matches higher than distant subsequence matches", () => {
-    const exact = fuzzy.fuzzyScore("task", "Go to tasks");
-    const prefix = fuzzy.fuzzyScore("go", "Go to home");
-    const distant = fuzzy.fuzzyScore("gt", "Go to settings");
-    expect(exact).toBeGreaterThan(distant);
-    expect(prefix).toBeGreaterThan(distant);
-  });
-
-  it("returns -1 when query is not a subsequence", () => {
-    expect(fuzzy.fuzzyScore("zzz", "Go to tasks")).toBe(-1);
-  });
-
-  it("picks the best score across label, section, and meta", () => {
-    expect(fuzzy.bestFuzzyScore("blocked", ["Example", "Tasks", "blocked"])).toBeGreaterThan(0);
-  });
-});
-
 describe("ui palette recent", () => {
   let recent: typeof import("../src/ui/overlays/palette-recent.ts");
 
@@ -900,7 +875,7 @@ describe("ui slice 3 surfaces", () => {
     expect(tree).not.toContain("Advancing automatically");
     expect(tree).toContain("isOperatorGatedStep");
     expect(tree).toContain("WorkflowCanvas");
-    expect(tree).toContain("bestFuzzyScore");
+    expect(tree).toContain("useRustEngine");
     expect(tree).toContain('"home", "skills", "connectors", "workflows", "maintenance", "settings"');
     expect(tree).toContain("nav-${v}");
     expect(tree).toContain("Press ? for shortcuts");

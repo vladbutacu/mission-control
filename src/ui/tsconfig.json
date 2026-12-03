@@ -8,6 +8,7 @@
     "jsxImportSource": "preact",
     "types": ["node"],
     "paths": {
+      "engine": ["../../engine/pkg/engine.d.ts"],
       "@harness/core/*": ["../core/*"],
       "@ui/app/*": ["./app/*"],
       "@ui/data/*": ["./data/*"],
