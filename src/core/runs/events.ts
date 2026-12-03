@@ -5,6 +5,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 
 import { ensureDir } from "../infra/fs.ts";
+import { queryRunEventsNative } from "../tasks/history-native.ts";
 import { containedPath } from "../paths/contained.ts";
 import type { NormalizedUsage, UsageReportingMode } from "./usage-types.ts";
 
@@ -74,7 +75,11 @@ function runEventsPath(root: string, runId: string): string {
 export async function readRunEvents(root: string, runId: string, since = 0): Promise<RunEvent[]> {
   let content: string;
   try {
-    content = await readFile(runEventsPath(root, runId), "utf8");
+    const file = runEventsPath(root, runId);
+    // shortcut: a non-finite `since` stays on the TypeScript path (JSON cannot carry it).
+    const native = Number.isFinite(since) ? queryRunEventsNative({ root, runId, mode: "read", since }) : null;
+    if (native) return native as RunEvent[];
+    content = await readFile(file, "utf8");
   } catch {
     return [];
   }
@@ -92,14 +97,20 @@ export async function readRunEvents(root: string, runId: string, since = 0): Pro
   return events;
 }
 
-/** Stream persisted events for bounded-memory consumers such as task usage reports. */
-export async function* streamRunEvents(root: string, runId: string): AsyncGenerator<RunEvent> {
+/** Stream persisted events for bounded-memory consumers such as task usage reports. `types` keeps only those event types. */
+export async function* streamRunEvents(root: string, runId: string, types?: RunEventType[]): AsyncGenerator<RunEvent> {
+  const file = runEventsPath(root, runId);
+  const native = queryRunEventsNative({ root, runId, mode: "stream", ...(types ? { types } : {}) });
+  if (native) {
+    yield* native as RunEvent[];
+    return;
+  }
   try {
-    const lines = createInterface({ input: createReadStream(runEventsPath(root, runId)), crlfDelay: Infinity });
+    const lines = createInterface({ input: createReadStream(file), crlfDelay: Infinity });
     for await (const line of lines) {
       try {
         const event = JSON.parse(line) as RunEvent;
-        if (typeof event.seq === "number") yield event;
+        if (typeof event.seq === "number" && (!types || types.includes(event.type))) yield event;
       } catch {
         /* skip malformed line */
       }

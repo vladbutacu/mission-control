@@ -189,9 +189,18 @@ name = "mc-native"
 version = "0.0.0"
 dependencies = [
  "mc-history",
+ "mc-runevents",
  "napi",
  "napi-build",
  "napi-derive",
+ "serde_json",
+]
+
+[[package]]
+name = "mc-runevents"
+version = "0.0.0"
+dependencies = [
+ "serde",
  "serde_json",
 ]
 

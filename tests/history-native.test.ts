@@ -34,7 +34,8 @@ describe("native history loader falls back with one log line", () => {
   const goodBinding = {
     apiVersion: () => NATIVE_API_VERSION,
     target: () => "linux-x86_64",
-    historyPage: () => JSON.stringify({ entries: [], next: null })
+    historyPage: () => JSON.stringify({ entries: [], next: null }),
+    runEvents: () => "[]"
   };
   function setup(overrides: Partial<NativeLoaderDeps> = {}, binding: unknown = goodBinding) {
     const log = vi.fn();

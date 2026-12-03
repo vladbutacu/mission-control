@@ -14,6 +14,7 @@ doctest = false
 
 [dependencies]
 mc-history = { path = "../mc-history" }
+mc-runevents = { path = "../mc-runevents" }
 napi = { version = "3", default-features = false, features = ["napi8"] }
 napi-derive = "3"
 serde_json = { version = "1", features = ["preserve_order"] }

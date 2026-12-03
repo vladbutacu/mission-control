@@ -4,13 +4,13 @@ import { createRequire } from "node:module";
 /**
  * In-process native history page scan (crates/mc-native, napi-rs). Off by default.
  * Every failure returns null after one log line, and the caller answers with the TypeScript scan.
- * Turn on with MC_NATIVE_HISTORY=1 and point MC_NATIVE_HISTORY_PATH at the built .node file
+ * Turn on with MC_NATIVE_HISTORY=1 (history scan) or MC_NATIVE_RUN_EVENTS=1 (run events read) and point MC_NATIVE_HISTORY_PATH at the built .node file
  * (`npm run native:build` writes target/native/mc-native.node). The history-index lock stays in
  * TypeScript: the caller holds it while the native scan reads the segment files.
  */
 
 /** Must equal API_VERSION in crates/mc-native/src/lib.rs. */
-export const NATIVE_API_VERSION = 1;
+export const NATIVE_API_VERSION = 2;
 
 export interface NativeHistoryRequest {
   root: string;
@@ -27,6 +27,18 @@ interface Binding {
   apiVersion(): number;
   target(): string;
   historyPage(request: string): string;
+  runEvents(request: string): string;
+}
+
+/** One run-events read (see crates/mc-runevents). Lines come back as written. */
+export interface NativeRunEventsRequest {
+  root: string;
+  runId: string;
+  mode: "read" | "stream";
+  /** `read` mode only. Must be finite. */
+  since?: number;
+  /** Keep only these event types. */
+  types?: string[];
 }
 
 export interface NativeLoaderDeps {
@@ -43,7 +55,7 @@ const RUST_ARCH: Record<string, string> = { x64: "x86_64", arm64: "aarch64" };
 
 function isBinding(value: unknown): value is Binding {
   const binding = value as Partial<Binding> | null;
-  return typeof binding?.apiVersion === "function" && typeof binding.target === "function" && typeof binding.historyPage === "function";
+  return typeof binding?.apiVersion === "function" && typeof binding.target === "function" && typeof binding.historyPage === "function" && typeof binding.runEvents === "function";
 }
 
 function isPage(value: unknown): value is NativeHistoryPage {
@@ -76,25 +88,31 @@ function loadBinding(deps: NativeLoaderDeps): { binding: Binding } | { reason: s
 }
 
 /** The flag is read on every call; the binding is loaded once and a failure to load is final. */
-export function createNativeHistory(deps: NativeLoaderDeps): { page(request: NativeHistoryRequest): NativeHistoryPage | null } {
+export function createNativeHistory(deps: NativeLoaderDeps): {
+  page(request: NativeHistoryRequest): NativeHistoryPage | null;
+  runEvents(request: NativeRunEventsRequest): unknown[] | null;
+} {
   let state: ReturnType<typeof loadBinding> | undefined;
-  return {
-    page(request) {
-      if (deps.env["MC_NATIVE_HISTORY"] !== "1") return null;
-      if (!state) {
-        state = loadBinding(deps);
-        if ("reason" in state) deps.log(`mc-native: history scan falls back to TypeScript: ${state.reason}`);
-      }
-      if ("reason" in state) return null;
-      try {
-        const page: unknown = JSON.parse(state.binding.historyPage(JSON.stringify(request)));
-        if (isPage(page)) return page;
-        deps.log("mc-native: history scan falls back to TypeScript: call returned an unexpected shape");
-      } catch (error) {
-        deps.log(`mc-native: history scan falls back to TypeScript: call error: ${(error as Error).message}`);
-      }
-      return null;
+  /** Shared guard: flag, load once, one JSON call, shape check; null plus one log line on any failure. */
+  function call<T>(flag: string, what: string, send: (binding: Binding) => string, valid: (value: unknown) => value is T): T | null {
+    if (deps.env[flag] !== "1") return null;
+    if (!state) {
+      state = loadBinding(deps);
+      if ("reason" in state) deps.log(`mc-native: ${what} falls back to TypeScript: ${state.reason}`);
     }
+    if ("reason" in state) return null;
+    try {
+      const value: unknown = JSON.parse(send(state.binding));
+      if (valid(value)) return value;
+      deps.log(`mc-native: ${what} falls back to TypeScript: call returned an unexpected shape`);
+    } catch (error) {
+      deps.log(`mc-native: ${what} falls back to TypeScript: call error: ${(error as Error).message}`);
+    }
+    return null;
+  }
+  return {
+    page: (request) => call("MC_NATIVE_HISTORY", "history scan", (b) => b.historyPage(JSON.stringify(request)), isPage),
+    runEvents: (request) => call("MC_NATIVE_RUN_EVENTS", "run events read", (b) => b.runEvents(JSON.stringify(request)), Array.isArray)
   };
 }
 
@@ -111,4 +129,9 @@ const nativeHistory = createNativeHistory({
 /** One native call per page, or null when the caller must use the TypeScript scan. */
 export function queryHistoryNative(request: NativeHistoryRequest): NativeHistoryPage | null {
   return nativeHistory.page(request);
+}
+
+/** One native call per read, or null when the caller must use the TypeScript reader. Off unless MC_NATIVE_RUN_EVENTS=1. */
+export function queryRunEventsNative(request: NativeRunEventsRequest): unknown[] | null {
+  return nativeHistory.runEvents(request);
 }

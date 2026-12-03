@@ -23,7 +23,7 @@ export function createTaskUsageRouter(options: ServerOptions): Router {
       for (const run of runs) {
         usageRuns.push({
           runId: run.id,
-          usage: await aggregateUsageEventStream(streamRunEvents(options.root, run.id))
+          usage: await aggregateUsageEventStream(streamRunEvents(options.root, run.id, ["usage"]))
         });
       }
       res.json(summarizeTaskUsage(usageRuns));

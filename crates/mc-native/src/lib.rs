@@ -7,7 +7,7 @@ use napi::{Error, Result};
 use napi_derive::napi;
 
 /// Bumped when an export changes shape. The TypeScript loader refuses any other value.
-const API_VERSION: u32 = 1;
+const API_VERSION: u32 = 2;
 
 #[napi]
 pub fn api_version() -> u32 {
@@ -25,4 +25,11 @@ pub fn target() -> String {
 #[napi]
 pub fn history_page(request: String) -> Result<String> {
     mc_history::page_json_caught(&request).map_err(Error::from_reason)
+}
+
+/// One run-events read. `request` and the result are compact JSON text (see `mc_runevents::Request`).
+/// Panics are caught inside `run_json_caught` and come back as an `Error`.
+#[napi]
+pub fn run_events(request: String) -> Result<String> {
+    mc_runevents::run_json_caught(&request).map_err(Error::from_reason)
 }

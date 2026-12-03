@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/mc-history", "crates/mc-native"]
+members = ["crates/mc-history", "crates/mc-native", "crates/mc-runevents"]
 resolver = "3"
 
 [workspace.package]
