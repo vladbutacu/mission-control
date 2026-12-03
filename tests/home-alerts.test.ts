@@ -1,6 +1,6 @@
 import { alertsView } from "../src/ui/features/home/notification-control.tsx";
 import { isQueueCondition } from "../src/ui/features/home/tool-conditions.ts";
-import { reviewEvents, reviewText } from "../src/ui/features/tasks/detail/workflow/panel/reviews.tsx";
+import { reviewEvents, reviewKind, reviewText } from "../src/ui/features/tasks/detail/workflow/panel/reviews.tsx";
 import type { BrowserNotificationState } from "../src/ui/features/home/browser-notifications.ts";
 
 const base: BrowserNotificationState = { enabled: false, permission: "default", coordinationAvailable: true };
@@ -37,5 +37,9 @@ describe("ticket Activity reviews", () => {
     ]);
     expect(list.map((e) => e.id)).toEqual(["c", "a"]);
     expect(reviewText("Plan v2 needs review")).toBe("Plan needs review");
+    type Ev = Parameters<typeof reviewKind>[0];
+    expect(reviewKind({ kind: "forge" } as unknown as Ev)).toBe("review");
+    expect(reviewKind({ kind: "artifact" } as unknown as Ev)).toBe("review");
+    expect(reviewKind({ action: "plan_approved" } as unknown as Ev)).toBe("plan");
   });
 });

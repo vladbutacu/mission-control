@@ -248,3 +248,24 @@ span.status-pill {
     width: auto;
   }
 }
+
+/* ---------- attention chip (tasks list): same word, icon and colour as the Home row ---------- */
+
+.attn-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid var(--cb);
+  border-radius: var(--r-pill);
+  background: var(--ct);
+  color: var(--c);
+  font-size: var(--t-xs);
+  font-weight: var(--w-semi);
+  white-space: nowrap;
+}
+
+.attn-chip svg {
+  width: 12px;
+  height: 12px;
+}

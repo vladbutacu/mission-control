@@ -45,9 +45,9 @@ export function QueueRow({
         {project ? <span>{project}</span> : null}
       </span>
       <span class="queue-meta">
-        <span class={`queue-detail${hot ? " is-hot" : ""}`}>
+        <span class={`queue-detail${hot ? " is-hot" : ""}`} title={detail}>
           {hot ? <Icon name="alert-triangle" size={13} /> : null}
-          {detail}
+          <span class="queue-detail-text">{detail}</span>
         </span>
         <span class="queue-age">{age}</span>
       </span>

@@ -537,3 +537,34 @@
   color: var(--status-paused);
   border-color: color-mix(in srgb, var(--status-paused) 40%, transparent);
 }
+
+.row-primary-action {
+  white-space: nowrap;
+}
+
+/* Phones: the body gets the full row; actions sit under it and never split a word. */
+@media (max-width: 720px) {
+  .task-row {
+    grid-template-columns: 24px minmax(0, 1fr);
+  }
+
+  .task-row > span:not(.checkbox),
+  .task-row > .progress {
+    display: none;
+  }
+
+  .task-row .row-actions {
+    grid-column: 2;
+    flex-wrap: wrap;
+  }
+
+  .task-row .title-line {
+    flex-wrap: wrap;
+  }
+
+  .task-row .title-line .title {
+    flex: 1 1 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

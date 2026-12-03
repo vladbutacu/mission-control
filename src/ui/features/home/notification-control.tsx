@@ -33,9 +33,9 @@ function BlockedDialog({ open, onClose }: { open: boolean; onClose: () => void }
       }}
     >
       <ol class="alerts-steps">
-        <li>Open the lock icon in the address bar.</li>
-        <li>Set Notifications to Allow.</li>
-        <li>Come back and press Check again.</li>
+        <li>Click the lock in the address bar.</li>
+        <li>Allow Notifications.</li>
+        <li>Press Check again.</li>
       </ol>
     </EditDialog>
   );
@@ -71,7 +71,7 @@ export function NotificationControl() {
       </button>
       {blocked ? (
         <button type="button" class="btn btn-ghost alerts-fix" onClick={() => setDialog(true)}>
-          Blocked<span class="alerts-fix-x"> in browser</span> · Fix
+          <span>Blocked<span class="alerts-fix-x"> in browser</span> · Fix</span>
         </button>
       ) : (
         <span class={`alerts-state${view === "on" ? " is-on" : ""}`} aria-hidden="true">{view === "on" ? "On" : "Off"}</span>

@@ -3,6 +3,7 @@ import { icon } from "@ui/shell/icons.js";
 import { ui, type ViewName } from "@ui/app/state.js";
 import { navigate } from "@ui/app/router.js";
 import { countTaskBuckets, type TaskFilter } from "@ui/features/tasks/filters.js";
+import { needsYouCount, runningTasks } from "@ui/features/home/selectors.js";
 import { startToolConditions } from "@ui/features/home/tool-conditions.js";
 import { bindStatusPills, updateStatusPills } from "@ui/shell/status-pills.js";
 import { taskIsComplete, uiLegacyStatus } from "@ui/app/task-status.js";
@@ -266,19 +267,19 @@ function railExpandToggleHtml(
   return "";
 }
 
+/** Two numbers per project, counted the same way as the top bar: what needs you, and what runs. */
 function projectStatusHtml(tasks: HarnessTask[]): string {
-  const counts = countTaskBuckets(tasks);
+  const need = needsYouCount(tasks, 0);
+  const running = runningTasks(tasks).length;
   const entries = [
-    { key: "running", label: "active", count: counts.running, tone: "active" },
-    { key: "awaiting", label: "awaiting", count: counts.awaiting, tone: "warn" },
-    { key: "queue", label: "queued", count: counts.queue, tone: "neutral" },
-    { key: "blocked", label: "blocked", count: counts.blocked, tone: "blocked" }
+    { label: "need you", count: need, tone: "need" },
+    { label: "running", count: running, tone: "running" }
   ].filter((entry) => entry.count > 0);
 
   if (!entries.length) return "";
   return `
     <div class="rail-project-status">
-      ${entries.map((entry) => `<span data-tone="${entry.tone}" title="${entry.key}">${entry.label} ${entry.count}</span>`).join("")}
+      ${entries.map((entry) => `<span data-tone="${entry.tone}">${entry.count} ${entry.label}</span>`).join("")}
     </div>
   `;
 }

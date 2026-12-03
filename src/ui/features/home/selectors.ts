@@ -140,3 +140,11 @@ export function runningTasks(tasks: HarnessTask[]): HarnessTask[] {
 export function needsYouCount(tasks: HarnessTask[], openToolWarnings: number): number {
   return attentionSections(tasks).reduce((sum, section) => sum + section.tasks.length, 0) + openToolWarnings;
 }
+
+/** The one group a ticket sits in right now (same word, colour and icon as its Home row), or Running, or none. */
+export function attentionFor(task: HarnessTask): { title: string; kind: AttentionKind; icon: string } | null {
+  const section = attentionSections([task])[0];
+  if (section) return attentionGroup(section.id);
+  if (uiLegacyStatus(task) === "running") return { title: "Running", kind: "running", icon: "spinner" };
+  return null;
+}

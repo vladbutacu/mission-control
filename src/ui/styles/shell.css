@@ -448,19 +448,18 @@ body.rail-resizing {
   font-variant-numeric: tabular-nums;
 }
 
-.rail-project-status span[data-tone="active"] {
-  color: var(--status-running);
-  background: color-mix(in srgb, var(--status-running) 14%, transparent);
+.rail-project-status span {
+  white-space: nowrap;
 }
 
-.rail-project-status span[data-tone="warn"] {
-  color: var(--status-await-operator);
-  background: color-mix(in srgb, var(--status-await-operator) 14%, transparent);
+.rail-project-status span[data-tone="running"] {
+  color: var(--a-running);
+  background: color-mix(in srgb, var(--a-running) var(--a-tint), transparent);
 }
 
-.rail-project-status span[data-tone="blocked"] {
-  color: var(--status-blocked);
-  background: color-mix(in srgb, var(--status-blocked) 14%, transparent);
+.rail-project-status span[data-tone="need"] {
+  color: var(--a-decide);
+  background: color-mix(in srgb, var(--a-decide) var(--a-tint), transparent);
 }
 
 .rail-project-tickets {

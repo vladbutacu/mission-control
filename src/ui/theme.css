@@ -113,7 +113,7 @@
   --a-reply: #1d4ed8;
   --a-blocked: #b91c1c;
   --a-warn: #8a5a00;
-  --a-running: #0e7490;
+  --a-running: #0b6379;
   --a-idle: #475569;
   /* Graphite light: pure-white surfaces, graphite ink, quiet hairlines.
      Body ink (--ink / --ink-muted) clears WCAG AA on white; --ink-faint is

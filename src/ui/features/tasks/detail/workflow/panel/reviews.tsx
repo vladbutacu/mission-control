@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 
 import { api } from "@ui/data/api.js";
+import type { AttentionKind } from "@ui/shared/attention.js";
 import type { OperationalHistoryEvent, OperationalHistoryPage } from "../../../../../../core/tasks/history.ts";
 
 const REVIEW_ACTIONS = new Set(["review_requested", "plan_approved", "plan_changes_requested"]);
@@ -10,6 +11,12 @@ export function reviewEvents(entries: OperationalHistoryEvent[]): OperationalHis
   return entries
     .filter((entry) => REVIEW_ACTIONS.has(entry.action))
     .sort((a, b) => Date.parse(b.eventTime) - Date.parse(a.eventTime));
+}
+
+/** Plans are violet "plan", deliverables and pull requests violet "review": the same kinds as the Home groups. */
+export function reviewKind(entry: OperationalHistoryEvent): AttentionKind {
+  const kind = (entry as { kind?: string }).kind;
+  return kind === "artifact" || kind === "forge" ? "review" : "plan";
 }
 
 /** Version numbers are internal; the list says "Plan needs review", not "Plan v2 needs review". */
@@ -48,7 +55,7 @@ export function ReviewsList({ taskId }: { taskId: string }) {
       <h3 class="tk-h" id="wf-reviews-h">Reviews</h3>
       <ul class="wf-milestones">
         {entries.map((entry) => (
-          <li class="wf-milestone" key={entry.id}>
+          <li class="wf-milestone" key={entry.id} data-attn={reviewKind(entry)}>
             <span class="wf-milestone-dot" aria-hidden="true" />
             <span class="wf-milestone-title">{reviewText(entry.summary)}</span>
             <span class="wf-milestone-time">{stamp(entry.eventTime)}</span>

@@ -668,7 +668,7 @@ describe("mission-control client surface", () => {
     expect(layout).toContain("rail-project-ticket-status");
     expect(layout).toContain("data-task-id");
     expect(layout).toContain("toggleProjectCollapse");
-    expect(layout).toContain('label: "awaiting"');
+    expect(layout).toContain('label: "need you"');
     expect(layout).not.toContain('label: "W"');
     expect(layout).not.toContain('label: "A"');
     expect(layout).not.toContain('label: "Q"');
