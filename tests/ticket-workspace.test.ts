@@ -198,4 +198,44 @@ describe("ticket step workspace", () => {
     const detail = readFileSync(path.join(process.cwd(), "src/ui/styles/task-detail.css"), "utf8");
     expect(detail).toContain(".attachment-input-pick:focus-within");
   });
+
+  describe("canvas badge agrees with the step state", () => {
+    // A daemon-driven gate step would normally say "Advancing automatically".
+    const gateWorkflow: WorkflowSummary = {
+      ...workflow,
+      stepIds: ["plan_gate", "implement"],
+      steps: {
+        plan_gate: { kind: "create_merge_request", agent: "author", approval: "none", next: "implement" },
+        implement: { kind: "agent_turn", agent: "author", approval: "none" }
+      }
+    };
+
+    it("says a review is needed, never 'no action needed', while a decision is open", async () => {
+      setData([]);
+      const { canvasNote } = await import("../src/ui/features/tasks/detail/workflow/state.ts");
+      const open = withPlan(task(), "pending", "plan_gate");
+      expect(canvasNote(open, gateWorkflow)).toEqual({ text: "Waiting for your review", needsAction: true });
+    });
+
+    it("keeps the automatic note when no decision is open", async () => {
+      setData([]);
+      const { canvasNote } = await import("../src/ui/features/tasks/detail/workflow/state.ts");
+      const plain = task({ workflowRun: { workflowId: "code-feature", currentStepId: "plan_gate", completedSteps: [], stepApprovals: {} } });
+      expect(canvasNote(plain, gateWorkflow)?.needsAction).toBe(false);
+      expect(canvasNote(withPlan(task(), "approved", "plan_gate"), gateWorkflow)?.needsAction).toBe(false);
+    });
+
+    it("renders the review badge on the canvas and not the automatic one", async () => {
+      setData([]);
+      const { h } = await import("preact");
+      const { renderToString } = await import("preact-render-to-string");
+      const { WorkflowCanvas } = await import("../src/ui/features/tasks/detail/workflow/canvas.tsx");
+      const html = renderToString(
+        h(WorkflowCanvas, { task: withPlan(task(), "pending", "plan_gate"), workflow: gateWorkflow, selectedStepId: "plan_gate", onSelectStep: () => {} })
+      );
+      expect(html).toContain("wf-auto-note needs-action");
+      expect(html).toContain("Waiting for your review");
+      expect(html).not.toContain("no action needed");
+    });
+  });
 });

@@ -740,6 +740,16 @@ button.status-badge-btn:focus-visible {
   box-shadow: 0 4px 16px -8px rgb(0 0 0 / 35%);
 }
 
+.wf-auto-note.needs-action {
+  color: var(--ink-strong);
+  border-color: var(--warning, #c98a1d);
+}
+
+.wf-auto-note.needs-action .dot {
+  background: var(--warning, #c98a1d);
+  animation: none;
+}
+
 .wf-auto-note .dot {
   width: 6px;
   height: 6px;

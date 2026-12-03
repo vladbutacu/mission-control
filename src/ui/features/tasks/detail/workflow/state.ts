@@ -1,10 +1,12 @@
 import {
   isDaemonDrivenStep,
-  isOperatorGatedStep
+  isOperatorGatedStep,
+  stepShowsAutoAdvanceNote
 } from "@ui/app/workflow-steps.js";
 import { getActiveStepIds, taskIsRunning } from "@ui/app/task-status.js";
 import type { HarnessTask, WorkflowSummary } from "@ui/app/types.js";
 import type { LayoutEdge } from "./layout.js";
+import { isPlanDecisionPending } from "./panel/step-state.js";
 import { countStepComments as countScopedStepComments } from "./step-messages.js";
 
 export type NodeVisualState = "done" | "current" | "running" | "upcoming" | "blocked";
@@ -87,6 +89,25 @@ export function stepGateKind(
 ): "operator" | "daemon" | null {
   if (isOperatorGatedStep(workflow, stepId)) return "operator";
   if (isDaemonDrivenStep(workflow, stepId)) return "daemon";
+  return null;
+}
+
+export interface CanvasNote {
+  text: string;
+  /** True when the operator must act: the note must not say "no action needed". */
+  needsAction: boolean;
+}
+
+/** Badge on the canvas. It must agree with the Step view's state banner. */
+export function canvasNote(task: HarnessTask, workflow: WorkflowSummary): CanvasNote | null {
+  const stepId = task.workflowRun?.currentStepId;
+  if (!stepId) return null;
+  if (isPlanDecisionPending(task, stepId)) {
+    return { text: "Waiting for your review", needsAction: true };
+  }
+  if (stepShowsAutoAdvanceNote(task, workflow, stepId)) {
+    return { text: "Advancing automatically — no action needed", needsAction: false };
+  }
   return null;
 }
 
