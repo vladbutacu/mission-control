@@ -58,6 +58,7 @@ export function ChoiceEditor({ config, settings, operation, draft, change, disab
   return (
     <>
       {!appDefault && (
+        <label class="settings-field"><span>Tool</span>
         <select class="select settings-control" aria-label="Tool" value={draft.toolId ?? ""} disabled={disabled}
           onChange={(event) => pickTool(event.currentTarget.value)}>
           <option value="">{workflowAuthor ? "Workflow author" : `${origin("toolId")} (${label(inheritedToolId)})`}</option>
@@ -65,8 +66,9 @@ export function ChoiceEditor({ config, settings, operation, draft, change, disab
             .map((entry) => <option value={entry.id} key={entry.id} disabled={!entry.enabled}>{entry.displayName}</option>)}
           {draft.toolId && !config.tools.some((entry) => entry.id === draft.toolId) &&
             <option disabled value={draft.toolId}>{draft.toolId} (unavailable)</option>}
-        </select>
+        </select></label>
       )}
+      <label class="settings-field"><span>Model</span>
       <select class="select settings-control" aria-label="Model" value={draft.modelPoolId ?? ""} disabled={disabled}
         onChange={(event) => {
           const { modelPoolId: _model, ...rest } = draft;
@@ -77,7 +79,8 @@ export function ChoiceEditor({ config, settings, operation, draft, change, disab
         {pools.map((pool) => <option value={pool.id} key={pool.id}>{pool.displayName}</option>)}
         {draft.modelPoolId && !pools.some((pool) => pool.id === draft.modelPoolId) &&
           <option disabled value={draft.modelPoolId}>{draft.modelPoolId} (unavailable)</option>}
-      </select>
+      </select></label>
+      <label class="settings-field"><span>Reasoning effort</span>
       <select class="select settings-control" aria-label="Reasoning effort" value={draft.effort ?? ""}
         disabled={disabled || (!tool?.supportsEffort && !draft.effort)}
         onChange={(event) => {
@@ -90,7 +93,7 @@ export function ChoiceEditor({ config, settings, operation, draft, change, disab
             : workflowAuthor ? "Workflow default (low)" : "Provider default"
           : "Effort unavailable for this tool"}</option>
         {EFFORT_LEVELS.map((effort) => <option value={effort} key={effort} disabled={!tool?.supportsEffort}>{effort}</option>)}
-      </select>
+      </select></label>
     </>
   );
 }
