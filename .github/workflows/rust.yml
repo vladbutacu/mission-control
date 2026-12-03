@@ -101,29 +101,51 @@ jobs:
         env:
           MC_REQUIRE_NATIVE: "1"
 
-  # Alpine is musl. The glibc module cannot load there, so the loader must log one line and the
-  # TypeScript scan must answer. The test fails if native answered or if no line was logged.
-  musl-fallback:
-    name: musl fallback (alpine, node ${{ matrix.node }})
-    needs: native
-    runs-on: ubuntu-24.04
+  # Alpine is musl, so the glibc module cannot serve it: build and test it there. Same steps as
+  # `native`, run inside the Alpine image on the matching CPU (no cross-compiling). The script
+  # installs the pinned Rust toolchain through Alpine's rustup package, because Alpine's own
+  # Rust is not that version.
+  native-musl:
+    name: native (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { node: "20", image: "node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293" }
-          - { node: "22", image: "node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a" }
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-24.04 }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
+    env:
+      NODE22_IMAGE: node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
+      NODE20_IMAGE: node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Download the glibc module
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Cache rustup, cargo and build output
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          name: mc-native-x86_64-unknown-linux-gnu
-          path: target/native
-      # docker run, not `container:`, so the JavaScript actions above keep running on the host.
-      - name: Fallback test in Alpine
-        run: |
-          docker run --rm -v "$PWD:/w" -w /w -e MC_EXPECT_MUSL=1 "${{ matrix.image }}" \
-            sh -c "npm ci --ignore-scripts && npx vitest run tests/history-native-musl.test.ts"
+          path: |
+            .rust-musl
+            target
+          key: cargo-${{ matrix.target }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-${{ matrix.target }}-
+      # docker run, not `container:`, so the JavaScript actions keep running on the host.
+      - name: Cargo gates and build on Node 22
+        run: >
+          docker run --rm -v "$PWD:/w" -w /w -e RUST_HOME=/w/.rust-musl
+          "$NODE22_IMAGE" sh crates/mc-native/ci-musl.sh build
+      - name: Upload the native module
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mc-native-${{ matrix.target }}
+          path: target/native/mc-native.node
+          if-no-files-found: error
+          retention-days: 14
+      - name: Parity tests on Node 22
+        run: >
+          docker run --rm -v "$PWD:/w" -w /w -e MC_REQUIRE_NATIVE=1
+          "$NODE22_IMAGE" sh crates/mc-native/ci-musl.sh test
+      - name: Parity tests on Node 20
+        run: >
+          docker run --rm -v "$PWD:/w" -w /w -e MC_REQUIRE_NATIVE=1
+          "$NODE20_IMAGE" sh crates/mc-native/ci-musl.sh test

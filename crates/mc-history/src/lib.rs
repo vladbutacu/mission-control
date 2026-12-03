@@ -437,6 +437,7 @@ mod tests {
         };
         let dir = root.0.join(SEGMENT_PREFIX).join("dir.json");
         fs::create_dir(&dir).unwrap();
+        #[cfg_attr(not(unix), allow(unused_mut))]
         let mut names = vec!["dir.json"];
         #[cfg(unix)]
         {
