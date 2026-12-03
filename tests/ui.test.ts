@@ -480,7 +480,7 @@ describe("ui slice 4 polish and features", () => {
       "utf8"
     );
 
-    expect(source).toContain("Step conversation");
+    expect(source).toContain("Conversation");
     expect(source).toContain("TaskMessagesThread");
     expect(source).toContain("messagesForStep");
     expect(source).not.toContain("subscribeRunEventStream");
@@ -516,7 +516,7 @@ describe("ui slice 4 polish and features", () => {
 
   it("lets operators override step agents from the workflow side panel", async () => {
     const tree = await readClientTree();
-    expect(tree).toContain("WorkflowStepPanel");
+    expect(tree).toContain("AgentModelRow");
     expect(tree).toContain("setStepAgent");
     expect(tree).toContain("/stage-agents/");
     expect(tree).toContain("Workflow default");
@@ -697,7 +697,7 @@ describe("mission-control client surface", () => {
 
   it("does not expose project rebinding from the workflow step panel", async () => {
     const stepPanel = await readFile(
-      path.join(process.cwd(), "src/ui/features/tasks/detail/workflow/panel/step.tsx"),
+      path.join(process.cwd(), "src/ui/features/tasks/detail/workflow/index.tsx"),
       "utf8"
     );
     expect(stepPanel).not.toContain("project-target");
@@ -895,10 +895,9 @@ describe("ui slice 3 surfaces", () => {
   it("ships workflow actionability, palette upgrades, and shortcuts overlay", async () => {
     const tree = await readClientTree();
     expect(tree).toContain("getPrimaryAction");
-    expect(tree).toContain("runNodeAction");
     expect(tree).not.toContain("Stage {stepNumber} of {totalSteps}");
     expect(tree).toContain("liveness(task)");
-    expect(tree).toContain("Advancing automatically");
+    expect(tree).not.toContain("Advancing automatically");
     expect(tree).toContain("isOperatorGatedStep");
     expect(tree).toContain("WorkflowCanvas");
     expect(tree).toContain("bestFuzzyScore");
@@ -964,12 +963,12 @@ describe("ui workflow step panel merge request", () => {
   it("renders merge request link with href and label when MR data is present", async () => {
     const { h } = await import("preact");
     const { renderToString } = await import("preact-render-to-string");
-    const { WorkflowStepPanel } = await import("../src/ui/features/tasks/detail/workflow/panel/step.tsx");
+    const { WorkflowPane } = await import("../src/ui/features/tasks/detail/workflow/index.tsx");
 
     const task = reviewTask({
       mergeRequest: { provider: "github", url: mrUrl, number: 42 }
     });
-    const html = renderToString(h(WorkflowStepPanel, { task, workflow, stepId: "review" }));
+    const html = renderToString(h(WorkflowPane, { task, selectedStepId: "review", onSelectStep: () => {}, activeTab: "conversation", onTabChange: () => {}, usage: { status: "loading", report: null }, onRefreshUsage: () => {} }));
 
     expect(html).toContain("Open merge request");
     expect(html).toContain(`href="${mrUrl}"`);
@@ -979,9 +978,9 @@ describe("ui workflow step panel merge request", () => {
   it("hides merge request row and link when MR data is absent", async () => {
     const { h } = await import("preact");
     const { renderToString } = await import("preact-render-to-string");
-    const { WorkflowStepPanel } = await import("../src/ui/features/tasks/detail/workflow/panel/step.tsx");
+    const { WorkflowPane } = await import("../src/ui/features/tasks/detail/workflow/index.tsx");
 
-    const html = renderToString(h(WorkflowStepPanel, { task: reviewTask(), workflow, stepId: "review" }));
+    const html = renderToString(h(WorkflowPane, { task: reviewTask(), selectedStepId: "review", onSelectStep: () => {}, activeTab: "conversation", onTabChange: () => {}, usage: { status: "loading", report: null }, onRefreshUsage: () => {} }));
 
     expect(html).not.toContain("Open merge request");
     expect(html).not.toContain(`href="${mrUrl}"`);
@@ -992,9 +991,9 @@ describe("ui workflow step panel merge request", () => {
   it("does not render project rebinding controls on the step panel", async () => {
     const { h } = await import("preact");
     const { renderToString } = await import("preact-render-to-string");
-    const { WorkflowStepPanel } = await import("../src/ui/features/tasks/detail/workflow/panel/step.tsx");
+    const { WorkflowPane } = await import("../src/ui/features/tasks/detail/workflow/index.tsx");
 
-    const html = renderToString(h(WorkflowStepPanel, { task: reviewTask(), workflow, stepId: "review" }));
+    const html = renderToString(h(WorkflowPane, { task: reviewTask(), selectedStepId: "review", onSelectStep: () => {}, activeTab: "conversation", onTabChange: () => {}, usage: { status: "loading", report: null }, onRefreshUsage: () => {} }));
 
     expect(html).not.toContain("project-target");
     expect(html).not.toContain("project-target-select");
@@ -1405,16 +1404,13 @@ describe("ui slice 1 safety and theme", () => {
       path.join(process.cwd(), "src/ui/styles/workflow-canvas.css"),
       "utf8"
     );
-    expect(tree).toContain("RoutingDecisionPanel");
-    expect(tree).toContain("wf-routing-panel");
-    expect(tree).toContain('role="region"');
-    expect(tree).toContain("rejected candidate");
+    expect(tree).toContain("useRoutingView");
+    expect(tree).toContain("Why this agent and model");
+    expect(tree).toContain("Rejected options");
     expect(tree).toContain("acknowledgeWarnings");
     expect(tree).toContain("stepRunForStep");
-    expect(tree).toContain("effort ${effort}");
-    expect(canvasCss).toContain(".wf-routing-panel > summary");
-    expect(canvasCss).toContain("flex-wrap: wrap");
-    expect(canvasCss).not.toMatch(/@media \(max-width: 1080px\)[\s\S]*\.wf-routing-panel[\s\S]*height:\s*100%/);
+    expect(tree).not.toContain("effort ${effort}");
+    expect(canvasCss).not.toContain(".wf-routing-panel");
   });
 
   it("uses a dialog-based confirm helper instead of window.confirm", async () => {

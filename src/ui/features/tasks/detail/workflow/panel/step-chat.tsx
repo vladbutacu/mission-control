@@ -1,11 +1,12 @@
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api } from "@ui/data/api.js";
 import { onEnterSubmit } from "@ui/shell/dom.js";
 import { requestRefresh } from "@ui/data/refresh.js";
-import { getActiveStepIds, taskIsRunning } from "@ui/app/task-status.js";
-import { resolvedStepAgent } from "@ui/app/state.js";
+import { getActiveStepIds } from "@ui/app/task-status.js";
 import { errorToast } from "@ui/overlays/toast.js";
 import { TaskMessagesThread } from "../../thread.js";
+import { agentName, stepLabel } from "../../signal-state.js";
+import { isPlanDecisionPending } from "./step-state.js";
 import { messagesForStep } from "../step-messages.js";
 import { AttachmentInput } from "@ui/shared/components/attachments.js";
 import type { HarnessAttachment, HarnessTask } from "@ui/app/types.js";
@@ -27,10 +28,6 @@ export function canShowStructuredSteeringChat(task: HarnessTask, stepId: string)
   return task.workflowRun?.executionPolicy?.version === 1 &&
     attempt?.stepId === stepId &&
     (attempt.phase === "open" || attempt.phase === "settling");
-}
-
-function stepLabel(stepId: string): string {
-  return stepId.replace(/_/g, " ");
 }
 
 export function stepChatSubmission(
@@ -62,27 +59,42 @@ export function StepChat({
   task,
   stepId,
   draft,
-  onDraftChange
+  onDraftChange,
+  threadRef
 }: {
   task: HarnessTask;
   stepId: string;
   draft: string;
   onDraftChange: (value: string) => void;
+  /** The scrolling thread, so the workspace can keep its position across tabs. */
+  threadRef?: { current: HTMLDivElement | null };
 }) {
   const [attachments, setAttachments] = useState<HarnessAttachment[]>([]);
   const [uploading, setUploading] = useState(false);
   const [requiresPlanReview, setRequiresPlanReview] = useState(false);
   const [pendingCommand, setPendingCommand] = useState<{ runId: string; body: string; id: string } | null>(null);
+  const localRef = useRef<HTMLDivElement | null>(null);
+  const textRef = useRef<HTMLTextAreaElement>(null);
   const messages = messagesForStep(task.messages ?? [], stepId);
-  const isRunning = taskIsRunning(task);
   const isActive = getActiveStepIds(task).includes(stepId);
   const attempt = task.activeSteeringAttempt;
   const steerable = Boolean(attempt && attempt.stepId === stepId && (attempt.phase === "open" || attempt.phase === "settling"));
   const steeringCommands = (task.steeringCommands ?? []).filter((command) => command.stepId === stepId);
+  const recipient = agentName(task, stepId);
+  const canPlanChange = steerable && Boolean(task.workflowRun?.reviewPolicy);
+  const planChange = canPlanChange && requiresPlanReview;
+  const atGate = isPlanDecisionPending(task, stepId);
+  const canSend = (isActive || steerable) && !atGate && !task.resolution;
+
+  // Open on the newest message, and follow new ones.
+  useLayoutEffect(() => {
+    const el = localRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [stepId, messages.length]);
 
   async function postMessage(): Promise<void> {
     const text = draft.trim();
-    if (!text || uploading || (!isActive && !steerable)) return;
+    if (!text || uploading || !canSend) return;
     const commandId = steerable && attempt
       ? pendingCommand?.runId === attempt.runId && pendingCommand.body === text
         ? pendingCommand.id
@@ -90,7 +102,7 @@ export function StepChat({
       : undefined;
     if (commandId && attempt) setPendingCommand({ runId: attempt.runId, body: text, id: commandId });
     const requestBody = {
-      ...stepChatSubmission(task, stepId, text, commandId, requiresPlanReview).requestBody,
+      ...stepChatSubmission(task, stepId, text, commandId, planChange).requestBody,
       ...(attachments.length ? { attachmentIds: attachments.map((attachment) => attachment.id) } : {})
     };
     try {
@@ -115,84 +127,111 @@ export function StepChat({
     void postMessage();
   });
 
-  return (
-    <div class="wf-step-discuss">
-      <div class="wf-sec-title">Step conversation</div>
+  function togglePlanChange(on: boolean): void {
+    setRequiresPlanReview(on);
+    textRef.current?.focus();
+  }
 
-      <div class="wf-step-chat">
-        <TaskMessagesThread
-          task={task}
-          messages={messages}
-          emptyMessage="No conversation for this step yet."
-          showRunning={false}
-        />
-        {isRunning && isActive ? (
-          <div class="wf-step-running">
-            <span class="dot" aria-hidden="true" />
-            {`${resolvedStepAgent(task, stepId) ?? "agent"} is running this turn${
-              task.currentActivity ? ` — ${task.currentActivity}` : ""
-            }…`}
-          </div>
-        ) : null}
+  const placeholder = planChange
+    ? "What should change in the plan?"
+    : `Message ${recipient} about ${stepLabel(stepId)}…`;
+  const fieldId = `tk-msg-${stepId}`;
+  const readOnlyNote = atGate
+    ? "To reply, use Request changes in the header."
+    : task.resolution
+      ? "This ticket is finished. Requeue to reopen it."
+      : "You can reply when this step runs.";
+
+  return (
+    <section class="tk-main" aria-label="Conversation">
+      <div
+        class="tk-thread"
+        tabIndex={0}
+        aria-label={`Conversation for ${stepLabel(stepId)}`}
+        ref={(el) => {
+          localRef.current = el;
+          if (threadRef) threadRef.current = el;
+        }}
+      >
+        <div class="tk-thread-in">
+          <TaskMessagesThread
+            task={task}
+            messages={messages}
+            emptyMessage="No conversation for this step yet."
+            showRunning={false}
+          />
+          {steeringCommands.length ? (
+            <ul class="tk-receipts" aria-label="Corrections sent to the active attempt">
+              {steeringCommands.map((command) => (
+                <li key={command.id}>
+                  <span>{command.status === "acknowledged" ? "Seen by agent" : command.status === "sent" ? "Correction sent" : "Correction queued"}</span>
+                  {command.receipt?.evidence ? <span class="muted">{command.receipt.evidence}</span> : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
       </div>
 
-      {steeringCommands.length ? (
-        <ul class="wf-steering-receipts" aria-label="Corrections sent to the active attempt">
-          {steeringCommands.map((command) => (
-            <li key={command.id}>
-              <span>{command.status === "acknowledged" ? "Correction acknowledged" : command.status === "sent" ? "Correction sent to process" : "Correction queued"}</span>
-              {command.receipt?.evidence ? <span class="muted">{command.receipt.evidence}</span> : null}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-
-      {isActive || steerable ? (
-        <form
-          class="wf-step-composer"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void postMessage();
-          }}
-        >
-          <textarea
-            rows={3}
-            placeholder={`Message about ${stepLabel(stepId)}…`}
-            value={draft}
-            onInput={(event) => {
-              onDraftChange((event.currentTarget as HTMLTextAreaElement).value);
+      <div class="tk-cwrap">
+        {canSend ? (
+          <form
+            class={`tk-comp${planChange ? " is-plan-change" : ""}`}
+            onSubmit={(event) => {
+              event.preventDefault();
+              void postMessage();
             }}
-            onKeyDown={enterSubmit}
-          />
-          <AttachmentInput
-            value={attachments}
-            onChange={setAttachments}
-            source="workflow"
-            onUploadingChange={setUploading}
-          />
-          {steerable && task.workflowRun?.reviewPolicy ? (
-            <label class="wf-plan-scope-change">
-              <input
-                type="checkbox"
-                checked={requiresPlanReview}
-                onChange={(event) => setRequiresPlanReview((event.currentTarget as HTMLInputElement).checked)}
-              />
-              This changes the approved plan
-            </label>
-          ) : null}
-          <div class="wf-step-composer-foot">
-            <span class="hint">
-              Scoped to <b>{stepLabel(stepId)}</b>
-              {" · ↵ send to agent · ⇧↵ newline"}
-            </span>
-            <div class="wf-step-composer-actions">
-              <button class="btn btn-sm btn-primary" type="submit" disabled={uploading}>
-                Send to agent
-              </button>
+          >
+            {planChange ? (
+              <p class="tk-pcnote" id={`${fieldId}-pc`}>
+                <b>Plan change.</b> This sends the plan back to review. Work on this step waits until the new plan is approved.
+              </p>
+            ) : null}
+            <label class="sr-only" for={fieldId}>{planChange ? "Plan change" : `Message to ${recipient}`}</label>
+            <textarea
+              id={fieldId}
+              ref={textRef}
+              class="input"
+              rows={2}
+              placeholder={placeholder}
+              aria-describedby={planChange ? `${fieldId}-pc` : undefined}
+              value={draft}
+              onInput={(event) => {
+                onDraftChange((event.currentTarget as HTMLTextAreaElement).value);
+              }}
+              onKeyDown={enterSubmit}
+            />
+            <div class="tk-cf">
+              <span class="tk-cf-acts">
+                <AttachmentInput
+                  value={attachments}
+                  onChange={setAttachments}
+                  source="workflow"
+                  onUploadingChange={setUploading}
+                />
+                {canPlanChange && !planChange ? (
+                  <button class="btn btn-ghost btn-sm" type="button" onClick={() => togglePlanChange(true)}>
+                    Propose a plan change
+                  </button>
+                ) : null}
+                <span class="tk-kb" aria-hidden="true">↵ send · ⇧↵ new line</span>
+              </span>
+              <span class="tk-cf-acts">
+                {planChange ? (
+                  <button class="btn btn-ghost btn-sm" type="button" onClick={() => togglePlanChange(false)}>
+                    Cancel plan change
+                  </button>
+                ) : null}
+                <button class="btn btn-primary" type="submit" disabled={uploading}>
+                  {planChange ? "Send plan change" : "Send to agent"}
+                </button>
+              </span>
             </div>
-          </div>
-        </form>
-      ) : null}
-    </div>
+          </form>
+        ) : (
+          <p class="tk-ro">{readOnlyNote}</p>
+        )}
+      </div>
+    </section>
   );
 }

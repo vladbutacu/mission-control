@@ -206,14 +206,12 @@
   gap: var(--s-2);
 }
 
+/* Flat rows: the timeline sits on the page background like the rest of the ticket. */
 .wf-milestone {
   display: flex;
   align-items: center;
   gap: var(--s-3);
-  padding: 10px 12px;
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-md);
-  background: var(--surface);
+  padding: 6px 0;
 }
 
 .wf-milestone-dot {

@@ -1,0 +1,160 @@
+import { liveness, resolvedStepAgent, ui } from "@ui/app/state.js";
+import { taskIsRunning, uiLegacyStatus } from "@ui/app/task-status.js";
+import { getPrimaryAction, type PrimaryActionSpec } from "@ui/shared/components/task-actions.js";
+import type { HarnessTask } from "@ui/app/types.js";
+import type { RoutingDecisionView } from "../../../../core/runs/routing-decision.ts";
+
+import { formatBlockedReason } from "./blocked-reason.js";
+import { isPlanDecisionPending } from "./workflow/panel/step-state.js";
+import { messagesForStep } from "./workflow/step-messages.js";
+
+/** Tint of the header band. One per state, always shown with its word. */
+export type SignalTone = "run" | "need" | "bad" | "ok" | "idle";
+
+/** Which action set the band shows. Each mode has exactly one primary (or none). */
+export type SignalMode =
+  | "plan"
+  | "quota"
+  | "failed"
+  | "interactive"
+  | "deliverable"
+  | "action"
+  | "none";
+
+export interface TicketSignal {
+  tone: SignalTone;
+  word: string;
+  headline: string;
+  detail: string;
+  mode: SignalMode;
+  /** The one action button the band offers in "action" mode (or a secondary in others). */
+  action: PrimaryActionSpec | null;
+  /** When true the action is the filled primary; otherwise it renders outlined. */
+  actionIsPrimary: boolean;
+}
+
+export function stepLabel(stepId: string | null | undefined): string {
+  if (!stepId) return "This step";
+  const text = stepId.replace(/_/g, " ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+export function agentName(task: HarnessTask, stepId?: string): string {
+  const id = resolvedStepAgent(task, stepId) ?? task.agent;
+  return ui.data?.agents?.find((agent) => agent.id === id)?.displayName ?? id;
+}
+
+/** The revised wording is true only when the operator already asked for changes once. */
+export function planWasRevised(task: HarnessTask): boolean {
+  const run = task.workflowRun;
+  return Boolean(run?.planDecisionHistory?.some((entry) => entry.status === "changes_requested")) ||
+    (run?.planArtifacts?.length ?? 0) > 1;
+}
+
+function hasInteractiveSession(task: HarnessTask): boolean {
+  return (ui.data?.interactiveSessions ?? []).some((session) => session.taskId === task.id && session.terminalSessionId);
+}
+
+/**
+ * The one signal for the ticket header. Order matters: an open decision beats
+ * a blocked route, which beats a failure, which beats a running agent.
+ */
+export function ticketSignal(task: HarnessTask, routing?: RoutingDecisionView | null): TicketSignal {
+  const stepId = task.workflowRun?.currentStepId ?? null;
+  const step = stepLabel(stepId);
+  const spec = getPrimaryAction(task);
+  const status = uiLegacyStatus(task);
+  const base = { action: null, actionIsPrimary: false } as const;
+
+  if (task.resolution) {
+    const cancelled = task.resolution === "cancelled";
+    const handoff = task.artifactHandoff;
+    if (!cancelled && handoff?.status === "pending" && !task.mergeRequest) {
+      return {
+        ...base, tone: "need", word: "Needs you", mode: "deliverable",
+        headline: "Review the deliverable",
+        detail: "Read it on the right, then acknowledge it."
+      };
+    }
+    return {
+      tone: cancelled ? "idle" : "ok",
+      word: cancelled ? "Cancelled" : "Finished",
+      headline: "Nothing needed from you",
+      detail: `Resolution: ${task.resolution.replace(/_/g, " ")}.`,
+      mode: "action", action: spec, actionIsPrimary: false
+    };
+  }
+
+  if (stepId && isPlanDecisionPending(task, stepId)) {
+    return {
+      ...base, tone: "need", word: "Needs you", mode: "plan",
+      headline: planWasRevised(task) ? "Approve the revised plan" : "Approve the plan",
+      detail: "Read the plan, then approve it or ask for changes."
+    };
+  }
+
+  if (routing?.blocked && stepId) {
+    return {
+      ...base, tone: "need", word: "Needs you", mode: "quota",
+      headline: `${agentName(task, stepId)} cannot run this step`,
+      detail: `${routing.blocked.reason} Pick a model to continue now, or resume once the limit resets.`
+    };
+  }
+
+  if (task.blockedReason) {
+    const formatted = formatBlockedReason(task.blockedReason);
+    return {
+      ...base, tone: "bad", word: "Failed", mode: "failed",
+      headline: `${step} stopped: ${formatted.message}`,
+      detail: formatted.hint ?? "Retry the step, or retry with a different agent."
+    };
+  }
+
+  if (taskIsRunning(task)) {
+    const started = Boolean(task.currentActivity) ||
+      (stepId ? messagesForStep(task.messages ?? [], stepId).some((m) => m.author === "agent") : false);
+    const live = liveness(task);
+    const interactive = hasInteractiveSession(task);
+    return {
+      tone: "run",
+      word: started ? "Running" : "Starting",
+      headline: interactive ? "Mark the turn done when you are finished" : "Nothing needed from you",
+      detail: started
+        ? `${step}: ${live?.text ?? task.currentActivity ?? "working"}.`
+        : `${step} is starting. The agent has not reported anything yet.`,
+      mode: interactive ? "interactive" : "action",
+      action: spec,
+      actionIsPrimary: false
+    };
+  }
+
+  if (status === "paused" || status === "interrupted") {
+    return {
+      tone: "need", word: "Paused", headline: `${step} is paused`,
+      detail: "Resume to continue from where it stopped.",
+      mode: "action", action: spec, actionIsPrimary: true
+    };
+  }
+
+  if (spec?.action === "approve" || spec?.action === "approve-plan") {
+    return {
+      tone: "need", word: "Needs you", headline: `${spec.label} to continue`,
+      detail: `${step} waits for your approval.`,
+      mode: "action", action: spec, actionIsPrimary: true
+    };
+  }
+
+  if (status === "awaiting_operator" || status === "awaiting_review") {
+    return {
+      tone: "need", word: "Needs you", headline: "Waiting for your reply",
+      detail: `Reply to ${agentName(task, stepId ?? undefined)} in the conversation.`,
+      mode: "action", action: spec, actionIsPrimary: false
+    };
+  }
+
+  return {
+    tone: "idle", word: "Ready", headline: "Not running",
+    detail: spec ? `${spec.label} to start ${step.toLowerCase()}.` : "Nothing to do here yet.",
+    mode: "action", action: spec, actionIsPrimary: Boolean(spec && spec.tone === "primary")
+  };
+}

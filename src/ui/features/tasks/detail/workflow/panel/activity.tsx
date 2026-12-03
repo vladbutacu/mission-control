@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { activeRunModelPoolId, liveness, modelPoolDisplayName, relativeTime, ui } from "@ui/app/state.js";
+import { liveness, relativeTime, ui } from "@ui/app/state.js";
 import { taskIsRunning } from "@ui/app/task-status.js";
 import { subscribeRunEventStream } from "@ui/data/run-events.js";
 import { icon } from "@ui/shell/icons.js";
@@ -119,7 +119,7 @@ function RunActivityFeed({ runId }: { runId: string }) {
 
   return (
     <>
-      <div class="wf-rail-label">Stream</div>
+      <h3 class="tk-h">Live log</h3>
       <div class="wf-activity-feed">
         {entries.map((entry) => (
           <RunActivityRow entry={entry} key={entry.id} />
@@ -180,7 +180,6 @@ function LiveTailSection({ task }: { task: HarnessTask }) {
   const runId = task.runId;
   const running = taskIsRunning(task) && Boolean(runId);
   const live = liveness(task);
-  const model = modelPoolDisplayName(activeRunModelPoolId(task));
 
   if (!running || !runId) return null;
 
@@ -190,7 +189,6 @@ function LiveTailSection({ task }: { task: HarnessTask }) {
         <div class="wf-live-main">
           <div class="wf-live-title">
             Live run <CapabilityBadge task={task} />
-            {model ? <span class="wf-live-model muted"> · {model}</span> : null}
           </div>
           {live ? (
             <p class={`wf-live-meta${live.warn ? " warn" : ""}`}>
@@ -232,7 +230,7 @@ export function WorkflowActivityPanel({ task }: { task: HarnessTask }) {
           the agent did; the live-run header above only shows while running. */}
       {runId ? <RunActivityFeed runId={runId} /> : null}
 
-      <div class="wf-rail-label">Timeline</div>
+      <h3 class="tk-h">Timeline</h3>
       {entries.length === 0 ? (
         <p class="wf-desc muted">No milestones recorded yet.</p>
       ) : (
