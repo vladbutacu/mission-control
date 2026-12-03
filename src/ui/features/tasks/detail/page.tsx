@@ -8,15 +8,14 @@ import { api } from "@ui/data/api.js";
 import { bindTails } from "@ui/features/runs/tail.js";
 import { openArtifactViewer } from "@ui/overlays/slideover.js";
 import { executeTaskAction } from "@ui/shared/components/task-actions.js";
-import { TaskTicketHeader } from "./header.js";
-import { TaskUsageReportPanel, type TaskUsageReportState } from "./usage-report.js";
+import type { TaskUsageReportState } from "./usage-report.js";
 import type { TaskUsageReport } from "@harness/core/runs/usage-aggregate.ts";
-import { WorkflowPane } from "./workflow/index.js";
+import { WorkflowPane, type WorkflowPanelTab } from "./workflow/index.js";
 import type { HarnessTask } from "@ui/app/types.js";
 
 let mountedTaskId: string | null = null;
 let selectedStepId: string | null = null;
-let activePanelTab: "overview" | "step" | "activity" = "step";
+let activePanelTab: WorkflowPanelTab = "conversation";
 let taskUsageState: { taskId: string; value: TaskUsageReportState } | null = null;
 let taskUsageRequest = 0;
 
@@ -45,12 +44,7 @@ function TaskDetailShell({ task }: { task: HarnessTask }) {
   return (
     <div class="view" id="taskDetailView">
       <div class="detail-ticket" id="taskDetailLayout">
-        <div class="detail-ticket-top">
-          <TaskTicketHeader task={task} />
-          <TaskUsageReportPanel state={usageState} onRefresh={() => void loadTaskUsage(task.id, true)} />
-        </div>
-        <div class="detail-ticket-body">
-          <WorkflowPane
+        <WorkflowPane
             task={task}
             selectedStepId={selectedStepId}
             onSelectStep={(stepId) => {
@@ -62,8 +56,9 @@ function TaskDetailShell({ task }: { task: HarnessTask }) {
               activePanelTab = tab;
               renderTaskDetail();
             }}
+            usage={usageState}
+            onRefreshUsage={() => void loadTaskUsage(task.id, true)}
           />
-        </div>
       </div>
     </div>
   );
@@ -171,7 +166,7 @@ export function renderTaskDetail(): void {
 
   if (mountedTaskId !== task.id) {
     selectedStepId = task.workflowRun?.currentStepId ?? null;
-    activePanelTab = "step";
+    activePanelTab = "conversation";
     mountedTaskId = task.id;
   }
 

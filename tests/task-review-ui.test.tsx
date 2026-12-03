@@ -2,6 +2,7 @@ import { h } from "preact";
 import { renderToString } from "preact-render-to-string";
 
 import { PlanReviewPanel } from "../src/ui/features/tasks/detail/workflow/panel/plan-review.tsx";
+import { ticketSignal } from "../src/ui/features/tasks/detail/signal-state.ts";
 import type { HarnessTask } from "../src/ui/app/types.ts";
 
 function task(overrides: Partial<HarnessTask> = {}): HarnessTask {
@@ -52,15 +53,17 @@ function task(overrides: Partial<HarnessTask> = {}): HarnessTask {
 
 describe("versioned plan review UI", () => {
   it("shows the pending artifact version, recommendation, open decision, and versioned actions", () => {
-    const html = renderToString(h(PlanReviewPanel, { task: task(), stepId: "plan_gate" }));
+    const html = renderToString(h(PlanReviewPanel, { task: task() }));
 
-    expect(html).toContain("Plan version 2");
+    expect(html).toContain("Plan for your decision");
+    expect(html).not.toContain("version 2");
     expect(html).toContain("Current plan");
     expect(html).not.toContain("Old plan");
-    expect(html).toContain("The task changes shared authentication behavior.");
+    expect(html).toContain("the task changes shared authentication behavior");
     expect(html).toContain("Which session should remain valid?");
-    expect(html).toContain("Approve plan version 2");
-    expect(html).toContain("Request changes");
+    // The decision itself lives in the header signal, once.
+    expect(html).not.toContain("Approve");
+    expect(ticketSignal(task()).mode).toBe("plan");
   });
 
   it("does not offer approval when the current decision has no matching artifact", () => {
@@ -72,9 +75,9 @@ describe("versioned plan review UI", () => {
         planDecision: { ...source.workflowRun!.planDecision!, version: 3 }
       }
     };
-    const html = renderToString(h(PlanReviewPanel, { task: changed, stepId: "plan_gate" }));
+    const html = renderToString(h(PlanReviewPanel, { task: changed }));
 
-    expect(html).toContain("plan artifact is not available");
-    expect(html).not.toContain("Approve plan version 3");
+    expect(html).toContain("plan text is not available");
+    expect(ticketSignal(changed).mode).not.toBe("plan");
   });
 });

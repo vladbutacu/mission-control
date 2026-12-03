@@ -1,7 +1,7 @@
 import { type ComponentChild } from "preact";
 import { icon } from "@ui/shell/icons.js";
 import { renderMarkdown } from "@ui/shared/lib/markdown.js";
-import { resolvedStepAgent } from "@ui/app/state.js";
+import { resolvedStepAgent, ui } from "@ui/app/state.js";
 import { splitPlanningMessage } from "../../../../core/workflows/planning-message.ts";
 import { taskIsRunning } from "@ui/app/task-status.js";
 import type { HarnessMessage, HarnessTask } from "@ui/app/types.js";
@@ -22,6 +22,13 @@ function collapseSummary(text: string): string {
   const plain = text.replace(/\s+/g, " ").trim();
   if (plain.length <= 96) return plain;
   return `${plain.slice(0, 96)}…`;
+}
+
+function authorName(task: HarnessTask, author: HarnessMessage["author"]): string {
+  if (author === "operator") return "You";
+  if (author === "system") return "Mission Control";
+  const id = resolvedStepAgent(task) ?? task.agent;
+  return ui.data?.agents?.find((agent) => agent.id === id)?.displayName ?? id ?? "agent";
 }
 
 function authorIcon(author: string): ComponentChild {
@@ -91,12 +98,11 @@ function MessageArticle({
   index: number;
   total: number;
 }) {
-  const time = new Date(message.createdAt).toLocaleString(undefined, {
-    hour: "2-digit",
-    minute: "2-digit",
-    month: "short",
-    day: "numeric"
-  });
+  const created = new Date(message.createdAt);
+  // Today's messages show the time only; older ones keep the date.
+  const time = created.toDateString() === new Date().toDateString()
+    ? created.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
+    : created.toLocaleString(undefined, { hour: "2-digit", minute: "2-digit", month: "short", day: "numeric" });
   const planningParts = splitPlanningMessage(message.body);
   const collapsible = !planningParts && isCollapsibleText(message.body);
   const defaultExpanded = index === total - 1;
@@ -130,7 +136,7 @@ function MessageArticle({
         </span>
         <span class={`message-author ${message.author}`}>
           {authorIcon(message.author)}
-          {message.author}
+          {authorName(task, message.author)}
         </span>
         <span class="collapsible-summary">{collapseSummary(summaryText)}</span>
       </span>
@@ -141,7 +147,7 @@ function MessageArticle({
       <span class="message-header-main">
         <span class={`message-author ${message.author}`}>
           {authorIcon(message.author)}
-          {message.author}
+          {authorName(task, message.author)}
         </span>
         {planningParts?.turnLabel ? (
           <span class="planning-turn-label">{planningParts.turnLabel}</span>

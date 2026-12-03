@@ -3,19 +3,6 @@ import { requestRefresh } from "@ui/data/refresh.js";
 import { toast, errorToast } from "@ui/overlays/toast.js";
 import { confirm } from "@ui/overlays/confirm.js";
 
-export async function runNodeAction(taskId: string, stepId: string, action: "approve"): Promise<void> {
-  try {
-    await api(`/api/tasks/${taskId}/workflow-step`, {
-      method: "POST",
-      body: JSON.stringify({ stepId, action })
-    });
-    toast(`Step ${action} applied`, { tone: "success" });
-    requestRefresh();
-  } catch (err) {
-    errorToast((err as Error).message);
-  }
-}
-
 export async function completeInteractiveTurn(
   taskId: string,
   outcome: "done" | "blocked",
@@ -108,5 +95,62 @@ export async function setStepModel(taskId: string, stepId: string, poolId: strin
     requestRefresh();
   } catch (err) {
     errorToast((err as Error).message);
+  }
+}
+
+/** Approve the exact plan version the operator read. Returns false on failure. */
+export async function approvePlanVersion(taskId: string, version: number): Promise<boolean> {
+  try {
+    await api(`/api/tasks/${taskId}/approve-plan`, {
+      method: "POST",
+      body: JSON.stringify({ version })
+    });
+    toast("Plan approved", { tone: "success" });
+    requestRefresh();
+    return true;
+  } catch (error) {
+    errorToast((error as Error).message);
+    requestRefresh();
+    return false;
+  }
+}
+
+export async function requestPlanChanges(taskId: string, version: number, feedback: string): Promise<boolean> {
+  try {
+    await api(`/api/tasks/${taskId}/request-plan-changes`, {
+      method: "POST",
+      body: JSON.stringify({ version, feedback })
+    });
+    toast("Plan changes requested", { tone: "success" });
+    requestRefresh();
+    return true;
+  } catch (error) {
+    errorToast((error as Error).message);
+    requestRefresh();
+    return false;
+  }
+}
+
+/** Continue a quota-blocked step on another model: a reasoning exception when allowed, else a pin. */
+export async function continueWithRoute(
+  taskId: string,
+  stepId: string,
+  route: { toolId: string; modelPoolId: string },
+  allowQualityException: boolean
+): Promise<void> {
+  if (!allowQualityException) {
+    // Same path as the Agent and model dialog, so pin warnings still ask first.
+    await setStepAgent(taskId, stepId, route.toolId);
+    await setStepModel(taskId, stepId, route.modelPoolId);
+    return;
+  }
+  try {
+    await api(`/api/tasks/${encodeURIComponent(taskId)}/stage-reasoning-exceptions/${encodeURIComponent(stepId)}`, {
+      method: "POST", body: JSON.stringify({ poolId: route.modelPoolId })
+    });
+    toast("Model accepted for this step.", { tone: "success" });
+    requestRefresh();
+  } catch (error) {
+    errorToast((error as Error).message);
   }
 }
