@@ -1,14 +1,8 @@
-import { useEffect, useState } from "preact/hooks";
-import { AI_OPERATIONS, effectiveAiPreference, type AiPreference } from "../../../../core/agents/config/preferences.ts";
+import { effectiveAiPreference, jobTier, type AiPreference } from "../../../../core/agents/config/preferences.ts";
 import type { AgentConfigBundle } from "../../../../core/agents/config/types.ts";
 import type { HarnessSettings } from "../../../../core/settings.ts";
 import { EFFORT_LEVELS, isEffortLevel } from "../../../../core/types.ts";
-import { ui } from "@ui/app/state.js";
-import { api } from "@ui/data/api.js";
-import { toast } from "@ui/overlays/toast.js";
-import { EditDialog } from "@ui/shared/components/edit-dialog.js";
-import { supersededPoolIds } from "./use-detected.js";
-import { TerminalPane, type TerminalSessionInfo } from "@ui/shared/components/terminal-pane.js";
+import { modelLabel, TIER_NAME } from "./tiers.js";
 
 interface ChoiceEditorProps {
   config: AgentConfigBundle;
@@ -17,33 +11,29 @@ interface ChoiceEditorProps {
   draft: AiPreference;
   change: (choice: AiPreference) => void;
   disabled: boolean;
-  launch?: boolean;
   /** Pools hidden because a tool override supersedes them. */
   hiddenPoolIds?: ReadonlySet<string>;
 }
 
-export function ChoiceEditor({ config, settings, operation, draft, change, disabled, launch, hiddenPoolIds }: ChoiceEditorProps) {
-  const appDefault = operation === "default";
-  const base = launch
-    ? settings
-    : { ...settings, aiPreferences: Object.fromEntries(
-        Object.entries(settings.aiPreferences ?? {}).filter(([key]) => key !== operation)
-      ) };
+export function ChoiceEditor({ config, settings, operation, draft, change, disabled, hiddenPoolIds }: ChoiceEditorProps) {
+  const base = { ...settings, aiPreferences: Object.fromEntries(
+    Object.entries(settings.aiPreferences ?? {}).filter(([key]) => key !== operation)
+  ) };
   const effective = effectiveAiPreference(base, config, operation, draft);
   const tool = config.tools.find((entry) => entry.id === effective.toolId);
   const pools = config.pools.filter((pool) => tool?.enabled && pool.toolId === effective.toolId && pool.enabled && !hiddenPoolIds?.has(pool.id) &&
-    (appDefault || operation === "terminal" || pool.capabilities.includes("author"))
+    (operation === "terminal" || pool.capabilities.includes("author"))
   );
   const inherited = effectiveAiPreference(base, config, operation, draft.toolId ? { toolId: draft.toolId } : undefined);
   const label = (id: string) => config.tools.find((entry) => entry.id === id)?.displayName ?? id;
-  const inheritedModel = config.pools.find((pool) => pool.id === inherited.modelPoolId)?.displayName ?? inherited.modelPoolId;
+  const inheritedPool = config.pools.find((pool) => pool.id === inherited.modelPoolId);
+  const inheritedModel = inheritedPool ? modelLabel(inheritedPool) : inherited.modelPoolId;
   const inheritedToolId = effectiveAiPreference(base, config, operation).toolId;
   const workflowAuthor = operation === "merge-request" && !settings.aiPreferences?.["default"] &&
-    !draft.modelPoolId && !draft.effort;
-  const origin = (field: keyof AiPreference) => {
-    const value = field === "toolId" ? inheritedToolId : inherited[field];
-    const terminalValue = settings.aiPreferences?.[operation]?.[field];
-    return launch && terminalValue && terminalValue === value ? "Terminal setting" : "App default";
+    !settings.aiPreferences?.["light"] && !draft.modelPoolId && !draft.effort;
+  const tierName = TIER_NAME[jobTier(settings, operation)];
+  const origin = () => {
+    return `Same as ${tierName}`;
   };
   function pickTool(toolId: string): void {
     const nextTool = toolId || inheritedToolId;
@@ -58,17 +48,15 @@ export function ChoiceEditor({ config, settings, operation, draft, change, disab
 
   return (
     <>
-      {!appDefault && (
-        <label class="settings-field"><span>Tool</span>
+      <label class="settings-field"><span>Tool</span>
         <select class="select settings-control" aria-label="Tool" value={draft.toolId ?? ""} disabled={disabled}
           onChange={(event) => pickTool(event.currentTarget.value)}>
-          <option value="">{workflowAuthor ? "Workflow author" : `${origin("toolId")} (${label(inheritedToolId)})`}</option>
+          <option value="">{workflowAuthor ? "Workflow author" : `${origin()} (${label(inheritedToolId)})`}</option>
           {config.tools.filter((entry) => (operation !== "terminal" || entry.adapter !== "acp") || entry.id === draft.toolId)
             .map((entry) => <option value={entry.id} key={entry.id} disabled={!entry.enabled}>{entry.displayName}</option>)}
           {draft.toolId && !config.tools.some((entry) => entry.id === draft.toolId) &&
             <option disabled value={draft.toolId}>{draft.toolId} (unavailable)</option>}
         </select></label>
-      )}
       <label class="settings-field"><span>Model</span>
       <select class="select settings-control" aria-label="Model" value={draft.modelPoolId ?? ""} disabled={disabled}
         onChange={(event) => {
@@ -76,8 +64,8 @@ export function ChoiceEditor({ config, settings, operation, draft, change, disab
           const modelPoolId = event.currentTarget.value;
           change(modelPoolId ? { ...rest, modelPoolId } : rest);
         }}>
-        <option value="">{inheritedModel ? `${origin("modelPoolId")} (${inheritedModel})` : "Automatic model"}</option>
-        {pools.map((pool) => <option value={pool.id} key={pool.id}>{pool.displayName}</option>)}
+        <option value="">{inheritedModel ? `${origin()} (${inheritedModel})` : "Automatic model"}</option>
+        {pools.map((pool) => <option value={pool.id} key={pool.id}>{modelLabel(pool)}</option>)}
         {draft.modelPoolId && !pools.some((pool) => pool.id === draft.modelPoolId) &&
           <option disabled value={draft.modelPoolId}>{draft.modelPoolId} (unavailable)</option>}
       </select></label>
@@ -90,81 +78,11 @@ export function ChoiceEditor({ config, settings, operation, draft, change, disab
           change(isEffortLevel(effort) ? { ...rest, effort } : rest);
         }}>
         <option value="">{tool?.supportsEffort
-          ? inherited.effort ? `${origin("effort")} (${inherited.effort})`
+          ? inherited.effort ? `${origin()} (${inherited.effort})`
             : workflowAuthor ? "Workflow default (low)" : "Provider default"
           : "Effort unavailable for this tool"}</option>
         {EFFORT_LEVELS.map((effort) => <option value={effort} key={effort} disabled={!tool?.supportsEffort}>{effort}</option>)}
       </select></label>
     </>
   );
-}
-
-export function AgentTerminal({ settings, config }: { settings: HarnessSettings; config: AgentConfigBundle }) {
-  const [draft, setDraft] = useState<AiPreference>({});
-  const [busy, setBusy] = useState(false);
-  const [sessionId, setSessionId] = useState<string | null>(null);
-  const [open, setOpen] = useState(false);
-
-  async function start(): Promise<void> {
-    setBusy(true);
-    try {
-      const session = await api<TerminalSessionInfo>("/api/terminal/sessions", {
-        method: "POST", body: JSON.stringify({ kind: "agent", ...draft })
-      });
-      if (session?.id) setSessionId(session.id);
-    } catch (error) {
-      toast(error instanceof Error ? error.message : "Could not open the agent terminal.", { tone: "error" });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  useEffect(() => {
-    if (!sessionId) return;
-    return () => {
-      void api(`/api/terminal/sessions/${sessionId}`, { method: "DELETE" }).catch(() => undefined);
-    };
-  }, [sessionId]);
-
-  return (
-    <>
-      <button type="button" class="btn btn-sm" onClick={() => { setSessionId(null); setOpen(true); }}>Open agent terminal</button>
-      <EditDialog
-        open={open}
-        title="Agent terminal"
-        description="Pick a tool, model and effort, then launch."
-        busy={busy}
-        primaryLabel="Launch"
-        readOnly={Boolean(sessionId)}
-        onClose={() => { setOpen(false); setSessionId(null); }}
-        onSubmit={sessionId ? () => undefined : start}
-      >
-        {sessionId ? (
-          <div class="cli-setup-term"><TerminalPane sessionId={sessionId} active /></div>
-        ) : (
-          <div class="settings-fields">
-            <ChoiceEditor {...{ config, settings, draft }} operation="terminal" change={setDraft} disabled={busy} launch
-              hiddenPoolIds={supersededPoolIds()} />
-          </div>
-        )}
-      </EditDialog>
-    </>
-  );
-}
-
-const AGENT_JOB_IDS = new Set([
-  "doc-gardening", "guidance-sweep", "turn-evolution-review", "project-operational-triage", "project-self-improvement"
-]);
-
-/** Rows of the per-operation overrides: the app default, each AI operation, then agent jobs. */
-export function aiOverrideRows(): Array<[string, string]> {
-  const jobs = (ui.data?.autonomyJobs ?? []).filter((job) => job.instructions || AGENT_JOB_IDS.has(job.id));
-  return [
-    ["default", "Default model and effort"],
-    ...Object.entries(AI_OPERATIONS),
-    ...jobs.map((job): [string, string] => [
-      job.scopeId ? `autonomy:${job.scopeId}:${job.id}` : `autonomy:${job.id}`,
-      job.scopeLabel ? `${job.scopeLabel} · ${job.title}` : job.title
-    ])
-  ];
 }

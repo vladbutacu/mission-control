@@ -1,7 +1,22 @@
-import { AI_OPERATIONS, parseAiPreference } from "../../core/agents/config/preferences.ts";
+import { AI_OPERATIONS, defaultJobTier, parseAiPreference, parseAiTier } from "../../core/agents/config/preferences.ts";
 import { loadAgentConfig } from "../../core/agents/config/store.ts";
 import { changeHarnessSettings } from "../../core/settings.ts";
 import { loadWorkflow, stepSupportsEffort } from "../../core/workflows/index.ts";
+
+const AUTONOMY_KEY = /^autonomy:[\w.-]+(?::[\w.-]+)?$/;
+
+/** Move a job to the other tier. Saving the tier the code already gives the job removes the entry. */
+export async function saveJobTier(root: string, key: string, body: unknown) {
+  if (!Object.hasOwn(AI_OPERATIONS, key) && !AUTONOMY_KEY.test(key)) throw new Error("Unknown AI operation.");
+  const tier = parseAiTier((body as { tier?: unknown } | null)?.tier);
+  return changeHarnessSettings(root, (settings) => {
+    const tiers = { ...settings.aiJobTiers };
+    if (tier === defaultJobTier(key)) delete tiers[key];
+    else tiers[key] = tier;
+    const { aiJobTiers: _old, ...rest } = settings;
+    return { ...rest, ...(Object.keys(tiers).length ? { aiJobTiers: tiers } : {}) };
+  });
+}
 
 export async function saveAiPreference(root: string, key: string, body: unknown) {
   const preference = parseAiPreference(body);
@@ -11,7 +26,7 @@ export async function saveAiPreference(root: string, key: string, body: unknown)
     if (!stepSupportsEffort(definition, workflow[2]!) || preference.toolId || preference.modelPoolId) {
       throw new Error("This workflow setting accepts only effort for an AI step.");
     }
-  } else if (key !== "default" && !Object.hasOwn(AI_OPERATIONS, key) && !/^autonomy:[\w.-]+(?::[\w.-]+)?$/.test(key)) {
+  } else if (key !== "default" && key !== "light" && !Object.hasOwn(AI_OPERATIONS, key) && !AUTONOMY_KEY.test(key)) {
     throw new Error("Unknown AI operation.");
   }
   const config = await loadAgentConfig(root);

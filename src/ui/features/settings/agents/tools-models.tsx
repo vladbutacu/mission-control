@@ -4,8 +4,10 @@ import { ui } from "@ui/app/state.js";
 import { api } from "@ui/data/api.js";
 import { toast } from "@ui/overlays/toast.js";
 import type { UsageSnapshots } from "../../../../core/agents/config/usage.ts";
+import { EditRowSwitch } from "@ui/shared/components/edit-row.js";
+import type { AgentConfigBundle, AgentToolConfig } from "../../../../core/agents/config/types.ts";
 import { Chip } from "../chrome.js";
-import { scanClock, toolChip, toolRowLines } from "./detected.js";
+import { poolForModel, scanClock, toolChip, toolRowLines, visiblePools, type DetectedTool } from "./detected.js";
 import { ToolDetail, ToolLogo } from "./tool-detail.js";
 import type { ToolRuntimePresence } from "./tool-setup.js";
 import { indexSnapshots, toolUsageSnapshot } from "./tool-usage.js";
@@ -15,6 +17,30 @@ type Presence = Record<string, ToolRuntimePresence>;
 
 function refresh(): void {
   document.dispatchEvent(new CustomEvent("harness:refresh"));
+}
+
+/** "2 of 8 models in pool": pools a step can pick, out of everything the tool lists or has saved. */
+export function poolCount(config: AgentConfigBundle, tool: AgentToolConfig, detected: DetectedTool | undefined): { inPool: number; total: number } {
+  const saved = config.pools.filter((pool) => pool.toolId === tool.id);
+  const inPool = visiblePools(detected, saved).length;
+  const unpooled = (detected?.models ?? []).filter((model) => !poolForModel(model, saved)).length;
+  return { inPool, total: inPool + unpooled };
+}
+
+function ToolSwitch({ tool }: { tool: AgentToolConfig }): VNode {
+  const [busy, setBusy] = useState(false);
+  async function toggle(): Promise<void> {
+    setBusy(true);
+    try {
+      await api("/api/agent-config/tools", { method: "PUT", body: JSON.stringify({ ...tool, enabled: !tool.enabled }) });
+      refresh();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Failed to update tool.", { tone: "error" });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <EditRowSwitch label={`${tool.displayName} enabled`} checked={tool.enabled} disabled={busy} onChange={() => void toggle()} />;
 }
 
 /** Agents → Tools & models: a list of tools (what each really uses) and the selected tool's detail. */
@@ -84,7 +110,7 @@ export function ToolsAndModels(): VNode | null {
     <div class="settings-split">
       <div class="settings-split-list">
         <div class="settings-list-head">
-          <h2 class="settings-block-title">Tools <span class="settings-count">{config.tools.length}</span></h2>
+          <h2 class="settings-block-title">Tools <span class="settings-count">{config.tools.filter((tool) => tool.enabled).length} of {config.tools.length} on</span></h2>
           <button type="button" class="btn btn-sm" disabled={anyScanning || probing} onClick={() => void rescan()}>
             {anyScanning ? "Scanning…" : "Re-scan all"}
           </button>
@@ -92,7 +118,7 @@ export function ToolsAndModels(): VNode | null {
         <p class="settings-block-help">
           {unavailable
             ? "Detection is not available right now. Showing saved models."
-            : `Detected from each tool's own settings.${scannedAt ? ` Scanned ${scanClock(scannedAt)}.` : ""}`}
+            : `Detected from each tool's own settings. Use the switch to turn a tool on or off.${scannedAt ? ` Scanned ${scanClock(scannedAt)}.` : ""}`}
         </p>
         <ul class="settings-tool-list">
           {config.tools.map((tool) => {
@@ -102,26 +128,31 @@ export function ToolsAndModels(): VNode | null {
             const lines = toolRowLines(det, savedCount, scanning);
             const chip = toolChip(det, scanning);
             const active = selected?.id === tool.id;
+            const { inPool, total } = poolCount(config, tool, det);
+            const broken = tool.enabled && det !== undefined && det.status !== "ok" && det.status !== "needs-login";
             return (
-              <li key={tool.id}>
+              <li key={tool.id} class={`v4-tool${tool.enabled ? "" : " is-off"}`}>
                 <button
                   type="button"
                   class={`settings-tool-item${active ? " is-selected" : ""}`}
                   aria-current={active ? "page" : undefined}
+                  aria-label={`Open ${tool.displayName}`}
                   ref={(el) => { itemRefs.current[tool.id] = el; }}
                   onClick={() => select(tool.id)}
                 >
                   <ToolLogo tool={tool} />
                   <span class="settings-tool-item-copy">
-                    <span class="settings-tool-item-name">
-                      {tool.displayName}
-                      {chip ? <Chip tone={chip.tone}>{chip.text}</Chip> : null}
-                    </span>
+                    <span class="settings-tool-item-name">{tool.displayName}</span>
                     <span class="settings-tool-item-line">{lines.provider}</span>
-                    {lines.source ? <span class="settings-tool-item-line settings-muted">{lines.source}</span> : null}
-                    {lines.models ? <span class="settings-tool-item-line settings-mono">{lines.models}</span> : null}
+                    <span class="settings-tool-item-line">{`${inPool} of ${total} models in pool`}</span>
+                    {broken ? <span class="settings-tool-item-line v4-bad">Turned on, but it cannot run</span> : null}
                   </span>
                 </button>
+                <span class="v4-tool-aside">
+                  <span class={`v4-tool-state${tool.enabled ? " is-on" : ""}`}>{tool.enabled ? "On" : "Off"}</span>
+                  <ToolSwitch tool={tool} />
+                  {chip ? (tool.enabled ? <Chip tone={chip.tone}>{chip.text}</Chip> : <Chip>{chip.text}</Chip>) : null}
+                </span>
               </li>
             );
           })}

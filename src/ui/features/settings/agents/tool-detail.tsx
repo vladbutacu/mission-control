@@ -102,7 +102,7 @@ function SourceRows({ detected }: { detected: DetectedTool }): VNode {
         <FactRow
           key={`${source.kind}-${index}`}
           label={source.kind === "cli-list" ? "Model list command" : source.kind === "process-env" ? "Shell environment" : "Settings read"}
-          value={[source.path, source.keys?.length ? `${source.keys.join(", ")} (names only)` : ""].filter(Boolean).join(" · ")}
+          value={[source.path, source.keys?.length ? `${source.keys.map((key) => key.replace(/([_.])/g, "$1\u200b")).join(", ")} (names only)` : ""].filter(Boolean).join(" · ")}
           mono
         />
       ))}

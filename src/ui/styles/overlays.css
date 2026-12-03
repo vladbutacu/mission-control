@@ -648,12 +648,22 @@ dialog[open] {
 }
 
 .edit-row-value {
-  flex: 0 1 auto;
-  min-width: 0;
+  /* A value keeps its width: the hint beside it takes the squeeze, so "Codex" never breaks into "Code / x". */
+  flex: 0 0 auto;
   max-width: 50%;
   font-size: var(--t-sm);
   color: var(--ink-muted);
   text-align: right;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+/* Long by nature (paths, scopes, read-only facts): may shrink and wrap, still never mid-word unless a path needs it. */
+.edit-row-value.is-mono,
+.edit-row.is-static .edit-row-value {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 
@@ -683,11 +693,17 @@ dialog[open] {
     flex-wrap: wrap;
   }
 
-  .edit-row-value {
+  .edit-row-btn .edit-row-main {
+    flex: 1 1 0;
+  }
+
+  .edit-row-btn .edit-row-value {
+    flex: 1 1 100%;
     max-width: none;
     text-align: left;
     order: 3;
-    flex-basis: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .edit-row-chevron {
