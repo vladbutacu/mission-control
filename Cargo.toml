@@ -1,0 +1,22 @@
+[workspace]
+members = ["engine", "server"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+publish = false
+
+# Native binaries (server): speed first, and a panic unwinds so the caller can report it.
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+
+# Wasm only (engine): size first, as in the architecture doc. Build with `--profile wasm`.
+# Cargo reads profiles from the workspace root only, so this cannot live in engine/.
+[profile.wasm]
+inherits = "release"
+opt-level = "z"
+panic = "abort"
