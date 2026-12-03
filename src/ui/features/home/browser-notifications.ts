@@ -1,6 +1,7 @@
 import { reviewRequestsForTask } from "../../../core/tasks/review-identity.ts";
 import type { ProviderConditionEntry, ProviderConditionSnapshot } from "../../../core/agents/provider-conditions.ts";
 import { api } from "@ui/data/api.js";
+import { notificationIcon } from "./notification-icons.js";
 import type { HarnessTask } from "@ui/app/types.js";
 
 export type BrowserNotificationPermission = "default" | "granted" | "denied" | "unsupported";
@@ -215,11 +216,17 @@ function browserEnvironment(): BrowserNotificationEnvironment {
     isHidden: () => typeof document !== "undefined" && document.hidden,
     show: (request, onClick) => {
       if (typeof Notification === "undefined") return;
-      const notification = new Notification(request.title, { body: request.body, tag: request.id });
-      notification.onclick = () => {
-        notification.close();
-        onClick();
-      };
+      void notificationIcon(request.kind).then((icon) => {
+        const notification = new Notification(request.title, {
+          body: request.body,
+          tag: request.id,
+          ...(icon ? { icon, badge: icon } : {})
+        });
+        notification.onclick = () => {
+          notification.close();
+          onClick();
+        };
+      });
     },
     focus: () => { if (typeof window !== "undefined") window.focus(); },
     listProviderConditions: () => api<ProviderConditionSnapshot>("/api/provider-conditions"),

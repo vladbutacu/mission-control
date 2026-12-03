@@ -668,7 +668,7 @@ describe("mission-control client surface", () => {
     expect(layout).toContain("rail-project-ticket-status");
     expect(layout).toContain("data-task-id");
     expect(layout).toContain("toggleProjectCollapse");
-    expect(layout).toContain('label: "awaiting"');
+    expect(layout).toContain('label: "need you"');
     expect(layout).not.toContain('label: "W"');
     expect(layout).not.toContain('label: "A"');
     expect(layout).not.toContain('label: "Q"');
@@ -1823,15 +1823,18 @@ describe("ui rail resize", () => {
     expect(overlaysCss).not.toMatch(/\.toast \{[^}]*min-width:\s*280px/s);
 
     // F2: compact app bar — icon search, pill labels collapse, structured counts.
-    expect(layoutSource).toContain('class="status-pill-count"');
-    expect(layoutSource).toContain('class="status-pill-label"');
-    expect(layoutSource).toContain('querySelector(".status-pill-count")');
+    const pillsSource = await readFile(path.join(process.cwd(), "src/ui/shell/status-pills.ts"), "utf8");
+    const attentionCss = await readFile(path.join(process.cwd(), "src/ui/styles/attention.css"), "utf8");
+    expect(pillsSource).toContain('class="status-pill-count"');
+    expect(pillsSource).toContain('class="status-pill-label w"');
     expect(shellCss).toMatch(
       /@media \(max-width: 720px\)\s*\{[\s\S]*\.app-bar \.palette-trigger span[\s\S]*display: none/
     );
-    expect(shellCss).toMatch(
-      /@media \(max-width: 720px\)\s*\{[\s\S]*\.app-bar \.status-pill-label[\s\S]*display: none/
+    // Up to 700px the brand is a mark and chips keep icon and count only, so nothing wraps.
+    expect(attentionCss).toMatch(
+      /@media \(max-width: 700px\)\s*\{[\s\S]*\.app-bar \.status-pill-label[\s\S]*display: none/
     );
+    expect(attentionCss).toMatch(/\.app-bar \.brand \{[^}]*white-space:\s*nowrap/s);
     // Brand: plain "Mission Control" wordmark is the brand button's only text.
     expect(layoutSource).toContain('<span class="brand-wordmark">Mission Control</span>');
 
@@ -2022,7 +2025,7 @@ describe("ui navigation restructure", () => {
     expect(runtimeAssets).toContain("Reset");
 
     const home = await readFile(path.join(process.cwd(), "src/ui/features/home/page.tsx"), "utf8");
-    expect(home).toContain("Needs attention");
+    expect(home).toContain("Needs you");
     expect(home).toContain("attentionSections");
     expect(home).not.toContain("project-picker");
   });

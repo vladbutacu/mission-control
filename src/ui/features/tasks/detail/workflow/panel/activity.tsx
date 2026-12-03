@@ -4,6 +4,7 @@ import { taskIsRunning } from "@ui/app/task-status.js";
 import { subscribeRunEventStream } from "@ui/data/run-events.js";
 import { icon } from "@ui/shell/icons.js";
 import { WorkflowEmptyState } from "./empty-state.js";
+import { ReviewsList } from "./reviews.js";
 import { appendRunActivityEntry, type RunActivityEntry } from "@harness/core/runs/activity.ts";
 import { capabilityTier, capabilityTierLabel } from "@harness/core/agents/config/capabilities.ts";
 import type { RunEvent } from "@harness/core/runs/events.ts";
@@ -229,6 +230,8 @@ export function WorkflowActivityPanel({ task }: { task: HarnessTask }) {
       {/* Stream persists after the run completes so operators can review what
           the agent did; the live-run header above only shows while running. */}
       {runId ? <RunActivityFeed runId={runId} /> : null}
+
+      <ReviewsList taskId={task.id} />
 
       <h3 class="tk-h">Timeline</h3>
       {entries.length === 0 ? (

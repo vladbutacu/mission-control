@@ -458,7 +458,7 @@
 }
 
 .message-running.warn {
-  color: var(--status-await-review);
+  color: var(--a-warn);
 }
 
 
@@ -811,20 +811,8 @@
   background: color-mix(in srgb, var(--tk-now) 9%, transparent);
 }
 
-.tk-sig.is-run {
-  --tk-now: var(--status-running);
-}
-
-.tk-sig.is-need {
-  --tk-now: var(--status-await-review);
-}
-
-.tk-sig.is-bad {
-  --tk-now: var(--status-blocked);
-}
-
-.tk-sig.is-ok {
-  --tk-now: var(--status-completed);
+.tk-sig[data-attn] {
+  --tk-now: var(--c);
 }
 
 .tk-sig-row {
@@ -850,20 +838,9 @@
   color: var(--tk-now);
 }
 
-.tk-sig-word i {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--tk-now);
-}
-
-.tk-sig.is-run .tk-sig-word i {
-  animation: pulse-dot 1.6s ease-in-out infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .tk-sig.is-run .tk-sig-word i {
-    animation: none;
+@media (prefers-reduced-motion: no-preference) {
+  .tk-sig[data-attn="running"] .tk-sig-word svg {
+    animation: attn-spin 1.6s linear infinite;
   }
 }
 

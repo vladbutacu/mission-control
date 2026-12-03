@@ -222,6 +222,21 @@
   flex: none;
 }
 
+.wf-reviews {
+  display: grid;
+  gap: var(--s-2);
+}
+
+.wf-reviews .wf-milestones {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wf-milestone[data-attn] .wf-milestone-dot {
+  background: var(--c);
+}
+
 .wf-milestone-title {
   font-size: var(--t-sm);
   color: var(--ink);
