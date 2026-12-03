@@ -13,12 +13,19 @@ const OTHER_KEYS = ["ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL", "ANTHROPIC_SMALL_FA
 /** Only these names are ever read from `env`; anything else is ignored. */
 const WANTED = new Set<string>([...Object.values(ROLE_KEYS), ...OTHER_KEYS]);
 
-/** Fixed files, lowest precedence first. */
-export function claudeFiles(ctx: Pick<DetectContext, "home">): string[] {
-  return [
+/** Fixed files, lowest precedence first: user, then the open project (project overrides user). */
+export function claudeFiles(ctx: Pick<DetectContext, "home" | "projectDir">): string[] {
+  const files = [
     path.join(ctx.home, ".claude", "settings.json"),
     path.join(ctx.home, ".claude", "settings.local.json")
   ];
+  if (ctx.projectDir) {
+    files.push(
+      path.join(ctx.projectDir, ".claude", "settings.json"),
+      path.join(ctx.projectDir, ".claude", "settings.local.json")
+    );
+  }
+  return files;
 }
 
 /** Claude Code has no list command: merge settings files and process env (env wins). */

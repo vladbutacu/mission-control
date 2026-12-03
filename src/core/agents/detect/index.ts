@@ -19,10 +19,10 @@ export const DETECT_CACHE_MS = 5 * 60_000;
 type Reader = (ctx: DetectContext) => Promise<ReaderResult>;
 
 /** Tools with a reader. `files` are the fixed config paths whose mtimes bust the cache. */
-const READERS: Record<string, { read: Reader; files: (ctx: { home: string }) => string[] }> = {
-  claude: { read: readClaude, files: claudeFiles },
+const READERS: Record<string, { read: Reader; files: (ctx: { home: string; projectDir?: string }) => string[]; configOnly?: true }> = {
+  claude: { read: readClaude, files: claudeFiles, configOnly: true },
   opencode: { read: readOpencode, files: opencodeFiles },
-  codex: { read: readCodex, files: codexFiles },
+  codex: { read: readCodex, files: codexFiles, configOnly: true },
   kiro: { read: readKiro, files: () => [] },
   cursor: { read: readCursor, files: () => [] }
 };
@@ -80,7 +80,7 @@ interface CacheEntry {
 }
 
 export interface Detector {
-  detect(tools: AgentToolConfig[], pools: ModelPoolConfig[], opts?: { refresh?: boolean }): Promise<DetectedTool[]>;
+  detect(tools: AgentToolConfig[], pools: ModelPoolConfig[], opts?: { refresh?: boolean; projectDir?: string }): Promise<DetectedTool[]>;
 }
 
 const NO_PROVIDER = { id: "unknown", label: "Unknown", isOverride: false };
@@ -88,7 +88,7 @@ const NO_PROVIDER = { id: "unknown", label: "Unknown", isOverride: false };
 export function createDetector(deps: DetectDeps): Detector {
   const cache = new Map<string, CacheEntry>();
 
-  async function scan(tool: AgentToolConfig, signature: string): Promise<DetectedTool> {
+  async function scan(tool: AgentToolConfig, signature: string, projectDir: string | undefined, cacheKey: string): Promise<DetectedTool> {
     const scannedAt = new Date(deps.now()).toISOString();
     const base = { toolId: tool.id, scannedAt, sources: [], models: [], supersededPoolIds: [] };
     const reader = READERS[tool.id];
@@ -109,13 +109,14 @@ export function createDetector(deps: DetectDeps): Detector {
 
     const ctx: DetectContext = {
       home: deps.home, env: deps.env, command: command ?? tool.command,
+      ...(projectDir ? { projectDir } : {}),
       run: deps.run, fetchCodexModels: deps.fetchCodexModels
     };
     try {
       const result = await withTimeout(reader.read(ctx));
       return { ...base, ...cmd, ...result };
     } catch (err) {
-      const prior = cache.get(tool.id);
+      const prior = cache.get(cacheKey);
       const error = safeError(err, deps.home);
       // Keep the last good result so the UI can say "as of <time>".
       if (prior && prior.signature === signature && prior.value.models.length > 0) {
@@ -125,23 +126,24 @@ export function createDetector(deps: DetectDeps): Detector {
     }
   }
 
-  async function one(tool: AgentToolConfig, refresh: boolean): Promise<DetectedTool> {
+  async function one(tool: AgentToolConfig, refresh: boolean, projectDir: string | undefined): Promise<DetectedTool> {
     const reader = READERS[tool.id];
-    const files = reader ? reader.files({ home: deps.home }) : [];
+    const files = reader ? reader.files({ home: deps.home, ...(projectDir ? { projectDir } : {}) }) : [];
     const signature = (await Promise.all(files.map(mtimeOf))).join(",");
-    const hit = cache.get(tool.id);
+    const cacheKey = `${tool.id}|${projectDir ?? ""}`;
+    const hit = cache.get(cacheKey);
     if (!refresh && hit && hit.signature === signature && deps.now() - hit.at < DETECT_CACHE_MS) {
       return hit.value;
     }
-    const value = await scan(tool, signature);
-    cache.set(tool.id, { signature, at: deps.now(), value });
+    const value = await scan(tool, signature, projectDir, cacheKey);
+    cache.set(cacheKey, { signature, at: deps.now(), value });
     return value;
   }
 
   return {
     // Superseded pools depend on saved pools, so they are computed after the cache.
     detect: async (tools, pools, opts = {}) =>
-      (await Promise.all(tools.map((tool) => one(tool, opts.refresh === true)))).map((value) => ({
+      (await Promise.all(tools.map((tool) => one(tool, opts.refresh === true, opts.projectDir)))).map((value) => ({
         ...value,
         supersededPoolIds: supersededPoolIds(value, pools)
       }))
@@ -152,17 +154,17 @@ let routingDetector: Detector | undefined;
 
 /**
  * Pools to skip when routing because their tool runs on an overridden provider.
- * shortcut: Claude only (file and env reads, no CLI spawn); extend to Codex when its
- * config override needs the same treatment.
+ * Only readers that need no CLI spawn (`configOnly`: Claude, Codex) run on the routing path.
  */
 export async function supersededPoolsForRouting(
   root: string,
   tools: AgentToolConfig[],
-  pools: ModelPoolConfig[]
+  pools: ModelPoolConfig[],
+  projectDir?: string
 ): Promise<Set<string>> {
-  const claude = tools.filter((tool) => tool.id === "claude" && tool.enabled);
-  if (claude.length === 0) return new Set();
+  const eligible = tools.filter((tool) => tool.enabled && READERS[tool.id]?.configOnly);
+  if (eligible.length === 0) return new Set();
   routingDetector ??= createDetector(defaultDetectDeps(root, async () => null));
-  const detected = await routingDetector.detect(claude, pools);
+  const detected = await routingDetector.detect(eligible, pools, projectDir ? { projectDir } : {});
   return new Set(detected.flatMap((entry) => entry.supersededPoolIds));
 }

@@ -5,6 +5,7 @@ import type { Router } from "express";
 import { loadAgentConfig } from "../../core/agents/config/store.ts";
 import type { UsageProviderDeps } from "../../core/agents/config/usage-providers.ts";
 import { createDetector, defaultDetectDeps } from "../../core/agents/detect/index.ts";
+import { getProject } from "../../core/projects/registry.ts";
 import { asyncRoute, type ServerOptions } from "./helpers.ts";
 
 /** GET /agent-config/detected: read-only view of each tool's real provider and models. */
@@ -33,7 +34,19 @@ export function mountDetectedRoute(router: Router, options: ServerOptions, usage
         res.status(404).json({ error: `Unknown tool "${only}".` });
         return;
       }
-      res.json(await detector.detect(selected, pools, { refresh: req.query["refresh"] === "1" }));
+      const projectId = typeof req.query["project"] === "string" ? req.query["project"] : undefined;
+      // A registered project id, never a path from the client.
+      const project = projectId ? await getProject(options.root, projectId) : undefined;
+      if (projectId && !project) {
+        res.status(404).json({ error: `Unknown project "${projectId}".` });
+        return;
+      }
+      res.json(
+        await detector.detect(selected, pools, {
+          refresh: req.query["refresh"] === "1",
+          ...(project ? { projectDir: project.repoPath } : {})
+        })
+      );
     })
   );
 }

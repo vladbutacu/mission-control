@@ -71,12 +71,15 @@ export async function readCodex(ctx: DetectContext): Promise<ReaderResult> {
     configError = `Couldn't read ${shown}`;
   }
 
-  const custom = cfg.modelProvider && cfg.providerHosts.has(cfg.modelProvider) ? cfg.modelProvider : undefined;
+  // Only the provider SELECTED by `model_provider` is active. A provider that is merely
+  // defined under [model_providers.*] is reachable by profile or `-c`, so OpenAI stays usable.
+  const custom = cfg.modelProvider && cfg.modelProvider !== "openai" ? cfg.modelProvider : undefined;
   const host = custom ? cfg.providerHosts.get(custom) : undefined;
   const provider = custom
-    ? { ...providerForHost(host, "openai", cfg.modelProvider!), isOverride: true }
+    ? host
+      ? { ...providerForHost(host, "openai", custom), isOverride: true }
+      : { id: /^(ollama|lmstudio)/i.test(custom) ? "local" : "unknown", label: custom, isOverride: true }
     : providerForHost(undefined, "openai", "OpenAI");
-  if (custom && !host) provider.label = cfg.modelProvider!;
 
   const sources: ReaderResult["sources"] = [];
   if (configRead) {

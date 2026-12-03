@@ -51,6 +51,8 @@ export type ReaderResult = Pick<DetectedTool, "status" | "provider" | "sources" 
 export interface DetectContext {
   home: string;
   env: NodeJS.ProcessEnv;
+  /** Open project directory; its `.claude/settings*.json` override the user's. */
+  projectDir?: string;
   /** Resolved binary path of the tool being read. */
   command: string;
   /** Run an argv list without a shell; rejects on timeout or non-zero exit. */

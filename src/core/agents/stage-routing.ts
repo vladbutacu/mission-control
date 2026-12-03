@@ -56,7 +56,7 @@ export async function enrichRouteRequest(
     options.unavailableToolIds ?? unavailableToolsForRouting(root),
     // Detection must never block routing: on any failure nothing is superseded.
     options.supersededPoolIds ??
-      supersededPoolsForRouting(root, bundle.tools, bundle.pools).catch(() => new Set<string>())
+      supersededPoolsForRouting(root, bundle.tools, bundle.pools, cwd).catch(() => new Set<string>())
   ]);
   return {
     ...base,

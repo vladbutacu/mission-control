@@ -16,6 +16,8 @@ export function supersededPoolIds(
     .filter((pool) => {
       if (pool.toolId !== detected.toolId) return false;
       if (Object.keys(pool.modelEnv).some((key) => /BASE_URL/i.test(key))) return false;
+      // Pools that pick their own Codex provider or profile do not depend on the default.
+      if (pool.modelArgs.some((arg) => /model_provider|^--profile$/.test(arg))) return false;
       if (extractConfiguredModel(pool.modelArgs) === "(default)") return false;
       const provider = pool.identity?.provider;
       return !!provider && provider !== "unknown" && provider !== detected.provider.id;

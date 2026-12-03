@@ -216,6 +216,62 @@ describe("agent tool detection", () => {
     expect(again!.error).toContain("boom");
   }, 20_000);
 
+  it("applies Claude settings in order: user, user local, project, project local, process env", async () => {
+    await writeClaude({ ANTHROPIC_BASE_URL: "https://api.z.ai/api/anthropic", ANTHROPIC_DEFAULT_OPUS_MODEL: "glm-user", ANTHROPIC_DEFAULT_HAIKU_MODEL: "glm-haiku-user" });
+    const project = path.join(home, "repo");
+    await mkdir(path.join(project, ".claude"), { recursive: true });
+    await writeFile(path.join(project, ".claude", "settings.json"), JSON.stringify({ env: { ANTHROPIC_DEFAULT_OPUS_MODEL: "glm-project", ANTHROPIC_DEFAULT_SONNET_MODEL: "glm-sonnet-project" } }));
+    await writeFile(path.join(project, ".claude", "settings.local.json"), JSON.stringify({ env: { ANTHROPIC_DEFAULT_OPUS_MODEL: "glm-project-local" } }));
+    const detector = createDetector(deps());
+    const [withProject] = await detector.detect(tool("claude"), [], { projectDir: project });
+    const byRole = Object.fromEntries(withProject!.models.map((m) => [m.role, m.id]));
+    // Project local beats project beats user; untouched user keys still apply.
+    expect(byRole).toMatchObject({ opus: "glm-project-local", sonnet: "glm-sonnet-project", haiku: "glm-haiku-user" });
+    expect(withProject!.sources.some((s) => s.path === "~/repo/.claude/settings.local.json")).toBe(true);
+    // Without a project only user settings count, and the cache is keyed per project.
+    const [userOnly] = await detector.detect(tool("claude"), []);
+    expect(Object.fromEntries(userOnly!.models.map((m) => [m.role, m.id]))).toMatchObject({ opus: "glm-user" });
+    // Process env still wins over every file.
+    const [env] = await createDetector(deps({ env: { ANTHROPIC_DEFAULT_OPUS_MODEL: "glm-env" } })).detect(tool("claude"), [], { projectDir: project });
+    expect(env!.models.find((m) => m.role === "opus")?.id).toBe("glm-env");
+    // Project files are fixed names under the project dir; nothing else is read.
+    expect(JSON.stringify(withProject)).not.toContain(project);
+  });
+
+  it("supersedes OpenAI pools only when Codex selects another provider", async () => {
+    const codexBundle = normalizeBundle({
+      tools: [{ id: "codex", command: "codex", adapter: "codex" }],
+      pools: [
+        { id: "gpt-a", toolId: "codex", modelArgs: ["--model", "gpt-6.2-astra"], capabilities: ["author"] },
+        { id: "gpt-profile", toolId: "codex", modelArgs: ["-c", "model_provider=openai", "--model", "gpt-6"], capabilities: ["author"] }
+      ],
+      profiles: []
+    });
+    const toml = async (body: string): Promise<void> => {
+      const file = path.join(home, ".codex", "config.toml");
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(file, body);
+    };
+    const lan = '[model_providers.lmstudio_lan]\nbase_url = "http://192.168.0.3:1234/v1"\n';
+    const detect = async () => (await createDetector(deps()).detect(codexBundle.tools, codexBundle.pools))[0]!;
+
+    // Provider defined but not selected (the real machine): OpenAI stays usable.
+    await toml(`model = "gpt-6.2-astra"\n${lan}`);
+    expect(await detect()).toMatchObject({ provider: { id: "openai", isOverride: false }, supersededPoolIds: [] });
+
+    // Selected custom provider replaces the built-in OpenAI pools, except a pool that picks its own provider.
+    await toml(`model = "qwen-local"\nmodel_provider = "lmstudio_lan"\n${lan}`);
+    expect(await detect()).toMatchObject({ provider: { id: "local", isOverride: true }, supersededPoolIds: ["gpt-a"] });
+
+    // Codex built-in local providers need no table.
+    await toml('model_provider = "lmstudio"\nmodel = "qwen"\n');
+    expect(await detect()).toMatchObject({ provider: { id: "local", label: "lmstudio", isOverride: true }, supersededPoolIds: ["gpt-a"] });
+
+    // Explicitly selecting openai is not an override.
+    await toml('model_provider = "openai"\n');
+    expect((await detect()).supersededPoolIds).toEqual([]);
+  });
+
   it("lists superseded pools only when the provider is an override", async () => {
     await writeClaude({ ANTHROPIC_BASE_URL: "https://api.z.ai/api/anthropic", ANTHROPIC_DEFAULT_OPUS_MODEL: "glm-5.4" });
     const full = normalizeBundle({
@@ -259,6 +315,7 @@ describe("GET /api/agent-config/detected", () => {
     expect(res.body[0]).toEqual(expect.objectContaining({ status: "not-installed", supersededPoolIds: [], models: [] }));
     expect((await request(app).get("/api/agent-config/detected?tool=kiro&refresh=1")).body).toHaveLength(1);
     expect((await request(app).get("/api/agent-config/detected?tool=nope")).status).toBe(404);
+    expect((await request(app).get("/api/agent-config/detected?project=nope")).status).toBe(404);
     const after = await request(app).get("/api/agent-config");
     expect(after.body.config).toEqual(before.body.config);
   });
