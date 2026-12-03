@@ -1011,6 +1011,21 @@ button.status-badge-btn:focus-visible {
     overflow: auto;
   }
 
+  /* The main column scrolls; its blocks keep their size instead of shrinking to nothing. */
+  .wf-step-main > .wf-plan-review-card,
+  .wf-step-main > .wf-step-discuss {
+    flex: 0 0 auto;
+  }
+
+  .wf-step-main > .wf-step-discuss {
+    min-height: min(100%, 420px);
+  }
+
+  .wf-step-main > .wf-step-discuss .wf-step-chat {
+    min-height: 120px;
+    max-height: 40vh;
+  }
+
   .wf-step-aside {
     min-height: 0;
     overflow: auto;
@@ -1438,6 +1453,13 @@ button.status-badge-btn:focus-visible {
 
 .wf-routing-rejected > summary {
   cursor: pointer;
+}
+
+.wf-routing-rejected li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-2);
+  overflow-wrap: anywhere;
 }
 
 .wf-routing-rejected ul {

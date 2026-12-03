@@ -617,6 +617,11 @@
   transform: translateY(-1px);
 }
 
+/* The real file input is visually hidden, so the picker shows keyboard focus. */
+.attachment-input-pick:focus-within {
+  box-shadow: var(--ring);
+}
+
 .attachment-input-pick.is-uploading {
   color: var(--accent);
   cursor: wait;

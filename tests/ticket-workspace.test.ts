@@ -191,4 +191,11 @@ describe("ticket step workspace", () => {
     expect(css).toMatch(/\.wf-step-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
     expect(css).toMatch(/@media \(min-width: 1100px\)[\s\S]*minmax\(0, 88ch\)/);
   });
+
+  it("keeps the conversation from shrinking to nothing in the scrolling main column, and shows focus on the hidden file input", () => {
+    const css = readFileSync(path.join(process.cwd(), "src/ui/styles/workflow-canvas.css"), "utf8");
+    expect(css).toMatch(/\.wf-step-main > \.wf-step-discuss\s*\{\s*flex:\s*0 0 auto/);
+    const detail = readFileSync(path.join(process.cwd(), "src/ui/styles/task-detail.css"), "utf8");
+    expect(detail).toContain(".attachment-input-pick:focus-within");
+  });
 });
