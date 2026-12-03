@@ -8,8 +8,8 @@ publish.workspace = true
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-# preserve_order keeps event keys in the written order, so output bytes match JSON.stringify.
-serde_json = { version = "1", features = ["preserve_order"] }
+# preserve_order keeps event keys in the written order. float_roundtrip parses numbers exactly like JSON.parse (the default parser can be 1 ulp off).
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 
 [lints.clippy]
 all = "deny"

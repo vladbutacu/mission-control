@@ -38,6 +38,9 @@ export interface NativeLoaderDeps {
   log(line: string): void;
 }
 
+/** After this many call errors in a row the process stops calling native. */
+const MAX_CONSECUTIVE_CALL_ERRORS = 3;
+
 const RUST_OS: Record<string, string> = { darwin: "macos", win32: "windows" };
 const RUST_ARCH: Record<string, string> = { x64: "x86_64", arm64: "aarch64" };
 
@@ -78,6 +81,7 @@ function loadBinding(deps: NativeLoaderDeps): { binding: Binding } | { reason: s
 /** The flag is read on every call; the binding is loaded once and a failure to load is final. */
 export function createNativeHistory(deps: NativeLoaderDeps): { page(request: NativeHistoryRequest): NativeHistoryPage | null } {
   let state: ReturnType<typeof loadBinding> | undefined;
+  let consecutiveErrors = 0;
   return {
     page(request) {
       if (deps.env["MC_NATIVE_HISTORY"] !== "1") return null;
@@ -88,10 +92,17 @@ export function createNativeHistory(deps: NativeLoaderDeps): { page(request: Nat
       if ("reason" in state) return null;
       try {
         const page: unknown = JSON.parse(state.binding.historyPage(JSON.stringify(request)));
-        if (isPage(page)) return page;
+        if (isPage(page)) {
+          consecutiveErrors = 0;
+          return page;
+        }
         deps.log("mc-native: history scan falls back to TypeScript: call returned an unexpected shape");
       } catch (error) {
         deps.log(`mc-native: history scan falls back to TypeScript: call error: ${(error as Error).message}`);
+      }
+      if (++consecutiveErrors >= MAX_CONSECUTIVE_CALL_ERRORS) {
+        state = { reason: `${consecutiveErrors} call errors in a row` };
+        deps.log(`mc-native: history scan disabled for this process after ${consecutiveErrors} call errors in a row`);
       }
       return null;
     }

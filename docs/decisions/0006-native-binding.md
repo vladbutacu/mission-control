@@ -27,7 +27,7 @@ Taken from the owner guideline: Rust 2024, release profile `opt-level = 3`, `lto
 
 - Read-only. No writes, no environment reads, no global state. The root arrives in the request and must be absolute.
 - Paths must start with `data/state/history-index/`, hold no `..`, `.`, empty part, `\`, NUL or `:`, and must resolve under the canonical root (a symlink that leaves the root is refused).
-- A panic must not reach Node. `panic = "abort"` is not used, so unwinding works: `page_json_caught` catches it and returns an error. A segfault or an abort in Rust still kills the server. That is the new risk compared with a subprocess, and it is why the module is read-only, small and off by default.
+- A panic must not reach Node. `panic = "abort"` is not used, so unwinding works: `page_json_caught` catches it and returns an error. A segfault or an abort in Rust still kills the server. Two more failures sit outside `catch_unwind`: out-of-memory on a huge segment aborts the process, and a blocking read on a named pipe would stop the event loop while the index lock is held. Only TypeScript writes segments, so both need a hand-made file. The scan rejects any segment that is not a regular file before it reads (tested with a directory and a named pipe); memory is not bounded. That is the new risk compared with a subprocess, and it is why the module is read-only, small and off by default.
 - TypeScript keeps the history-index lock, the stat fingerprint and every write. It holds the lock while the native scan reads the segment files.
 
 ## Loader and fallback
@@ -40,13 +40,13 @@ Taken from the owner guideline: Rust 2024, release profile `opt-level = 3`, `lto
 - glue and binary version mismatch (`api_version` against `NATIVE_API_VERSION`, or exports missing)
 - call error (the call throws, or returns text that is not a page)
 
-A load failure is final for the process and logs once. A call error logs each time and the next call tries again.
+A load failure is final for the process and logs once. A call error logs each time and the next call tries again. After 3 call errors in a row the process stops calling native and logs that once; a success resets the count.
 
 ## Parity rules
 
 Same as ADR 0005, with these additions.
 
-- JSON output: `serde_json` with `preserve_order`, so event keys keep the written order. Tests compare `JSON.stringify` of both results, including `1e21` (`1e+21` in both) and non-BMP text.
+- JSON output: `serde_json` with `preserve_order`, so event keys keep the written order. Strings, non-BMP text and key order match byte for byte. Numbers match as parsed values, not as text: the native text can differ (`1.0` against `1`, `-0.0` against `0`, `1.2345678901234567e+20` against `123456789012345680000`). The loader runs `JSON.parse` on the native text, so callers see equal values. A test covers 1e19 to 1e21, `1.0` and `-0`. That test found a real difference: serde_json's default float parser read `123456789012345680000` one step off, so the `float_roundtrip` feature is on.
 - Cursor order: the read path compares code units, the index writer uses `localeCompare` (issue #51). This PR does not fix it. The test "pins today's cursor order" asserts that a page-size-1 walk of tied ids that differ in case loses events, as TypeScript does today. When #51 is fixed, change that expectation and the native scan together.
 - Case folding: Rust lower-cases with Unicode default rules. It matches `toLocaleLowerCase()` except in the Turkish, Azeri and Lithuanian locales. No test sets a locale.
 
@@ -75,7 +75,7 @@ napi call, empty page: median 12.3 us  p95 12.5 us
 | 100000 | 391 | filtered: actor+q |     2.14 |     2.64 |     3.19 |     3.62 | 1.5x |
 ```
 
-The native scan is slower than TypeScript at every row. The spawn cost is gone (12 us per call against 3 to 4 ms), but native is still 1.3x to 1.8x slower. The cause was not profiled. A likely one: the scan parses every event into `serde_json::Value` and lower-cases each searched field. This ADR does not decide whether that matters; the owner chose to migrate regardless. Rows are one machine and one run set; rerun on the CI runner before quoting them.
+The native scan is slower than TypeScript at every row. The spawn cost is gone (12 us per call against 3 to 4 ms), but native is still 1.2x to 1.8x slower. The cause was not profiled. A likely one: the scan parses every event into `serde_json::Value` and lower-cases each searched field. This ADR does not decide whether that matters; the owner chose to migrate regardless. Rows are one machine and one run set; rerun on the CI runner before quoting them.
 
 ## Not done here
 

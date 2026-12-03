@@ -16,7 +16,7 @@ doctest = false
 mc-history = { path = "../mc-history" }
 napi = { version = "3", default-features = false, features = ["napi8"] }
 napi-derive = "3"
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 
 [build-dependencies]
 napi-build = "2"
