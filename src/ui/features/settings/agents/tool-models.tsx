@@ -8,6 +8,7 @@ import { EditRow, EditRowSwitch } from "@ui/shared/components/edit-row.js";
 import { Chip } from "../chrome.js";
 import { groupByProvider, modelPoolId, poolForModel, type DetectedModel, type DetectedTool } from "./detected.js";
 import { CostEffortDialog } from "./routing-preferences.js";
+import { modelTag } from "./tiers.js";
 
 function refresh(): void {
   document.dispatchEvent(new CustomEvent("harness:refresh"));
@@ -43,6 +44,11 @@ export async function addPool(
   });
 }
 
+/** Text whose words never break: a model id like "codex-mini-free" wraps between words, not inside one. */
+function Words({ text }: { text: string }): VNode {
+  return <>{text.split(" ").map((word, index) => <>{index ? " " : null}<span class="v4-nb">{word}</span></>)}</>;
+}
+
 function verifiedText(model: DetectedModel): string {
   const how = model.verifiedBy === "tool-list" ? "listed by tool" : model.verifiedBy === "config" ? "set in settings" : "from template";
   return `${model.verification} · ${how}`;
@@ -69,14 +75,16 @@ export function PooledModelRow({ pool, note, chips }: { pool: ModelPoolConfig; n
   const [open, setOpen] = useState(false);
   const identity = pool.identity ? `${pool.toolId} → ${pool.identity.provider}/${pool.identity.configuredModel}` : null;
   const state = pool.identity?.verificationState;
+  const tag = modelTag(pool);
   return (
     <>
       <EditRow
         label={pool.displayName}
-        hint={[note ?? modelPoolId(pool), identity].filter(Boolean).join(" · ")}
+        hint={<Words text={[note ?? modelPoolId(pool), identity].filter(Boolean).join(" · ")} />}
         value={<>
           {chips}
           {state && state !== "verified" ? <span class={`pool-verification is-${state}`} title={`Identity ${state}`}>{state}</span> : null}
+          {tag ? <Chip>{tag}</Chip> : null}
           <Chip tone="ok">In pool</Chip>
         </>}
         onOpen={() => setOpen(true)}
@@ -110,7 +118,7 @@ function DetectedModelRow({ tool, model, pools }: { tool: AgentToolConfig; model
     <div class="edit-row is-static">
       <span class="edit-row-main">
         <span class="edit-row-label">{name}</span>
-        <span class="edit-row-hint">{model.id} · {meta}</span>
+        <span class="edit-row-hint"><Words text={`${model.id} · ${meta}`} /></span>
       </span>
       <span class="edit-row-value">{verified}<Chip>Not in pool</Chip></span>
       <button type="button" class="btn btn-sm" disabled={busy} aria-label={`Add ${name} to pool`} onClick={() => void add()}>

@@ -10,15 +10,10 @@ import { EditDialog, EditField } from "@ui/shared/components/edit-dialog.js";
 import { icon } from "@ui/shell/icons.js";
 import { ChoiceEditor } from "./ai-preferences.js";
 import { putPreference, refresh } from "./job-save.js";
-import { aiJobs, jobName, modelLabel, resolveTier, runsLine, sourceLines, TIER_NAME, type JobInfo, type Resolved } from "./tiers.js";
+import { aiJobs, jobName, modelLabel, resolveTier, runsLine, sourceLines, TIER_NAME, UNAVAILABLE_MODEL, type JobInfo, type Resolved } from "./tiers.js";
 import { supersededPoolIds } from "./use-detected.js";
 
 type Patch = (patch: Partial<HarnessSettings>, silent?: boolean) => Promise<void>;
-
-const DESCRIPTION: Record<AiTier, string> = {
-  main: "Used for work that needs care, and by any job without its own setting.",
-  light: "Small, quick jobs. Pick a cheaper, local or free model to save money."
-};
 
 function Field({ label, value, own }: { label: string; value: string; own: boolean }): VNode {
   return (
@@ -41,13 +36,15 @@ function TierCard({ tier, resolved, source, runs, onOpen, buttonRef }: {
         <span class="v4-title">{TIER_NAME[tier]}</span>
         <span class="v4-chev" aria-hidden="true" dangerouslySetInnerHTML={{ __html: icon("chevron-right", 14) }} />
       </span>
-      <span class="v4-desc">{DESCRIPTION[tier]}</span>
       <span class="v4-fields">
         <Field label="Agent" value={resolved.toolName} own={resolved.from.tool === own} />
         <Field label="Model" value={resolved.model} own={resolved.from.model === own} />
         <Field label="Effort" value={resolved.effort ?? "Not available"} own={resolved.effort !== null && resolved.from.effort === own} />
       </span>
-      <span class="v4-source">{source.map((line) => <span key={line}>{line}</span>)}</span>
+      <span class="v4-source">
+        {source.map((line) => <span key={line}>{line}</span>)}
+        {resolved.unavailable ? <span class="v4-warn">{UNAVAILABLE_MODEL}</span> : null}
+      </span>
       <span class="v4-runs">{runs}</span>
     </button>
   );
@@ -63,7 +60,7 @@ function usesLine(subject: string, resolved: Resolved): VNode {
 
 function JobList({ settings, jobs, tier }: { settings: HarnessSettings; jobs: JobInfo[]; tier: AiTier }): VNode {
   const names = jobs.filter((job) => jobTier(settings, job.key) === tier).map(jobName);
-  return <p class="edit-field-hint"><b>Runs {names.length} jobs:</b> {names.join(", ")}. To move one, add an exception.</p>;
+  return <p class="edit-field-hint"><b>Runs {names.length} jobs:</b> {names.join(", ")}.</p>;
 }
 
 function MainDialog({ settings, config, applyPatch, onClose }: {
@@ -101,7 +98,7 @@ function MainDialog({ settings, config, applyPatch, onClose }: {
     }
   }
   return (
-    <EditDialog open title="Main agent" description={DESCRIPTION.main} busy={busy} dirty={dirty} onClose={onClose} onSubmit={save}>
+    <EditDialog open title="Main agent" busy={busy} dirty={dirty} onClose={onClose} onSubmit={save}>
       <EditField label="Agent" htmlFor="main-agent-tool">
         <select id="main-agent-tool" class="select" value={toolId} onChange={(e) => { setToolId(e.currentTarget.value); setModel(""); }}>
           {config.tools.map((entry) => <option key={entry.id} value={entry.id} disabled={!entry.enabled}>{entry.displayName}</option>)}
@@ -123,7 +120,7 @@ function MainDialog({ settings, config, applyPatch, onClose }: {
       ) : (
         <p class="edit-field-hint">{tool?.displayName ?? "This agent"} has no effort setting.</p>
       )}
-      {usesLine("Main agent is", resolveTier(draft, config, "main"))}
+      {usesLine("Main agent is", resolveTier(draft, config, "main", hidden))}
     </EditDialog>
   );
 }
@@ -151,7 +148,6 @@ function LightDialog({ settings, config, jobs, onClose }: {
   }
   return (
     <EditDialog open title="Light jobs" busy={busy} dirty={dirty} onClose={onClose}
-      description={'Small, quick jobs. Leave a field on "Same as Main agent" to follow it. A cheaper, local or free model keeps costs down.'}
       onSubmit={() => put(draft, "Light jobs saved.")}
       {...(Object.keys(saved).length ? { destructive: {
         label: "Reset to Main agent",
@@ -164,7 +160,7 @@ function LightDialog({ settings, config, jobs, onClose }: {
         <ChoiceEditor {...{ config, settings, draft }} operation="light" change={setDraft} disabled={busy}
           hiddenPoolIds={supersededPoolIds()} />
       </div>
-      {usesLine("Light jobs will use", resolveTier(preview, config, "light"))}
+      {usesLine("Light jobs will use", resolveTier(preview, config, "light", supersededPoolIds()))}
       <JobList settings={settings} jobs={jobs} tier="light" />
     </EditDialog>
   );
@@ -179,8 +175,9 @@ export function TierCards({ settings, config, applyPatch }: {
   // The dialog unmounts with its card, so give focus back to the card that opened it.
   const close = (tier: AiTier) => () => { setOpen(null); requestAnimationFrame(() => buttons.current[tier]?.focus()); };
   const jobs = aiJobs(ui.data?.autonomyJobs, settings);
-  const main = resolveTier(settings, config, "main");
-  const light = resolveTier(settings, config, "light");
+  const hidden = supersededPoolIds();
+  const main = resolveTier(settings, config, "main", hidden);
+  const light = resolveTier(settings, config, "light", hidden);
   const lightSaved = settings.aiPreferences?.["light"];
   const sameAsMain = !lightSaved?.toolId && !lightSaved?.modelPoolId && !lightSaved?.effort;
   const hasEffort = light.effort !== null;

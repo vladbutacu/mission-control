@@ -30,7 +30,7 @@ describe("agent tiers: Main agent and Light jobs", () => {
       expect(defaultJobTier(job), job).toBe("light");
     }
     for (const job of ["quality-gate", "terminal", "autonomy:p1:turn-evolution-review", "autonomy:project-self-improvement",
-      "autonomy:p1:project-operational-triage", "autonomy:guidance-sweep"]) {
+      "autonomy:p1:project-operational-triage"]) {
       expect(defaultJobTier(job), job).toBe("main");
     }
   });
@@ -117,5 +117,20 @@ describe("agent tiers: Main agent and Light jobs", () => {
     expect(light.pool.id).toBe("claude-default");
     // The same call for a Main agent job follows the Main agent.
     expect((await resolveOperationLaunch(root, "quality-gate", { autoFallback: true })).tool.id).toBe("codex");
+  });
+
+  it("saves a job's own setting and its tier in one write, or neither", async () => {
+    const api = request(createServer({ root }));
+    await api.patch("/api/settings").send({ defaultAgent: "codex" }).expect(200);
+    const saved = await api.put("/api/settings/ai-tier/quality-gate").send({ tier: "light", preference: { effort: "low" } }).expect(200);
+    expect(saved.body.aiJobTiers).toEqual({ "quality-gate": "light" });
+    expect(saved.body.aiPreferences["quality-gate"]).toEqual({ effort: "low" });
+    // A bad preference rejects the whole request: the tier stays where it was.
+    await api.put("/api/settings/ai-tier/quality-gate").send({ tier: "main", preference: { toolId: "unknown" } }).expect(400);
+    expect(jobTier(await loadHarnessSettings(root), "quality-gate")).toBe("light");
+    // Removing an exception clears both in one call.
+    const removed = await api.put("/api/settings/ai-tier/quality-gate").send({ tier: "main", preference: {} }).expect(200);
+    expect(removed.body.aiJobTiers).toBeUndefined();
+    expect(removed.body.aiPreferences["quality-gate"]).toBeUndefined();
   });
 });

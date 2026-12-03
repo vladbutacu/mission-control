@@ -27,6 +27,13 @@ export function poolCount(config: AgentConfigBundle, tool: AgentToolConfig, dete
   return { inPool, total: inPool + unpooled };
 }
 
+/** The count line under a tool name. A tool that is off has no models in use, so it says "Off". */
+export function poolLine(config: AgentConfigBundle, tool: AgentToolConfig, detected: DetectedTool | undefined): string {
+  if (!tool.enabled) return "Off";
+  const { inPool, total } = poolCount(config, tool, detected);
+  return `${inPool} of ${total} models in pool`;
+}
+
 function ToolSwitch({ tool }: { tool: AgentToolConfig }): VNode {
   const [busy, setBusy] = useState(false);
   async function toggle(): Promise<void> {
@@ -118,7 +125,7 @@ export function ToolsAndModels(): VNode | null {
         <p class="settings-block-help">
           {unavailable
             ? "Detection is not available right now. Showing saved models."
-            : `Detected from each tool's own settings. Use the switch to turn a tool on or off.${scannedAt ? ` Scanned ${scanClock(scannedAt)}.` : ""}`}
+            : `Detected from each tool's own settings.${scannedAt ? ` Scanned ${scanClock(scannedAt)}.` : ""}`}
         </p>
         <ul class="settings-tool-list">
           {config.tools.map((tool) => {
@@ -128,7 +135,6 @@ export function ToolsAndModels(): VNode | null {
             const lines = toolRowLines(det, savedCount, scanning);
             const chip = toolChip(det, scanning);
             const active = selected?.id === tool.id;
-            const { inPool, total } = poolCount(config, tool, det);
             const broken = tool.enabled && det !== undefined && det.status !== "ok" && det.status !== "needs-login";
             return (
               <li key={tool.id} class={`v4-tool${tool.enabled ? "" : " is-off"}`}>
@@ -144,7 +150,7 @@ export function ToolsAndModels(): VNode | null {
                   <span class="settings-tool-item-copy">
                     <span class="settings-tool-item-name">{tool.displayName}</span>
                     <span class="settings-tool-item-line">{lines.provider}</span>
-                    <span class="settings-tool-item-line">{`${inPool} of ${total} models in pool`}</span>
+                    <span class="settings-tool-item-line">{poolLine(config, tool, det)}</span>
                     {broken ? <span class="settings-tool-item-line v4-bad">Turned on, but it cannot run</span> : null}
                   </span>
                 </button>

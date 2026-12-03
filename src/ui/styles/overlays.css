@@ -658,13 +658,13 @@ dialog[open] {
   overflow-wrap: normal;
 }
 
-/* Long by nature (paths, scopes, read-only facts): may shrink and wrap, still never mid-word unless a path needs it. */
+/* Long by nature (paths, scopes, read-only facts): may shrink and wrap at spaces and "/", never inside a word. */
 .edit-row-value.is-mono,
 .edit-row.is-static .edit-row-value {
   flex: 0 1 auto;
-  min-width: 0;
   white-space: normal;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 .edit-row-chevron {

@@ -17,6 +17,8 @@ export interface Resolved {
   model: string;
   /** Null when the tool has no effort setting. */
   effort: string | null;
+  /** A saved model that the tool's override supersedes: shown as "Automatic model", never as in use. */
+  unavailable: boolean;
   from: { tool: Source; model: Source; effort: Source };
 }
 
@@ -33,13 +35,20 @@ export function modelLabel(pool: ModelPoolConfig): string {
 }
 
 /** What a job uses now and where each part comes from. `operation` may be a pseudo key with its tier in `settings`. */
-export function resolveJob(settings: HarnessSettings, config: AgentConfigBundle, operation: string): Resolved {
+export function resolveJob(
+  settings: HarnessSettings,
+  config: AgentConfigBundle,
+  operation: string,
+  hiddenPoolIds: ReadonlySet<string> = new Set()
+): Resolved {
   const tier = jobTier(settings, operation);
   const own = settings.aiPreferences?.[operation];
   const light = tier === "light" ? settings.aiPreferences?.["light"] : undefined;
   const choice = effectiveAiPreference(settings, config, operation);
   const tool = config.tools.find((entry) => entry.id === choice.toolId);
-  const pool = config.pools.find((entry) => entry.id === choice.modelPoolId);
+  const found = config.pools.find((entry) => entry.id === choice.modelPoolId);
+  const unavailable = Boolean(found && hiddenPoolIds.has(found.id));
+  const pool = unavailable ? undefined : found;
   const toolFrom: Source = own?.toolId ? "job" : light?.toolId ? "light" : "main";
   const modelFrom: Source = !choice.modelPoolId ? toolFrom
     : own?.modelPoolId === choice.modelPoolId ? "job" : light?.modelPoolId === choice.modelPoolId ? "light" : "main";
@@ -48,18 +57,27 @@ export function resolveJob(settings: HarnessSettings, config: AgentConfigBundle,
     tier,
     toolId: choice.toolId,
     toolName: tool?.displayName ?? choice.toolId,
-    model: pool ? modelLabel(pool) : choice.modelPoolId ?? "Automatic model",
+    model: pool ? modelLabel(pool) : unavailable || !choice.modelPoolId ? "Automatic model" : choice.modelPoolId,
+    unavailable,
     effort: tool?.supportsEffort ? choice.effort ?? "Provider default" : null,
     from: { tool: toolFrom, model: modelFrom, effort: effortFrom }
   };
 }
 
 /** The values of a whole tier, as a job with no setting of its own would get them. */
-export function resolveTier(settings: HarnessSettings, config: AgentConfigBundle, tier: AiTier): Resolved {
+export function resolveTier(
+  settings: HarnessSettings,
+  config: AgentConfigBundle,
+  tier: AiTier,
+  hiddenPoolIds: ReadonlySet<string> = new Set()
+): Resolved {
   const probe = "tier-probe";
   const { [probe]: _ignored, ...preferences } = settings.aiPreferences ?? {};
-  return resolveJob({ ...settings, aiPreferences: preferences, aiJobTiers: { [probe]: tier } }, config, probe);
+  return resolveJob({ ...settings, aiPreferences: preferences, aiJobTiers: { [probe]: tier } }, config, probe, hiddenPoolIds);
 }
+
+/** The warning shown with a model that was set but cannot be used. */
+export const UNAVAILABLE_MODEL = "Saved model is unavailable";
 
 const SOURCE_WORD: Record<Source, string> = { job: "set here", light: "Light jobs", main: "Main agent" };
 
@@ -89,10 +107,9 @@ const SHORT: Record<string, string> = {
   "turn-evolution-review": "turn evolution review",
   "project-self-improvement": "self-improvement",
   "project-operational-triage": "triage",
-  "doc-gardening": "doc gardening",
-  "guidance-sweep": "guidance sweep"
+  "doc-gardening": "doc gardening"
 };
-const AGENT_JOB_IDS = new Set(["doc-gardening", "guidance-sweep", "turn-evolution-review", "project-operational-triage", "project-self-improvement"]);
+const AGENT_JOB_IDS = new Set(["doc-gardening", "turn-evolution-review", "project-operational-triage", "project-self-improvement"]);
 
 /**
  * Every job that has a tier. The agent terminal has no setting here; it runs on the Main agent.

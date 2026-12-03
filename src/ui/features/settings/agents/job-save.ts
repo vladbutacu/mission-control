@@ -10,7 +10,7 @@ export async function putPreference(key: string, preference: AiPreference): Prom
   await api(`/api/settings/ai/${encodeURIComponent(key)}`, { method: "PUT", body: JSON.stringify(preference) });
 }
 
-/** Run a job on a tier. Saving the tier the job has by default removes the entry. */
-export async function putTier(key: string, tier: AiTier): Promise<void> {
-  await api(`/api/settings/ai-tier/${encodeURIComponent(key)}`, { method: "PUT", body: JSON.stringify({ tier }) });
+/** Save a job's own setting and its tier in one request, so both change or neither does. */
+export async function putJob(key: string, preference: AiPreference, tier: AiTier): Promise<void> {
+  await api(`/api/settings/ai-tier/${encodeURIComponent(key)}`, { method: "PUT", body: JSON.stringify({ tier, preference }) });
 }

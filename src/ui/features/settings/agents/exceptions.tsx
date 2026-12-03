@@ -8,8 +8,8 @@ import { toast } from "@ui/overlays/toast.js";
 import { EditDialog, EditField } from "@ui/shared/components/edit-dialog.js";
 import { icon } from "@ui/shell/icons.js";
 import { ChoiceEditor } from "./ai-preferences.js";
-import { putPreference, putTier, refresh } from "./job-save.js";
-import { aiJobs, isException, jobName, resolveJob, sourceLines, TIER_NAME, type JobInfo } from "./tiers.js";
+import { putJob, refresh } from "./job-save.js";
+import { aiJobs, isException, jobName, resolveJob, sourceLines, TIER_NAME, UNAVAILABLE_MODEL, type JobInfo } from "./tiers.js";
 import { supersededPoolIds } from "./use-detected.js";
 
 const CHEVRON = icon("chevron-right", 14);
@@ -38,7 +38,7 @@ function ExceptionRow({ job, settings, config, buttonRef, onOpen }: {
   job: JobInfo; settings: HarnessSettings; config: AgentConfigBundle;
   buttonRef: (el: HTMLButtonElement | null) => void; onOpen: () => void;
 }): VNode {
-  const resolved = resolveJob(settings, config, job.key);
+  const resolved = resolveJob(settings, config, job.key, supersededPoolIds());
   const moved = jobTier(settings, job.key) !== defaultJobTier(job.key);
   return (
     <button type="button" class="v4-exc" aria-label={`Edit exception ${jobName(job)}`} ref={buttonRef} onClick={onOpen}>
@@ -51,7 +51,10 @@ function ExceptionRow({ job, settings, config, buttonRef, onOpen }: {
       </span>
       <span class="v4-exc-val">
         <Group resolved={resolved} />
-        <span class="v4-exc-src">{sourceLines(resolved.from, resolved.effort !== null).map((line) => <span key={line}>{line}</span>)}</span>
+        <span class="v4-exc-src">
+          {sourceLines(resolved.from, resolved.effort !== null).map((line) => <span key={line}>{line}</span>)}
+          {resolved.unavailable ? <span class="v4-warn">{UNAVAILABLE_MODEL}</span> : null}
+        </span>
       </span>
       <span class="v4-chev" aria-hidden="true" dangerouslySetInnerHTML={{ __html: CHEVRON }} />
     </button>
@@ -97,22 +100,17 @@ function ExceptionDialog({ job, jobs, settings, config, onClose }: {
       return;
     }
     setError(null);
-    return run(async () => {
-      await putPreference(key, draft);
-      await putTier(key, tier);
-    }, "Exception saved.");
+    return run(() => putJob(key, draft, tier), "Exception saved.");
   }
 
   return (
     <EditDialog open title={job ? jobName(job) : "Add exception"} busy={busy} dirty={dirty} error={error}
-      description={adding ? "Choose a job, then give it its own agent or move it to the other agent."
-        : 'Leave a field on "Same as …" to follow the agent this job runs on.'}
       onClose={onClose} onSubmit={save}
       {...(!adding && job ? { destructive: {
         label: "Remove exception",
         confirmText: `${jobName(job)} will follow ${TIER_NAME[defaultJobTier(job.key)]} again.`,
         confirmLabel: "Yes, remove exception",
-        onConfirm: () => run(async () => { await putPreference(job.key, {}); await putTier(job.key, defaultJobTier(job.key)); }, "Exception removed.")
+        onConfirm: () => run(() => putJob(job.key, {}, defaultJobTier(job.key)), "Exception removed.")
       } } : {})}
     >
       {adding ? (
@@ -139,7 +137,7 @@ function ExceptionDialog({ job, jobs, settings, config, onClose }: {
           </div>
           <p class="v4-result" aria-live="polite">
             <span>This job will use</span>{" "}
-            <b>{(() => { const r = resolveJob(withDraft, config, key); return [r.toolName, r.model, r.effort].filter(Boolean).join(" · "); })()}</b>
+            <b>{(() => { const r = resolveJob(withDraft, config, key, supersededPoolIds()); return [r.toolName, r.model, r.effort].filter(Boolean).join(" · "); })()}</b>
           </p>
         </>
       ) : null}
@@ -162,9 +160,6 @@ export function Exceptions({ settings, config }: { settings: HarnessSettings; co
   return (
     <div class="v4-adv-body">
       <div class="v4-adv-intro">
-        <p class="v4-sec-desc">
-          A job follows its agent above. An exception gives one job its own agent, model or effort, or moves it to the other agent.
-        </p>
         <button type="button" class="btn btn-sm v4-add" ref={addButton} onClick={() => setOpen("")}>Add exception</button>
       </div>
       <div class="v4-exc-list">

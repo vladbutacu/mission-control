@@ -50,7 +50,7 @@ function SpendingDialog({ saved, onClose }: { saved: RoutingPolicyConfig; onClos
     }
   }
   return (
-    <EditDialog open title="Spending" description="Which models routing may pick." busy={saving}
+    <EditDialog open title="Spending" busy={saving}
       dirty={draft.costPreference !== saved.costPreference || draft.allowMetered !== saved.allowMetered}
       onClose={onClose} onSubmit={save}>
       <EditField label="Routing spending preference" htmlFor="settings-spending">
@@ -78,7 +78,7 @@ function RunWarningsDialog({ settings, applyPatch, onClose }: { settings: Harnes
   const [longRun, setLongRun] = useState(minutes(longRunMs));
   const [error, setError] = useState<string | null>(null);
   return (
-    <EditDialog open title="Run warnings" description="When a running task is flagged in the UI." error={error}
+    <EditDialog open title="Run warnings" error={error}
       dirty={stale !== minutes(staleMs) || longRun !== minutes(longRunMs)}
       onClose={onClose}
       onSubmit={async () => {
@@ -121,7 +121,6 @@ export function SpendingAndWarnings({ settings, policy, applyPatch }: {
         <section class="v4-sec">
           <header class="v4-sec-head">
             <h3 class="v4-sec-title">Spending</h3>
-            <p class="v4-sec-desc">Which models routing may pick.</p>
           </header>
           <div class="v4-card v4-rows">
             <CardRow label="Allowed models" hint="Free, included or metered usage" value={spendingLabel(saved)}
@@ -131,7 +130,6 @@ export function SpendingAndWarnings({ settings, policy, applyPatch }: {
         <section class="v4-sec">
           <header class="v4-sec-head">
             <h3 class="v4-sec-title">Run warnings</h3>
-            <p class="v4-sec-desc">When a running task is flagged in the UI.</p>
           </header>
           <div class="v4-card v4-rows">
             <CardRow label="No-activity warning" hint="Minutes without agent output" value={`${minutes(staleMs)} min`}

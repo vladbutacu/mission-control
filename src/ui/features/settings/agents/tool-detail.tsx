@@ -102,7 +102,7 @@ function SourceRows({ detected }: { detected: DetectedTool }): VNode {
         <FactRow
           key={`${source.kind}-${index}`}
           label={source.kind === "cli-list" ? "Model list command" : source.kind === "process-env" ? "Shell environment" : "Settings read"}
-          value={[source.path, source.keys?.length ? `${source.keys.map((key) => key.replace(/([_.])/g, "$1\u200b")).join(", ")} (names only)` : ""].filter(Boolean).join(" · ")}
+          value={[source.path, source.keys?.length ? `${source.keys.join(", ")} (names only)` : ""].filter(Boolean).join(" · ")}
           mono
         />
       ))}
@@ -194,6 +194,8 @@ export function ToolDetail({ tool, config, detected, scanning, presence, extensi
 
       <ToolNotices tool={tool} detected={detected} presence={presence} onSetup={setSetupMode} />
 
+      <div class="v4-td-body">
+        <div class="v4-td-main">
       <EditRowList
         title="Models it can use"
         description="“In pool” means the model can be picked in workflow steps. Add a detected model to the pool to use it."
@@ -211,6 +213,8 @@ export function ToolDetail({ tool, config, detected, scanning, presence, extensi
         {!hasModels && !unmatched.length ? <p class="settings-muted">No models yet. Use Add model.</p> : null}
       </EditRowList>
 
+        </div>
+        <div class="v4-td-side">
       {detected ? <EditRowList title="Where this comes from"><SourceRows detected={detected} /></EditRowList> : null}
 
       {supportsExtensions ? (
@@ -235,6 +239,9 @@ export function ToolDetail({ tool, config, detected, scanning, presence, extensi
           <button type="button" class="settings-danger-link" onClick={() => void remove()}>Delete {tool.displayName}…</button>
         ) : null}
       </details>
+
+        </div>
+      </div>
 
       {adding ? <AddModelDialog toolId={tool.id} onClose={() => setAdding(false)} /> : null}
       {supportsExtensions ? (

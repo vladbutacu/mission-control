@@ -48,8 +48,8 @@ export function ChoiceEditor({ config, settings, operation, draft, change, disab
 
   return (
     <>
-      <label class="settings-field"><span>Tool</span>
-        <select class="select settings-control" aria-label="Tool" value={draft.toolId ?? ""} disabled={disabled}
+      <label class="settings-field"><span>Agent</span>
+        <select class="select settings-control" aria-label="Agent" value={draft.toolId ?? ""} disabled={disabled}
           onChange={(event) => pickTool(event.currentTarget.value)}>
           <option value="">{workflowAuthor ? "Workflow author" : `${origin()} (${label(inheritedToolId)})`}</option>
           {config.tools.filter((entry) => (operation !== "terminal" || entry.adapter !== "acp") || entry.id === draft.toolId)

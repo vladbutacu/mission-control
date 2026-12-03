@@ -7,7 +7,6 @@ import { Exceptions } from "./exceptions.js";
 import { SpendingAndWarnings } from "./settings-rows.js";
 import { TierCards } from "./tier-cards.js";
 import { aiJobs, isException } from "./tiers.js";
-import { settingsHref } from "../sections.js";
 
 type Patch = (patch: Partial<HarnessSettings>, silent?: boolean) => Promise<void>;
 
@@ -25,7 +24,6 @@ export function AgentDefaults({ settings, applyPatch }: { settings: HarnessSetti
       <section class="v4-sec">
         <header class="v4-sec-head">
           <h3 class="v4-sec-title">Defaults</h3>
-          <p class="v4-sec-desc">Every job runs on one of two agents. Pick a job's agent only if it must differ.</p>
         </header>
         <TierCards settings={settings} config={config} applyPatch={applyPatch} />
       </section>
@@ -36,13 +34,9 @@ export function AgentDefaults({ settings, applyPatch }: { settings: HarnessSetti
             <span class="v4-sum-chev" aria-hidden="true" dangerouslySetInnerHTML={{ __html: icon("chevron-down", 14) }} />
             <span class="v4-sum-title">Advanced</span>
             <span class="v4-count" aria-label={`${count} exceptions`}>Exceptions ({count})</span>
-            <span class="v4-sum-note">Jobs set differently from their agent</span>
           </summary>
           <Exceptions settings={settings} config={config} />
         </details>
-        <p class="v4-wf">
-          Workflow steps pick their own agent on the <a href={settingsHref("workflows")}>Workflows page</a>. A step you set there wins over this page.
-        </p>
       </div>
     </div>
   );

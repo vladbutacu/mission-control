@@ -27,7 +27,7 @@ export function EditRow({
     <div class={`edit-row${aside ? " has-aside" : ""}`}>
       <button type="button" class="edit-row-btn" aria-label={`Edit ${label}`} disabled={disabled} onClick={onOpen}>
         <span class="edit-row-main">
-          <span class={`edit-row-label${mono ? " is-mono" : ""}`}>{label}</span>
+          <span class={`edit-row-label${mono ? " is-mono" : ""}`} title={label}>{label}</span>
           {hint ? <span class="edit-row-hint">{hint}</span> : null}
         </span>
         {value !== undefined && value !== null && value !== "" ? <span class="edit-row-value">{value}</span> : null}
@@ -41,11 +41,11 @@ export function EditRow({
 /** A read-only fact row with the same rhythm as EditRow. */
 export function FactRow({ label, value, mono = false }: { label: string; value: ComponentChildren; mono?: boolean }) {
   return (
-    <div class="edit-row is-static">
+    <div class="edit-row is-static is-fact-row">
       <span class="edit-row-main">
         <span class="edit-row-label">{label}</span>
       </span>
-      <span class={`edit-row-value${mono ? " is-mono" : ""}`}>{value}</span>
+      <span class={`edit-row-value is-fact${mono ? " is-mono" : ""}`} title={typeof value === "string" ? value : undefined}>{value}</span>
     </div>
   );
 }
