@@ -106,6 +106,24 @@ export function currentLoadResult<T>(
   return key !== null && result?.key === key && result.attempt === attempt ? result : null;
 }
 
+/** Runs one load and reports its outcome unless the returned cancel was called first. */
+export function startLoad<T>(
+  key: string,
+  load: (key: string) => Promise<T | null | undefined>,
+  settle: (status: "ready" | "error", data: T | null) => void
+): () => void {
+  let cancelled = false;
+  const done = (status: "ready" | "error", data: T | null) => {
+    if (!cancelled) settle(status, data);
+  };
+  load(key)
+    .then((data) => done(data ? "ready" : "error", data ?? null))
+    .catch(() => done("error", null));
+  return () => {
+    cancelled = true;
+  };
+}
+
 export type GuardedLoad<T> = {
   status: "idle" | "loading" | "ready" | "error";
   data: T | null;
@@ -129,17 +147,7 @@ export function useGuardedLoad<T>(
 
   useEffect(() => {
     if (key === null) return;
-    let cancelled = false;
-    const settle = (status: "ready" | "error", data: T | null) => {
-      if (!cancelled) setResult({ key, attempt, status, data });
-    };
-    loadRef
-      .current(key)
-      .then((data) => settle(data ? "ready" : "error", data ?? null))
-      .catch(() => settle("error", null));
-    return () => {
-      cancelled = true;
-    };
+    return startLoad(key, loadRef.current, (status, data) => setResult({ key, attempt, status, data }));
   }, [key, attempt]);
 
   const current = currentLoadResult(result, key, attempt);
