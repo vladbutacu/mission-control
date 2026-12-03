@@ -1,130 +1,151 @@
 import type { VNode } from "preact";
+import { useState } from "preact/hooks";
+import type { HarnessSettings } from "../../../core/settings.ts";
 import { api } from "@ui/data/api.js";
 import { ui, relativeTime } from "@ui/app/state.js";
 import { toast } from "@ui/overlays/toast.js";
-import { confirm } from "@ui/overlays/confirm.js";
 import type { ProjectSummary } from "@ui/app/types.js";
+import { Chip, EditDialog, Icon, RowButton, SettingsBlock } from "./chrome.js";
 
-export function ProjectsSection(): VNode {
-  const projects = ui.data?.projects ?? [];
+type Pick = { path?: string; canceled?: boolean } | null;
 
-  async function handleToggleStatus(project: ProjectSummary): Promise<void> {
-    const next = project.status === "active" ? "paused" : "active";
+async function pickFolder(): Promise<string | null> {
+  try {
+    const pick = await api<NonNullable<Pick>>("/api/projects/pick-folder", { method: "POST" });
+    return pick && !pick.canceled && pick.path ? pick.path : null;
+  } catch (error) {
+    toast(error instanceof Error ? error.message : "Could not open the folder picker.", { tone: "error" });
+    return null;
+  }
+}
+
+function ProjectRow({ project }: { project: ProjectSummary }): VNode {
+  const [open, setOpen] = useState(false);
+  const [repoPath, setRepoPath] = useState(project.repoPath);
+  const [status, setStatus] = useState(project.status);
+  const [saving, setSaving] = useState(false);
+
+  async function save(): Promise<void> {
+    setSaving(true);
     try {
-      await api(`/api/projects/${project.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ status: next })
-      });
+      await api(`/api/projects/${project.id}`, { method: "PATCH", body: JSON.stringify({ status, repoPath }) });
       document.dispatchEvent(new CustomEvent("harness:refresh"));
-    } catch (err) {
-      toast(err instanceof Error ? err.message : "Failed to update project.", { tone: "error" });
+      toast(`Project "${project.name}" saved.`, { tone: "success" });
+      setOpen(false);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Failed to update project.", { tone: "error" });
+    } finally {
+      setSaving(false);
     }
   }
 
-  async function handleRemoveProject(project: ProjectSummary): Promise<void> {
-    const ok = await confirm({
-      title: "Remove project?",
-      message: `Remove "${project.name}" and delete its autonomy state (quality grades, tech debt, run history).`,
-      confirmLabel: "Remove",
-      tone: "danger"
-    });
-    if (!ok) return;
+  async function remove(): Promise<void> {
+    setSaving(true);
     try {
       await api(`/api/projects/${project.id}`, { method: "DELETE" });
       toast(`Project "${project.name}" removed.`, { tone: "success" });
       document.dispatchEvent(new CustomEvent("harness:refresh"));
-    } catch (err) {
-      toast(err instanceof Error ? err.message : "Failed to remove project.", { tone: "error" });
+      setOpen(false);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Failed to remove project.", { tone: "error" });
+      setSaving(false);
     }
-  }
-
-  async function handleRepointPath(project: ProjectSummary): Promise<void> {
-    let pick: { path?: string; canceled?: boolean } | null;
-    try {
-      pick = await api<{ path?: string; canceled?: boolean }>("/api/projects/pick-folder", {
-        method: "POST"
-      });
-    } catch (err) {
-      toast(err instanceof Error ? err.message : "Could not open the folder picker.", { tone: "error" });
-      return;
-    }
-    if (!pick || pick.canceled || !pick.path || pick.path === project.repoPath) return;
-    try {
-      await api(`/api/projects/${project.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ repoPath: pick.path })
-      });
-      toast(`Project "${project.name}" repointed to ${pick.path}.`, { tone: "success" });
-      document.dispatchEvent(new CustomEvent("harness:refresh"));
-    } catch (err) {
-      toast(err instanceof Error ? err.message : "Failed to repoint project.", { tone: "error" });
-    }
-  }
-
-  if (!projects.length) {
-    return (
-      <div class="catalog-panel">
-        <div class="projects-empty">No projects onboarded yet. Use the + next to Projects in the sidebar to select a folder.</div>
-      </div>
-    );
   }
 
   return (
-    <div class="projects-table-scroll">
-    <table class="projects-table">
-      <thead>
-        <tr>
-          <th>Name</th>
-          <th>Path</th>
-          <th>Status</th>
-          <th>Last seen</th>
-          <th></th>
-        </tr>
-      </thead>
-      <tbody>
-        {projects.map((project) => (
-          <tr key={project.id}>
-            <td>{project.name}</td>
-            <td><span class="project-repo-path" title={project.repoPath}>{project.repoPath}</span></td>
-            <td>
-              <span class={`project-status-chip is-${project.status}`}>
-                <span class="project-status-dot" />
-                {project.status}
-              </span>
-            </td>
-            <td>{relativeTime(project.lastSeenAt || project.updatedAt)}</td>
-            <td>
-              <div class="project-actions">
-                <button
-                  class="btn btn-sm btn-ghost"
-                  type="button"
-                  onClick={() => void handleRepointPath(project)}
-                  title="Repoint to a new folder"
-                >
-                  Repoint
-                </button>
-                <button
-                  class="btn btn-sm btn-ghost"
-                  type="button"
-                  onClick={() => void handleToggleStatus(project)}
-                  title={project.status === "active" ? "Pause" : "Resume"}
-                >
-                  {project.status === "active" ? "Pause" : "Resume"}
-                </button>
-                <button
-                  class="btn btn-sm btn-danger"
-                  type="button"
-                  onClick={() => void handleRemoveProject(project)}
-                  title="Remove"
-                >
-                  Remove
-                </button>
-              </div>
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-    </div>
+    <>
+      <RowButton
+        label={project.name}
+        description={project.repoPath}
+        value={<><Chip tone={project.status === "active" ? "ok" : "info"}>{project.status}</Chip> {relativeTime(project.lastSeenAt || project.updatedAt)}</>}
+        onOpen={() => { setRepoPath(project.repoPath); setStatus(project.status); setOpen(true); }}
+      />
+      {open ? (
+        <EditDialog
+          title={project.name}
+          description="Pause it, point it at a new folder, or remove it."
+          saving={saving}
+          saveDisabled={!repoPath.trim()}
+          onClose={() => setOpen(false)}
+          onSave={save}
+          danger={{
+            label: "Remove project…",
+            confirmText: "This deletes its autonomy state (quality grades, tech debt, run history).",
+            confirmLabel: "Remove project",
+            onConfirm: remove
+          }}
+        >
+          <label class="settings-field">
+            <span>Path</span>
+            <span class="settings-input-row">
+              <input class="input" value={repoPath} onInput={(e) => setRepoPath(e.currentTarget.value)} />
+              <button type="button" class="btn" onClick={() => void pickFolder().then((path) => { if (path) setRepoPath(path); })}>
+                <Icon name="folder" size={14} /> Browse…
+              </button>
+            </span>
+          </label>
+          <label class="settings-field">
+            <span>Status</span>
+            <select class="select" value={status} onChange={(e) => setStatus(e.currentTarget.value as ProjectSummary["status"])}>
+              <option value="active">Active</option>
+              <option value="paused">Paused</option>
+            </select>
+          </label>
+        </EditDialog>
+      ) : null}
+    </>
+  );
+}
+
+/** Projects → Repositories: the onboarded repositories, one clickable row each. */
+export function RepositoriesSection(): VNode {
+  const projects = ui.data?.projects ?? [];
+  return (
+    <SettingsBlock title="Repositories" help="Onboarded repositories. Click one to pause, repoint or remove it.">
+      {projects.length ? (
+        <div class="settings-rows">{projects.map((project) => <ProjectRow key={project.id} project={project} />)}</div>
+      ) : (
+        <p class="settings-muted">No projects onboarded yet. Use the + next to Projects in the sidebar to select a folder.</p>
+      )}
+    </SettingsBlock>
+  );
+}
+
+/** Projects → Projects directory: the folder where projects live, not the repositories list. */
+export function DirectorySection({ settings, applyPatch }: {
+  settings: HarnessSettings;
+  applyPatch: (patch: Partial<HarnessSettings>, silent?: boolean) => Promise<void>;
+}): VNode {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState(settings.projectsRoot);
+  return (
+    <SettingsBlock title="Projects directory" help="The folder where your projects live. It does not change which repositories are onboarded.">
+      <div class="settings-rows">
+        <RowButton
+          label="Projects directory"
+          description="Scanned when you type @ paths or rebuild the memory index."
+          value={<span class="settings-mono">{settings.projectsRoot || "Not set"}</span>}
+          onOpen={() => { setValue(settings.projectsRoot); setOpen(true); }}
+        />
+      </div>
+      {open ? (
+        <EditDialog
+          title="Projects directory"
+          description="Folder scanned when you type @ paths or rebuild the memory index."
+          onClose={() => setOpen(false)}
+          onSave={async () => { await applyPatch(value.trim() ? { projectsRoot: value.trim() } : {}, false); setOpen(false); }}
+        >
+          <label class="settings-field">
+            <span>Folder</span>
+            <span class="settings-input-row">
+              <input class="input" value={value} placeholder="~/repos" onInput={(e) => setValue(e.currentTarget.value)} />
+              <button type="button" class="btn" onClick={() => void pickFolder().then((path) => { if (path) setValue(path); })}>
+                <Icon name="folder" size={14} /> Browse…
+              </button>
+            </span>
+          </label>
+        </EditDialog>
+      ) : null}
+    </SettingsBlock>
   );
 }

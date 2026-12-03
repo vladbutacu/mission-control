@@ -95,10 +95,9 @@ describe("agent CLI setup metadata", () => {
   });
 
   it("wires Settings UI to the setup modal and probe endpoint", () => {
-    const section = readFileSync(
-      path.join(process.cwd(), "src/ui/features/settings/agents/config-section.tsx"),
-      "utf8"
-    );
+    const detail = readFileSync(path.join(process.cwd(), "src/ui/features/settings/agents/tool-detail.tsx"), "utf8");
+    const list = readFileSync(path.join(process.cwd(), "src/ui/features/settings/agents/tools-models.tsx"), "utf8");
+    const section = detail + list;
     const modal = readFileSync(
       path.join(process.cwd(), "src/ui/features/settings/agents/cli-setup-modal.tsx"),
       "utf8"
@@ -107,10 +106,10 @@ describe("agent CLI setup metadata", () => {
     expect(section).toContain("toolSetupActions");
     expect(section).toContain("AgentCliSetupModal");
     expect(section).toContain("/api/agent-config/probe");
-    expect(section).toContain("Not installed");
-    expect(section).toContain("Install");
-    expect(section).toContain("Login");
-    expect(section).toContain("Rescan");
+    expect(section).toContain("is not installed");
+    expect(section).toContain("Open install steps");
+    expect(section).toContain("Sign in");
+    expect(section).toContain("Re-scan");
     expect(modal).toContain('kind: "shell"');
     expect(modal).toContain("bootstrapCommand");
     expect(pane).toContain("bootstrapCommand");

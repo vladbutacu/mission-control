@@ -1,0 +1,60 @@
+import type { SettingsSection } from "@ui/app/state.js";
+
+export type SettingsTabId = "agents" | "workflows" | "skills" | "connectors" | "projects" | "system";
+
+/**
+ * Settings tabs, in visual (and tab) order. `route` is the existing section id a tab link opens,
+ * so routes, app state and scripts/mobile-overflow-audit.mjs keep working unchanged.
+ */
+export const SETTINGS_TABS: ReadonlyArray<{ id: SettingsTabId; label: string; route: SettingsSection }> = [
+  { id: "agents", label: "Agents", route: "agents" },
+  { id: "workflows", label: "Workflows", route: "workflows" },
+  { id: "skills", label: "Skills", route: "skills" },
+  { id: "connectors", label: "Connectors", route: "connectors" },
+  { id: "projects", label: "Projects", route: "projects" },
+  { id: "system", label: "System", route: "maintenance" }
+];
+
+/** Sections inside a tab (pills under the tab bar). Tabs without an entry have a single view. */
+export const TAB_SECTIONS = {
+  agents: [
+    { id: "defaults", label: "Defaults & overrides", route: "agents" },
+    { id: "tools", label: "Tools & models", route: "agents" }
+  ],
+  projects: [
+    { id: "repositories", label: "Repositories", route: "projects" },
+    { id: "directory", label: "Projects directory", route: "workspace" }
+  ],
+  system: [
+    { id: "jobs", label: "Daemon jobs", route: "maintenance" },
+    { id: "appearance", label: "Appearance", route: "appearance" },
+    { id: "about", label: "About", route: "about" }
+  ]
+} as const satisfies Partial<Record<SettingsTabId, ReadonlyArray<{ id: string; label: string; route: SettingsSection }>>>;
+
+export type SettingsLocation = { tab: SettingsTabId; section: string };
+
+/** Where each existing section id lives now. Every old id stays reachable. */
+const LOCATIONS: Record<SettingsSection, SettingsLocation> = {
+  agents: { tab: "agents", section: "defaults" },
+  monitoring: { tab: "agents", section: "defaults" },
+  projects: { tab: "projects", section: "repositories" },
+  workspace: { tab: "projects", section: "directory" },
+  connectors: { tab: "connectors", section: "" },
+  skills: { tab: "skills", section: "" },
+  workflows: { tab: "workflows", section: "" },
+  maintenance: { tab: "system", section: "jobs" },
+  appearance: { tab: "system", section: "appearance" },
+  about: { tab: "system", section: "about" }
+};
+
+export function locateSection(section: SettingsSection): SettingsLocation {
+  return LOCATIONS[section];
+}
+
+export function settingsHref(section: SettingsSection): string {
+  return `#/settings?section=${section}`;
+}
+
+/** Tabs whose body is a catalog pane that fills the canvas. */
+export const CATALOG_TABS = new Set<SettingsTabId>(["workflows", "skills", "connectors"]);

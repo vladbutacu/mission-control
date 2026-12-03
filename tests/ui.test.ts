@@ -1158,7 +1158,7 @@ describe("ui task actions", () => {
       path.join(process.cwd(), "src/ui/features/workflows/step-overrides.tsx"),
       "utf8"
     );
-    const agents = readFileSync(path.join(process.cwd(), "src/ui/features/settings/agents/config-section.tsx"), "utf8");
+    const agents = readFileSync(path.join(process.cwd(), "src/ui/features/settings/agents/tools-models.tsx"), "utf8");
 
     expect(workflows).toContain("<WorkflowStepOverrides key={summary.id} config={config} workflow={summary} />");
     expect(workflows).toContain("Workflow definition defaults");
@@ -1184,18 +1184,16 @@ describe("ui task actions", () => {
     expect(defaults).toContain('aria-label="Clear agent override"');
     expect(defaults).toContain('aria-label="Clear model override"');
     expect(agents).not.toContain("<WorkflowStepOverrides");
-    expect(agents).toContain("#/settings?section=workflows");
-    expect(readFileSync(path.join(process.cwd(), "src/ui/features/settings/menu.tsx"), "utf8")).toContain(
-      'sub: "Workflow definitions · step overrides"'
-    );
+    // The Workflows tab mounts the catalog pane that owns the step overrides.
+    expect(readFileSync(path.join(process.cwd(), "src/ui/features/settings/page.tsx"), "utf8")).toContain("<WorkflowsPanel />");
   });
 
   it("model pool rows surface harness identity routes and verification state", () => {
     const source = readFileSync(
-      path.join(process.cwd(), "src/ui/features/settings/agents/model-pools.tsx"),
+      path.join(process.cwd(), "src/ui/features/settings/agents/tool-models.tsx"),
       "utf8"
     );
-    expect(source).toContain("pool-identity-route");
+    expect(source).toContain("pool.identity.provider");
     expect(source).toContain("pool-verification");
     expect(source).toContain("verificationState");
     expect(source).toContain("→");
@@ -1501,26 +1499,12 @@ describe("ui project surfaces", () => {
     expect(tree).toContain("data-new-project");
     expect(tree).toContain("addProjectViaPicker");
     expect(tree).toContain("/api/projects/pick-folder");
-    // Settings keeps the management table but no longer hosts an add form.
-    expect(tree).toContain("projects-table");
-    expect(tree).toContain("project-status-chip");
+    // Settings manages repositories as clickable rows that open an edit dialog, with no add form.
+    expect(tree).toContain("RepositoriesSection");
     expect(tree).toContain("/api/projects");
-    expect(tree).toContain("Remove project?");
+    expect(tree).toContain("Remove project…");
     expect(tree).not.toContain("projects-form");
     expect(tree).not.toContain("handleAddProject");
-  });
-
-  it("keeps the projects table from clipping row actions on narrow detail panes", async () => {
-    const settingsCss = await readFile(path.join(process.cwd(), "src/ui/styles/settings.css"), "utf8");
-    // Fixed layout + min-width + a scroll wrapper: the table truncates the path
-    // and scrolls rather than pushing the Repoint/Pause/Remove actions off-screen.
-    expect(settingsCss).toContain(".projects-table-scroll");
-    expect(settingsCss).toContain("overflow-x: auto");
-    expect(settingsCss).toContain("table-layout: fixed");
-    expect(settingsCss).toContain("min-width: 620px");
-    // The Settings detail pane is wrapped in the scroll container.
-    const tree = await readClientTree();
-    expect(tree).toContain("projects-table-scroll");
   });
 
   it("lays out the workflow editor as graph-on-top and uses the full Settings canvas", async () => {
@@ -2049,12 +2033,11 @@ describe("ui navigation restructure", () => {
       path.join(process.cwd(), "src/ui/features/settings/page.tsx"),
       "utf8"
     );
-    const menu = await readFile(path.join(process.cwd(), "src/ui/features/settings/menu.tsx"), "utf8");
-    expect(menu).toContain('label: "Catalogs & integrations"');
-    expect(menu).toContain('id: "connectors"');
-    expect(menu).toContain('id: "skills"');
-    expect(menu).toContain('id: "workflows"');
-    expect(menu).toContain('id: "maintenance"');
+    const sections = await readFile(path.join(process.cwd(), "src/ui/features/settings/sections.ts"), "utf8");
+    expect(sections).toContain('label: "Connectors"');
+    expect(sections).toContain('label: "Skills"');
+    expect(sections).toContain('label: "Workflows"');
+    expect(sections).toContain('route: "maintenance"');
     expect(settings).toContain("ConnectorsPanel");
     expect(settings).toContain("SkillsPanel");
     expect(settings).toContain("WorkflowsPanel");
@@ -2358,9 +2341,9 @@ describe("ui maintenance view", () => {
       path.join(process.cwd(), "src/ui/features/settings/page.tsx"),
       "utf8"
     );
-    const menu = await readFile(path.join(process.cwd(), "src/ui/features/settings/menu.tsx"), "utf8");
-    expect(menu).toContain('id: "maintenance"');
-    expect(menu).toContain('name: "Daemon jobs"');
+    const sections = await readFile(path.join(process.cwd(), "src/ui/features/settings/sections.ts"), "utf8");
+    expect(sections).toContain('route: "maintenance"');
+    expect(sections).toContain('label: "Daemon jobs"');
     expect(settings).toContain("MaintenancePanel");
 
     const layout = await readFile(path.join(process.cwd(), "src/ui/shell/layout.ts"), "utf8");
@@ -2415,5 +2398,37 @@ describe("project intake review preference layout", () => {
     const css = await readFile(new URL("../src/ui/styles/home.css", import.meta.url), "utf8");
     expect(css).toMatch(/\.intake-composer-bar\s*\{[^}]*flex-wrap:\s*wrap/s);
     expect(css).toMatch(/\.intake-review-choice\s+\.select\s*\{[^}]*max-width:/s);
+  });
+});
+
+describe("settings v2 layout", () => {
+  const css = () => readFile(path.join(process.cwd(), "src/ui/styles/settings.css"), "utf8");
+
+  it("stacks Tools & models through 1080px and splits list and detail from 1081px", async () => {
+    const text = await css();
+    expect(text).toMatch(/\.settings-split \{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/s);
+    expect(text).toMatch(/@media \(min-width: 1081px\)\s*\{\s*\.settings-split \{[^}]*grid-template-columns:\s*clamp\(/s);
+    // The back-to-list button exists only where the list is stacked above the detail.
+    expect(text).toMatch(/\.settings-back-btn \{[^}]*display:\s*none/s);
+    expect(text).toMatch(/@media \(max-width: 1080px\)\s*\{\s*\.settings-back-btn \{[^}]*display:\s*inline-flex/s);
+  });
+
+  it("fills the canvas for catalog tabs only from 1081px and keeps them content-sized below", async () => {
+    const text = await css();
+    expect(text).toMatch(/@media \(min-width: 1081px\)\s*\{\s*\.settings-body \{[^}]*overflow:\s*auto[\s\S]*?\.settings-body-catalog \{[^}]*overflow:\s*hidden/);
+    expect(text).not.toMatch(/^\.settings-body(-catalog)? \{[^}]*overflow:\s*hidden/m);
+  });
+
+  it("turns edit dialogs into full-screen sheets on phones and shows focus on every control", async () => {
+    const text = await css();
+    expect(text).toMatch(/@media \(max-width: 700px\)\s*\{\s*\.settings-dialog \{[^}]*height:\s*100dvh/s);
+    expect(text).toMatch(/\.settings-rowbtn:focus-visible[^{]*\{[^}]*(box-shadow|outline)/s);
+    expect(text).toMatch(/\.settings-tab:focus-visible/);
+  });
+
+  it("keeps the three Settings catalog embeds stacked through 1080px and split from 1081px", async () => {
+    const text = await css();
+    expect(text).toMatch(/@media \(max-width: 1080px\)\s*\{[\s\S]*\.settings-embedded-panel > \.catalog-shell[\s\S]*grid-template-columns:\s*1fr/);
+    expect(text).toMatch(/@media \(min-width: 1081px\)\s*\{[\s\S]*\.settings-embedded-panel > \.catalog-shell \{[\s\S]*grid-template-columns:\s*max-content/);
   });
 });

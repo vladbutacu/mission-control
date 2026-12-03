@@ -6,6 +6,7 @@ import { EFFORT_LEVELS, isEffortLevel } from "../../../../core/types.ts";
 import { ui } from "@ui/app/state.js";
 import { api } from "@ui/data/api.js";
 import { toast } from "@ui/overlays/toast.js";
+import { supersededPoolIds } from "./use-detected.js";
 import { TerminalPane, type TerminalSessionInfo } from "@ui/shared/components/terminal-pane.js";
 
 interface ChoiceEditorProps {
@@ -16,9 +17,11 @@ interface ChoiceEditorProps {
   change: (choice: AiPreference) => void;
   disabled: boolean;
   launch?: boolean;
+  /** Pools hidden because a tool override supersedes them. */
+  hiddenPoolIds?: ReadonlySet<string>;
 }
 
-function ChoiceEditor({ config, settings, operation, draft, change, disabled, launch }: ChoiceEditorProps) {
+export function ChoiceEditor({ config, settings, operation, draft, change, disabled, launch, hiddenPoolIds }: ChoiceEditorProps) {
   const appDefault = operation === "default";
   const base = launch
     ? settings
@@ -27,7 +30,7 @@ function ChoiceEditor({ config, settings, operation, draft, change, disabled, la
       ) };
   const effective = effectiveAiPreference(base, config, operation, draft);
   const tool = config.tools.find((entry) => entry.id === effective.toolId);
-  const pools = config.pools.filter((pool) => tool?.enabled && pool.toolId === effective.toolId && pool.enabled &&
+  const pools = config.pools.filter((pool) => tool?.enabled && pool.toolId === effective.toolId && pool.enabled && !hiddenPoolIds?.has(pool.id) &&
     (appDefault || operation === "terminal" || pool.capabilities.includes("author"))
   );
   const inherited = effectiveAiPreference(base, config, operation, draft.toolId ? { toolId: draft.toolId } : undefined);
@@ -92,49 +95,7 @@ function ChoiceEditor({ config, settings, operation, draft, change, disabled, la
   );
 }
 
-function PreferenceRow({ settings, config, operation, title }: {
-  settings: HarnessSettings;
-  config: AgentConfigBundle;
-  operation: string;
-  title: string;
-}) {
-  const saved = settings.aiPreferences?.[operation] ?? {};
-  const [draft, setDraft] = useState<AiPreference>(saved);
-  const [saving, setSaving] = useState(false);
-  const changed = draft.toolId !== saved.toolId || draft.modelPoolId !== saved.modelPoolId || draft.effort !== saved.effort;
-  const fields = [draft.toolId && "tool", draft.modelPoolId && "model", draft.effort && "effort"].filter(Boolean);
-
-  async function save(): Promise<void> {
-    setSaving(true);
-    try {
-      await api(`/api/settings/ai/${encodeURIComponent(operation)}`, { method: "PUT", body: JSON.stringify(draft) });
-      document.dispatchEvent(new CustomEvent("harness:refresh"));
-      toast("AI settings saved.", { tone: "success" });
-    } catch (error) {
-      toast(error instanceof Error ? error.message : "Could not save AI settings.", { tone: "error" });
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <div class="settings-row ai-preference-row" role="group" aria-label={title}>
-      <div class="settings-row-copy">
-        <div class="settings-row-label">{title}</div>
-        {fields.length > 0 && (
-          <div class="settings-row-desc">{operation === "default" ? "App settings" : "Operation overrides"} · {fields.join(", ")}</div>
-        )}
-      </div>
-      <div class="settings-row-control ai-preference-controls">
-        <ChoiceEditor {...{ config, settings, operation, draft }} change={setDraft} disabled={saving} />
-        <button type="button" class="btn btn-sm" disabled={saving || !changed}
-          onClick={() => void save()}>Save</button>
-      </div>
-    </div>
-  );
-}
-
-function AgentTerminal({ settings, config }: { settings: HarnessSettings; config: AgentConfigBundle }) {
+export function AgentTerminal({ settings, config }: { settings: HarnessSettings; config: AgentConfigBundle }) {
   const [draft, setDraft] = useState<AiPreference>({});
   const [busy, setBusy] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -176,7 +137,8 @@ function AgentTerminal({ settings, config }: { settings: HarnessSettings; config
               <div class="cli-setup-term"><TerminalPane sessionId={sessionId} active /></div>
             ) : (
               <div class="settings-row-control ai-preference-controls">
-                <ChoiceEditor {...{ config, settings, draft }} operation="terminal" change={setDraft} disabled={busy} launch />
+                <ChoiceEditor {...{ config, settings, draft }} operation="terminal" change={setDraft} disabled={busy} launch
+                  hiddenPoolIds={supersededPoolIds()} />
                 <button type="button" class="btn btn-sm" disabled={busy} onClick={() => void start()}>Launch</button>
               </div>
             )}
@@ -191,11 +153,10 @@ const AGENT_JOB_IDS = new Set([
   "doc-gardening", "guidance-sweep", "turn-evolution-review", "project-operational-triage", "project-self-improvement"
 ]);
 
-export function AiPreferences({ config }: { config: AgentConfigBundle }) {
-  const settings = ui.data?.settings;
-  if (!settings) return null;
+/** Rows of the per-operation overrides: the app default, each AI operation, then agent jobs. */
+export function aiOverrideRows(): Array<[string, string]> {
   const jobs = (ui.data?.autonomyJobs ?? []).filter((job) => job.instructions || AGENT_JOB_IDS.has(job.id));
-  const rows: Array<[string, string]> = [
+  return [
     ["default", "Default model and effort"],
     ...Object.entries(AI_OPERATIONS),
     ...jobs.map((job): [string, string] => [
@@ -203,14 +164,4 @@ export function AiPreferences({ config }: { config: AgentConfigBundle }) {
       job.scopeLabel ? `${job.scopeLabel} · ${job.title}` : job.title
     ])
   ];
-  return (
-    <section class="settings-section" aria-label="AI defaults and overrides">
-      <div class="catalog-section-label">AI defaults and overrides</div>
-      {rows.map(([operation, title]) => (
-        <PreferenceRow key={JSON.stringify([operation, settings.defaultAgent, settings.aiPreferences?.[operation]])}
-          {...{ settings, config }} operation={operation} title={title} />
-      ))}
-      <AgentTerminal {...{ settings, config }} />
-    </section>
-  );
 }

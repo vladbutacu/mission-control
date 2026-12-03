@@ -1600,23 +1600,496 @@
   font-size: var(--t-sm);
 }
 
-/* ---------- settings menu (distinct from the catalog rail) ---------- */
+/* ---------- settings v2: top tabs, section pills, rows that open dialogs ---------- */
 
-.settings-rail-item:focus-visible,
-.settings-back-btn:focus-visible {
+.settings-tabs {
+  display: flex;
+  gap: var(--s-1);
+  overflow-x: auto;
+  border-bottom: 1px solid var(--hairline);
+  flex: none;
+  scrollbar-width: thin;
+}
+
+.settings-tab {
+  flex: none;
+  padding: var(--s-3) var(--s-4);
+  color: var(--ink-muted);
+  font-size: var(--t-md);
+  font-weight: 500;
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+
+.settings-tab:hover {
+  color: var(--ink);
+}
+
+.settings-tab.is-active,
+.settings-tab[aria-current="page"] {
+  color: var(--ink-strong);
+  border-bottom-color: var(--accent);
+}
+
+.settings-tab:focus-visible,
+.settings-pill:focus-visible,
+.settings-rowbtn:focus-visible,
+.settings-tool-item:focus-visible,
+.settings-danger-link:focus-visible,
+.settings-advanced > summary:focus-visible,
+.settings-group-details > summary:focus-visible {
   outline: none;
   box-shadow: var(--ring);
 }
 
-.settings-rail-item[aria-current="page"] .catalog-item-name {
-  font-weight: 600;
+.settings-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  padding: var(--s-3) 0;
+  flex: none;
 }
 
-/* Back-to-menu only makes sense while the menu is stacked above the detail. */
+.settings-pill {
+  padding: 6px 12px;
+  border-radius: var(--r-pill);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: var(--t-sm);
+  cursor: pointer;
+}
+
+.settings-pill:hover {
+  color: var(--ink);
+}
+
+.settings-pill.is-active {
+  background: var(--surface-2);
+  border-color: var(--hairline-strong);
+  color: var(--ink-strong);
+}
+
+/* Body: stacked and content-sized through 1080px; fills the canvas from 1081px. */
+.settings-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-page {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-5);
+  padding-bottom: var(--s-6);
+}
+
+@media (min-width: 1081px) {
+  .settings-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+  }
+
+  .settings-body-catalog {
+    overflow: hidden;
+  }
+
+  .settings-body-catalog > .settings-detail-system {
+    flex: 1 1 auto;
+  }
+}
+
+.settings-two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-5);
+  align-items: start;
+}
+
+.settings-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-5);
+  min-width: 0;
+}
+
+@media (min-width: 1081px) {
+  .settings-two-col {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  }
+}
+
+.settings-block {
+  min-width: 0;
+}
+
+.settings-block-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: var(--s-3);
+  flex-wrap: wrap;
+  margin-bottom: var(--s-2);
+}
+
+.settings-block-title {
+  margin: 0;
+  font-size: var(--t-md);
+  font-weight: 600;
+  color: var(--ink-strong);
+}
+
+.settings-block-help,
+.settings-muted {
+  margin: 2px 0 0;
+  font-size: var(--t-sm);
+  color: var(--ink-muted);
+}
+
+.settings-mono {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--t-xs);
+  overflow-wrap: anywhere;
+}
+
+.settings-rows {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.settings-rows > * + * {
+  border-top: 1px solid var(--hairline);
+}
+
+.settings-rowbtn-wrap {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.settings-rowbtn,
+.settings-static-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-width: 0;
+  flex: 1 1 auto;
+  padding: var(--s-3) var(--s-4);
+  background: transparent;
+  border: 0;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+}
+
+.settings-rowbtn {
+  cursor: pointer;
+}
+
+.settings-rowbtn:hover {
+  background: var(--surface-2);
+}
+
+.settings-rowbtn:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.settings-rowbtn-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.settings-rowbtn-label {
+  font-size: var(--t-sm);
+  font-weight: 500;
+  color: var(--ink-strong);
+}
+
+.settings-rowbtn-desc {
+  font-size: var(--t-sm);
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+
+.settings-rowbtn-value {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s-2);
+  max-width: 55%;
+  font-size: var(--t-sm);
+  color: var(--ink-muted);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.settings-rowbtn-chevron {
+  flex: none;
+  color: var(--ink-faint);
+  font-size: var(--t-lg);
+}
+
+.settings-rowbtn:hover .settings-rowbtn-chevron {
+  color: var(--ink);
+}
+
+.settings-rowbtn-aside {
+  display: flex;
+  align-items: center;
+  padding: 0 var(--s-4) 0 var(--s-2);
+}
+
+.settings-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--hairline-strong);
+  font-size: var(--t-xs);
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.settings-chip.is-ok { color: var(--success, var(--status-completed)); border-color: currentColor; }
+.settings-chip.is-info { color: var(--status-running); border-color: currentColor; }
+.settings-chip.is-warn { color: var(--warn, var(--status-blocked)); border-color: currentColor; }
+.settings-chip.is-bad { color: var(--danger, var(--status-blocked)); border-color: currentColor; }
+
+.settings-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+
+.settings-subhead {
+  margin: var(--s-3) 0 0;
+  font-size: var(--t-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.settings-count {
+  color: var(--ink-faint);
+  font-weight: 400;
+}
+
+.settings-group-details > summary,
+.settings-advanced > summary {
+  cursor: pointer;
+  padding: var(--s-2) 0;
+  font-size: var(--t-sm);
+  color: var(--ink-muted);
+}
+
+.settings-advanced {
+  border-top: 1px solid var(--hairline);
+  padding-top: var(--s-2);
+}
+
+.settings-advanced[open] > summary {
+  margin-bottom: var(--s-2);
+}
+
+.settings-inline-actions {
+  display: flex;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+  margin-top: var(--s-3);
+}
+
+.settings-danger-link {
+  margin-top: var(--s-3);
+  padding: 4px 0;
+  background: none;
+  border: 0;
+  color: var(--danger, var(--status-blocked));
+  font: inherit;
+  font-size: var(--t-sm);
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.settings-notice {
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  font-size: var(--t-sm);
+}
+
+.settings-notice p { margin: 0 0 var(--s-2); }
+.settings-notice p:last-child { margin-bottom: 0; }
+.settings-notice.is-bad { border-color: var(--danger, var(--status-blocked)); }
+.settings-notice.is-warn { border-color: var(--warn, var(--status-blocked)); }
+.settings-notice-hint { color: var(--ink-muted); }
+
+/* Tools & models: list and detail stacked through 1080px, split from 1081px. */
+.settings-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-5);
+  align-items: start;
+}
+
+@media (min-width: 1081px) {
+  .settings-split {
+    grid-template-columns: clamp(320px, 24vw, 520px) minmax(0, 1fr);
+  }
+
+  .settings-split-list {
+    position: sticky;
+    top: 0;
+    max-height: 100%;
+    overflow: auto;
+  }
+}
+
+.settings-list-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.settings-tool-list {
+  list-style: none;
+  margin: var(--s-3) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.settings-tool-item {
+  display: flex;
+  gap: var(--s-3);
+  width: 100%;
+  padding: var(--s-3);
+  text-align: left;
+  border: 1px solid transparent;
+  border-radius: var(--r-lg);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.settings-tool-item:hover {
+  background: var(--surface);
+}
+
+.settings-tool-item.is-selected,
+.settings-tool-item[aria-current="page"] {
+  background: var(--surface);
+  border-color: var(--hairline-strong);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.settings-tool-item-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.settings-tool-item-name {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--s-2);
+  font-weight: 600;
+  color: var(--ink-strong);
+}
+
+.settings-tool-item-line {
+  font-size: var(--t-xs);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.settings-tool-logo {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+}
+
+.settings-tool-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-5);
+  min-width: 0;
+}
+
+.settings-tool-head {
+  display: flex;
+  gap: var(--s-4);
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.settings-tool-head .settings-tool-logo {
+  width: 56px;
+  height: 56px;
+}
+
+.settings-tool-title {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.settings-tool-title h2 {
+  margin: 0;
+  font-size: var(--t-lg);
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+}
+
+.settings-tool-title p {
+  margin: 2px 0 0;
+  font-size: var(--t-sm);
+  color: var(--ink-muted);
+}
+
+.settings-tool-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  flex-wrap: wrap;
+}
+
+.settings-switch-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: var(--t-sm);
+  color: var(--ink-muted);
+}
+
+/* Back to the tools list: only where the list is stacked above the detail. */
 .settings-back-btn {
   display: none;
   align-self: flex-start;
-  margin-bottom: var(--s-2);
 }
 
 @media (max-width: 1080px) {
@@ -1625,4 +2098,168 @@
     align-items: center;
     gap: var(--s-1);
   }
+}
+
+@media (min-width: 1500px) {
+  .settings-tool-detail {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .settings-tool-detail > .settings-back-btn,
+  .settings-tool-detail > .settings-tool-head,
+  .settings-tool-detail > .settings-notice {
+    grid-column: 1 / -1;
+  }
+}
+
+.settings-static-row {
+  flex-wrap: wrap;
+}
+
+/* Edit dialogs: native <dialog>; a full-screen sheet on phones. */
+.settings-dialog {
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.settings-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.settings-dialog-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+}
+
+.settings-dialog-head {
+  padding: var(--s-4) var(--s-4) var(--s-2);
+}
+
+.settings-dialog-title {
+  margin: 0;
+  font-size: var(--t-lg);
+}
+
+.settings-dialog-desc {
+  margin: 4px 0 0;
+  font-size: var(--t-sm);
+  color: var(--ink-muted);
+}
+
+.settings-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  padding: var(--s-2) var(--s-4) var(--s-4);
+  overflow: auto;
+  min-height: 0;
+}
+
+.settings-dialog-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--s-3);
+  flex-wrap: wrap;
+  padding: var(--s-3) var(--s-4);
+  border-top: 1px solid var(--hairline);
+}
+
+.settings-dialog-actions {
+  display: flex;
+  gap: var(--s-2);
+  margin-left: auto;
+}
+
+.settings-danger-confirm {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+  font-size: var(--t-sm);
+}
+
+.settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--t-sm);
+  min-width: 0;
+}
+
+.settings-field > span:first-child,
+.settings-field > legend {
+  font-weight: 500;
+  color: var(--ink-strong);
+}
+
+.settings-field small {
+  color: var(--ink-muted);
+}
+
+.settings-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.settings-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: var(--t-sm);
+}
+
+.settings-input-row {
+  display: flex;
+  gap: var(--s-2);
+}
+
+.settings-input-row .input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.settings-levels {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+  border: 0;
+  padding: 0;
+}
+
+@media (max-width: 700px) {
+  .settings-dialog {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    border-radius: 0;
+  }
+
+  .settings-dialog-panel {
+    height: 100%;
+  }
+
+  .settings-dialog-body {
+    flex: 1 1 auto;
+  }
+
+  .settings-rowbtn-value {
+    max-width: 45%;
+  }
+}
+
+.settings-split-detail:focus {
+  outline: none;
 }

@@ -1,71 +1,73 @@
 import { h } from "preact";
 import { renderToString } from "preact-render-to-string";
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SECTION_GROUPS, SettingsBackButton, SettingsMenu } from "../src/ui/features/settings/menu.tsx";
+import { SettingsSectionPills, SettingsTabBar } from "../src/ui/features/settings/chrome.tsx";
+import { CATALOG_TABS, locateSection, SETTINGS_TABS, settingsHref, TAB_SECTIONS } from "../src/ui/features/settings/sections.ts";
 
 const OLD_IDS = [
   "agents", "monitoring", "projects", "workspace", "connectors",
   "skills", "workflows", "maintenance", "appearance", "about"
-];
-const items = SECTION_GROUPS.flatMap((group) => group.items.map((item) => ({ ...item, group: group.label })));
+] as const;
+
+function stubBrowser(): { hash: { value: string } } {
+  const hash = { value: "#/home" };
+  vi.stubGlobal("localStorage", { getItem: vi.fn(() => null), setItem: vi.fn(), removeItem: vi.fn(), clear: vi.fn() });
+  vi.stubGlobal("document", { documentElement: { setAttribute: vi.fn() } });
+  vi.stubGlobal("window", {
+    location: { get hash() { return hash.value; }, set hash(next: string) { hash.value = next; } },
+    addEventListener: vi.fn()
+  });
+  vi.resetModules();
+  return { hash };
+}
 
 describe("settings navigation", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("lands each walkthrough task on its destination by label", () => {
-    const tasks: Array<[string, string, string]> = [
-      ["change the default agent", "agents", "Agents"],
-      ["adjust a stall warning", "monitoring", "Run warnings"],
-      ["change the projects directory", "workspace", "Projects directory"],
-      ["configure a connector", "connectors", "Connectors"],
-      ["inspect daemon jobs", "maintenance", "Daemon jobs"]
-    ];
-    for (const [, id, name] of tasks) {
-      expect(items.find((item) => item.name === name)?.id).toBe(id);
+  it("keeps every old section id reachable and places it in a real tab and section", () => {
+    for (const id of OLD_IDS) {
+      const { tab, section } = locateSection(id);
+      expect(SETTINGS_TABS.some((entry) => entry.id === tab), id).toBe(true);
+      const sections = (TAB_SECTIONS as Record<string, ReadonlyArray<{ id: string }>>)[tab];
+      if (sections) expect(sections.some((entry) => entry.id === section), id).toBe(true);
+      else expect(section).toBe("");
     }
   });
 
-  it("keeps every old destination id, one home each, with unique labels", () => {
-    expect(items.map((item) => item.id).sort()).toEqual([...OLD_IDS].sort());
-    expect(new Set(items.map((item) => item.name)).size).toBe(items.length);
-    const groups = SECTION_GROUPS.map((group) => group.label);
-    expect(new Set(groups).size).toBe(groups.length);
-    // No group shares a name with an item, and "System" no longer mixes four jobs.
-    expect(groups.filter((label) => items.some((item) => item.name === label))).toEqual([]);
-    expect(groups).not.toContain("System");
-    expect(groups).not.toContain("Workspace");
+  it("lands each walkthrough task on its tab by label", () => {
+    expect(locateSection("agents")).toEqual({ tab: "agents", section: "defaults" });      // change the default agent
+    expect(locateSection("monitoring")).toEqual({ tab: "agents", section: "defaults" });  // adjust a stall warning
+    expect(locateSection("workspace")).toEqual({ tab: "projects", section: "directory" }); // change the projects directory
+    expect(locateSection("connectors").tab).toBe("connectors");                            // configure a connector
+    expect(locateSection("maintenance")).toEqual({ tab: "system", section: "jobs" });      // inspect daemon jobs
+    expect(SETTINGS_TABS.map((tab) => tab.label)).toEqual(
+      ["Agents", "Workflows", "Skills", "Connectors", "Projects", "System"]
+    );
   });
 
-  it("marks exactly the selected destination with aria-current=page", () => {
-    for (const { id } of items) {
-      const html = renderToString(h(SettingsMenu, { active: id as never, onSelect: () => {} }));
+  it("keeps Repositories and Projects directory apart, and no section shares a tab's name", () => {
+    expect(locateSection("projects").section).not.toBe(locateSection("workspace").section);
+    const labels = Object.values(TAB_SECTIONS).flat().map((entry) => entry.label);
+    expect(new Set(labels).size).toBe(labels.length);
+    const tabLabels = new Set(SETTINGS_TABS.map((tab) => tab.label));
+    expect(labels.filter((label) => tabLabels.has(label))).toEqual([]);
+    expect(CATALOG_TABS).toEqual(new Set(["workflows", "skills", "connectors"]));
+  });
+
+  it("marks exactly the selected tab and section with aria-current=page", () => {
+    for (const tab of SETTINGS_TABS) {
+      const html = renderToString(h(SettingsTabBar, { active: tab.id }));
       expect(html.match(/aria-current="page"/g)).toHaveLength(1);
-      expect(html).toMatch(new RegExp(`aria-current="page"[^>]*data-settings-section="${id}"|data-settings-section="${id}"[^>]*aria-current="page"`));
+      expect(html).toContain(`href="${settingsHref(tab.route)}"`);
     }
+    const pills = renderToString(h(SettingsSectionPills, { tab: "agents", active: "tools", onSelect: () => {} }));
+    expect(pills.match(/aria-current="page"/g)).toHaveLength(1);
+    expect(pills).toMatch(/aria-current="page"[^>]*>Tools &amp; models|Tools &amp; models<\/button>/);
+    expect(renderToString(h(SettingsSectionPills, { tab: "skills", active: "", onSelect: () => {} }))).toBe("");
   });
 
-  it("back-to-menu moves focus to the selected menu item", () => {
-    const focus = vi.fn();
-    const scrollIntoView = vi.fn();
-    const querySelector = vi.fn(() => ({ focus, scrollIntoView }));
-    vi.stubGlobal("document", { querySelector });
-    const vnode = SettingsBackButton({ active: "workspace" });
-    (vnode.props as unknown as { onClick: () => void }).onClick();
-    expect(querySelector).toHaveBeenCalledWith('.settings-menu [data-settings-section="workspace"]');
-    expect(focus).toHaveBeenCalledOnce();
-  });
-
-  it("deep-links every section id through the router", async () => {
-    vi.stubGlobal("localStorage", { getItem: vi.fn(() => null), setItem: vi.fn(), removeItem: vi.fn(), clear: vi.fn() });
-    vi.stubGlobal("document", { documentElement: { setAttribute: vi.fn() } });
-    const hash = { value: "#/home" };
-    vi.stubGlobal("window", {
-      location: { get hash() { return hash.value; }, set hash(next: string) { hash.value = next; } },
-      addEventListener: vi.fn()
-    });
-    vi.resetModules();
+  it("opens every section id from its URL", async () => {
+    const { hash } = stubBrowser();
     const router = await import("../src/ui/app/router.ts");
     const state = await import("../src/ui/app/state.ts");
     for (const id of OLD_IDS) {
@@ -74,12 +76,12 @@ describe("settings navigation", () => {
       expect(state.ui.view).toBe("settings");
       expect(state.ui.settingsSection).toBe(id);
     }
+    hash.value = "#/maintenance";
+    router.parseHash();
+    expect(state.ui.settingsSection).toBe("maintenance");
   });
 
-  it("styles the stacked-only back button and a visible focus ring", async () => {
-    const css = await readFile(path.join(process.cwd(), "src/ui/styles/settings.css"), "utf8");
-    expect(css).toMatch(/\.settings-back-btn \{[^}]*display:\s*none/s);
-    expect(css).toMatch(/@media \(max-width: 1080px\)\s*\{\s*\.settings-back-btn \{[^}]*display:\s*inline-flex/s);
-    expect(css).toMatch(/\.settings-rail-item:focus-visible[^{]*\{[^}]*box-shadow/s);
+  it("every tab link resolves back to the tab it opens", () => {
+    for (const tab of SETTINGS_TABS) expect(locateSection(tab.route).tab).toBe(tab.id);
   });
 });
