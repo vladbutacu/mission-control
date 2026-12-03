@@ -164,7 +164,11 @@ export async function supersededPoolsForRouting(
 ): Promise<Set<string>> {
   const eligible = tools.filter((tool) => tool.enabled && READERS[tool.id]?.configOnly);
   if (eligible.length === 0) return new Set();
-  routingDetector ??= createDetector(defaultDetectDeps(root, async () => null));
+  // Installation is filtered separately by installedToolIds, so skip the login-shell lookup here.
+  routingDetector ??= createDetector({
+    ...defaultDetectDeps(root, async () => null),
+    resolveCommand: (tool) => tool.command
+  });
   const detected = await routingDetector.detect(eligible, pools, projectDir ? { projectDir } : {});
   return new Set(detected.flatMap((entry) => entry.supersededPoolIds));
 }
