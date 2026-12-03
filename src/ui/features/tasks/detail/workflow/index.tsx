@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { WorkflowCanvas } from "./canvas.js";
 import { WorkflowActivityPanel } from "./panel/activity.js";
 import { WorkflowOverviewPanel } from "./panel/overview.js";
@@ -25,7 +26,18 @@ export function WorkflowPane({
 }: WorkflowPaneProps) {
   const workflow = workflowForTask(task);
   const tab = activeTab;
-  const setTab = onTabChange;
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const scrollByTab = useRef<Partial<Record<WorkflowPanelTab, number>>>({});
+
+  // Each tab keeps its own scroll position, so Overview / Step / Activity do not lose the operator's place.
+  useLayoutEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = scrollByTab.current[tab] ?? 0;
+  }, [tab]);
+
+  function setTab(next: WorkflowPanelTab): void {
+    if (scrollRef.current) scrollByTab.current[tab] = scrollRef.current.scrollTop;
+    onTabChange(next);
+  }
 
   if (!workflow || !task.workflowRun) {
     return (
@@ -59,13 +71,14 @@ export function WorkflowPane({
                   key={name}
                   type="button"
                   class={`wf-tab${tab === name ? " active" : ""}`}
+                  aria-pressed={tab === name}
                   onClick={() => setTab(name)}
                 >
                   {name === "overview" ? "Overview" : name === "step" ? "Step" : "Activity"}
                 </button>
               ))}
             </div>
-            <div class="wf-panel-scroll">
+            <div class="wf-panel-scroll" ref={scrollRef}>
               {tab === "overview" ? <WorkflowOverviewPanel task={task} /> : null}
               {tab === "step" ? (
                 <WorkflowStepPanel task={task} workflow={workflow} stepId={selectedStepId} />

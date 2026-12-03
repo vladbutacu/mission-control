@@ -18,13 +18,7 @@ function sourceLabel(source: RoutingDecisionRecord["source"]): string {
   }
 }
 
-export function RoutingSummaryLine({
-  decision,
-  effort
-}: {
-  decision: RoutingDecisionRecord;
-  effort?: string;
-}) {
+export function RoutingSummaryLine({ decision }: { decision: RoutingDecisionRecord }) {
   return (
     <p class="wf-routing-summary">
       <span class={`wf-routing-source is-${decision.source}`}>{sourceLabel(decision.source)}</span>
@@ -32,8 +26,7 @@ export function RoutingSummaryLine({
         {decision.harness}/{decision.modelPoolId}
       </span>
       <span class="muted">
-        {decision.provider}/{decision.configuredModel} · {decision.capability}
-        {effort ? ` · effort ${effort}` : ""} · quota {decision.quotaState}
+        {decision.provider}/{decision.configuredModel} · {decision.capability} · quota {decision.quotaState}
       </span>
     </p>
   );
@@ -91,19 +84,11 @@ export function RoutingDecisionPanel({
   return (
     <details class="wf-routing-panel">
       <summary>
-        <span class="k">Routing</span>
-        <RoutingSummaryLine
-          decision={view.decision}
-          {...(view.decision.effectiveEffort ? { effort: view.decision.effectiveEffort } : {})}
-        />
+        <span class="k">Routing and quota</span>
+        <RoutingSummaryLine decision={view.decision} />
       </summary>
       <div class="wf-routing-body" role="region" aria-label="Routing decision details">
         <p class="wf-routing-reason">{view.decision.reason}</p>
-        {view.decision.effectiveEffort ? (
-          <p class="wf-routing-effort">
-            Effort <span class="mono">{view.decision.effectiveEffort}</span>
-          </p>
-        ) : null}
         {rejected.length ? (
           <details class="wf-routing-rejected">
             <summary>{rejected.length} rejected candidate{rejected.length === 1 ? "" : "s"}</summary>

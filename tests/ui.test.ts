@@ -1418,7 +1418,7 @@ describe("ui slice 1 safety and theme", () => {
     expect(tree).toContain("rejected candidate");
     expect(tree).toContain("acknowledgeWarnings");
     expect(tree).toContain("stepRunForStep");
-    expect(tree).toContain("effort ${effort}");
+    expect(tree).not.toContain("effort ${effort}");
     expect(canvasCss).toContain(".wf-routing-panel > summary");
     expect(canvasCss).toContain("flex-wrap: wrap");
     expect(canvasCss).not.toMatch(/@media \(max-width: 1080px\)[\s\S]*\.wf-routing-panel[\s\S]*height:\s*100%/);

@@ -4,6 +4,7 @@ import { api } from "@ui/data/api.js";
 import { requestRefresh } from "@ui/data/refresh.js";
 import { errorToast, toast } from "@ui/overlays/toast.js";
 import type { HarnessTask } from "@ui/app/types.js";
+import { isPlanDecisionPending } from "./step-state.js";
 
 function reviewModeLabel(mode: string): string {
   if (mode === "plan_and_final") return "Plan and final review";
@@ -20,8 +21,7 @@ export function PlanReviewPanel({ task, stepId }: { task: HarnessTask; stepId: s
   if (!policy || !decision) return null;
 
   const artifact = run.planArtifacts?.find((item) => item.version === decision.version);
-  const isPendingGate = stepId === policy.gateStepId && run.currentStepId === policy.gateStepId &&
-    decision.status === "pending" && Boolean(artifact);
+  const isPendingGate = isPlanDecisionPending(task, stepId);
 
   async function approve(): Promise<void> {
     if (!artifact || busy) return;
@@ -60,13 +60,49 @@ export function PlanReviewPanel({ task, stepId }: { task: HarnessTask; stepId: s
     }
   }
 
+  const title = artifact ? `Plan version ${artifact.version}` : "Plan review";
+  const statusChip = (
+    <span class={`chip wf-plan-decision wf-plan-decision-${decision.status}`}>
+      {decision.status.replace(/_/g, " ")}
+    </span>
+  );
+  const details = artifact ? (
+    <details class="wf-plan-artifact" open={isPendingGate}>
+      <summary>Review plan version {artifact.version}</summary>
+      <pre>{artifact.content}</pre>
+      {artifact.references.length ? (
+        <ul class="wf-plan-references">
+          {artifact.references.map((reference) => <li key={reference}>{reference}</li>)}
+        </ul>
+      ) : null}
+    </details>
+  ) : (
+    <p class="wf-plan-missing muted">The plan artifact is not available. Refresh before deciding.</p>
+  );
+
+  // History: the decision is settled or not at this gate, so it reads as a quiet record.
+  if (!isPendingGate) {
+    return (
+      <section class="wf-plan-review-card is-history" aria-label="Plan history">
+        <div class="wf-plan-review-head">
+          <strong>{`${title} · history`}</strong>
+          {statusChip}
+        </div>
+        <p class="muted wf-plan-policy">{reviewModeLabel(policy.mode)} · policy revision {policy.revision}</p>
+        <p class="wf-plan-reason">{policy.reason}</p>
+        {policy.openDecision ? (
+          <p class="wf-plan-open-decision muted"><strong>Raised at review:</strong> {policy.openDecision}</p>
+        ) : null}
+        {details}
+      </section>
+    );
+  }
+
   return (
-    <section class="wf-plan-review-card" aria-label="Plan review">
+    <section class="wf-plan-review-card is-open-decision" aria-label="Plan review decision">
       <div class="wf-plan-review-head">
-        <strong>{artifact ? `Plan version ${artifact.version}` : "Plan review"}</strong>
-        <span class={`chip wf-plan-decision wf-plan-decision-${decision.status}`}>
-          {decision.status.replace(/_/g, " ")}
-        </span>
+        <strong>{`Your decision: ${title}`}</strong>
+        {statusChip}
       </div>
       <p class="muted wf-plan-policy">{reviewModeLabel(policy.mode)} · policy revision {policy.revision}</p>
       <p class="wf-plan-reason">{policy.reason}</p>
@@ -76,43 +112,29 @@ export function PlanReviewPanel({ task, stepId }: { task: HarnessTask; stepId: s
       {policy.uncertainty ? (
         <p class="wf-plan-uncertainty"><strong>Uncertainty:</strong> {policy.uncertainty}</p>
       ) : null}
-      {artifact ? (
-        <details class="wf-plan-artifact" open={isPendingGate}>
-          <summary>Review plan version {artifact.version}</summary>
-          <pre>{artifact.content}</pre>
-          {artifact.references.length ? (
-            <ul class="wf-plan-references">
-              {artifact.references.map((reference) => <li key={reference}>{reference}</li>)}
-            </ul>
-          ) : null}
-        </details>
-      ) : (
-        <p class="wf-plan-missing muted">The plan artifact is not available. Refresh before deciding.</p>
-      )}
-      {isPendingGate ? (
-        <div class="wf-plan-actions">
-          <button class="btn btn-primary" type="button" disabled={!artifact || busy} onClick={() => void approve()}>
-            {`Approve plan version ${decision.version}`}
-          </button>
-          <label class="wf-plan-feedback">
-            <span>Changes to request</span>
-            <textarea
-              rows={2}
-              value={feedback}
-              disabled={busy}
-              onInput={(event) => setFeedback((event.currentTarget as HTMLTextAreaElement).value)}
-            />
-          </label>
-          <button
-            class="btn btn-secondary"
-            type="button"
-            disabled={!artifact || !feedback.trim() || busy}
-            onClick={() => void requestChanges()}
-          >
-            Request changes
-          </button>
-        </div>
-      ) : null}
+      {details}
+      <div class="wf-plan-actions">
+        <button class="btn btn-primary" type="button" disabled={!artifact || busy} onClick={() => void approve()}>
+          {`Approve plan version ${decision.version}`}
+        </button>
+        <label class="wf-plan-feedback">
+          <span>Changes to request</span>
+          <textarea
+            rows={2}
+            value={feedback}
+            disabled={busy}
+            onInput={(event) => setFeedback((event.currentTarget as HTMLTextAreaElement).value)}
+          />
+        </label>
+        <button
+          class="btn btn-secondary"
+          type="button"
+          disabled={!artifact || !feedback.trim() || busy}
+          onClick={() => void requestChanges()}
+        >
+          Request changes
+        </button>
+      </div>
     </section>
   );
 }

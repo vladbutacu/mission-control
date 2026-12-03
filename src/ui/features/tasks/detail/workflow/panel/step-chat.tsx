@@ -115,11 +115,20 @@ export function StepChat({
     void postMessage();
   });
 
-  return (
-    <div class="wf-step-discuss">
-      <div class="wf-sec-title">Step conversation</div>
+  const recipient = resolvedStepAgent(task, stepId) ?? "agent";
+  const canPlanChange = steerable && Boolean(task.workflowRun?.reviewPolicy);
+  const planChange = canPlanChange && requiresPlanReview;
 
-      <div class="wf-step-chat">
+  return (
+    <section class="wf-step-discuss" aria-label="Step conversation">
+      <header class="wf-step-discuss-head">
+        <h4 class="wf-sec-title">Step conversation</h4>
+        {isActive || steerable ? (
+          <span class="muted">{`To ${recipient} · ${stepLabel(stepId)}`}</span>
+        ) : null}
+      </header>
+
+      <div class="wf-step-chat" tabIndex={0} aria-label="Messages for this step">
         <TaskMessagesThread
           task={task}
           messages={messages}
@@ -129,7 +138,7 @@ export function StepChat({
         {isRunning && isActive ? (
           <div class="wf-step-running">
             <span class="dot" aria-hidden="true" />
-            {`${resolvedStepAgent(task, stepId) ?? "agent"} is running this turn${
+            {`${recipient} is running this turn${
               task.currentActivity ? ` — ${task.currentActivity}` : ""
             }…`}
           </div>
@@ -149,7 +158,7 @@ export function StepChat({
 
       {isActive || steerable ? (
         <form
-          class="wf-step-composer"
+          class={`wf-step-composer${planChange ? " is-plan-change" : ""}`}
           onSubmit={(event) => {
             event.preventDefault();
             void postMessage();
@@ -157,6 +166,7 @@ export function StepChat({
         >
           <textarea
             rows={3}
+            aria-label={`Message to ${recipient} about ${stepLabel(stepId)}`}
             placeholder={`Message about ${stepLabel(stepId)}…`}
             value={draft}
             onInput={(event) => {
@@ -170,7 +180,7 @@ export function StepChat({
             source="workflow"
             onUploadingChange={setUploading}
           />
-          {steerable && task.workflowRun?.reviewPolicy ? (
+          {canPlanChange ? (
             <label class="wf-plan-scope-change">
               <input
                 type="checkbox"
@@ -182,17 +192,15 @@ export function StepChat({
           ) : null}
           <div class="wf-step-composer-foot">
             <span class="hint">
-              Scoped to <b>{stepLabel(stepId)}</b>
-              {" · ↵ send to agent · ⇧↵ newline"}
+              {planChange ? <b class="wf-plan-change-flag">Plan change · reopens plan review. </b> : null}
+              {`↵ send · ⇧↵ newline`}
             </span>
-            <div class="wf-step-composer-actions">
-              <button class="btn btn-sm btn-primary" type="submit" disabled={uploading}>
-                Send to agent
-              </button>
-            </div>
+            <button class="btn btn-sm btn-primary" type="submit" disabled={uploading}>
+              {planChange ? "Send plan change" : "Send to agent"}
+            </button>
           </div>
         </form>
       ) : null}
-    </div>
+    </section>
   );
 }
