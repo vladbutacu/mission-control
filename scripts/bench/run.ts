@@ -65,7 +65,7 @@ function parseArgs(argv: string[]): Options {
 }
 
 /** Minimal env for measured processes: no operator HARNESS_ROOT or tokens leak in. */
-function childEnv(extra: Record<string, string> = {}): Record<string, string> {
+export function childEnv(extra: Record<string, string> = {}): Record<string, string> {
   return { PATH: process.env["PATH"] ?? "", HOME: os.homedir(), TMPDIR: os.tmpdir(), HARNESS_ROOT: "", ...extra };
 }
 
@@ -103,7 +103,7 @@ function historyScenario(label: string, op: BenchOp, spec: HistoryFixtureSpec, p
 
 function scenarios(options: Options): Scenario[] {
   const { seed } = options;
-  const tied: HistoryFixtureSpec = { seed, events: 2000, tieGroupSize: 10, nonAsciiShare: 0.2 };
+  const tied: HistoryFixtureSpec = { seed, events: 2000, tieGroupSize: 10, nonAsciiShare: 0.2, caseVariantTieIds: true };
   const multi: HistoryFixtureSpec = { seed, events: eventsForSegments(options.segments), tieGroupSize: 1, nonAsciiShare: 0.1 };
   const empty: HistoryFixtureSpec = { seed, events: 0, tieGroupSize: 1, nonAsciiShare: 0 };
   const list: Array<[string, HistoryFixtureSpec]> = [
@@ -171,8 +171,8 @@ export function parseTimeRssMb(stderr: string): number {
   return linux ? Number(linux[1]) / 1024 : Number.NaN;
 }
 
-async function readServerPid(root: string): Promise<number> {
-  for (let i = 0; i < 40; i++) {
+async function readServerPid(root: string, tries = 40): Promise<number> {
+  for (let i = 0; i < tries; i++) {
     try {
       const info = JSON.parse(await readFile(path.join(root, "data", "state", "server.json"), "utf8")) as { pid?: number };
       if (typeof info.pid === "number") return info.pid;
@@ -193,21 +193,34 @@ async function measureServerStart(runs: number): Promise<{ ready: number[]; rss:
     const start = performance.now();
     const child = spawn("/usr/bin/time", [timeFlag, process.execPath, path.join(bundleDir, "server.js")], {
       cwd: repoRoot,
-      env: childEnv({ HARNESS_ROOT: root, PORT: String(port), HARNESS_AUTONOMY: "0" }),
+      // HARNESS_DETECT_HOME keeps agent detection out of the operator's real home directory.
+      env: childEnv({ HARNESS_ROOT: root, HARNESS_DETECT_HOME: root, PORT: String(port), HARNESS_AUTONOMY: "0" }),
       stdio: ["ignore", "pipe", "pipe"]
     });
     let stderr = "";
     child.stderr.on("data", (chunk: Buffer) => { stderr += chunk.toString(); });
     const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
-    const elapsed = await new Promise<number>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("server did not start within 60 s")), 60_000);
-      child.stdout.on("data", (chunk: Buffer) => {
-        if (chunk.toString().includes("Mission Control running at")) { clearTimeout(timer); resolve(performance.now() - start); }
+    let elapsed: number;
+    try {
+      elapsed = await new Promise<number>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("server did not start within 60 s")), 60_000);
+        child.stdout.on("data", (chunk: Buffer) => {
+          if (chunk.toString().includes("Mission Control running at")) { clearTimeout(timer); resolve(performance.now() - start); }
+        });
+        void exited.then(() => { clearTimeout(timer); reject(new Error(`server exited early: ${stderr.slice(-300)}`)); });
       });
-      void exited.then(() => { clearTimeout(timer); reject(new Error(`server exited early: ${stderr.slice(-300)}`)); });
-    });
-    process.kill(await readServerPid(root), "SIGTERM");
-    await exited;
+      process.kill(await readServerPid(root), "SIGTERM");
+      await exited;
+    } finally {
+      // After a timeout or early failure the server may still run, and killing /usr/bin/time
+      // does not stop its child. Kill the pid recorded in server.json too.
+      if (child.exitCode === null && child.signalCode === null) {
+        const pid = await readServerPid(root, 1).catch(() => undefined);
+        if (pid) try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ }
+        child.kill("SIGKILL");
+        await exited;
+      }
+    }
     ready.push(elapsed);
     rss.push(parseTimeRssMb(stderr));
     await rm(root, { recursive: true, force: true });

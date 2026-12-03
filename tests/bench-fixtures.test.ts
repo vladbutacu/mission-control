@@ -13,7 +13,7 @@ import {
   generateHistoryEvents,
   writeHistoryFixture
 } from "../scripts/bench/fixture.ts";
-import { parseTimeRssMb } from "../scripts/bench/run.ts";
+import { childEnv, parseTimeRssMb } from "../scripts/bench/run.ts";
 import { median, percentile } from "../scripts/bench/stats.ts";
 import { listOperationalHistory } from "../src/core/tasks/history.ts";
 
@@ -30,7 +30,7 @@ describe("bench fixtures", () => {
     expect(generateHistoryEvents({ ...spec, seed: 8 })).not.toEqual(generateHistoryEvents(spec));
   });
 
-  it("honours event count, tie group size and non-ASCII share", () => {
+  it("generates the requested event count, tie groups and non-ASCII share", () => {
     const events = generateHistoryEvents(spec);
     expect(events).toHaveLength(600);
     expect(new Set(events.map((event) => event.eventTime)).size).toBe(150);
@@ -43,13 +43,46 @@ describe("bench fixtures", () => {
     expect(eventsForSegments(3)).toBe(3 * SEGMENT_SIZE);
   });
 
+  it("makes tied ids that differ only by case or accent, where locale order and code-unit order disagree", () => {
+    const events = generateHistoryEvents({ seed: 3, events: 400, tieGroupSize: 4, nonAsciiShare: 0, caseVariantTieIds: true });
+    const groups = new Map<string, string[]>();
+    for (const event of events) groups.set(event.eventTime, [...(groups.get(event.eventTime) ?? []), event.id]);
+    expect(groups.size).toBe(100);
+    let disagreeing = 0;
+    for (const ids of groups.values()) {
+      expect(ids.map((id) => id.split("-").at(-1)).sort()).toEqual(["A", "B", "a", "b"]);
+      const byLocale = [...ids].sort((a, b) => b.localeCompare(a));
+      const byCodeUnit = [...ids].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
+      if (byLocale.join() !== byCodeUnit.join()) disagreeing++;
+    }
+    expect(disagreeing).toBe(100);
+    expect(new Set(events.map((event) => event.id)).size).toBe(400);
+  });
+
+  it("keeps ids unique when a tie group is larger than the variant list", () => {
+    const events = generateHistoryEvents({ seed: 3, events: 60, tieGroupSize: 20, nonAsciiShare: 0, caseVariantTieIds: true });
+    expect(new Set(events.map((event) => event.id)).size).toBe(60);
+  });
+
+  it("blanks HARNESS_ROOT in the environment of measured processes", () => {
+    const previous = process.env["HARNESS_ROOT"];
+    process.env["HARNESS_ROOT"] = "/operator/live/root";
+    try {
+      expect(childEnv()["HARNESS_ROOT"]).toBe("");
+      expect(childEnv({ HARNESS_ROOT: "/tmp/mc-bench-x" })["HARNESS_ROOT"]).toBe("/tmp/mc-bench-x");
+    } finally {
+      if (previous === undefined) delete process.env["HARNESS_ROOT"];
+      else process.env["HARNESS_ROOT"] = previous;
+    }
+  });
+
   it("rejects invalid specs", () => {
     expect(() => generateHistoryEvents({ ...spec, tieGroupSize: 0 })).toThrow();
     expect(() => generateHistoryEvents({ ...spec, nonAsciiShare: 2 })).toThrow();
     expect(() => generateHistoryEvents({ ...spec, events: -1 })).toThrow();
   });
 
-  it("writes a fixture the real history query can read, across several segments", async () => {
+  it("writes a fixture the real history query reads, returning a first page and a cursor", async () => {
     const root = await createBenchRoot();
     cleanup.push(root);
     await writeHistoryFixture(root, { ...spec, events: SEGMENT_SIZE * 2 + 10 });

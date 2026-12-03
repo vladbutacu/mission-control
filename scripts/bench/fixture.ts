@@ -23,7 +23,14 @@ export interface HistoryFixtureSpec {
   tieGroupSize: number;
   /** Share (0..1) of ids that contain non-ASCII letters or mixed case. */
   nonAsciiShare: number;
+  /**
+   * Inside a tie group, ids differ only by case or accent (a, B, b, A, ...).
+   * This is the input where localeCompare order and code-unit order disagree.
+   */
+  caseVariantTieIds?: boolean;
 }
+
+const CASE_VARIANTS = ["a", "B", "b", "A", "é", "E", "e", "É"] as const;
 
 export interface FixtureEvent {
   id: string;
@@ -78,7 +85,9 @@ export function generateHistoryEvents(spec: HistoryFixtureSpec): FixtureEvent[] 
   for (let i = 0; i < spec.events; i++) {
     const slot = Math.floor(i / spec.tieGroupSize);
     const wide = rng() < spec.nonAsciiShare;
-    const id = `evt-${String(i).padStart(7, "0")}-${wide ? pick(rng, NON_ASCII_FRAGMENTS) : "x"}-${Math.floor(rng() * 1e6).toString(36)}`;
+    const id = spec.caseVariantTieIds
+      ? `tie-${String(slot).padStart(6, "0")}-${CASE_VARIANTS[i % spec.tieGroupSize % CASE_VARIANTS.length]}${Math.floor((i % spec.tieGroupSize) / CASE_VARIANTS.length) || ""}`
+      : `evt-${String(i).padStart(7, "0")}-${wide ? pick(rng, NON_ASCII_FRAGMENTS) : "x"}-${Math.floor(rng() * 1e6).toString(36)}`;
     const taskNumber = Math.floor(rng() * 40);
     events.push({
       id,
