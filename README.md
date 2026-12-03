@@ -1,5 +1,9 @@
 # Mission Control
 
+[![A ticket runs step by step, a plan waits for approval, then the task board, Tools & models settings and a skill edit dialog.](./docs/media/teaser.webp)](./docs/media/teaser.mp4)
+
+[Watch the 36-second teaser with sound.](./docs/media/teaser.mp4)
+
 [![npm version](https://img.shields.io/npm/v/@vladbutacu/mission-control)](https://www.npmjs.com/package/@vladbutacu/mission-control) [![CI](https://github.com/vladbutacu/mission-control/actions/workflows/ci.yml/badge.svg)](https://github.com/vladbutacu/mission-control/actions/workflows/ci.yml) [![CodeQL](https://github.com/vladbutacu/mission-control/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/vladbutacu/mission-control/actions/workflows/github-code-scanning/codeql) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/vladbutacu/mission-control/badge)](https://scorecard.dev/viewer/?uri=github.com/vladbutacu/mission-control) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
 
 Mission Control is a local-first control panel for running AI coding agents against your own repositories. It turns a request into a scoped ticket, routes that ticket through a workflow, keeps local project memory, and can hand completed work to PR or MR creation when you connect a Git provider.
