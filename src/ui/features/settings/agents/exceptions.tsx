@@ -45,7 +45,7 @@ function ExceptionRow({ job, settings, config, buttonRef, onOpen }: {
       <span class="v4-exc-name">
         <span class="v4-exc-title" title={jobName(job)}>{job.title}</span>
         <span class="v4-exc-sub">
-          {job.project ? <span class="v4-proj">{job.project}</span> : null}
+          {job.project ? <span class="v4-proj" title={job.project}>{job.project}</span> : null}
           <span>{moved ? `Moved to ${TIER_NAME[resolved.tier]}` : `Runs on ${TIER_NAME[resolved.tier]}, own settings`}</span>
         </span>
       </span>

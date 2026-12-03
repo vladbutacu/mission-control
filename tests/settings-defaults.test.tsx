@@ -40,7 +40,7 @@ describe("settings defaults and overrides", () => {
     expect(html).toContain("Prefer free and included usage · metered allowed");
     // The saved intake override shows as the only exception, with its saved values and a source line.
     expect(html).toContain("Exceptions (1)");
-    expect(html).toMatch(/Ticket classification[\s\S]*?Claude Code[\s\S]*?low/);
+    expect(html).toMatch(/Ticket classification[\s\S]*?Claude Code[\s\S]*?Agent and model set here/);
     expect(html).toContain("Same as Main agent");
     expect(html).not.toMatch(/>Edit</);
     // Closed rows render no dialog: it mounts on open, so fields start from the saved values.

@@ -2474,7 +2474,7 @@ describe("catalog search, retry and reflow", () => {
     // Nothing on the page is under 12px, and names clamp to two lines.
     expect(css).not.toMatch(/font-size:\s*(1[01]|[0-9])px/);
     expect(css).toMatch(/\.v4-exc-title\s*\{[^}]*-webkit-line-clamp:\s*2/);
-    // Tools & models fills a wide screen with a second column from 2200px.
-    expect(css).toMatch(/@media \(min-width: 2200px\)[\s\S]*\.v4-td-body\s*\{[^}]*grid-template-columns:\s*minmax\(0, 3fr\) minmax\(0, 2fr\)/);
+    // Tools & models fills a wide screen with a second column from 1500px.
+    expect(css).toMatch(/@media \(min-width: 1500px\)[\s\S]*\.v4-td-body\s*\{[^}]*grid-template-columns:\s*minmax\(0, 3fr\) minmax\(0, 2fr\)/);
   });
 });

@@ -141,11 +141,10 @@ button.v4-card:hover, .v4-row:hover, .v4-exc:hover { background: var(--surface-2
 .v4-row2 { align-items: start; }
 .v4-row2 .v4-rows { flex: 0 0 auto; }
 
-/* Tools & models detail: stacked by default; from 2200px the models take the left column and the facts the right */
+/* Tools & models detail: stacked by default; from 1500px the models take the left column and the facts the right */
 .v4-td-body, .v4-td-main, .v4-td-side { display: flex; flex-direction: column; gap: var(--s-5); min-width: 0; }
-@media (min-width: 2200px) {
-  .settings-split { grid-template-columns: clamp(440px, 26vw, 720px) minmax(0, 1fr); }
-  .v4-td-body { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; gap: var(--s-6); }
+@media (min-width: 1500px) {
+  .v4-td-body { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; gap: var(--s-6); }
 }
 
 /* A read-only fact is at most two lines; the full text is in the tooltip. A token that cannot fit is clipped, never broken. */
