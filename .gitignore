@@ -25,3 +25,5 @@ coverage/
 .eslintcache
 # Windows
 Thumbs.db
+# Rust build output (also holds the local native module, which npm pack never ships)
+target/

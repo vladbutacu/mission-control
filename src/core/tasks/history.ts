@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import path from "node:path";
 
 import { updateJsonFile } from "../infra/fs.ts";
 import type { HarnessTask } from "../types.ts";
@@ -10,6 +11,7 @@ import {
   withOperationalHistorySegments,
   OperationalHistoryIndexStaleError
 } from "./history-index.ts";
+import { queryHistoryNative } from "./history-native.ts";
 
 const EVENTS_PATH = "data/state/history-events.json";
 const OUTBOX_PATH = "data/state/operational-history-outbox.json";
@@ -99,7 +101,7 @@ function taskHash(task: HarnessTask): string {
   return createHash("sha256").update(JSON.stringify(task)).digest("hex");
 }
 
-function encodeCursor(event: HistoryEvent): string {
+function encodeCursor(event: { eventTime: string; id: string }): string {
   return Buffer.from(JSON.stringify({ eventTime: event.eventTime, id: event.id }), "utf8").toString("base64url");
 }
 
@@ -181,6 +183,25 @@ export async function listOperationalHistory(
       await syncOperationalHistoryIndex(root, [], undefined, forceRebuild);
       forceRebuild = false;
       return await withOperationalHistorySegments(root, async (segments) => {
+        // The index lock is held, so the native scan reads a stable set of segment files.
+        const native = queryHistoryNative({
+          root: path.resolve(root),
+          segments,
+          ...(cursor ? { cursor } : {}),
+          pageSize,
+          maxSegments: MAX_SEGMENTS_PER_QUERY,
+          filters: {
+            taskId: options.taskId, projectId: options.projectId, runId: options.runId,
+            actor, action, from: options.from, to: options.to, terms
+          }
+        });
+        if (native) {
+          return {
+            entries: native.entries as OperationalHistoryEvent[],
+            pageSize,
+            nextCursor: native.next ? encodeCursor(native.next) : null
+          };
+        }
         const entries: HistoryEvent[] = [];
         let lastScanned: HistoryEvent | undefined;
         let segmentsVisited = 0;
