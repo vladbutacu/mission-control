@@ -4,13 +4,13 @@ import type {
   ConnectorResourceOption
 } from "../../../core/types.ts";
 import type { ProjectSummary } from "@ui/app/types.js";
-import type { ComponentChildren } from "preact";
 import { withPending } from "@ui/shell/dom.js";
 import { icon } from "@ui/shell/icons.js";
-import { CatalogEmpty, CatalogSearch, CatalogStatus } from "@ui/shared/components/catalog-controls.js";
+import { CatalogEmpty, CatalogListHead, CatalogSearch, CatalogStatus } from "@ui/shared/components/catalog-controls.js";
+import { EditRowList } from "@ui/shared/components/edit-row.js";
 import { ClickUpListControl } from "./clickup-list-control.js";
 import { ClickUpTicketSyncPanel } from "./clickup-ticket-sync-panel.js";
-import { ConnectPanel } from "./connector-connect-panel.js";
+import { ConnectSection, ConnectionSection } from "./connection-section.js";
 import { ConnectorLogo } from "./connector-logo.js";
 
 export function connectionForProvider(
@@ -18,27 +18,6 @@ export function connectionForProvider(
   providerId: ConnectorProviderStatus["id"]
 ): ConnectorConnection | undefined {
   return connections.find((connection) => connection.providerId === providerId && connection.status !== "disconnected");
-}
-
-function authMethodLabel(method: ConnectorConnection["authMethod"]): string {
-  if (method === "gh_cli") return "GitHub CLI";
-  return "Personal token";
-}
-
-function relativeTime(iso?: string): string {
-  if (!iso) return "-";
-  const then = new Date(iso).getTime();
-  if (Number.isNaN(then)) return "-";
-  const diff = Date.now() - then;
-  if (diff < 0) return "just now";
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 30) return `${days}d ago`;
-  return new Date(iso).toLocaleDateString();
 }
 
 export function subscribedListCount(connection?: ConnectorConnection): number {
@@ -128,6 +107,7 @@ export function Catalog({
   connections,
   selectedId,
   query,
+  health,
   onQuery,
   onSelect
 }: {
@@ -135,6 +115,8 @@ export function Catalog({
   connections: ConnectorConnection[];
   selectedId: string;
   query: string;
+  /** "2 connected · polling 3 lists" */
+  health: string;
   onQuery: (value: string) => void;
   onSelect: (id: string) => void;
 }) {
@@ -152,7 +134,19 @@ export function Catalog({
 
   return (
     <aside class="catalog-rail">
-      <CatalogSearch label="Search connectors" placeholder="Search connectors" value={query} onInput={onQuery} />
+      <CatalogListHead title="Connectors" total={providers.length} {...(q ? { shown: connected.length + available.length } : {})}>
+        <span class="catalog-health-line">
+          <span class="catalog-health-dot" aria-hidden="true" />
+          {health}
+        </span>
+      </CatalogListHead>
+      <CatalogSearch
+        label="Search connectors"
+        placeholder="Search connectors"
+        value={query}
+        onInput={onQuery}
+        scope="Searches connector names and ids."
+      /> 
       <CatalogStatus
         message={
           q
@@ -199,7 +193,7 @@ export function Catalog({
         </div>
       ) : null}
 
-      {!connected.length && !available.length ? (
+      {q && !connected.length && !available.length ? (
         <CatalogEmpty
           noun="connectors"
           query={query}
@@ -211,21 +205,7 @@ export function Catalog({
   );
 }
 
-function IdentityHeader({
-  provider,
-  connection,
-  actions
-}: {
-  provider: ConnectorProviderStatus;
-  connection?: ConnectorConnection;
-  actions?: ComponentChildren;
-}) {
-  const account = connection
-    ? connection.status === "error"
-      ? `Connection error - ${connection.lastError ?? "reconnect to resume sync."}`
-      : `Signed in as ${connection.accountLabel ?? "your account"} · ${authMethodLabel(connection.authMethod)} · connected ${relativeTime(connection.connectedAt)}`
-    : `Not connected - add a personal access token to enable sync.`;
-
+function IdentityHeader({ provider, connection }: { provider: ConnectorProviderStatus; connection?: ConnectorConnection }) {
   return (
     <header class="catalog-id-head">
       <span class="catalog-id-logo">
@@ -236,166 +216,45 @@ function IdentityHeader({
           <h2 class="catalog-id-title">{provider.displayName}</h2>
           <StatusBadge {...(connection ? { connection } : {})} />
         </div>
-        <p class="catalog-id-account">{account}</p>
+        {connection?.status === "error" ? (
+          <p class="catalog-id-account">Connection error: {connection.lastError ?? "reconnect to resume sync."}</p>
+        ) : null}
       </div>
-      {actions ? <div class="catalog-id-actions">{actions}</div> : null}
     </header>
   );
 }
 
-function Fact({ label, children }: { label: string; children: ComponentChildren }) {
+function ImportButton({ connectionId, disabled = false, onImport }: { connectionId: string; disabled?: boolean; onImport: (id: string) => Promise<void> }) {
   return (
-    <div class="catalog-fact">
-      <div class="catalog-fact-k">{label}</div>
-      <div class="catalog-fact-v">{children}</div>
-    </div>
+    <button
+      class="btn btn-primary"
+      type="button"
+      data-import={connectionId}
+      disabled={disabled}
+      onClick={(event) =>
+        void withPending(event.currentTarget as HTMLButtonElement, async () => {
+          await onImport(connectionId);
+        })
+      }
+    >
+      <Icon name="inbox" size={14} />
+      <span>Import now</span>
+    </button>
   );
 }
 
-function AccountPanel({ provider, connection }: { provider: ConnectorProviderStatus; connection: ConnectorConnection }) {
-  const scopes = connection.scopes ?? [];
-  const isClickUp = provider.id === "clickup";
-  return (
-    <>
-      <div class="catalog-section-label">Account</div>
-      <section class="catalog-panel">
-        <div class="catalog-panel-body catalog-panel-body-compact">
-          <div class="catalog-facts">
-            <Fact label={isClickUp ? "Workspace" : "Account"}>
-              <span class={isClickUp ? "" : "catalog-fact-mono"}>{connection.accountLabel ?? "-"}</span>
-            </Fact>
-            <Fact label="Auth method">{authMethodLabel(connection.authMethod)}</Fact>
-            {isClickUp ? (
-              <Fact label="Lists synced">{relativeTime(connection.config.clickup?.resourcesSyncedAt)}</Fact>
-            ) : (
-              <Fact label="Token scopes">
-                {scopes.length ? (
-                  <div class="connector-chips">
-                    {scopes.map((scope) => (
-                      <span class="connector-chip" key={scope}>
-                        {scope}
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <span class="catalog-fact-muted">-</span>
-                )}
-              </Fact>
-            )}
-            <Fact label="Connected">{relativeTime(connection.connectedAt)}</Fact>
-          </div>
-        </div>
-      </section>
-    </>
-  );
-}
-
-function GitDetail({
-  provider,
-  connection,
-  onImport
-}: {
-  provider: ConnectorProviderStatus;
-  connection: ConnectorConnection;
-  onImport: (connectionId: string) => void;
-}) {
-  return (
-    <>
-      <AccountPanel provider={provider} connection={connection} />
-      <div class="catalog-section-label">Import</div>
-      <section class="catalog-panel">
-        <div class="catalog-panel-body">
-          <div class="connector-action-zone">
-            <div class="connector-action-text">
-              <div class="connector-action-title">Import open issues</div>
-              <p class="connector-action-desc">
-                Import scans all accessible repos/projects and auto-binds open issues to local clones under your
-                workspace root.
-              </p>
-            </div>
-            <button
-              class="btn btn-primary"
-              type="button"
-              data-import={connection.id}
-              onClick={(event) =>
-                void withPending(event.currentTarget as HTMLButtonElement, async () => {
-                  await onImport(connection.id);
-                })
-              }
-            >
-              <Icon name="inbox" size={14} />
-              <span>Import now</span>
-            </button>
-          </div>
-        </div>
-      </section>
-    </>
-  );
-}
-
-function ClickUpDetail({
-  provider,
-  connection,
-  resources,
-  projects,
-  syncing,
-  onSync,
-  onImport,
-  onListChange
-}: {
-  provider: ConnectorProviderStatus;
-  connection: ConnectorConnection;
-  resources: ConnectorResourceOption[];
-  projects: ProjectSummary[];
-  syncing: boolean;
+export interface DetailHandlers {
+  onConnectToken: (providerId: string, token: string) => Promise<void>;
+  onConnectGh: () => Promise<void>;
+  onDisconnect: (connectionId: string) => Promise<void>;
   onSync: (connectionId: string) => void;
-  onImport: (connectionId: string) => void;
+  onImport: (connectionId: string) => Promise<void>;
   onListChange: (
     connectionId: string,
     listIds: string[],
     resources: ConnectorResourceOption[],
     projectBindings: Record<string, string>
-  ) => void;
-}) {
-  const canImport = subscribedListCount(connection) > 0;
-  return (
-    <>
-      <AccountPanel provider={provider} connection={connection} />
-      <ClickUpTicketSyncPanel />
-      <div class="catalog-section-label">
-        List → project mapping
-        <div class="catalog-section-actions">
-          <button
-            class="btn"
-            type="button"
-            data-sync-clickup-lists={connection.id}
-            disabled={syncing}
-            onClick={() => onSync(connection.id)}
-          >
-            <SpinningIcon name="refresh" size={14} spinning={syncing} />
-            <span>Sync lists</span>
-          </button>
-          <button
-            class="btn btn-primary"
-            type="button"
-            data-import={connection.id}
-            disabled={!canImport}
-            onClick={(event) =>
-              void withPending(event.currentTarget as HTMLButtonElement, async () => {
-                await onImport(connection.id);
-              })
-            }
-          >
-            <Icon name="inbox" size={14} />
-            <span>Import</span>
-          </button>
-        </div>
-      </div>
-      <section class="catalog-panel catalog-panel-fill">
-        <ClickUpListControl connection={connection} resources={resources} projects={projects} onChange={onListChange} />
-      </section>
-    </>
-  );
+  ) => Promise<void>;
 }
 
 export function DetailPanel({
@@ -404,66 +263,75 @@ export function DetailPanel({
   resources,
   projects,
   syncing,
-  onConnectToken,
-  onConnectGh,
-  onDisconnect,
-  onSync,
-  onImport,
-  onListChange
+  handlers
 }: {
   provider: ConnectorProviderStatus;
   connection?: ConnectorConnection;
   resources: ConnectorResourceOption[];
   projects: ProjectSummary[];
   syncing: boolean;
-  onConnectToken: (providerId: string, token: string) => void;
-  onConnectGh: () => void;
-  onDisconnect: (connectionId: string) => void;
-  onSync: (connectionId: string) => void;
-  onImport: (connectionId: string) => void;
-  onListChange: (
-    connectionId: string,
-    listIds: string[],
-    resources: ConnectorResourceOption[],
-    projectBindings: Record<string, string>
-  ) => void;
+  handlers: DetailHandlers;
 }) {
   const connected = !!connection && connection.status !== "disconnected";
-  const headerActions = connected ? (
-    <button
-      class="btn btn-ghost btn-danger"
-      type="button"
-      data-disconnect={connection?.id}
-      onClick={() => connection && onDisconnect(connection.id)}
-    >
-      <Icon name="x" size={14} />
-      <span>Disconnect</span>
-    </button>
-  ) : null;
+  const isClickUp = provider.id === "clickup";
 
   return (
     <div class="catalog-detail-inner">
-      <IdentityHeader provider={provider} {...(connection ? { connection } : {})} actions={headerActions} />
-      {connection?.status === "error" && connection.lastError ? (
-        <p class="connector-error">{connection.lastError}</p>
-      ) : null}
+      <IdentityHeader provider={provider} {...(connection ? { connection } : {})} />
       {connected && connection ? (
-        provider.id === "clickup" ? (
-          <ClickUpDetail
+        <>
+          <ConnectionSection
             provider={provider}
             connection={connection}
-            resources={resources}
-            projects={projects}
-            syncing={syncing}
-            onSync={onSync}
-            onImport={onImport}
-            onListChange={onListChange}
+            onConnectToken={handlers.onConnectToken}
+            onDisconnect={handlers.onDisconnect}
           />
-        ) : (
-          <GitDetail provider={provider} connection={connection} onImport={onImport} />
-        )
+          {isClickUp ? (
+            <>
+              <ClickUpTicketSyncPanel />
+              <section class="edit-row-section">
+                <div class="edit-row-section-head">
+                  <div>
+                    <h3 class="edit-row-section-title">Lists</h3>
+                    <p class="edit-row-section-desc">Switch a list on to poll it. Click a list to bind it to a project.</p>
+                  </div>
+                  <div class="edit-row-section-actions">
+                    <button
+                      class="btn"
+                      type="button"
+                      data-sync-clickup-lists={connection.id}
+                      disabled={syncing}
+                      onClick={() => handlers.onSync(connection.id)}
+                    >
+                      <SpinningIcon name="refresh" size={14} spinning={syncing} />
+                      <span>Sync lists</span>
+                    </button>
+                    <ImportButton
+                      connectionId={connection.id}
+                      disabled={subscribedListCount(connection) === 0}
+                      onImport={handlers.onImport}
+                    />
+                  </div>
+                </div>
+                <ClickUpListControl connection={connection} resources={resources} projects={projects} onChange={handlers.onListChange} />
+              </section>
+            </>
+          ) : (
+            <EditRowList title="Import">
+              <div class="edit-row is-static connector-import-row">
+                <span class="edit-row-main">
+                  <span class="edit-row-label">Import open issues</span>
+                  <span class="edit-row-hint">
+                    Scans all accessible repos and binds open issues to local clones under your projects directory.
+                  </span>
+                </span>
+                <ImportButton connectionId={connection.id} onImport={handlers.onImport} />
+              </div>
+            </EditRowList>
+          )}
+        </>
       ) : (
-        <ConnectPanel provider={provider} onConnectToken={onConnectToken} onConnectGh={onConnectGh} />
+        <ConnectSection provider={provider} onConnectToken={handlers.onConnectToken} onConnectGh={handlers.onConnectGh} />
       )}
     </div>
   );
