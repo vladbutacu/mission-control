@@ -1,7 +1,7 @@
 // Conformance suite for docs/specs/fs-protocol.md (lock, byte format, recovery rules).
 // Every implementation in IMPLEMENTATIONS runs the same cases through a child-process driver.
 // Crash and race cases live in fs-protocol-crash-infra.test.ts.
-import { mkdir, readFile, readdir, stat, utimes, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, readdir, stat, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -215,11 +215,46 @@ describe.each(IMPLEMENTATIONS)("fs protocol conformance: $name", (impl: FsProtoc
       ["truncated", '{"n": 5, "keep": tr'],
       ["empty", ""],
       ["hand-edited", "n = 5"]
-    ])("silently resets a %s record to the fallback (known gap: data loss)", async (_name, broken) => {
+    ])("keeps a %s record aside as .corrupt-<time> and continues with the fallback", async (_name, broken) => {
       const { rel, abs } = fresh();
       await writeFile(abs, broken);
       expect((await update(rel, { fallback: { fresh: true } })).ok).toBe(true);
       expect(await readFile(abs, "utf8")).toBe('{\n  "fresh": true,\n  "n": 1\n}\n');
+      const asides = (await readdir(path.dirname(abs))).filter((name) => name.startsWith(`${path.basename(abs)}.corrupt-`));
+      expect(asides).toHaveLength(1);
+      expect(await readFile(path.join(path.dirname(abs), asides[0] as string), "utf8")).toBe(broken);
+    });
+
+    it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+      "an unreadable (EACCES) record fails the update and is not moved or changed",
+      async () => {
+        const { rel, abs } = fresh();
+        await writeFile(abs, '{\n  "n": 5\n}\n');
+        await chmod(abs, 0o000);
+        try {
+          expect((await update(rel)).ok).toBe(false);
+        } finally {
+          await chmod(abs, 0o600);
+        }
+        expect(await readFile(abs, "utf8")).toBe('{\n  "n": 5\n}\n');
+        expect((await readdir(path.dirname(abs))).filter((name) => name.includes(".corrupt-"))).not.toContain(path.basename(abs));
+      }
+    );
+
+    it("readJsonFileLocked leaves a corrupt record where it is", async () => {
+      const { rel, abs } = fresh();
+      await writeFile(abs, "n = 5");
+      expect((await runDriver(impl, "readLocked", { root, file: rel, fallback: { x: 1 } }).result).ok).toBe(true);
+      expect(await readFile(abs, "utf8")).toBe("n = 5");
+    });
+
+    it("a reclaim guard held by another waiter stops a stale lock from being removed", async () => {
+      const { rel, lock } = fresh();
+      await mkdir(path.dirname(lock), { recursive: true });
+      await writeFile(lock, `${JSON.stringify({ pid: await deadPid(), acquiredAt: Date.now(), owner: "dead" })}\n`);
+      await writeFile(`${lock}.reclaim`, "1\n");
+      expect((await lockOnce(rel)).ok).toBe(false);
+      expect(await readFile(lock, "utf8")).toContain('"owner":"dead"');
     });
 
     it("an updater that throws writes nothing and frees the lock", async () => {

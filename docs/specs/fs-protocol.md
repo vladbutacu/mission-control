@@ -60,6 +60,15 @@ Applied by a waiter after `EEXIST`. Let `staleMs` be 30,000.
 | Unreadable, and the mtime is `staleMs` old or less | Keep it. Wait. |
 | Unreadable because the file is gone | Treat as removed. Retry at once. |
 
+Where the table says "Remove it", a waiter removes the lock only if it still holds the exact text the waiter judged stale:
+
+1. Create `<lock>.reclaim` with `wx` (content: the waiter's pid). On `EEXIST`, do not remove anything and go back to waiting. A reclaim file whose mtime is older than `staleMs` is deleted, so a waiter that died mid-way does not block others for ever.
+2. Read the lock again. If it is gone, treat it as removed. If its text differs from what was judged, keep it and wait: it is a new lock.
+3. Otherwise remove the lock.
+4. Remove `<lock>.reclaim`.
+
+A live holder never touches the reclaim file, and it cannot create the lock while the stale one exists, so a new live lock cannot appear between steps 2 and 3.
+
 Pid liveness is advisory. It can shorten the wait for a dead holder, and it can be wrong: a reused pid makes a dead holder look alive, and on Windows `kill 0` does not mean the same thing. The age rule is the real bound. Liveness check: `process.kill(pid, 0)` succeeds, or fails with `EPERM`.
 
 A holder that works longer than 30 s inside the lock loses it to the next waiter. Operations under the lock MUST finish well under 30 s. The lock is never refreshed.
@@ -102,14 +111,14 @@ The file content is the UTF-8 text of `JSON.stringify(data, null, 2) + "\n"`, wi
 
 ### Read
 
-`readJsonFile(root, path, fallback)` returns the parsed file, or `fallback` if the file is missing, unreadable or not valid JSON. It does not tell the cases apart (see [Known gaps](#known-gaps)).
+`readJsonFile(root, path, fallback)` returns the parsed file, or `fallback` if the file is missing, unreadable or not valid JSON. It never writes, so it does not move a bad file aside. The locked update below does.
 
 ## Update
 
 `updateJsonFileWithCommit(root, path, fallback, updater, afterCommit)`, and `updateJsonFile`, which passes a no-op hook:
 
 1. Acquire the lock.
-2. Read the record, or use `fallback`.
+2. Read the record. A missing file gives `fallback`. A file that is empty or not valid JSON is renamed to `<record path>.corrupt-<Date.now()>-<pid>-<counter>`, a warning naming that path is logged, and `fallback` is used. Any other read error (`EACCES`, `EIO`, a directory) fails the update and moves nothing. If the rename fails, the update fails: the old bytes are never overwritten. Only this locked update moves files. `readJsonFile` and `readJsonFileLocked` never do. The moved files are not capped or swept.
 3. `next = updater(current)`. The updater MAY be async and MAY throw. If it throws, nothing is written and the lock is released.
 4. Write `next` atomically.
 5. Run `afterCommit(next)`, still holding the lock. If it throws, the record stays written, the error reaches the caller, and the lock is released.
@@ -163,8 +172,10 @@ The backup lease matters to a writer in another language: every server request a
 
 Today's behaviour, pinned by the suite as it is. Fixing any of these is a protocol change and needs every writer to agree.
 
-1. Steal race. A waiter reads the metadata, judges the lock stale, and later removes the file. If another waiter removes the stale lock and creates a new one in between, the first waiter removes the new, live lock and creates its own. Two holders run at once. Pinned by "stale-lock steal race" in the crash suite.
-2. Silent reset on corrupt JSON. `readJsonFile` returns the fallback for any read or parse error. `updateJsonFile` then writes the updater's result over the broken file, and the old content is lost. Pinned by "silently resets" in the infra suite.
+Items 1 and 2 are fixed and kept here so the numbers of the others stay stable.
+
+1. Steal race: fixed. The compare-before-remove step is pinned by "stale-lock steal race" in the crash suite.
+2. Silent reset on corrupt JSON: fixed. Pinned by "keeps a ... record aside" in the infra suite. A lock-free `readJsonFile` still returns the fallback and leaves the file alone.
 3. Temp file leak. A writer killed before the rename leaves its temp file. Nothing removes it. Pinned in the crash suite.
 4. Pid reuse and Windows. A reused pid keeps a dead holder's lock alive until 30 s. `process.kill(pid, 0)` on Windows does not test liveness the same way, and renaming over an open file fails there with `EPERM` or `EBUSY` where POSIX succeeds. Neither is tested.
 5. Clock jumps. `acquiredAt` is wall-clock time. A forward jump makes live locks look stale. A backward jump makes dead locks last longer. Mtime has the same problem.
@@ -190,7 +201,7 @@ Each implementation is a driver: a program started as `<driver> <command>`, with
 | `readLocked` | `root, file, fallback?, holdMs?, gateFile?, readyFile?` | `readJsonFileLocked`: take the lock, read, create `readyFile`, wait for `gateFile` or `holdMs`, release. Returns the record. |
 | `nestedLock` | `root, file, lockOptions?` | Take the lock, then ask for the same lock again. Must fail with `LOCK_TIMEOUT`. |
 
-The TypeScript driver is `tests/helpers/fs-protocol-driver.mjs`. Its fault hooks use two environment variables: `FS_PROTOCOL_HANG_RENAME=<file>` stops the writer at the rename, and `FS_PROTOCOL_GATE_RM=<file>` stops a waiter before it removes a stale lock.
+The TypeScript driver is `tests/helpers/fs-protocol-driver.mjs`. Its fault hooks use two environment variables: `FS_PROTOCOL_HANG_RENAME=<file>` stops the writer at the rename, and `FS_PROTOCOL_GATE_RM=<file>` stops a waiter that holds the reclaim guard, just before it removes the stale lock.
 
 Tests use `mkdtemp` and `ensureHarnessRepository`, never the ambient `HARNESS_ROOT`.
 

@@ -131,7 +131,7 @@ describe.each(IMPLEMENTATIONS)("fs protocol crash conformance: $name", (impl: Fs
   );
 
   it(
-    "known gap, stale-lock steal race: two waiters judge one stale lock stale and both end up holding it",
+    "stale-lock steal race: a waiter that judged a lock stale cannot remove a live lock taken after it",
     async () => {
       const { rel, lock } = fresh();
       await mkdir(path.dirname(lock), { recursive: true });
@@ -145,18 +145,19 @@ describe.each(IMPLEMENTATIONS)("fs protocol crash conformance: $name", (impl: Fs
       // B reads the stale lock, decides to remove it, and stalls just before the removal.
       const b = runDriver(impl, "withLock", { root, file: rel, logFile: log, readyFile: bReady, gateFile: release }, { FS_PROTOCOL_GATE_RM: gate });
       await waitForFile(`${gate}.waiting`);
-      // A takes the stale lock normally and holds it.
+      // A also wants the lock. B is mid-removal, so A must wait and not enter.
       const a = runDriver(impl, "withLock", { root, file: rel, logFile: log, readyFile: aReady, gateFile: release });
-      await waitForFile(aReady);
-      // B resumes: it removes A's brand-new lock and creates its own.
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await expect(stat(aReady)).rejects.toMatchObject({ code: "ENOENT" });
+      // B resumes and takes the lock. A still waits until B leaves.
       await writeFile(gate, "go");
       await waitForFile(bReady);
-
-      const events = (await readLines(log)).map((line) => line.split(" ")[0]);
-      expect(events).toEqual(["enter", "enter"]); // both inside, neither has exited
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect((await readLines(log)).map((line) => line.split(" ")[0])).toEqual(["enter"]);
       await writeFile(release, "go");
-      expect((await a.result).ok).toBe(true);
       expect((await b.result).ok).toBe(true);
+      expect((await a.result).ok).toBe(true);
+      expect((await readLines(log)).map((line) => line.split(" ")[0])).toEqual(["enter", "exit", "enter", "exit"]);
     }
   );
 });
