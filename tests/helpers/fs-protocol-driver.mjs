@@ -2,10 +2,9 @@
 //
 // One call = one process: `node fs-protocol-driver.mjs <command>`, JSON args on stdin (argv is too small for big records).
 // stdout is one JSON line: {"ok":true,"result":...} or {"ok":false,"error":"..."} (exit 1).
-// A Rust driver joins the suite by accepting the same commands and printing the same line.
 //
 // Commands: withLock, writeJson, update, readLocked, nestedLock. Args are listed beside each handler.
-// Fault injection (TS only, env, used for deterministic crash and race tests):
+// Fault injection (env, used for deterministic crash and race tests):
 //   FS_PROTOCOL_HANG_RENAME=<ready file>  rename() writes the ready file, then never returns.
 //   FS_PROTOCOL_GATE_RM=<gate file>       the first rm() of a *.lock writes <gate>.waiting, then waits for the gate file.
 import fs from "node:fs/promises";

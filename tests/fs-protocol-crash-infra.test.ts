@@ -105,7 +105,7 @@ describe.each(IMPLEMENTATIONS)("fs protocol crash conformance: $name", (impl: Fs
     }
   }, 60_000);
 
-  it.skipIf(!impl.capabilities.faultInjection)(
+  it(
     "kill between temp write and rename: target unchanged, temp <file>.<pid>.<ms>.<rand>.tmp leaks (known gap)",
     async () => {
       const { rel, abs, dir } = fresh();
@@ -130,7 +130,7 @@ describe.each(IMPLEMENTATIONS)("fs protocol crash conformance: $name", (impl: Fs
     }
   );
 
-  it.skipIf(!impl.capabilities.faultInjection)(
+  it(
     "known gap, stale-lock steal race: two waiters judge one stale lock stale and both end up holding it",
     async () => {
       const { rel, lock } = fresh();
