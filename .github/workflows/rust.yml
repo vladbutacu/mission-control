@@ -100,9 +100,19 @@ jobs:
           persist-credentials: false
       - name: Install the pinned toolchain
         run: rustup toolchain install
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      - name: Cache tool binaries
+        id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          tool: wasm-pack@0.15.1
+          path: ~/.tools
+          key: tools-${{ runner.os }}-wasm-pack-0.15.1
+      # Not taiki-e/install-action: this repository only allows GitHub-owned and verified actions.
+      - name: Install wasm-pack
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: |
+          cargo install wasm-pack --version 0.15.1 --locked --root ~/.tools
+      - name: Put the tools on PATH
+        run: echo "$HOME/.tools/bin" >> "$GITHUB_PATH"
       - name: Cache cargo
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -129,9 +139,20 @@ jobs:
           persist-credentials: false
       - name: Install the pinned toolchain
         run: rustup toolchain install
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      - name: Cache tool binaries
+        id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          tool: cargo-deny@0.22.3,cargo-audit@0.23.0
+          path: ~/.tools
+          key: tools-${{ runner.os }}-deny-0.22.3-audit-0.23.0
+      # Not taiki-e/install-action: this repository only allows GitHub-owned and verified actions.
+      - name: Install cargo-deny, cargo-audit
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: |
+          cargo install cargo-deny --version 0.22.3 --locked --root ~/.tools
+          cargo install cargo-audit --version 0.23.0 --locked --root ~/.tools
+      - name: Put the tools on PATH
+        run: echo "$HOME/.tools/bin" >> "$GITHUB_PATH"
       - name: Licences, sources, bans, advisories (deny.toml)
         run: cargo deny --locked check
       - name: Advisories (cargo-audit, no ignores; see deny.toml)

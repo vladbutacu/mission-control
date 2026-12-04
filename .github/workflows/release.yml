@@ -46,9 +46,12 @@ jobs:
           registry-url: https://registry.npmjs.org
       - name: Install the pinned Rust toolchain (prepublishOnly compiles engine/ to Wasm)
         run: rustup toolchain install
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
-        with:
-          tool: wasm-pack@0.15.1
+      # Not taiki-e/install-action: this repository only allows GitHub-owned and verified actions.
+      - name: Install wasm-pack
+        run: |
+          cargo install wasm-pack --version 0.15.1 --locked --root ~/.tools
+      - name: Put the tools on PATH
+        run: echo "$HOME/.tools/bin" >> "$GITHUB_PATH"
       - run: npm ci
 
       - name: Version Packages PR or publish
