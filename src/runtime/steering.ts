@@ -10,8 +10,11 @@ import { abortInflightTurn, deliverTrackedOperatorMessage } from "./sessions.ts"
 const MAX_STEERING_FOLLOWUPS = 2;
 
 export class SteeringConflictError extends Error {
-  constructor(readonly code: "STALE_ATTEMPT" | "COMMAND_CONFLICT", message: string) {
+  readonly code: "STALE_ATTEMPT" | "COMMAND_CONFLICT";
+
+  constructor(code: "STALE_ATTEMPT" | "COMMAND_CONFLICT", message: string) {
     super(message);
+    this.code = code;
   }
 }
 

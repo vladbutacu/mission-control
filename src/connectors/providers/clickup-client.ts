@@ -45,12 +45,13 @@ export class ClickUpRateLimitError extends Error {
 }
 
 export class ClickUpApiError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly body: string
-  ) {
+  readonly status: number;
+  readonly body: string;
+
+  constructor(message: string, status: number, body: string) {
     super(message);
+    this.status = status;
+    this.body = body;
     this.name = "ClickUpApiError";
   }
 }

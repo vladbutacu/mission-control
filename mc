@@ -16,7 +16,7 @@ cd "$(dirname "$0")"
 # experimental-flag crash. (Windows users: use "npm start" instead of this script.)
 node scripts/check-node.mjs
 
-NODE_FLAGS=(--experimental-strip-types --experimental-transform-types --disable-warning=ExperimentalWarning)
+NODE_FLAGS=(--experimental-strip-types --disable-warning=ExperimentalWarning)
 
 # Autonomy is on by default. Override with HARNESS_AUTONOMY=0 ./mc.
 export HARNESS_AUTONOMY="${HARNESS_AUTONOMY:-1}"
