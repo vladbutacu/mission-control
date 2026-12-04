@@ -9,7 +9,6 @@
   ],
   "project": ["src/**/*.{ts,tsx}", "tests/**/*.ts"],
   "ignoreBinaries": ["where", "wasm-pack"],
-  "ignoreDependencies": ["vite-plugin-wasm"],
   "ignoreExportsUsedInFile": true,
   "ignoreIssues": {
     "**/*": ["types"]

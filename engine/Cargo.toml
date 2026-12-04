@@ -20,3 +20,9 @@ unused_dependencies = "allow"
 
 [dev-dependencies]
 serde_json = "1"
+
+# The root `wasm` profile sets `strip = true`, which drops the target_features section, so wasm-opt
+# cannot tell which features the module uses and rejects it. Name them here. `--enable-simd` only
+# permits SIMD; the plain build emits none. `custom` is wasm-pack's key for any `--profile <name>`.
+[package.metadata.wasm-pack.profile.custom]
+wasm-opt = ["-Oz", "--enable-bulk-memory", "--enable-nontrapping-float-to-int", "--enable-simd"]
