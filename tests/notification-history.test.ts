@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import request from "supertest";
@@ -110,6 +110,23 @@ describe("durable review inbox", () => {
     const afterDelete = { body: await listReviewInbox(root) };
     expect(afterDelete.body.entries.find((entry: { id: string }) => entry.id === `${forgeTask.id}:forge:revision-2`))
       .toMatchObject({ taskExists: false, taskTitle: "Review the pull request" });
+  });
+
+  it.each([1, 2, 3])("pages every equal-time request once when ids differ in case, with _ or non-ASCII, page size %i", async (pageSize) => {
+    const ids = ["a", "B", "b", "A", "a_b", "aB", "é", "z"];
+    const events = ids.map((id) => ({
+      id, eventTime: "2026-12-01T10:00:00.000Z", actor: "system", taskId: "gone", taskTitle: "Gone", summary: id,
+      kind: "plan", action: "review_requested", outcome: "pending"
+    }));
+    await writeFile(path.join(root, "data", "state", "history-events.json"), `${JSON.stringify({ version: 1, events })}\n`);
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await listReviewInbox(root, { pageSize, ...(cursor ? { cursor } : {}) });
+      seen.push(...page.entries.map(({ id }) => id));
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor);
+    expect(seen).toEqual([...ids].sort().reverse());
   });
 
   it("deduplicates concurrent observations of the same review version", async () => {

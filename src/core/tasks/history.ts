@@ -4,6 +4,7 @@ import { updateJsonFile } from "../infra/fs.ts";
 import type { HarnessTask } from "../types.ts";
 import type { HistoryEvent, HistoryEventStore } from "./review-inbox.ts";
 import {
+  compareEvents,
   operationalHistoryFingerprint,
   readOperationalHistorySegment,
   syncOperationalHistoryIndex,
@@ -89,10 +90,6 @@ function eventFromInput(input: OperationalHistoryInput, task?: HarnessTask): Ope
     ...(input.targetId ? { targetId: input.targetId } : {}),
     ...(input.targetTitle ? { targetTitle: input.targetTitle } : {})
   };
-}
-
-function compareEvents(a: HistoryEvent, b: HistoryEvent): number {
-  return b.eventTime.localeCompare(a.eventTime) || b.id.localeCompare(a.id);
 }
 
 function taskHash(task: HarnessTask): string {
@@ -186,8 +183,7 @@ export async function listOperationalHistory(
         let segmentsVisited = 0;
         let moreSegments = false;
         for (const segment of segments) {
-          if (cursor && (segment.last.eventTime > cursor.eventTime ||
-              (segment.last.eventTime === cursor.eventTime && segment.last.id >= cursor.id))) continue;
+          if (cursor && compareEvents(segment.last, cursor) <= 0) continue;
           if (options.from && segment.first.eventTime < options.from) break;
           if (options.to && segment.last.eventTime > options.to) {
             continue;
@@ -200,8 +196,7 @@ export async function listOperationalHistory(
           const page = await readOperationalHistorySegment(root, segment.file);
           for (const event of page) {
             lastScanned = event;
-            if (cursor && (event.eventTime > cursor.eventTime ||
-                (event.eventTime === cursor.eventTime && event.id >= cursor.id))) continue;
+            if (cursor && compareEvents(event, cursor) <= 0) continue;
             if ((options.taskId && event.taskId !== options.taskId) ||
                 (options.projectId && event.projectId !== options.projectId) ||
                 (options.runId && event.runId !== options.runId) ||
