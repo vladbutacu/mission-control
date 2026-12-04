@@ -10,8 +10,6 @@ export interface FsProtocolImplementation {
   name: string;
   /** Command that starts a driver; the suite appends `<command> <json args>`. */
   command: string[];
-  /** Optional features. A Rust driver sets these to false until it supports them. */
-  capabilities: { afterCommit: boolean; faultInjection: boolean };
 }
 
 export const IMPLEMENTATIONS: FsProtocolImplementation[] = [
@@ -22,8 +20,7 @@ export const IMPLEMENTATIONS: FsProtocolImplementation[] = [
       "--experimental-strip-types",
       "--disable-warning=ExperimentalWarning",
       path.resolve(import.meta.dirname, "fs-protocol-driver.mjs")
-    ],
-    capabilities: { afterCommit: true, faultInjection: true }
+    ]
   }
 ];
 

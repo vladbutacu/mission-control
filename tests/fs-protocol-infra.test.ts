@@ -232,7 +232,7 @@ describe.each(IMPLEMENTATIONS)("fs protocol conformance: $name", (impl: FsProtoc
       await expect(stat(lock)).rejects.toMatchObject({ code: "ENOENT" });
     });
 
-    it.skipIf(!impl.capabilities.afterCommit)("an afterCommit that throws leaves the record written, surfaces the error and frees the lock", async () => {
+    it("an afterCommit that throws leaves the record written, surfaces the error and frees the lock", async () => {
       const { rel, abs, lock } = fresh();
       await writeFile(abs, '{\n  "n": 5\n}\n');
       const answer = await update(rel, { failHook: true });
@@ -241,7 +241,7 @@ describe.each(IMPLEMENTATIONS)("fs protocol conformance: $name", (impl: FsProtoc
       await expect(stat(lock)).rejects.toMatchObject({ code: "ENOENT" });
     });
 
-    it.skipIf(!impl.capabilities.afterCommit)("runs afterCommit after the rename and before the lock is released", async () => {
+    it("runs afterCommit after the rename and before the lock is released", async () => {
       const { rel, lock } = fresh();
       const log = path.join(root, `${rel}.hook`);
       expect((await update(rel, { afterCommitLog: log })).ok).toBe(true);

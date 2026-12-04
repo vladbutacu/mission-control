@@ -1,8 +1,8 @@
 # File lock and atomic write protocol
 
-Status: describes today's behaviour of `src/core/infra/fs.ts` (commit c99e789). It changes no behaviour. Part of [#36](https://github.com/vladbutacu/mission-control/issues/36).
+Status: describes today's behaviour of `src/core/infra/fs.ts` (commit c99e789). It changes no behaviour.
 
-Mission Control keeps its state in JSON files under the harness root. Several processes write them: the Node server, the daemon, CLI commands, and later the Axum server (Rust). Writers agree on one lock file and one write method. This page states both, so another implementation can share the files with the TypeScript one.
+Mission Control keeps its state in JSON files under the harness root. Several processes write them: the Node server, the daemon, CLI commands. Writers agree on one lock file and one write method. This page states both.
 
 The key words MUST and MAY are used in their usual sense. `fs.ts` is the normative source. Where this page and `fs.ts` disagree, `fs.ts` wins and this page has a bug.
 
@@ -94,7 +94,7 @@ Temp files are not cleaned up after a crash (see [Known gaps](#known-gaps)). A f
 
 The file content is the UTF-8 text of `JSON.stringify(data, null, 2) + "\n"`, with no byte-order mark. Other implementations MUST produce the same bytes, because file hashes and diffs depend on them. These points follow from `JSON.stringify` and are pinned by tests:
 
-- Object keys keep insertion order, except that integer-like keys (`"1"`, `"2"`) come first in ascending order. A Rust map with `preserve_order` does not reproduce this by itself.
+- Object keys keep insertion order, except that integer-like keys (`"1"`, `"2"`) come first in ascending order.
 - Indent is two spaces. Empty objects and arrays print as `{}` and `[]`. Colon is followed by one space.
 - Numbers print as in JavaScript: `1e21` becomes `1e+21`, `1e20` becomes `100000000000000000000`, `1e-7` stays `1e-7`, and `-0` becomes `0`.
 - Non-ASCII text is written raw, including characters outside the BMP and U+2028. Only `"`, `\`, control characters below U+0020 and lone surrogates are escaped. Lone surrogates print as lowercase `\udXXX`.
@@ -159,16 +159,6 @@ Only `fs.ts` is normative. The others are out of scope until their domain moves 
 
 The backup lease matters to a writer in another language: every server request and several jobs hold a writer lease, and a backup waits for leases to drain. A writer that skips leases can be caught mid-write by a backup.
 
-## Two writers during migration
-
-While the Node server (TypeScript) and the Axum server (Rust) both exist, records move one kind at a time:
-
-1. One owner per kind of record. A config value per kind says `ts` (Node server) or `rust` (Axum server); the default is `ts`. Only the owner writes. Both may read.
-2. A change of owner takes effect on restart. There is no live switch.
-3. A writer takes the same lock and the same temp-and-rename write as this page, and produces the same bytes.
-4. A record whose updater, `afterCommit` hook or locked readers have side effects (see [Side effects under the lock](#side-effects-under-the-lock)) does not move until the other side has an equivalent for each.
-5. A change of owner and a change of file format never ship together. The order is: reads first, the suite green for both, writes with the same bytes, and only then a format change with a recovery test.
-
 ## Known gaps
 
 Today's behaviour, pinned by the suite as it is. Fixing any of these is a protocol change and needs every writer to agree.
@@ -200,7 +190,7 @@ Each implementation is a driver: a program started as `<driver> <command>`, with
 | `readLocked` | `root, file, fallback?, holdMs?, gateFile?, readyFile?` | `readJsonFileLocked`: take the lock, read, create `readyFile`, wait for `gateFile` or `holdMs`, release. Returns the record. |
 | `nestedLock` | `root, file, lockOptions?` | Take the lock, then ask for the same lock again. Must fail with `LOCK_TIMEOUT`. |
 
-To add an implementation, append an entry to `IMPLEMENTATIONS` in `tests/helpers/fs-protocol.ts` with its command and which optional features it has (`afterCommit`, `faultInjection`). The TypeScript driver is `tests/helpers/fs-protocol-driver.mjs`. Its fault hooks use two environment variables: `FS_PROTOCOL_HANG_RENAME=<file>` stops the writer at the rename, and `FS_PROTOCOL_GATE_RM=<file>` stops a waiter before it removes a stale lock. An implementation without them sets `faultInjection: false`, and those two cases are skipped.
+The TypeScript driver is `tests/helpers/fs-protocol-driver.mjs`. Its fault hooks use two environment variables: `FS_PROTOCOL_HANG_RENAME=<file>` stops the writer at the rename, and `FS_PROTOCOL_GATE_RM=<file>` stops a waiter before it removes a stale lock.
 
 Tests use `mkdtemp` and `ensureHarnessRepository`, never the ambient `HARNESS_ROOT`.
 
