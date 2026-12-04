@@ -92,7 +92,7 @@ export async function addIntakeMessage(
 export { repairJsonStringLiterals } from "./schema.ts";
 export { parseIntakeReply };
 
-const activeQueueDrains = new Set<string>();
+const activeQueueDrains = new Map<string, Promise<void>>();
 
 async function projectForScope(root: string, scope: IntakeScope): Promise<ProjectRecord | undefined> {
   if (scope.kind !== "project") return undefined;
@@ -356,17 +356,33 @@ async function processQueueItem(
 export async function drainIntakeQueue(root: string, options?: RunIntakeOptions): Promise<void> {
   const scope = normalizeIntakeScope(options?.scope);
   const key = `${root}:${intakeScopeKey(scope)}`;
-  if (activeQueueDrains.has(key)) return;
-  activeQueueDrains.add(key);
-  try {
-    while (true) {
-      const session = await getIntakeSession(root, scope);
-      const nextItem = (session.queue ?? []).find((item) => item.status === "pending");
-      if (!nextItem) return;
-      await processQueueItem(root, scope, nextItem, options);
+  const active = activeQueueDrains.get(key);
+  // The active drain may already have seen an empty queue and be about to
+  // exit, so drain again after it instead of dropping this wakeup.
+  if (active) return active.catch(() => {}).then(() => drainIntakeQueue(root, options));
+  const drain = (async () => {
+    try {
+      while (true) {
+        const session = await getIntakeSession(root, scope);
+        const nextItem = (session.queue ?? []).find((item) => item.status === "pending");
+        if (!nextItem) return;
+        await processQueueItem(root, scope, nextItem, options);
+      }
+    } finally {
+      activeQueueDrains.delete(key);
     }
-  } finally {
-    activeQueueDrains.delete(key);
+  })();
+  activeQueueDrains.set(key, drain);
+  return drain;
+}
+
+/** Resolves once no intake queue drain is running. Lets tests wait for
+ * background intake writes before removing the root they write to. */
+export async function settleIntakeQueues(): Promise<void> {
+  while (activeQueueDrains.size > 0) {
+    await Promise.allSettled([...activeQueueDrains.values()]);
+    // A chained drain starts one microtask after the one it waited on.
+    await new Promise((resolve) => setImmediate(resolve));
   }
 }
 

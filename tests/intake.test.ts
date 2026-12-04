@@ -7,6 +7,7 @@ import {
   addIntakeMessage,
   confirmIntakeDraft,
   drainIntakeQueue,
+  settleIntakeQueues,
   getIntakeSession,
   parseIntakeReply,
   repairJsonStringLiterals,
@@ -90,6 +91,7 @@ describe("intake", () => {
   });
 
   afterEach(async () => {
+    await settleIntakeQueues();
     await rm(rootBase, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
 
@@ -371,6 +373,7 @@ describe("intake", () => {
     let failedItemId: string | undefined;
     if (action !== "submission") {
       await submit();
+      await settleIntakeQueues();
       const failed = await waitFor(() => getIntakeSession(root, scope), (session) => session.queue?.[0]?.status === "failed");
       if (action === "moved checkout") {
         expect(failed.queue?.[0]?.error).toContain(project.repoPath);
@@ -397,6 +400,7 @@ describe("intake", () => {
       await submit();
     }
 
+    await settleIntakeQueues();
     const finished = await waitFor(() => getIntakeSession(root, scope), (session) => {
       const status = session.queue?.[0]?.status;
       return status === "completed" || status === "failed";
@@ -607,7 +611,13 @@ describe("intake", () => {
     );
     expect(queued.queue?.map((item) => item.status)).toEqual(["running", "pending"]);
     await waitFor(async () => runner.requests.length, (value) => value === 1);
-
+    // A drain requested while one runs must not be dropped: it settles only
+    // after the active drain, so a retry that lands as the drain exits still runs.
+    let joined = false;
+    const join = drainIntakeQueue(root, { runner, scope: { kind: "project", projectId: project.id } })
+      .then(() => { joined = true; });
+    await delay(20);
+    expect(joined).toBe(false);
     runner.resolveNext(
       intakeJson("First ready.", {
         ready: true,
@@ -638,6 +648,8 @@ describe("intake", () => {
       () => getIntakeSession(root, { kind: "project", projectId: project.id }),
       (value) => value.queue?.every((item) => item.status === "completed") === true
     );
+    await join;
+    expect(joined).toBe(true);
     expect((await listTasks(root)).map((task) => task.title)).toEqual(["Second queued task", "First queued task"]);
   });
 
