@@ -3,9 +3,7 @@
   "entry": [
     "src/mcp/gbrain-server.ts",
     "scripts/baseline-report.mjs",
-    "scripts/mobile-overflow-audit.mjs",
-    "scripts/bench/run.ts",
-    "scripts/bench/child.ts"
+    "scripts/mobile-overflow-audit.mjs"
   ],
   "project": ["src/**/*.{ts,tsx}", "tests/**/*.ts"],
   "ignoreBinaries": ["where"],
