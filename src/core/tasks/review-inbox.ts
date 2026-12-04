@@ -1,6 +1,6 @@
 import { readJsonFile, readJsonFileLocked, updateJsonFile } from "../infra/fs.ts";
 import type { HarnessTask } from "../types.ts";
-import { operationalHistoryFingerprint, syncOperationalHistoryIndex } from "./history-index.ts";
+import { compareEvents, operationalHistoryFingerprint, syncOperationalHistoryIndex } from "./history-index.ts";
 import {
   reviewRequestsForTask,
   type HistoryEventIdentity,
@@ -140,7 +140,7 @@ export async function flushReviewTaskTransitions(root: string, tasks: HarnessTas
         }
       }
       indexedEvents = [...touched.values()];
-      return { version: 1, events: [...byId.values()].sort(compareHistoryEvents) };
+      return { version: 1, events: [...byId.values()].sort(compareEvents) };
     });
     if (indexedEvents.length) await syncOperationalHistoryIndex(root, indexedEvents, expectedFingerprint);
     return { version: 1, transitions: [] };
@@ -163,16 +163,8 @@ function decodeCursor(cursor: string | undefined): { eventTime: string; id: stri
   }
 }
 
-function compareEvents(a: ReviewInboxEvent, b: ReviewInboxEvent): number {
-  return b.eventTime.localeCompare(a.eventTime) || b.id.localeCompare(a.id);
-}
-
-function compareHistoryEvents(a: HistoryEvent, b: HistoryEvent): number {
-  return b.eventTime.localeCompare(a.eventTime) || b.id.localeCompare(a.id);
-}
-
 function comesAfterCursor(event: ReviewInboxEvent, cursor: { eventTime: string; id: string }): boolean {
-  return event.eventTime < cursor.eventTime || (event.eventTime === cursor.eventTime && event.id < cursor.id);
+  return compareEvents(event, cursor) > 0;
 }
 
 /** Backfill outstanding legacy requests and return one bounded, newest-first page. */

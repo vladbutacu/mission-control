@@ -9,6 +9,8 @@ import type { HistoryEvent, HistoryEventStore } from "./review-inbox.ts";
 const EVENTS_PATH = "data/state/history-events.json";
 const INDEX_PATH = "data/state/history-index.json";
 const SEGMENT_DIR = "data/state/history-index";
+// Version 2 stores code-unit order. Version 1 indexes used localeCompare and rebuild on first read.
+const INDEX_VERSION = 2;
 const SEGMENT_SIZE = 256;
 const HISTORY_FINGERPRINT_MISMATCH = "Operational history changed while its index was being read.";
 
@@ -24,13 +26,18 @@ interface HistorySegment {
   count: number;
 }
 interface HistoryIndex {
-  version: 1;
+  version: typeof INDEX_VERSION;
   sourceFingerprint: string;
   segments: HistorySegment[];
 }
 
-function compareEvents(a: HistoryKey, b: HistoryKey): number {
-  return b.eventTime.localeCompare(a.eventTime) || b.id.localeCompare(a.id);
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** Newest first. Code-unit order, so the sort and the cursor checks agree in every locale. */
+export function compareEvents(a: HistoryKey, b: HistoryKey): number {
+  return compareText(b.eventTime, a.eventTime) || compareText(b.id, a.id);
 }
 
 export function operationalHistoryFingerprint(root: string): Promise<string> {
@@ -66,7 +73,7 @@ async function rebuild(root: string, sourceFingerprint: string): Promise<History
   for (let offset = 0; offset < events.length; offset += SEGMENT_SIZE) {
     segments.push(await saveSegment(root, events.slice(offset, offset + SEGMENT_SIZE)));
   }
-  return { version: 1, sourceFingerprint, segments };
+  return { version: INDEX_VERSION, sourceFingerprint, segments };
 }
 
 async function putEvent(root: string, index: HistoryIndex, event: HistoryEvent): Promise<HistoryIndex> {
@@ -104,14 +111,14 @@ export async function syncOperationalHistoryIndex(
   forceRebuild = false
 ): Promise<void> {
   const currentFingerprint = await operationalHistoryFingerprint(root);
-  const existing = await readJsonFile<HistoryIndex>(root, INDEX_PATH, { version: 1, sourceFingerprint: "", segments: [] });
-  if (!forceRebuild && existing.version === 1 && existing.sourceFingerprint === currentFingerprint) return;
+  const existing = await readJsonFile<HistoryIndex>(root, INDEX_PATH, { version: INDEX_VERSION, sourceFingerprint: "", segments: [] });
+  if (!forceRebuild && existing.version === INDEX_VERSION && existing.sourceFingerprint === currentFingerprint) return;
 
   await updateJsonFileWithCommit<HistoryIndex>(root, INDEX_PATH, {
-    version: 1, sourceFingerprint: "", segments: []
+    version: INDEX_VERSION, sourceFingerprint: "", segments: []
   }, async (current) => {
-    const matchesCurrent = !forceRebuild && current.version === 1 && current.sourceFingerprint === currentFingerprint;
-    const matchesPrevious = expectedFingerprint !== undefined && current.version === 1 && current.sourceFingerprint === expectedFingerprint;
+    const matchesCurrent = !forceRebuild && current.version === INDEX_VERSION && current.sourceFingerprint === currentFingerprint;
+    const matchesPrevious = expectedFingerprint !== undefined && current.version === INDEX_VERSION && current.sourceFingerprint === expectedFingerprint;
     let index = matchesCurrent || matchesPrevious
       ? current
       : await rebuild(root, currentFingerprint);
@@ -141,8 +148,8 @@ export async function withOperationalHistorySegments<T>(
   root: string,
   operation: (segments: HistorySegment[]) => Promise<T>
 ): Promise<T> {
-  return readJsonFileLocked<HistoryIndex, T>(root, INDEX_PATH, { version: 1, sourceFingerprint: "", segments: [] }, async (index) => {
-    if (index.sourceFingerprint !== await operationalHistoryFingerprint(root)) throw new OperationalHistoryIndexStaleError();
+  return readJsonFileLocked<HistoryIndex, T>(root, INDEX_PATH, { version: INDEX_VERSION, sourceFingerprint: "", segments: [] }, async (index) => {
+    if (index.version !== INDEX_VERSION || index.sourceFingerprint !== await operationalHistoryFingerprint(root)) throw new OperationalHistoryIndexStaleError();
     return operation(index.segments);
   });
 }

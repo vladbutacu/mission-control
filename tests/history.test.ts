@@ -247,6 +247,45 @@ describe("operational history", () => {
     expect(second.nextCursor).toBeNull();
   });
 
+  const makeEvents = (ids: string[]) => ids.map((id) => ({
+    id, eventTime: "2026-12-01T10:00:00.000Z", actor: "system", action: "test", outcome: "success", summary: `Event ${id}.`
+  }));
+  const caseEvents = makeEvents(["a", "B", "b", "A"]);
+
+  async function walk(pageSize = 1): Promise<string[]> {
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await listOperationalHistory(root, { pageSize, ...(cursor ? { cursor } : {}) });
+      seen.push(...page.entries.map(({ id }) => id));
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor);
+    return seen;
+  }
+
+  it("returns every equal-time event once when ids differ only in case", async () => {
+    await writeFile(path.join(root, "data", "state", "history-events.json"), `${JSON.stringify({ version: 1, events: caseEvents })}\n`);
+    expect(await walk()).toEqual(["b", "a", "B", "A"]);
+  });
+
+  it.each([1, 2, 3])("walks ids with _ and non-ASCII characters once each at page size %i", async (pageSize) => {
+    const ids = ["a", "B", "b", "A", "a_b", "aB", "é", "z"];
+    await writeFile(path.join(root, "data", "state", "history-events.json"), `${JSON.stringify({ version: 1, events: makeEvents(ids) })}\n`);
+    expect(await walk(pageSize)).toEqual([...ids].sort().reverse());
+  });
+
+  it("rebuilds an index stored in the old locale order", async () => {
+    await writeFile(path.join(root, "data", "state", "history-events.json"), `${JSON.stringify({ version: 1, events: caseEvents })}\n`);
+    await listOperationalHistory(root);
+    const indexPath = path.join(root, "data", "state", "history-index.json");
+    const index = JSON.parse(await readFile(indexPath, "utf8")) as { version: number; segments: Array<{ file: string }> };
+    const old = ["B", "b", "A", "a"].map((id) => caseEvents.find((event) => event.id === id));
+    await writeFile(path.join(root, index.segments[0]!.file), JSON.stringify({ version: 1, events: old }));
+    await writeFile(indexPath, JSON.stringify({ ...index, version: 1 }));
+
+    expect(await walk()).toEqual(["b", "a", "B", "A"]);
+  });
+
   it("searches history with combined filters and keeps cursor pages stable during insertion", async () => {
     const app = createServer({ root, packageRoot: process.cwd(), testMode: true });
     const events = [
