@@ -2,7 +2,7 @@
  * Generate a reproducible baseline report for workflow-agent optimization Phase 0.
  *
  * Usage:
- *   node --experimental-strip-types --experimental-transform-types --disable-warning=ExperimentalWarning scripts/baseline-report.mjs [--root <harnessRoot>] [--out <dir>]
+ *   node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/baseline-report.mjs [--root <harnessRoot>] [--out <dir>]
  */
 /* global process, console */
 import path from "node:path";

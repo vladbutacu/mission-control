@@ -29,7 +29,11 @@ class ControlledRunner implements LiveAgentRunner {
   readonly sendOperatorMessage = vi.fn((_text: string) => this.supportsMidTurnInput);
   private resolveResult: ((value: AgentTurnResult) => void) | undefined;
 
-  constructor(readonly supportsMidTurnInput: boolean) {}
+  readonly supportsMidTurnInput: boolean;
+
+  constructor(supportsMidTurnInput: boolean) {
+    this.supportsMidTurnInput = supportsMidTurnInput;
+  }
 
   runTurn(input: AgentTurnRequest): Promise<AgentTurnResult> {
     this.requests.push(input);

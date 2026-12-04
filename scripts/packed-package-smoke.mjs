@@ -58,7 +58,6 @@ try {
   }
   await execFileAsync(process.execPath, [
     "--experimental-strip-types",
-    "--experimental-transform-types",
     "--disable-warning=ExperimentalWarning",
     path.join(packageRoot, "scripts/baseline-report.mjs"),
     "--root",

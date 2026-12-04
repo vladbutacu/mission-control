@@ -50,7 +50,10 @@ function apiRetryLine(attempt: number, status: number, error: string): string {
 class HangingRetryRunner implements AgentRunner {
   readonly agent = "claude";
   private release: (() => void) | undefined;
-  constructor(private readonly lines: string[]) {}
+  private readonly lines: string[];
+  constructor(lines: string[]) {
+    this.lines = lines;
+  }
   async runTurn(request: AgentTurnRequest): Promise<AgentTurnResult> {
     for (const line of this.lines) request.onOutput?.(`${line}\n`);
     await new Promise<void>((resolve) => {

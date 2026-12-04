@@ -75,12 +75,21 @@ class DeterministicReplayRunner implements AgentRunner {
   readonly reviewerDecisions: string[] = [];
   private readonly artifactPaths: string[];
 
+  private readonly evalCase: EvalCase;
+  private readonly workflow: WorkflowDefinition;
+  private readonly artifactStepIds: ReadonlySet<string>;
+  private readonly reviewerReply: string | undefined;
+
   constructor(
-    private readonly evalCase: EvalCase,
-    private readonly workflow: WorkflowDefinition,
-    private readonly artifactStepIds: ReadonlySet<string>,
-    private readonly reviewerReply?: string
+    evalCase: EvalCase,
+    workflow: WorkflowDefinition,
+    artifactStepIds: ReadonlySet<string>,
+    reviewerReply?: string
   ) {
+    this.evalCase = evalCase;
+    this.workflow = workflow;
+    this.artifactStepIds = artifactStepIds;
+    this.reviewerReply = reviewerReply;
     this.artifactPaths = replayArtifactPaths(evalCase) ?? [];
   }
 

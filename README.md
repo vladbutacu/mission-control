@@ -70,13 +70,13 @@ Tasks require at least one supported agent CLI available in the shell that launc
 
 ## Prerequisites
 
-- Node.js `>=20` and npm `>=10`.
+- Node.js `>=22.6` and npm `>=10`.
 - git on your `PATH`.
 - One or more agent CLIs such as `claude`, `codex`, `grok`, `opencode`, or an ACP-compatible tool.
 - Optional for GitHub: `gh auth login` or a token with `repo` scope.
 - Optional for GitLab: a token with `api` scope.
 
-The published package runs compiled JavaScript. Building from source additionally follows the repo's `.nvmrc` and Vite requirements.
+The published package runs compiled JavaScript. Building from source additionally follows the repo's `.nvmrc` and Vite requirements. Running from source (`npm start`, `./mc`) runs TypeScript with strip-only mode, so `src/` uses erasable syntax only (no parameter properties, enums or namespaces).
 
 ## From Source
 
