@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.15.1
+
+### Patch Changes
+
+- 6cf91eb: Fix two data-safety bugs in file updates. A waiter can no longer remove a live lock while clearing a stale one, so two processes cannot hold one lock. A record that cannot be parsed is now kept as `<file>.corrupt-<time>` with a warning, instead of being overwritten with the fallback.
+- e9ca6cc: History pages no longer skip events when ids differ only in case. The index and the page cursor now use the same order, and indexes saved in the old order rebuild on first read.
+- 0ab2553: A retried intake request no longer gets stuck as pending when the retry lands just as the previous queue run finishes.
+- 0bbf1e9: Run from source on Node 26. `src/` now uses erasable TypeScript syntax only, and the scripts no longer pass `--experimental-transform-types`.
+
 ## 0.15.0
 
 ### Minor Changes
