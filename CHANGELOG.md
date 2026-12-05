@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.18.0
+
+### Minor Changes
+
+- dd5f919: Discover open issues in Connectors and start planning selected tickets. Linked tickets retain their source URL and synchronize closure. Previously imported GitHub PR plans can be dismissed locally.
+
+### Patch Changes
+
+- 5fa7a73: Improve agent workflow execution, worktree setup, settings controls, and the project site.
+- 5fa7a73: Keep Daemon jobs within the scrollable System Settings page.
+- 5fa7a73: Move workflow update review into the Workflows catalog and consolidate system maintenance history.
+
 ## 0.17.0
 
 ### Minor Changes
