@@ -5,6 +5,7 @@ import {
   modelPoolDisplayName,
   preferredStepAgent,
   preferredStepModelPool,
+  nextStepAgent,
   resolvedStepAgent,
   stepRunModelPoolId,
   ui,
@@ -74,8 +75,13 @@ export function AgentModelRow({
   );
   const effectivePool = selectedPool || preferredStepModelPool(task, stepId) || "";
   const routedPool = routing?.decision?.modelPoolId;
-  const modelName = pools.find((pool) => pool.id === effectivePool)?.displayName ?? stepModel ??
+  // The model that ran comes first, so it always pairs with the agent that ran.
+  const modelName = stepModel ?? pools.find((pool) => pool.id === effectivePool)?.displayName ??
     (routedPool ? modelPoolDisplayName(routedPool) : null) ?? "Default model";
+  const nextId = nextStepAgent(task, stepId);
+  const nextName = nextId && nextId !== agentId
+    ? (agents.find((entry) => entry.id === nextId)?.displayName ?? (nextId === "auto" ? "Automatic" : nextId))
+    : null;
   const effort = effectiveTaskEffort(task, stepId) ?? "";
   const showEffort = hasAgent && (automatic || Boolean(agent?.supportsEffort));
   const finished = Boolean(task.resolution) ||
@@ -133,6 +139,7 @@ export function AgentModelRow({
         <span class="tk-rowbtn-v">
           <b>{agentName}</b>
           <span>{modelName}</span>
+          {nextName ? <span>{`Next: ${nextName}`}</span> : null}
           {showEffort && effort ? <span>{`${effort} effort`}</span> : null}
           {exhausted ? <span class="tk-rowbtn-warn">Quota used up</span> : null}
         </span>

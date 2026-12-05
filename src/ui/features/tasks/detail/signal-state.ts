@@ -1,4 +1,4 @@
-import { liveness, resolvedStepAgent, ui } from "@ui/app/state.js";
+import { liveness, nextStepAgent, ui } from "@ui/app/state.js";
 import { planWasRevised, taskIsRunning, uiLegacyStatus } from "@ui/app/task-status.js";
 import { getPrimaryAction, type PrimaryActionSpec } from "@ui/shared/components/task-actions.js";
 import type { AttentionKind } from "@ui/shared/attention.js";
@@ -42,8 +42,9 @@ export function stepLabel(stepId: string | null | undefined): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-export function agentName(task: HarnessTask, stepId?: string): string {
-  const id = resolvedStepAgent(task, stepId) ?? task.agent;
+/** Name of the agent a new message on the step reaches. */
+export function recipientName(task: HarnessTask, stepId?: string): string {
+  const id = nextStepAgent(task, stepId) ?? task.agent;
   return ui.data?.agents?.find((agent) => agent.id === id)?.displayName ?? id;
 }
 
@@ -93,7 +94,7 @@ export function ticketSignal(task: HarnessTask, routing?: RoutingDecisionView | 
   if (routing?.blocked && stepId) {
     return {
       ...base, tone: "need", attn: "degraded", word: "Needs you", mode: "quota",
-      headline: `${agentName(task, stepId)} cannot run this step`,
+      headline: `${recipientName(task, stepId)} cannot run this step`,
       detail: `${routing.blocked.reason} Pick a model to continue now, or resume once the limit resets.`
     };
   }
@@ -145,7 +146,7 @@ export function ticketSignal(task: HarnessTask, routing?: RoutingDecisionView | 
   if (status === "awaiting_operator" || status === "awaiting_review") {
     return {
       tone: "need", attn: "reply", word: "Needs you", headline: "Waiting for your reply",
-      detail: `Reply to ${agentName(task, stepId ?? undefined)} in the conversation.`,
+      detail: `Reply to ${recipientName(task, stepId ?? undefined)} in the conversation.`,
       mode: "action", action: spec, actionIsPrimary: false
     };
   }

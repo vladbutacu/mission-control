@@ -5,7 +5,7 @@ import { requestRefresh } from "@ui/data/refresh.js";
 import { getActiveStepIds } from "@ui/app/task-status.js";
 import { errorToast } from "@ui/overlays/toast.js";
 import { TaskMessagesThread } from "../../thread.js";
-import { agentName, stepLabel } from "../../signal-state.js";
+import { recipientName, stepLabel } from "../../signal-state.js";
 import { isPlanDecisionPending } from "./step-state.js";
 import { messagesForStep } from "../step-messages.js";
 import { AttachmentInput } from "@ui/shared/components/attachments.js";
@@ -80,7 +80,7 @@ export function StepChat({
   const attempt = task.activeSteeringAttempt;
   const steerable = Boolean(attempt && attempt.stepId === stepId && (attempt.phase === "open" || attempt.phase === "settling"));
   const steeringCommands = (task.steeringCommands ?? []).filter((command) => command.stepId === stepId);
-  const recipient = agentName(task, stepId);
+  const recipient = recipientName(task, stepId);
   const canPlanChange = steerable && Boolean(task.workflowRun?.reviewPolicy);
   const planChange = canPlanChange && requiresPlanReview;
   const atGate = isPlanDecisionPending(task, stepId);

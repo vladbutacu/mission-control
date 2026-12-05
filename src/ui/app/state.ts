@@ -1,6 +1,6 @@
 import { appModelPoolForTool, workflowEffortKey } from "../../core/agents/config/preferences.ts";
 import type { TaskFilter } from "@ui/features/tasks/filters.js";
-import { taskIsRunning, uiLegacyStatus } from "./task-status.js";
+import { taskIsRunning } from "./task-status.js";
 import type { AppState, HarnessRun, HarnessTask, WorkflowSummary } from "./types.js";
 
 export type ViewName =
@@ -224,14 +224,25 @@ export function preferredStepModelPool(task: HarnessTask, stepId?: string): stri
   return settings && config && toolId ? appModelPoolForTool(settings, config, toolId) : undefined;
 }
 
+/**
+ * Agent that ran `stepId` (any run state, failed and blocked included), so it always
+ * matches the model from `stepRunModelPoolId`. Falls back to the preferred agent
+ * only for a step that has no run yet.
+ */
 export function resolvedStepAgent(task: HarnessTask, stepId?: string): string | null {
   const stage = stepId ?? task.workflowRun?.currentStepId;
   if (!stage) return null;
-  if (task.workflowRun?.completedSteps.includes(stage) || (isStepActive(task, stage) && taskIsRunning(task) && uiLegacyStatus(task) !== "blocked")) {
-    const run = stepRunForStep(task, stage);
-    if (run) return run.agent;
-  }
-  return preferredStepAgent(task, stage);
+  return stepRunForStep(task, stage)?.agent ?? preferredStepAgent(task, stage);
+}
+
+/**
+ * Agent the next message or retry on `stepId` reaches. An explicit choice wins; with
+ * "auto" the server resumes the step's session, which is the agent of its last run.
+ */
+export function nextStepAgent(task: HarnessTask, stepId?: string): string | null {
+  const preferred = preferredStepAgent(task, stepId);
+  if (preferred && preferred !== "auto") return preferred;
+  return resolvedStepAgent(task, stepId) ?? preferred;
 }
 
 export function stepAgentCapacityNote(_task: HarnessTask, _stepId?: string): string | null {

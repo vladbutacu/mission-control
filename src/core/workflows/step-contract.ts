@@ -1,5 +1,5 @@
 import type { WorkflowStep, WorkflowStepKind } from "./types.ts";
-import { stepIsReadOnlyInvestigation } from "./graph.ts";
+import { stepIsReadOnlyInvestigation, stepModifiesRepo } from "./graph.ts";
 
 function defaultObjective(kind: WorkflowStepKind, modifiesRepo?: boolean): string {
   switch (kind) {
@@ -107,12 +107,13 @@ function formatList(values: string[]): string {
  * The configured skill is loaded separately into the stable prompt prefix.
  */
 export function buildStepContractSection(workflowId: string, step: WorkflowStep): string {
-  const objective = step.objective ?? defaultObjective(step.kind, step.modifiesRepo);
-  const requiredArtifact =
-    step.requiredArtifact ?? defaultRequiredArtifact(step.kind, step.modifiesRepo);
-  const allowedActions = step.allowedActions ?? defaultAllowedActions(step.kind, step.modifiesRepo);
-  const exitCriteria = step.exitCriteria ?? defaultExitCriteria(step.kind, step.modifiesRepo);
-  const riskClass = step.riskClass ?? defaultRiskClass(step.kind, step.modifiesRepo);
+  // Agent turns infer repo mutation from the skill (as the runner does); an explicit false stays read-only.
+  const modifiesRepo = step.kind === "agent_turn" ? stepModifiesRepo(step) : step.modifiesRepo;
+  const objective = step.objective ?? defaultObjective(step.kind, modifiesRepo);
+  const requiredArtifact = step.requiredArtifact ?? defaultRequiredArtifact(step.kind, modifiesRepo);
+  const allowedActions = step.allowedActions ?? defaultAllowedActions(step.kind, modifiesRepo);
+  const exitCriteria = step.exitCriteria ?? defaultExitCriteria(step.kind, modifiesRepo);
+  const riskClass = step.riskClass ?? defaultRiskClass(step.kind, modifiesRepo);
 
   const lines = [
     "## Workflow step contract",
@@ -126,10 +127,11 @@ export function buildStepContractSection(workflowId: string, step: WorkflowStep)
     ...(exitCriteria ? [`- Exit criteria: ${exitCriteria}`] : []),
     `- Risk class: ${riskClass}`,
     ...(step.downstreamConsumer ? [`- Downstream consumer: ${step.downstreamConsumer}`] : []),
-    `- Approval gate: ${step.approval}`,
+    // A step only runs after its gate is passed, so "required" must not read as "wait for approval".
+    `- Approval gate: ${step.approval === "required" ? "required, already granted for this run; proceed" : step.approval}`,
     ...(stepIsReadOnlyInvestigation(step)
       ? ["- Repo mutation: no (read-only investigation)"]
-      : step.modifiesRepo
+      : modifiesRepo
         ? ["- Repo mutation: yes (isolated harness worktree)"]
         : [])
   ];
