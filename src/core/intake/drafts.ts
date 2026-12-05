@@ -1,3 +1,4 @@
+import { joinIntakeRationale } from "./rationale.ts";
 import type { ProjectRecord } from "../projects/registry.ts";
 import { createTask } from "../tasks/tasks.ts";
 import type { HarnessTarget, HarnessTask, IntakeTicketDraft } from "../types.ts";
@@ -104,7 +105,7 @@ export async function createTaskFromDraft(
   const projectTargets = context.project ? targets ?? [projectRepoTarget(context.project)] : targets;
   return createTask(root, {
     title: draft.title,
-    description: `${draft.description}\n\n---\nIntake rationale: ${draft.rationale}`,
+    description: joinIntakeRationale(draft.description, draft.rationale),
     workflowId,
     source: "intake",
     links: [],

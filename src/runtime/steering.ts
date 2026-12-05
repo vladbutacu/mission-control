@@ -1,13 +1,12 @@
 import { requireAttachments, withAttachmentReferences } from "../core/attachments/store.ts";
 import { taskMessagesScope, taskScopes } from "../core/infra/state-bus.ts";
 import type { HarnessMessage, HarnessTask } from "../core/types.ts";
-import type { SteeringAttempt, SteeringCommand } from "../core/tasks/steering-types.ts";
+import { MAX_STEERING_FOLLOWUPS, type SteeringAttempt, type SteeringCommand } from "../core/tasks/steering-types.ts";
 import { isRunId } from "../core/tasks/run-id.ts";
 import { updateTask } from "../core/tasks/tasks.ts";
 import { usesStructuredExecution } from "../core/workflows/review-policy.ts";
 import { abortInflightTurn, deliverTrackedOperatorMessage } from "./sessions.ts";
 
-const MAX_STEERING_FOLLOWUPS = 2;
 
 export class SteeringConflictError extends Error {
   readonly code: "STALE_ATTEMPT" | "COMMAND_CONFLICT";

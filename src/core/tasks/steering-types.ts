@@ -14,6 +14,9 @@ export interface SteeringCommand {
   };
 }
 
+/** Follow-up attempts a step gets after its first run ends without the expected result. */
+export const MAX_STEERING_FOLLOWUPS = 2;
+
 export interface SteeringAttempt {
   runId: string;
   stepId: string;

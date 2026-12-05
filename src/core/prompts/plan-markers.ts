@@ -17,6 +17,16 @@ function stripOuterMarkdownFence(text: string): string {
     .trim();
 }
 
+/**
+ * Plan text without its transport wrapper: an outer markdown fence and a
+ * <proposed_plan> block. Text that has neither comes back trimmed.
+ */
+export function unwrapPlanContent(content: string): string {
+  const unfenced = stripOuterMarkdownFence(content.trim());
+  const block = unfenced.match(PROPOSED_PLAN_BLOCK_RE)?.[1]?.trim();
+  return block || unfenced.replace(/<\/?proposed_plan>/gi, "").trim();
+}
+
 interface PlanExtraction {
   plan: string;
   matchIndex: number;

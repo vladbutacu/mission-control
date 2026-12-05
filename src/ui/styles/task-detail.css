@@ -666,7 +666,7 @@
    everything sits on the page background, columns are split by one
    hairline, and only fields, the plan text, the agent row, options,
    menus and the dialog are raised (1px hairline, radius 8).
-   Stacked through 1080px; columns from 1081px; a third column from 1800px.
+   Stacked through 1080px; columns from 1081px; a third column from 2200px.
    ============================================================ */
 .tk {
   --tk-g: var(--s-5);
@@ -718,11 +718,11 @@
 
 .tk-link:focus-visible,
 .tk-step:focus-visible,
-.tk-tab:focus-visible,
+.tk-live-feed:focus-visible,
 .tk-rowbtn:focus-visible,
 .tk-steps-summary:focus-visible,
 .tk-thread:focus-visible,
-.tk-plan-pre:focus-visible,
+.tk-plan-md:focus-visible,
 .tk-menu-item:focus-visible {
   outline: none;
   box-shadow: var(--ring);
@@ -768,9 +768,14 @@
 
 .tk-head-acts {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--s-2);
   margin-left: auto;
+}
+
+.tk-head-acts > .btn {
+  white-space: nowrap;
 }
 
 .tk-pm {
@@ -790,6 +795,13 @@
   height: 8px;
   border-radius: 50%;
   background: var(--status-neutral);
+}
+
+.tk-pm.is-failed {
+  border-color: var(--cb);
+  background: var(--ct);
+  color: var(--c);
+  font-weight: var(--w-semi);
 }
 
 .tk-pm.is-done i {
@@ -1017,14 +1029,16 @@
   color: var(--status-blocked);
 }
 
-/* ---- workspace grid ---- */
+/* ---- workspace grid ----
+   Phones and tablets: one column. From 1081px: conversation 60%, side column 40%.
+   From 2200px: conversation 42%, plan 34%, live run 24%. */
 .tk-ws {
   display: grid;
   flex: 1 1 auto;
   min-height: 0;
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: "steps" "tabs" "main" "rail" "act";
+  grid-template-areas: "steps" "head" "main" "rail";
 }
 
 .wf-panel-body > .tk-ws {
@@ -1035,8 +1049,8 @@
   grid-area: steps;
 }
 
-.tk-tabs {
-  grid-area: tabs;
+.tk-convhead {
+  grid-area: head;
 }
 
 .tk-mainwrap {
@@ -1047,76 +1061,59 @@
   grid-area: rail;
 }
 
-.tk-act {
-  grid-area: act;
-}
-
-.tk-act,
-.tk-ws.is-activity .tk-mainwrap {
-  display: none;
-}
-
-.tk-ws.is-activity .tk-act {
-  display: block;
-  grid-area: main;
-}
-
 @media (max-width: 1080px) {
   .tk-ws {
     flex: none;
   }
 
-  /* Phones and tablets: the plan comes right after the steps, the conversation next,
-     then Agent and model and the ticket facts. */
+  /* Phones and tablets: the plan comes right after the steps, then the agent and the
+     live run, then the conversation with its composer pinned to the bottom. */
   .tk-ws {
-    grid-template-areas: "steps" "plan" "fa" "tabs" "main" "agent" "facts";
+    grid-template-areas: "steps" "plan" "fa" "agent" "live" "head" "main";
   }
 
-  .tk-rail {
+  .tk-rail,
+  .tk-ctx {
     display: contents;
   }
 
-  .tk-rail > .tk-plan {
+  .tk-ctx > .tk-plan {
     grid-area: plan;
     border-bottom: 1px solid var(--hairline);
   }
 
-  .tk-rail > .wf-final-artifact-card {
+  .tk-ctx > .wf-final-artifact-card {
     grid-area: fa;
     margin: var(--tk-g);
   }
 
-  .tk-rail > .tk-agent {
+  .tk-ctx > .tk-agent {
     grid-area: agent;
     border-top: 1px solid var(--hairline);
   }
 
-  .tk-rail > .tk-facts {
-    grid-area: facts;
+  .tk-rail > .tk-live {
+    grid-area: live;
+    border-top: 1px solid var(--hairline);
   }
 
-  .tk-rail > .tk-plan,
-  .tk-rail > .tk-agent,
-  .tk-rail > .tk-facts {
+  .tk-ctx > .tk-plan,
+  .tk-ctx > .tk-agent,
+  .tk-rail > .tk-live {
     padding: var(--tk-g);
   }
 }
 
 @media (min-width: 1081px) {
   .tk-ws {
-    --tk-side: 380px;
     grid-template-rows: auto auto minmax(0, 1fr);
-    grid-template-columns: minmax(0, 1fr) var(--tk-side);
-    grid-template-areas: "steps steps" "tabs rail" "main rail";
-  }
-
-  .tk-ws.is-pending {
-    --tk-side: 460px;
+    grid-template-columns: minmax(0, 6fr) minmax(0, 4fr);
+    grid-template-areas: "steps steps" "head rail" "main rail";
   }
 
   .tk-rail {
-    display: grid;
-    align-content: start;
+    display: flex;
+    flex-direction: column;
     gap: var(--tk-g);
     min-height: 0;
     overflow: auto;
@@ -1124,47 +1121,49 @@
     border-left: 1px solid var(--hairline);
   }
 
-  .tk-mainwrap,
-  .tk-ws.is-activity .tk-act {
+  .tk-ctx {
+    display: grid;
+    flex: none;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--tk-g);
+  }
+
+  .tk-live {
+    flex: 1 1 auto;
+    min-height: 220px;
+  }
+
+  .tk-mainwrap {
     min-height: 0;
     overflow: hidden;
   }
-
-  .tk-ws.is-activity .tk-act {
-    overflow: auto;
-    padding: var(--tk-g);
-  }
 }
 
-@media (min-width: 1800px) {
+@media (min-width: 2200px) {
   .tk-ws {
-    --tk-side: 420px;
-    grid-template-columns: minmax(0, 1fr) var(--tk-side) 460px;
-    grid-template-areas: "steps steps steps" "tabs rail act" "main rail act";
+    grid-template-columns: minmax(0, 42fr) minmax(0, 34fr) minmax(0, 24fr);
+    grid-template-areas: "steps steps steps" "head ctx live" "main ctx live";
   }
 
-  .tk-ws.is-pending {
-    --tk-side: 520px;
+  .tk-rail {
+    display: contents;
   }
 
-  /* The Live log has its own column here, so the Activity tab would repeat it. */
-  .tk-ws .tk-act,
-  .tk-ws.is-activity .tk-act {
-    display: block;
-    grid-area: act;
+  .tk-ctx,
+  .tk-rail > .tk-live {
     min-height: 0;
     overflow: auto;
     padding: var(--tk-g);
     border-left: 1px solid var(--hairline);
   }
 
-  .tk-ws .tk-mainwrap,
-  .tk-ws.is-activity .tk-mainwrap {
-    display: flex;
+  .tk-ctx {
+    grid-area: ctx;
+    align-content: start;
   }
 
-  .tk-tab-act {
-    display: none;
+  .tk-rail > .tk-live {
+    grid-area: live;
   }
 }
 
@@ -1290,36 +1289,36 @@
   }
 }
 
-/* ---- tabs row ---- */
-.tk-tabs {
+/* ---- conversation header ---- */
+.tk-convhead {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-2);
-  padding: 0 var(--tk-g);
-  border-bottom: 1px solid var(--hairline);
+  align-items: baseline;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--tk-g) var(--s-2);
 }
 
-.tk-tablist {
-  display: flex;
-  gap: var(--s-1);
-}
-
-.tk-tab {
-  margin-bottom: -1px;
-  padding: 10px var(--s-2);
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: none;
-  color: var(--ink-muted);
+.tk-conv-h {
+  margin: 0;
   font-size: var(--t-md);
-  font-weight: var(--w-medium);
-  cursor: pointer;
+  font-weight: var(--w-semi);
+  color: var(--ink-strong);
 }
 
-.tk-tab[aria-selected="true"] {
-  border-bottom-color: var(--accent);
-  color: var(--ink-strong);
+.tk-conv-meta {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+  font-size: var(--t-sm);
+  color: var(--ink-muted);
+}
+
+.tk-conv-meta b {
+  color: var(--status-await-review);
+  font-weight: var(--w-semi);
+}
+
+.tk-conv-meta b.is-last {
+  color: var(--status-blocked);
 }
 
 /* ---- conversation: the thread fills the height, the composer is pinned ---- */
@@ -1355,7 +1354,7 @@
   align-content: end;
   gap: var(--s-4);
   min-height: 100%;
-  max-width: 740px;
+  max-width: 680px;
   margin: 0 auto;
 }
 
@@ -1448,7 +1447,7 @@
 
 .tk-comp,
 .tk-ro {
-  max-width: 740px;
+  max-width: 680px;
   margin: 0 auto;
 }
 
@@ -1534,9 +1533,22 @@
 .tk-plan-list {
   display: grid;
   gap: var(--s-1);
-  margin: var(--s-1) 0 0;
-  padding-left: 18px;
+  margin: 0;
+  padding-left: 20px;
   font-size: var(--t-md);
+}
+
+/* One line each; the full text is one click away in the full plan. */
+.tk-plan-list,
+.tk-plan-list li {
+  min-width: 0;
+}
+
+.tk-plan-line {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tk-plan-links {
@@ -1545,21 +1557,56 @@
   gap: var(--s-4);
 }
 
-.tk-plan-pre {
-  max-height: 260px;
-  margin: 0;
-  padding: var(--s-3);
-  overflow: auto;
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-lg);
-  background: var(--bg-elev);
-  font: var(--t-sm) / 1.55 var(--font-mono);
-  white-space: pre-wrap;
+.tk-plan-title {
+  margin: var(--s-1) 0 0;
+  font-size: var(--t-base);
+  font-weight: var(--w-semi);
+  color: var(--ink-strong);
   overflow-wrap: anywhere;
 }
 
-.tk-plan.is-open-decision .tk-plan-pre {
-  max-height: min(420px, 45vh);
+.tk-plan-summary {
+  margin: 0;
+  font-size: var(--t-md);
+  overflow-wrap: anywhere;
+}
+
+.tk-plan-sub {
+  margin: var(--s-2) 0 0;
+  font-size: var(--t-sm);
+  font-weight: var(--w-semi);
+  color: var(--ink-muted);
+}
+
+/* The full plan replaces the short view. Below 2200px it is a bounded region; in its own column it grows. */
+.tk-plan-md {
+  max-height: min(420px, 40vh);
+  overflow: auto;
+  font-size: var(--t-md);
+  overflow-wrap: anywhere;
+}
+
+.tk-plan-md :is(h1, h2, h3, h4) {
+  margin: var(--s-3) 0 var(--s-1);
+  font-size: var(--t-md);
+  font-weight: var(--w-semi);
+  color: var(--ink-strong);
+}
+
+.tk-plan-md > :first-child {
+  margin-top: 0;
+}
+
+.tk-plan-md > :last-child {
+  margin-bottom: 0;
+}
+
+@media (min-width: 2200px) {
+  .tk-plan-md {
+    max-height: none;
+    overflow: visible;
+    font-size: var(--t-base);
+  }
 }
 
 .tk-plan-history {
@@ -1574,7 +1621,8 @@
 }
 
 @media (max-width: 700px) {
-  /* Phones: the three plan bullets sit behind "Show full plan". */
+  /* Phones: the Changes list sits behind "Show full plan". */
+  .tk-plan-sub,
   .tk-plan-list {
     display: none;
   }
@@ -1608,6 +1656,12 @@
   min-width: 0;
   font-size: var(--t-md);
   color: var(--ink-muted);
+}
+
+.tk-rowbtn-k {
+  flex: none;
+  font-size: var(--t-sm);
+  color: var(--ink-faint);
 }
 
 .tk-rowbtn-v b {
@@ -1734,17 +1788,91 @@
   }
 }
 
-.tk-rail .wf-final-artifact-card {
+.tk-ctx .wf-final-artifact-card {
   margin: 0;
 }
 
-/* ---- Live log and Timeline ---- */
-.tk-act .wf-pane {
+/* ---- Details sheet ---- */
+.tk-details {
   display: grid;
-  gap: var(--s-3);
+  gap: var(--s-5);
+  min-width: 0;
 }
 
-/* Wide screens get larger type and a wider reading column, not wider boxes. */
+.tk-details section {
+  display: grid;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+/* ---- Retry note in the thread ---- */
+.tk-retry {
+  display: grid;
+  gap: 2px;
+  padding-left: var(--s-3);
+  border-left: 3px solid var(--status-await-review);
+  font-size: var(--t-sm);
+  color: var(--ink-muted);
+}
+
+.tk-retry b {
+  font-size: var(--t-md);
+  color: var(--ink-strong);
+}
+
+.tk-retry.is-last {
+  border-left-color: var(--status-blocked);
+}
+
+/* ---- Live run: the log is its own bounded scroll region ---- */
+.tk-live {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.tk-live .wf-live-title {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.tk-live .wf-live-meta {
+  margin: 0;
+}
+
+.tk-live-feed {
+  flex: 1 1 auto;
+  min-height: 120px;
+  max-height: 150px;
+  overflow: auto;
+}
+
+@media (min-width: 1081px) {
+  .tk-live-feed {
+    max-height: none;
+  }
+}
+
+/* The reading column grows with the screen: 680px, 760px from 1500px, 840px from 1800px. */
+@media (min-width: 1500px) {
+  .tk-thread-in,
+  .tk-comp,
+  .tk-ro {
+    max-width: 760px;
+  }
+}
+
+@media (min-width: 1800px) {
+  .tk-thread-in,
+  .tk-comp,
+  .tk-ro {
+    max-width: 840px;
+  }
+}
+
+/* Wide screens get larger type, not wider boxes. */
 @media (min-width: 1800px) {
   .tk-title {
     font-size: var(--t-xl);
@@ -1756,17 +1884,10 @@
 
   .tk-sig-detail,
   .tk-step,
-  .tk-tab,
   .tk-dl,
   .tk-plan-list,
   .tk-plan-q {
     font-size: var(--t-base);
-  }
-
-  .tk-thread-in,
-  .tk-comp,
-  .tk-ro {
-    max-width: 840px;
   }
 
   .tk-thread .message {

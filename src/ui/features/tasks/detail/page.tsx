@@ -10,12 +10,11 @@ import { openArtifactViewer } from "@ui/overlays/slideover.js";
 import { executeTaskAction } from "@ui/shared/components/task-actions.js";
 import type { TaskUsageReportState } from "./usage-report.js";
 import type { TaskUsageReport } from "@harness/core/runs/usage-aggregate.ts";
-import { WorkflowPane, type WorkflowPanelTab } from "./workflow/index.js";
+import { WorkflowPane } from "./workflow/index.js";
 import type { HarnessTask } from "@ui/app/types.js";
 
 let mountedTaskId: string | null = null;
 let selectedStepId: string | null = null;
-let activePanelTab: WorkflowPanelTab = "conversation";
 let taskUsageState: { taskId: string; value: TaskUsageReportState } | null = null;
 let taskUsageRequest = 0;
 
@@ -49,11 +48,6 @@ function TaskDetailShell({ task }: { task: HarnessTask }) {
             selectedStepId={selectedStepId}
             onSelectStep={(stepId) => {
               selectedStepId = stepId;
-              renderTaskDetail();
-            }}
-            activeTab={activePanelTab}
-            onTabChange={(tab) => {
-              activePanelTab = tab;
               renderTaskDetail();
             }}
             usage={usageState}
@@ -166,7 +160,6 @@ export function renderTaskDetail(): void {
 
   if (mountedTaskId !== task.id) {
     selectedStepId = task.workflowRun?.currentStepId ?? null;
-    activePanelTab = "conversation";
     mountedTaskId = task.id;
   }
 

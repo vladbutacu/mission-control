@@ -483,7 +483,7 @@ describe("ui slice 4 polish and features", () => {
       "utf8"
     );
 
-    expect(source).toContain("LiveTailSection");
+    expect(source).toContain("LiveRunPanel");
     expect(source).toContain("Timeline");
     expect(source).toContain("RunActivityFeed");
     expect(source).toContain("appendRunActivityEntry");
@@ -988,7 +988,7 @@ describe("ui workflow step panel merge request", () => {
     const task = reviewTask({
       mergeRequest: { provider: "github", url: mrUrl, number: 42 }
     });
-    const html = renderToString(h(WorkflowPane, { task, selectedStepId: "review", onSelectStep: () => {}, activeTab: "conversation", onTabChange: () => {}, usage: { status: "loading", report: null }, onRefreshUsage: () => {} }));
+    const html = renderToString(h(WorkflowPane, { task, selectedStepId: "review", onSelectStep: () => {}, usage: { status: "loading", report: null }, onRefreshUsage: () => {} }));
 
     expect(html).toContain("Open merge request");
     expect(html).toContain(`href="${mrUrl}"`);
@@ -1000,7 +1000,7 @@ describe("ui workflow step panel merge request", () => {
     const { renderToString } = await import("preact-render-to-string");
     const { WorkflowPane } = await import("../src/ui/features/tasks/detail/workflow/index.tsx");
 
-    const html = renderToString(h(WorkflowPane, { task: reviewTask(), selectedStepId: "review", onSelectStep: () => {}, activeTab: "conversation", onTabChange: () => {}, usage: { status: "loading", report: null }, onRefreshUsage: () => {} }));
+    const html = renderToString(h(WorkflowPane, { task: reviewTask(), selectedStepId: "review", onSelectStep: () => {}, usage: { status: "loading", report: null }, onRefreshUsage: () => {} }));
 
     expect(html).not.toContain("Open merge request");
     expect(html).not.toContain(`href="${mrUrl}"`);
@@ -1013,7 +1013,7 @@ describe("ui workflow step panel merge request", () => {
     const { renderToString } = await import("preact-render-to-string");
     const { WorkflowPane } = await import("../src/ui/features/tasks/detail/workflow/index.tsx");
 
-    const html = renderToString(h(WorkflowPane, { task: reviewTask(), selectedStepId: "review", onSelectStep: () => {}, activeTab: "conversation", onTabChange: () => {}, usage: { status: "loading", report: null }, onRefreshUsage: () => {} }));
+    const html = renderToString(h(WorkflowPane, { task: reviewTask(), selectedStepId: "review", onSelectStep: () => {}, usage: { status: "loading", report: null }, onRefreshUsage: () => {} }));
 
     expect(html).not.toContain("project-target");
     expect(html).not.toContain("project-target-select");
