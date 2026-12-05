@@ -57,7 +57,9 @@ export default defineConfig({
       // Published paths drop docs/, rename kernel/ to policies/ and put the README at the
       // docs root. Links between repository files are rewritten to those paths at render time.
       md.core.ruler.push("mc-repo-links", (state) => {
-        const from = String(state.env?.relativePath ?? "");
+        // relativePath is the published path; realPath is the file in the repository.
+        const real = String(state.env?.realPath ?? state.env?.path ?? "");
+        const from = real ? path.relative(repo, real).split(path.sep).join("/") : String(state.env?.relativePath ?? "");
         for (const block of state.tokens) {
           for (const tok of block.children ?? []) {
             const href = tok.type === "link_open" ? tok.attrGet("href") : null;
@@ -65,6 +67,12 @@ export default defineConfig({
             const match = href ? /^([^#?:]+\.md)([#?].*)?$/.exec(href) : null;
             if (!match || match[1]!.startsWith("/")) continue;
             const target = path.posix.normalize(path.posix.join(path.posix.dirname(from), match[1]!));
+            const published = /^(README\.md|CHANGELOG\.md|docs\/.+|kernel\/.+)$/.test(target);
+            if (!published) {
+              // Files the site does not publish (CONTRIBUTING.md and similar) link to GitHub.
+              tok.attrSet("href", `${repoUrl}/blob/main/${target}${match[2] ?? ""}`);
+              continue;
+            }
             const page = target
               .replace(/^README\.md$/, "index.md")
               .replace(/^docs\//, "")
