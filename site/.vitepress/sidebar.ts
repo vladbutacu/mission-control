@@ -8,6 +8,8 @@ export interface SidebarLeaf {
 }
 export interface SidebarGroup {
   text?: string;
+  /** The folder's index page, when it has one. */
+  link?: string;
   items: SidebarLeaf[];
 }
 
@@ -62,9 +64,13 @@ const byOrder = (a: Page, b: Page) => a.order - b.order || a.title.localeCompare
 const linkOf = (rel: string) => `/${rel.replace(/(^|\/)index\.md$/, "$1").replace(/\.md$/, "")}`;
 const humanize = (folder: string) => folder.replace(/[-_]/g, " ").replace(/^./, (c) => c.toUpperCase());
 
+/** Reading order of the section folders. Other folders follow, A to Z. */
+const FOLDER_ORDER = ["getting-started", "guides", "reference", "decisions", "specs"];
+
 /**
  * Sidebar for the repository's docs folder. Top-level pages come first, then
- * one group per folder. Groups and pages sort by frontmatter `order`.
+ * one group per folder. Pages sort by frontmatter `order`. A folder's `index.md`
+ * gives the group its title and link instead of appearing as an item.
  * The title is the frontmatter `title`, falling back to the first H1.
  */
 export function docsSidebar(docsDir: string): SidebarGroup[] {
@@ -76,11 +82,16 @@ export function docsSidebar(docsDir: string): SidebarGroup[] {
     const folder = page.rel.split("/")[0]!;
     folders.set(folder, [...(folders.get(folder) ?? []), page]);
   }
+  const rank = (folder: string) => {
+    const known = FOLDER_ORDER.indexOf(folder);
+    return known === -1 ? FOLDER_ORDER.length : known;
+  };
   const groups = [...folders.entries()]
-    .map(([folder, items]) => ({ folder, items: items.sort(byOrder) }))
-    .sort((a, b) => (a.items[0]?.order ?? 0) - (b.items[0]?.order ?? 0) || a.folder.localeCompare(b.folder));
-  return [
-    ...(top.length ? [{ items: top.map((p) => ({ text: p.title, link: linkOf(p.rel) })) }] : []),
-    ...groups.map((g) => ({ text: humanize(g.folder), items: g.items.map((p) => ({ text: p.title, link: linkOf(p.rel) })) }))
-  ];
+    .sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
+    .map(([folder, all]): SidebarGroup => {
+      const index = all.find((p) => p.rel === `${folder}/index.md`);
+      const items = all.filter((p) => p !== index).sort(byOrder).map((p) => ({ text: p.title, link: linkOf(p.rel) }));
+      return { text: index?.title ?? humanize(folder), ...(index ? { link: linkOf(index.rel) } : {}), items };
+    });
+  return [...(top.length ? [{ items: top.map((p) => ({ text: p.title, link: linkOf(p.rel) })) }] : []), ...groups];
 }

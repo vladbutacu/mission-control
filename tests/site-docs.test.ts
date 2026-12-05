@@ -24,6 +24,7 @@ afterEach(() => {
 
 const withFrontmatter = {
   "docs/index.md": "---\ntitle: Welcome\norder: 1\n---\n# Docs home\n",
+  "docs/getting-started/index.md": "---\ntitle: Start here\norder: 0\n---\n# x\n",
   "docs/getting-started/install.md": "---\ntitle: Install it\norder: 2\n---\n# x\n",
   "docs/getting-started/intro.md": "---\ntitle: Intro\norder: 1\n---\n# x\n",
   "docs/guides/one.md": "---\ntitle: First guide\norder: 3\n---\n# y\nSee [install](../getting-started/install.md).\n",
@@ -39,7 +40,8 @@ describe("site docs sidebar", () => {
       "docs/reference/api.md": "# HTTP API\n"
     });
     const sidebar = docsSidebar(path.join(root, "docs"));
-    expect(sidebar.map((g) => g.text)).toEqual([undefined, "Getting started", "Guides", "Reference"]);
+    expect(sidebar.map((g) => g.text)).toEqual([undefined, "Start here", "Guides", "Reference"]);
+    expect(sidebar[1]?.link).toBe("/getting-started/");
     expect(sidebar[0]?.items).toEqual([{ text: "Welcome", link: "/" }]);
     expect(sidebar[1]?.items.map((i) => i.text)).toEqual(["Intro", "Install it"]);
     expect(sidebar[3]?.items).toEqual([{ text: "HTTP API", link: "/reference/api" }]);
