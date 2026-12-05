@@ -26,7 +26,7 @@ import {
   filterProjectTickets,
   projectTicketStatuses
 } from "../src/ui/features/projects/ticket-table.ts";
-import type { AppState, AutonomyJob, HarnessAttachment, HarnessTask, ProjectSummary, WorkflowSummary } from "../src/ui/app/types.ts";
+import type { AppState, AutonomyJob, HarnessAttachment, HarnessRun, HarnessTask, ProjectSummary, WorkflowSummary } from "../src/ui/app/types.ts";
 
 function minimalTask(overrides: Partial<HarnessTask> = {}): HarnessTask {
   const now = "2026-06-06T12:00:00.000Z";
@@ -367,6 +367,26 @@ describe("ui state helpers", () => {
       workflowRun: { workflowId: "default", currentStepId: "author", completedSteps: [], stepApprovals: {} }
     });
     expect(state.resolvedStepAgent(task)).toBe("claude");
+  });
+
+  it("resolvedStepAgent reports the agent that ran a failed step, matching its model", () => {
+    const run = {
+      id: "run-1", taskId: "task-1", taskTitle: "Example", agent: "codex", status: "failed",
+      startedAt: "2026-06-06T12:00:00.000Z", artifacts: [], stepId: "author", modelPoolId: "codex-gpt-6-luna"
+    } as HarnessRun;
+    state.ui.data = minimalAppState({ runs: [run], settings: { ...minimalAppState().settings!, defaultAgent: "claude" } });
+    state.ui.data.workflows![0]!.defaults.author = "auto";
+    const task = minimalTask({
+      workflowRun: { workflowId: "default", currentStepId: "author", completedSteps: [], stepApprovals: {} }
+    });
+    expect(state.resolvedStepAgent(task, "author")).toBe("codex");
+    expect(state.stepRunModelPoolId(task, "author")).toBe("codex-gpt-6-luna");
+    // With "auto" a message resumes the run's session, so it reaches the run's agent.
+    expect(state.nextStepAgent(task, "author")).toBe("codex");
+    // An explicit override for the retry is reported separately from the run's agent.
+    const retry = { ...task, stageAgentOverrides: { author: "claude" } };
+    expect(state.resolvedStepAgent(retry, "author")).toBe("codex");
+    expect(state.nextStepAgent(retry, "author")).toBe("claude");
   });
 
   it("preferredStepModelPool prefers task overrides over workflow defaults", () => {

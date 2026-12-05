@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { readFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -15,7 +17,8 @@ import {
 } from "../src/core/workflows/prompts.ts";
 import { buildStableAgentPrefix, buildInitialPrompt } from "../src/daemon/prompts.ts";
 import { buildStepContractSection } from "../src/core/workflows/step-contract.ts";
-import type { WorkflowStep } from "../src/core/workflows/index.ts";
+import { loadAllWorkflows, resetWorkflowCache, type WorkflowStep } from "../src/core/workflows/index.ts";
+import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 import type { HarnessAttachment, HarnessTask } from "../src/core/types.ts";
 
 function stubTask(messages: HarnessTask["messages"]): HarnessTask {
@@ -364,4 +367,57 @@ describe("workflow prompts", () => {
     expect(extractFinalPlan(log)).toBeUndefined();
   });
 
+});
+
+describe("step contract repo mutation", () => {
+  it("lets every bundled pr-driven-execution agent turn edit, commit and push", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "harness-contract-"));
+    try {
+      await ensureHarnessRepository(root);
+      resetWorkflowCache();
+      const workflows = await loadAllWorkflows(root);
+      let checked = 0;
+      for (const workflow of workflows.values()) {
+        for (const step of Object.values(workflow.steps)) {
+          if (step.kind !== "agent_turn" || step.skill !== "pr-driven-execution") continue;
+          const section = buildStepContractSection(workflow.id, step);
+          expect(section, `${workflow.id}/${step.id}`).toContain("`edit`");
+          expect(section).toContain("`commit`");
+          expect(section).toContain("`push`");
+          expect(section).toContain("Repo mutation: yes");
+          expect(section).toContain("Committed and pushed changes");
+          checked++;
+        }
+      }
+      expect(checked).toBeGreaterThan(0);
+    } finally {
+      resetWorkflowCache();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps an explicit modifiesRepo:false agent turn read-only even with the skill", () => {
+    const section = buildStepContractSection("bugfix", {
+      id: "investigate",
+      kind: "agent_turn",
+      agent: "claude",
+      skill: "pr-driven-execution",
+      approval: "none",
+      modifiesRepo: false
+    });
+    expect(section).not.toContain("`edit`");
+    expect(section).not.toContain("Repo mutation: yes");
+    expect(section).toContain("read-only investigation");
+  });
+
+  it("does not tell a running gated step to wait for approval", () => {
+    const section = buildStepContractSection("code-feature", {
+      id: "implement",
+      kind: "agent_turn",
+      agent: "claude",
+      skill: "pr-driven-execution",
+      approval: "required"
+    });
+    expect(section).toContain("Approval gate: required, already granted");
+  });
 });

@@ -130,7 +130,7 @@ function RunActivityFeed({ runId }: { runId: string }) {
   );
 }
 
-function timelineEntries(task: HarnessTask): Array<{ title: string; at?: string }> {
+export function timelineEntries(task: HarnessTask): Array<{ title: string; at?: string }> {
   const entries: Array<{ title: string; at?: string }> = [];
 
   if (task.approvedAt) {
@@ -139,7 +139,8 @@ function timelineEntries(task: HarnessTask): Array<{ title: string; at?: string 
   if (task.pushedAt) {
     entries.push({ title: "Changes pushed", at: task.pushedAt });
   }
-  if (task.completedAt) {
+  // `completedAt` also stamps the end of a failed or blocked turn, so only a completed resolution counts.
+  if (task.completedAt && task.resolution === "completed") {
     entries.push({ title: "Workflow completed", at: task.completedAt });
   }
   if (task.resolution) {
