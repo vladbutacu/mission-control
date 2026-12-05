@@ -263,7 +263,11 @@ Every route below is served under `/api`, except the browser devtools probe in t
 | PATCH | `/api/connectors/:connectionId` | path `connectionId`; body `config` object | Updated connection | 400 |
 | DELETE | `/api/connectors/:connectionId` | path `connectionId` | 204 with no body | 404 not found |
 | GET | `/api/connectors/:connectionId/resources` | path `connectionId`; query `refresh` (`1` or `true`), optional | Resource list | 400 |
-| POST | `/api/connectors/:connectionId/import` | path `connectionId` | 201 with the created tasks | 400 |
+| POST | `/api/connectors/:connectionId/import` | path `connectionId` | Discovered open tickets with source links | 400 |
+| GET | `/api/connectors/:connectionId/issues` | path `connectionId` | Last discovered tickets | 400 |
+| POST | `/api/connectors/:connectionId/issues/start` | body `key` from discovery | Linked local task | 400 |
+| GET | `/api/connectors/legacy-pr-plans` | none | Dismissible GitHub PR imports | 400 |
+| POST | `/api/connectors/legacy-pr-plans/dismiss` | body `ids` array from preview | Number dismissed locally | 400 |
 
 ### Intake
 

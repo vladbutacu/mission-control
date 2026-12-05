@@ -72,6 +72,10 @@ export function createTasksRouter(options: ServerOptions): Router {
     "/tasks",
     asyncRoute(async (req, res) => {
       const body = req.body as CreateTaskInput;
+      if (body.upstream || ["github", "gitlab", "clickup"].includes(body.source)) {
+        res.status(400).json({ error: "Select a discovered issue to link an upstream ticket." });
+        return;
+      }
       const attachmentIds = asStringArray(body.attachmentIds);
       const task = await createTask(options.root, {
         ...body,

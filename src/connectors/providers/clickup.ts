@@ -1,3 +1,4 @@
+import { listClickUpTasks } from "./clickup-client.ts";
 import type { ConnectorResourceOption, CreateTaskInput } from "../../core/types.ts";
 
 type FetchLike = typeof fetch;
@@ -10,12 +11,6 @@ interface ClickUpTeam {
 interface ClickUpList {
   id: string;
   name: string;
-}
-
-interface ClickUpTask {
-  id: string;
-  name: string;
-  url?: string;
 }
 
 function authHeaders(token: string): Record<string, string> {
@@ -122,19 +117,18 @@ export async function importClickUpTasks(options: {
   if (!options.listId || !options.token) {
     return [];
   }
-  const fetchImpl = options.fetchImpl ?? fetch;
-  const response = await fetchImpl(`https://api.clickup.com/api/v2/list/${options.listId}/task?archived=false`, {
-    headers: authHeaders(options.token)
+  const tasks = await listClickUpTasks({
+    token: options.token, listId: options.listId,
+    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {})
   });
-  if (!response.ok) {
-    throw new Error(`ClickUp import failed with status ${response.status}`);
-  }
-  const data = (await response.json()) as { tasks?: ClickUpTask[] };
-  return (data.tasks ?? []).map((task) => ({
-    title: `ClickUp ${task.id}: ${task.name}`,
-    description: `Imported from ClickUp task ${task.id}`,
-    agent: "claude",
-    source: "clickup",
-    links: task.url ? [{ label: task.id, url: task.url }] : []
-  }));
+  return tasks.filter(task => !(typeof task.status === "object" && task.status && "type" in task.status && task.status.type === "closed")).map((task) => {
+    const url = task.url || `https://app.clickup.com/t/${encodeURIComponent(task.id)}`;
+    return {
+      title: `ClickUp ${task.id}: ${task.name}`,
+      description: `Imported from ClickUp task ${task.id}`,
+      source: "clickup",
+      upstream: { provider: "clickup", id: task.id, url },
+      links: [{ label: task.id, url }]
+    };
+  });
 }

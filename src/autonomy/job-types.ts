@@ -12,7 +12,7 @@ export interface AutonomyJob {
   schedule: string;
   status: AutonomyJobStatus;
   runMode: AutonomyRunMode;
-  approvalPolicy: AutonomyApprovalPolicy;
+  approvalPolicy: AutonomyApprovalPolicy | "linked-ticket-sync";
   /** Agent-turn prompt for custom jobs with no built-in handler. */
   instructions?: string;
   lastRunAt?: string;
@@ -57,6 +57,15 @@ export const DEFAULT_JOBS: AutonomyJob[] = [
     status: "active",
     runMode: "automatic",
     approvalPolicy: "read-only"
+  },
+  {
+    id: "linked-issue-sync",
+    title: "Linked ticket closure",
+    description: "Close completed work at its source and retire work closed upstream.",
+    schedule: "every-5m",
+    status: "active",
+    runMode: "automatic",
+    approvalPolicy: "linked-ticket-sync"
   },
   {
     id: "clickup-ticket-sync",

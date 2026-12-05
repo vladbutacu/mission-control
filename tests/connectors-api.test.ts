@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import request from "supertest";
 
+import { listTasks, updateTask } from "../src/core/tasks/tasks.ts";
 import { createServer } from "../src/server/app.ts";
 import { setGhExecImpl, resetGhExecImpl } from "../src/connectors/auth/gh-cli.ts";
 import { MemoryConnectorVault } from "../src/connectors/vault/memory.ts";
@@ -91,7 +92,7 @@ describe("connectors API", () => {
     }
   });
 
-  it("imports tasks from all repos and auto-binds local clones", async () => {
+  it("discovers issues without creating work and starts the chosen issue only once", async () => {
     const app = createServer({ root, testMode: true, vault });
     const connection = await saveConnection(root, {
       id: "conn-github",
@@ -120,6 +121,7 @@ describe("connectors API", () => {
     });
 
     const originalFetch = globalThis.fetch;
+    let sourceState = "open";
     globalThis.fetch = async (input) => {
       const url = String(input);
       if (url.includes("/user/repos")) {
@@ -128,35 +130,49 @@ describe("connectors API", () => {
           { status: 200, headers: { "Content-Type": "application/json" } }
         );
       }
-      if (url.includes("/repos/octocat/hello-world/issues")) {
-        return new Response(
-          JSON.stringify([
-            { number: 1, title: "First issue", html_url: "https://github.com/octocat/hello-world/issues/1" }
-          ]),
-          { status: 200, headers: { "Content-Type": "application/json" } }
-        );
+      const issue = { number: 1, title: "First issue", state: sourceState, body: "Ticket acceptance criteria", html_url: "https://github.com/octocat/hello-world/issues/1" };
+      if (new URL(url).pathname === "/repos/octocat/hello-world/issues/1") {
+        return Response.json({ ...issue, title: "Current source title" });
       }
-      return originalFetch(input);
+      if (new URL(url).pathname === "/repos/octocat/hello-world/issues") {
+        const pulls = Array.from({ length: 10 }, (_, i) => ({
+          number: i + 2, title: "Update dependency", pull_request: {}, html_url: `https://github.com/octocat/hello-world/pull/${i + 2}`
+        }));
+        if (new URL(url).searchParams.get("page") === "2") return Response.json([issue]);
+        return Response.json(pulls, {
+          headers: { Link: '<https://api.github.com/repos/octocat/hello-world/issues?page=2>; rel="next"' }
+        });
+      }
+      throw new Error(`Unexpected request: ${url}`);
     };
 
     try {
-      const imported = await request(app).post(`/api/connectors/${connection.id}/import`).expect(201);
-      expect(imported.body).toHaveLength(1);
-      expect(imported.body[0].source).toBe("github");
-      expect(imported.body[0].title).toContain("First issue");
-      expect(imported.body[0].targets[0].path).toBe(repoDir);
-      expect(imported.body[0].description).toContain(repoDir);
-      expect((await request(app).get("/api/history").expect(200)).body.entries).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            actor: "operator",
-            action: "connector_imported",
-            outcome: "success",
-            targetId: connection.id,
-            summary: "Imported 1 task from a provider connection."
-          })
-        ])
-      );
+      const base = `/api/connectors/${connection.id}`;
+      const { body: candidates } = await request(app).post(`${base}/import`).expect(200);
+      expect(candidates).toHaveLength(1);
+      expect(candidates[0]).toMatchObject({ title: expect.stringContaining("First issue"), url: "https://github.com/octocat/hello-world/issues/1" });
+      expect((await request(app).get(`${base}/issues`).expect(200)).body).toEqual(candidates);
+      expect((await request(app).post(`${base}/import`).expect(200)).body).toEqual(candidates);
+      expect(await listTasks(root)).toHaveLength(0);
+      const picks = await Promise.all([1, 2].map(() => request(app).post(`${base}/issues/start`).send({ key: candidates[0].key }).expect(200)));
+      expect(picks[0]!.body.id).toBe(picks[1]!.body.id);
+      const [task] = await listTasks(root);
+      expect(task?.targets[0]?.path).toBe(repoDir);
+      expect(task?.title).toContain("Current source title");
+      expect(task?.description).toContain("Ticket acceptance criteria");
+      expect(task?.upstream).toMatchObject({ provider: "github", project: "octocat/hello-world", id: "1", url: candidates[0].url });
+      await updateTask(root, task!.id, current => ({
+        ...current, resolution: "completed", upstream: { ...current.upstream!, closedAt: new Date().toISOString() }
+      }));
+      expect((await request(app).get(`${base}/issues`).expect(200)).body).toEqual([]);
+      sourceState = "closed";
+      await request(app).post(`${base}/issues/start`).send({ key: candidates[0].key }).expect(400);
+      expect(await listTasks(root)).toHaveLength(1);
+      sourceState = "open";
+      expect((await request(app).post(`${base}/import`).expect(200)).body).toEqual(candidates);
+      expect((await request(app).get("/api/history").expect(200)).body.entries).toEqual(expect.arrayContaining([
+        expect.objectContaining({ action: "connector_imported", targetId: connection.id, summary: "Discovered 1 open ticket." })
+      ]));
     } finally {
       globalThis.fetch = originalFetch;
     }

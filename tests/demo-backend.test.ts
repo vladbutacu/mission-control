@@ -66,6 +66,12 @@ describe("demo backend", () => {
     expect(attentionSections(state.tasks).some((s) => s.id === "plan_review")).toBe(true);
   });
 
+  it("opens the demo connector without issue discovery or PR plan errors", () => {
+    const backend = createDemoBackend();
+    expect(get(backend, "/api/connectors/conn-github/issues")).toEqual({ status: 200, json: [] });
+    expect(get(backend, "/api/connectors/legacy-pr-plans")).toEqual({ status: 200, json: [] });
+  });
+
   it("announces changes to the app", () => {
     const backend = createDemoBackend();
     const seen: string[][] = [];

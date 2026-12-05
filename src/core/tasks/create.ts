@@ -6,8 +6,8 @@ import { extractTargets, homeRootForHarness } from "../paths/targets.ts";
 import { loadHarnessSettings } from "../settings.ts";
 import type { CreateTaskInput, HarnessTask } from "../types.ts";
 import { DEFAULT_WORKFLOW_ID, loadWorkflow } from "../workflows/index.ts";
-import { parseReviewPreference, parseReviewRecommendation, resolveReviewPolicy } from "../workflows/review-policy.ts";
-import { createWorkflowRun } from "../workflows/run.ts";
+import { isWorkflowPlanningStep, parseReviewPreference, parseReviewRecommendation, resolveReviewPolicy } from "../workflows/review-policy.ts";
+import { createWorkflowRun, getCurrentStep, markStepApproved } from "../workflows/run.ts";
 import { resolveTargetsForGitWorkflow } from "./repo-binding.ts";
 import { insertTask } from "./store.ts";
 
@@ -32,6 +32,8 @@ export async function createTask(root: string, input: CreateTaskInput): Promise<
   };
   const reviewPolicy = resolveReviewPolicy(workflow, workflowRun.executionPolicy);
   if (reviewPolicy) workflowRun.reviewPolicy = reviewPolicy;
+  const firstStep = getCurrentStep(workflow, workflowRun);
+  const startPlanning = Boolean(input.upstream && isWorkflowPlanningStep(firstStep, workflowRun));
   const attachments = input.attachmentIds?.length
     ? await requireAttachments(root, input.attachmentIds)
     : [];
@@ -41,11 +43,13 @@ export async function createTask(root: string, input: CreateTaskInput): Promise<
     description: input.description.trim(),
     agent: settings.defaultAgent,
     source: input.source,
+    ...(input.upstream ? { upstream: input.upstream } : {}),
     links: input.links ?? [],
     targets: input.targets ?? resolvedTargets,
     messages: [],
     ...(attachments.length ? { attachments } : {}),
-    workflowRun,
+    workflowRun: startPlanning ? markStepApproved(workflowRun, firstStep.id) : workflowRun,
+    ...(startPlanning ? { approvedAt: timestamp } : {}),
     createdAt: timestamp,
     updatedAt: timestamp,
     ...spreadDefined({ comparisonPlanningSkill: input.comparisonPlanningSkill, comparisonFingerprint: input.comparisonFingerprint, projectId: input.projectId, repoPath: input.repoPath }),

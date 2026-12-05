@@ -1452,7 +1452,7 @@ describe("ui slice 1 safety and theme", () => {
     expect(tree).toContain("Clean all runs?");
     // Disconnect asks inline in the connection dialog (EditDialog destructive confirm).
     expect(tree).toContain("Imported bindings stay, but live sync stops until you reconnect.");
-    expect(tree).toContain("Import connector tasks?");
+    expect(tree).toContain("Dismiss imported PR plans?");
     expect(tree).toContain("/pm-status");
   });
 

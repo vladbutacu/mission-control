@@ -7,6 +7,7 @@ import { checkRequest } from "./host-guard.ts";
 import { createAutonomyRouter } from "./routes/autonomy.ts";
 import { createAgentConfigRouter } from "./routes/agent-config.ts";
 import { createAttachmentsRouter } from "./routes/attachments.ts";
+import { createLegacyPrPlansRouter } from "./routes/legacy-pr-plans.ts";
 import { createConnectorsRouter } from "./routes/connectors.ts";
 import { createIntakeRouter } from "./routes/intake.ts";
 import { createMemoryRouter } from "./routes/memory.ts";
@@ -109,6 +110,7 @@ export function createServer(options: ServerOptions): express.Express {
   app.use("/api", createAutonomyRouter(options));
   app.use("/api", createProposalsRouter(options));
   app.use("/api", createProjectsRouter(options));
+  app.use("/api", createLegacyPrPlansRouter(options));
   app.use("/api", createConnectorsRouter(options));
   app.use("/api", createWorkflowsRouter(options));
   app.use("/api", createRuntimeAssetsRouter(options));

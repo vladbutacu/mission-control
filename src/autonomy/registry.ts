@@ -1,3 +1,4 @@
+import { reconcileLinkedIssues } from "../connectors/issue-closure.ts";
 import type { AutonomyRunResult } from "./job-types.ts";
 import type { ProjectRecord } from "../core/projects/registry.ts";
 import { runMergeStatusSweep } from "./handlers/merge-status-sweep.ts";
@@ -22,6 +23,7 @@ export type AutonomyJobHandler = (
  * review, self-improvement, error triage) likewise runs per-project.
  */
 export const AUTONOMY_JOB_HANDLERS: Record<string, AutonomyJobHandler> = {
+  "linked-issue-sync": root => reconcileLinkedIssues(root),
   "merge-status-sweep": runMergeStatusSweep,
   "worktree-cleanup-sweep": runWorktreeCleanupSweep,
   "workflow-reconcile-sweep": runWorkflowReconcileSweep,

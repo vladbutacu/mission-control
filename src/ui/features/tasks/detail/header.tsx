@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "@ui/data/api.js";
 import { ui, workflowForTask } from "@ui/app/state.js";
-import { canOpenWorktree, taskPmStatus } from "@ui/app/task-status.js";
+import { canOpenWorktree, isMergePending, taskPmStatus } from "@ui/app/task-status.js";
 import { requestRefresh } from "@ui/data/refresh.js";
 import { confirm } from "@ui/overlays/confirm.js";
 import { confirmDeleteTickets } from "../delete-tickets.js";
 import { errorToast, toast } from "@ui/overlays/toast.js";
+import { ticketLink } from "@ui/shared/ticket-link.js";
 import { MergeRequestChip } from "@ui/shared/components/task-chips.js";
 import { ATTENTION_ICON } from "@ui/shared/attention.js";
 import { icon } from "@ui/shell/icons.js";
@@ -124,6 +125,21 @@ function TicketMenu({ task }: { task: HarnessTask }) {
   );
 }
 
+function TicketSource({ task }: { task: HarnessTask }) {
+  const upstream = task.upstream;
+  const link = upstream ? ticketLink(upstream.provider, upstream.url)
+    : task.links?.length === 1 ? ticketLink(task.source, task.links[0]!.url) : null;
+  if (!link) return null;
+  return (
+    <>
+      <a class="chip" href={link.url} target="_blank" rel="noopener noreferrer">{link.label}</a>
+      {upstream?.error ? <span role="status">Source sync failed: {upstream.error}</span>
+        : upstream?.closedAt ? <span>Closed upstream</span>
+        : upstream && task.resolution === "completed" && !isMergePending(task) ? <span>Upstream closure pending</span> : null}
+    </>
+  );
+}
+
 export function TicketHeader({
   task,
   signal,
@@ -146,6 +162,7 @@ export function TicketHeader({
           <div class="tk-meta">
             <span class="mono">{task.id.slice(0, 8).toUpperCase()}</span>
             <span>{workflow?.name ?? "workflow"}</span>
+            <TicketSource task={task} />
             {task.mergeRequest ? <MergeRequestChip mergeRequest={task.mergeRequest} /> : null}
           </div>
         </div>

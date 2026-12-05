@@ -108,6 +108,17 @@ describe("merge-state refresh", () => {
     expect(persisted?.mergeRequest?.checkedAt).toBeDefined();
   });
 
+  it("preserves local cancellation of a linked issue after its PR merges", async () => {
+    stubProviderFetch("github", { 7: { body: { state: "closed", merged: true } } });
+    const task = await setup("github", 7, "https://github.com/acme/repo.git");
+    const cancelled = await updateTask(root, task.id, current => ({
+      ...current, resolution: "cancelled",
+      upstream: { provider: "github", project: "acme/repo", id: "1", url: "https://github.com/acme/repo/issues/1" }
+    }));
+    expect((await refreshTaskMergeState(root, cancelled)).outcome).toBe("merged");
+    expect((await getTask(root, task.id))?.resolution).toBe("cancelled");
+  });
+
   it("keeps the ticket pending when the GitHub PR is still open", async () => {
     stubProviderFetch("github", { 8: { body: { state: "open", merged: false } } });
     const task = await setup("github", 8, "https://github.com/acme/repo.git");

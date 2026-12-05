@@ -7,7 +7,6 @@ import { api } from "@ui/data/api.js";
 import { parseHash } from "@ui/app/router.js";
 import { ui } from "@ui/app/state.js";
 import { toast, errorToast } from "@ui/overlays/toast.js";
-import { confirm } from "@ui/overlays/confirm.js";
 import {
   Catalog,
   DetailPanel,
@@ -75,23 +74,6 @@ function ConnectorsView({ state }: { state: ConnectorsState }) {
     await api(`/api/connectors/${connectionId}`, { method: "DELETE" });
     toast("Connector disconnected.");
     document.dispatchEvent(new CustomEvent("harness:refresh"));
-  }
-
-  async function handleImport(connectionId: string): Promise<void> {
-    const ok = await confirm({
-      title: "Import connector tasks?",
-      message: "This scans accessible repos or lists and may create many new tasks.",
-      confirmLabel: "Import",
-      tone: "danger"
-    });
-    if (!ok) return;
-    try {
-      await api(`/api/connectors/${connectionId}/import`, { method: "POST" });
-      toast("Imported connector tasks.");
-      document.dispatchEvent(new CustomEvent("harness:refresh"));
-    } catch (err) {
-      errorToast((err as Error).message);
-    }
   }
 
   async function handleClickUpListChange(
@@ -175,7 +157,6 @@ function ConnectorsView({ state }: { state: ConnectorsState }) {
                 onConnectGh: () => handleConnectGh().catch((err: unknown) => errorToast((err as Error).message)),
                 onDisconnect: handleDisconnect,
                 onSync: (connectionId) => void handleSyncClickUpLists(connectionId),
-                onImport: handleImport,
                 onListChange: handleClickUpListChange
               }}
             />

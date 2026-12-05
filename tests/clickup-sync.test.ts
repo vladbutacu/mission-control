@@ -448,6 +448,38 @@ describe("ClickUp polling sync", () => {
     expect(capture.commentBodies[0]).not.toContain("harness:clickup-sync");
   });
 
+  it("keeps local cancellation out of upstream status and comment writes", async () => {
+    const task = await createTask(root, { title: "Dismissed", description: "Triggered work", source: "clickup" });
+    await persistTask(root, task, { resolution: "cancelled" });
+    await linkClickUpTask(root, "cu-cancel", task.id);
+    const capture = captureClickUpCalls("cu-cancel", "Dismissed");
+    await runClickUpTicketSync(root, { token: "token", fetchImpl: capture.fetchImpl });
+    expect(capture.statusUpdates).toEqual([]);
+    expect(capture.commentBodies).toEqual([]);
+  });
+
+  it("starts reopened work only after a new upstream trigger", async () => {
+    const upstream = { provider: "clickup" as const, id: "cu-reopen", url: "https://app.clickup.com/t/cu-reopen" };
+    const previous = await createTask(root, { source: "clickup", title: "Work", description: "@omc work", upstream });
+    await persistTask(root, previous, { resolution: "cancelled", upstream: { ...upstream, closedAt: new Date(2000).toISOString() } });
+    await linkClickUpTask(root, upstream.id, previous.id);
+    let date = "1000";
+    const fetchImpl = async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes("/list/list-1/task")) return json({ tasks: [{ id: upstream.id, name: "Reopened", description: "@omc work" }] });
+      if (url.endsWith("/comment")) return json({ comments: [{ id: date, comment_text: "@omc start again", date }] });
+      return json({});
+    };
+    await runClickUpTicketSync(root, { token: "token", fetchImpl });
+    expect(await listTasks(root)).toHaveLength(1);
+    date = "3000";
+    await runClickUpTicketSync(root, { token: "token", fetchImpl });
+    const tasks = await listTasks(root);
+    expect(tasks).toHaveLength(2);
+    expect(tasks.find(task => !task.resolution)?.description).toContain("@omc start again");
+    expect((await getClickUpSyncState(root)).tasks[upstream.id]?.harnessTaskId).not.toBe(previous.id);
+  });
+
   it("posts a plain completion comment when finished without a merge request", async () => {
     const task = await createTask(root, {
       title: "Done no MR",

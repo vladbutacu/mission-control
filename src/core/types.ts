@@ -118,7 +118,17 @@ export interface HarnessMessage {
   attachments?: HarnessAttachment[];
 }
 
+export interface UpstreamIssue {
+  provider: ConnectorProviderId;
+  id: string;
+  url: string;
+  project?: string;
+  closedAt?: string;
+  error?: string;
+}
+
 export interface HarnessTask {
+  upstream?: UpstreamIssue;
   comparisonFingerprint?: string;
   comparisonPlanningSkill?: string;
   id: string;
@@ -245,6 +255,7 @@ export interface HarnessTask {
 }
 
 export interface CreateTaskInput {
+  upstream?: UpstreamIssue;
   comparisonFingerprint?: string;
   comparisonPlanningSkill?: string;
   title: string;
