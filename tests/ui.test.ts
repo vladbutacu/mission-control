@@ -1,4 +1,4 @@
-/* global HTMLButtonElement, window */
+/* global Element, HTMLButtonElement, window */
 import { readFileSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
@@ -2403,6 +2403,32 @@ describe("settings v2 layout", () => {
     const text = await css();
     expect(text).toMatch(/@media \(min-width: 1081px\)\s*\{\s*\.settings-body \{[^}]*overflow:\s*auto[\s\S]*?\.settings-body-catalog \{[^}]*overflow:\s*hidden/);
     expect(text).not.toMatch(/^\.settings-body(-catalog)? \{[^}]*overflow:\s*hidden/m);
+  });
+
+  it("renders Daemon jobs inside the scrollable Settings page", async () => {
+    const { Window } = await import("happy-dom");
+    const { render } = await import("preact");
+    const browser = new Window();
+    const root = browser.document.createElement("div");
+    root.id = "viewContent";
+    browser.document.body.append(root);
+    vi.stubGlobal("document", browser.document);
+    vi.stubGlobal("window", browser);
+    const { ui } = await import("../src/ui/app/state.ts");
+    const { renderSettingsView } = await import("../src/ui/features/settings/page.tsx");
+    const previousSection = ui.settingsSection;
+    try {
+      ui.settingsSection = "maintenance";
+      renderSettingsView();
+      const page = root.querySelector(".settings-body > .settings-page");
+      expect(page?.textContent ?? "").toContain("Maintenance runs");
+      expect(root.querySelector(".settings-body-catalog")).toBeNull();
+    } finally {
+      ui.settingsSection = previousSection;
+      render(null, root as unknown as Element);
+      vi.unstubAllGlobals();
+      await browser.close();
+    }
   });
 
   it("shows keyboard focus on tabs, pills and tool items, and sheets dialogs on phones", async () => {
