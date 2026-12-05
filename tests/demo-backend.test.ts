@@ -28,7 +28,7 @@ describe("demo backend", () => {
     const state = load(createDemoBackend());
     const groups = attentionSections(state.tasks).map((s) => s.id);
     expect(groups).toEqual(["blocked", "plan_review", "artifact_review", "forge_review", "awaiting", "merge", "stalled", "resumable"]);
-    expect(runningTasks(state.tasks).map((t) => t.id)).toEqual(["b6190e2c"]);
+    expect(runningTasks(state.tasks).map((t) => t.id)).toEqual(["b6190e2c", "d49a7e03"]);
     expect(state.projects).toHaveLength(3);
   });
 

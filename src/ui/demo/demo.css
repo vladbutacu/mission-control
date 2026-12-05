@@ -24,3 +24,5 @@
 html.is-demo body { display: flex; flex-direction: column; height: 100svh; height: 100dvh; overflow: hidden; }
 html.is-demo .app-shell { flex: 1 1 0; min-height: 0; height: auto; }
 .demo-bar { flex: none; }
+/* Desktop alerts have nothing to alert about here, so the control is left out rather than shown as blocked. */
+html.is-demo .alerts { display: none; }

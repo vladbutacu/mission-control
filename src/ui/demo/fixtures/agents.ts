@@ -38,12 +38,12 @@ function tool(id: string, displayName: string, adapter: AgentToolConfig["adapter
   };
 }
 
-function pool(toolId: string, displayName: string, provider: "anthropic" | "openai" | "unknown"): ModelPoolConfig {
+function pool(id: string, toolId: string, displayName: string, model: string, provider: "anthropic" | "openai" | "unknown"): ModelPoolConfig {
   return {
-    id: `${toolId}-default`,
+    id,
     toolId,
     displayName,
-    modelArgs: [],
+    modelArgs: ["--model", model],
     modelEnv: {},
     capabilities: ["author", "reviewer", "code", "plan", "review"],
     tier: "paid",
@@ -51,7 +51,7 @@ function pool(toolId: string, displayName: string, provider: "anthropic" | "open
     usageSource: "none",
     enabled: true,
     builtin: true,
-    identity: { provider, configuredModel: "(default)", verificationState: "unknown" }
+    identity: { provider, configuredModel: model, verificationState: "unknown" }
   };
 }
 
@@ -64,9 +64,9 @@ export const DEMO_AGENTS: AgentSummary[] = [
 export const DEMO_AGENT_CONFIG: AgentConfigBundle = {
   tools: [tool("claude", "Claude", "claude"), tool("codex", "Codex", "codex"), tool("kiro", "Kiro", "acp")],
   pools: [
-    pool("claude", "Claude (default)", "anthropic"),
-    pool("codex", "Codex (default)", "openai"),
-    pool("kiro", "Kiro (default)", "unknown")
+    pool("claude-sonnet", "claude", "Claude Sonnet", "sonnet", "anthropic"),
+    pool("codex-code", "codex", "Codex Code", "code-1", "openai"),
+    pool("kiro-auto", "kiro", "Kiro Auto", "auto", "unknown")
   ],
   profiles: [
     { role: "author", requiredCapability: "author" },

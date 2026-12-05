@@ -1,7 +1,7 @@
 import type { HarnessMessage, HarnessRun, HarnessTask, WorkflowRun } from "@ui/app/types.js";
 
 /**
- * Nine made-up tickets, one for each group on Home, plus one finished ticket.
+ * Eleven made-up tickets: one for each group on Home, one more open ticket for atlas-docs, and one finished ticket.
  * Times are relative to `now`, so the demo never looks stale.
  */
 export interface DemoTickets {
@@ -9,6 +9,8 @@ export interface DemoTickets {
   runs: HarnessRun[];
   inflightTaskIds: string[];
 }
+
+const MODEL_POOL: Record<string, string> = { claude: "claude-sonnet", codex: "codex-code", kiro: "kiro-auto" };
 
 const PR_URL = (n: number, repo: string) => `https://github.com/example-org/${repo}/pull/${n}`;
 
@@ -30,7 +32,7 @@ export function demoTickets(now: number): DemoTickets {
   });
   const mk = (run: Partial<HarnessRun> & Pick<HarnessRun, "id" | "taskId" | "taskTitle" | "agent" | "status" | "startedAt" | "stepId">): HarnessRun => ({
     artifacts: ["prompt.md"],
-    modelPoolId: `${run.agent}-default`,
+    modelPoolId: MODEL_POOL[run.agent] ?? "claude-sonnet",
     effort: "medium",
     ...run
   });
@@ -201,6 +203,21 @@ export function demoTickets(now: number): DemoTickets {
       pausedAt: ago(240), branch: "chore/flags", repoPath: "/work/northwind-api",
       createdAt: ago(400), updatedAt: ago(240), projectId: "proj-northwind", approvedAt: ago(390), startedAt: ago(370), turnCount: 1, effort: "medium"
     },
+    // 11. Open work in atlas-docs, so its rail count and its ticket list agree
+    {
+      id: "d49a7e03",
+      title: "Refresh the quickstart screenshots",
+      description: "The screenshots in the quickstart show the old menu.",
+      agent: "claude", source: "manual", links: [], targets: [],
+      messages: [msg("m11a", "operator", "The quickstart screenshots show the old menu. Update the text that points at them.", 9)],
+      workflowRun: flow({
+        workflowId: "docs-update", currentStepId: "draft_docs", completedSteps: ["docs_scope"],
+        stepApprovals: {}
+      }),
+      branch: "docs/quickstart-shots", repoPath: "/work/atlas-docs", runId: "run-quickstart-shots",
+      createdAt: ago(9), updatedAt: ago(0.5), projectId: "proj-atlas", approvedAt: ago(8), startedAt: ago(3), lastProgressAt: ago(0.4),
+      currentActivity: "editing docs/quickstart.md", turnCount: 1, effort: "medium"
+    },
     // 10. Finished and merged
     {
       id: "f02c8b16",
@@ -221,7 +238,13 @@ export function demoTickets(now: number): DemoTickets {
 
   // An operator message belongs to the step of the reply that follows it (or the current step).
   for (const task of tasks) {
-    let step = task.workflowRun?.currentStepId;
+    // Name the agent and model on the step the ticket is at, so the Agent and model row is never empty.
+    const at = task.workflowRun?.currentStepId;
+    if (at) {
+      task.stageAgentOverrides = { [at]: task.agent, ...task.stageAgentOverrides };
+      task.stageModelPoolOverrides = { [at]: MODEL_POOL[task.agent] ?? "claude-sonnet", ...task.stageModelPoolOverrides };
+    }
+    let step = at;
     for (const message of [...task.messages].reverse()) {
       if (message.stepId) step = message.stepId;
       else if (message.author === "operator" && step) message.stepId = step;
@@ -236,8 +259,9 @@ export function demoTickets(now: number): DemoTickets {
     mk({ id: "run-pg-client", taskId: "e83f1b69", taskTitle: "Upgrade the Postgres client to v9", agent: "codex", status: "blocked", startedAt: ago(115), completedAt: ago(70), stepId: "implement", exitCode: 1, blockedReason: "usage limit reached", effort: "high" }),
     mk({ id: "run-pdf-renderer", taskId: "3d7c4a95", taskTitle: "Move invoices to the new PDF renderer", agent: "claude", status: "running", startedAt: ago(30), stepId: "implement", effort: "high" }),
     mk({ id: "run-csv-export", taskId: "b6190e2c", taskTitle: "Add CSV export to the reports table", agent: "claude", status: "running", startedAt: ago(5), stepId: "implement" }),
+    mk({ id: "run-quickstart-shots", taskId: "d49a7e03", taskTitle: "Refresh the quickstart screenshots", agent: "claude", status: "running", startedAt: ago(3), stepId: "draft_docs" }),
     mk({ id: "run-readme-typo", taskId: "f02c8b16", taskTitle: "Fix the quickstart command in the README", agent: "codex", status: "completed", startedAt: ago(2880), completedAt: ago(2860), stepId: "fix", exitCode: 0, effort: "low" })
   ];
 
-  return { tasks, runs, inflightTaskIds: ["3d7c4a95", "b6190e2c"] };
+  return { tasks, runs, inflightTaskIds: ["3d7c4a95", "b6190e2c", "d49a7e03"] };
 }
