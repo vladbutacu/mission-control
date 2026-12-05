@@ -4,7 +4,7 @@ import { Router } from "express";
 import { cleanRuns, listAllRuns } from "../../core/tasks/runs.ts";
 import { getTask } from "../../core/tasks/tasks.ts";
 import { parseRunId } from "../../core/tasks/run-id.ts";
-import { readRunEvents, subscribeRunEvents } from "../../core/runs/events.ts";
+import { readRunEvents, subscribeRunEvents, type RunEvent } from "../../core/runs/events.ts";
 import { inspectRunRoutingDecision } from "../../core/runs/routing-inspect.ts";
 import { containedPath } from "../../core/paths/contained.ts";
 import { usesStructuredExecution } from "../../core/workflows/review-policy.ts";
@@ -89,7 +89,8 @@ export function createRunsRouter(options: ServerOptions): Router {
     "/runs/:runId/events",
     asyncRoute(async (req, res) => {
       const runId = parseRunId(param(req.params["runId"], "runId"));
-      const since = Math.max(0, Number((req.query["since"] as string) ?? 0) || 0);
+      const offset = Number(req.get("Last-Event-ID") ?? req.query["since"]);
+      const since = Number.isSafeInteger(offset) && offset > 0 ? offset : 0;
 
       res.setHeader("Content-Type", "text/event-stream");
       res.setHeader("Cache-Control", "no-cache, no-transform");
@@ -97,23 +98,32 @@ export function createRunsRouter(options: ServerOptions): Router {
       res.flushHeaders?.();
       res.write(": connected\n\n");
 
-      const writeEvent = (event: unknown): void => {
-        res.write(`event: run-event\ndata: ${JSON.stringify(event)}\n\n`);
+      let lastSent = since;
+      let pending: RunEvent[] | undefined = [];
+      const writeEvent = (event: RunEvent): void => {
+        if (event.seq <= lastSent || res.destroyed) return;
+        lastSent = event.seq;
+        res.write(`id: ${event.seq}\nevent: run-event\ndata: ${JSON.stringify(event)}\n\n`);
       };
-
-      // Replay everything past the client's offset, then stream live.
-      for (const event of await readRunEvents(options.root, runId, since)) {
-        writeEvent(event);
-      }
-      const unsubscribe = subscribeRunEvents(runId, writeEvent);
-
+      const unsubscribe = subscribeRunEvents(runId, (event) => {
+        if (pending) pending.push(event);
+        else writeEvent(event);
+      });
       const heartbeat = setInterval(() => res.write(": keepalive\n\n"), 30_000);
       heartbeat.unref?.();
-
-      req.on("close", () => {
+      const close = () => {
         clearInterval(heartbeat);
         unsubscribe();
-      });
+      };
+      res.once("close", close);
+      try {
+        for (const event of await readRunEvents(options.root, runId, since)) writeEvent(event);
+        for (const event of pending) writeEvent(event);
+        pending = undefined;
+      } catch (error) {
+        close();
+        throw error;
+      }
     })
   );
 

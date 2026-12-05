@@ -42,6 +42,7 @@ export interface HarnessAttachment {
 }
 
 export interface HarnessTask {
+  comparisonFingerprint?: string;
   id: string;
   title: string;
   description: string;

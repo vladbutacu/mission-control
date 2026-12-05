@@ -2,6 +2,7 @@ import type { ToolId, ModelPoolId } from "../core/types.ts";
 import type { WorkflowStep } from "../core/workflows/index.ts";
 import { resolveLaunchByIds } from "../core/agents/config/launch.ts";
 import { HeadlessAgentRunner, type RunnerLaunchContext } from "./headless.ts";
+import { NativeAgentRunner } from "./native/runner.ts";
 import { AcpAgentRunner } from "./acp/runner.ts";
 import { InteractiveAgentRunner } from "./interactive.ts";
 import { shouldUseInteractiveRunner } from "./interactive-mode.ts";
@@ -42,6 +43,7 @@ function realRunner(
   launch: RunnerLaunchContext,
   options: CreateRunnerOptions = {}
 ): AgentRunner {
+  if (launch.tool.adapter === "native") return new NativeAgentRunner(options.stepContext?.reviewer === true);
   if (launch.tool.adapter === "acp") {
     return new AcpAgentRunner(agent, launch);
   }

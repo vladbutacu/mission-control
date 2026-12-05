@@ -1,7 +1,7 @@
-import { inventorySkills, missingSkillPackaging } from "../inventory/skills.ts";
+import { readSkill } from "../catalog/skills-catalog.ts";
 import type { WorkflowDefinition, WorkflowStep } from "./types.ts";
 
-function referencedSkillIds(workflow: WorkflowDefinition): string[] {
+export function referencedSkillIds(workflow: WorkflowDefinition): string[] {
   return [
     ...new Set(
       Object.values(workflow.steps)
@@ -17,8 +17,8 @@ export async function findMissingWorkflowSkillReferences(
 ): Promise<string[]> {
   const skillIds = referencedSkillIds(workflow);
   if (skillIds.length === 0) return [];
-  const { skills } = await inventorySkills(root, skillIds);
-  return missingSkillPackaging(skillIds, skills);
+  const resolved = await Promise.all(skillIds.map(id => readSkill(root, id).then(() => null, () => id)));
+  return resolved.filter(id => id !== null);
 }
 
 export async function assertWorkflowSkillReferences(
@@ -38,8 +38,6 @@ export async function stepSkillReferenceError(
   step: WorkflowStep
 ): Promise<string | null> {
   if (!step.skill) return null;
-  const { skills } = await inventorySkills(root, [step.skill]);
-  const missing = missingSkillPackaging([step.skill], skills);
-  if (missing.length === 0) return null;
-  return `Workflow step "${step.id}" references unknown skill "${step.skill}".`;
+  if (await readSkill(root, step.skill).then(() => true, () => false)) return null;
+  return `Workflow step "${step.id}" references unknown skill "${step.skill}". Install the compatible AgentKit release or select a local skill.`;
 }

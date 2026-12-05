@@ -29,6 +29,7 @@ const STEP_FIELDS: ReadonlyArray<readonly [yamlKey: string, field: keyof Workflo
   ["merge_request_title", "mergeRequestTitle"],
   ["merge_request_description", "mergeRequestDescription"],
   ["review_profile", "reviewProfile"],
+  ["review_check_evidence", "reviewCheckEvidence"],
   ["reviewer_independence", "reviewerIndependence"]
 ];
 

@@ -1,12 +1,12 @@
-import { chmod, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
-import { DEFAULT_SKILLS } from "../src/core/bootstrap/defaults/skills.ts";
+import { readDefaultSkill } from "../src/core/catalog/default-skills.ts";
 import { readSkill } from "../src/core/catalog/skills-catalog.ts";
-import { bundledSkillHash, bundledSkillIds } from "../src/core/bootstrap/runtime-assets/bundled.ts";
+import { workflowSkillIds } from "./helpers/agentkit-release.ts";
 import {
   diffRuntimeAsset,
   inspectRuntimeAssets,
@@ -41,25 +41,37 @@ describe("runtime assets migration", () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     resetWorkflowCache();
     await rm(root, { recursive: true, force: true });
   });
 
-  it("fresh install seeds bundled workflows, skills, and manifest hashes", async () => {
+  async function writeLocalChecks(body: string) {
+    const dir = path.join(root, "skills", "harness-checks");
+    await mkdir(dir, { recursive: true });
+    const target = path.join(dir, "SKILL.md");
+    await writeFile(target, body, "utf8");
+    return target;
+  }
+
+  it("fresh install seeds workflow hashes and keeps the release external", async () => {
     await ensureHarnessRepository(root);
 
     const manifest = await readRuntimeAssetsManifest(root);
     expect(Object.keys(manifest.workflows).length).toBeGreaterThan(0);
-    expect(manifest.skills["pr-driven-execution"]?.bundledHash).toBeTruthy();
-    expect(manifest.skills["harness-quality"]?.bundledHash).toBeTruthy();
+    expect(manifest.skills).toEqual({});
+    const skillEntries = await readdir(path.join(root, "skills"), { withFileTypes: true });
+    expect(skillEntries.filter(entry => entry.isDirectory())).toEqual([]);
 
     const codeFeature = await readFile(workflowFilePath(root, "code-feature"), "utf8");
     const bundled = await readFile(path.join(bundledWorkflowsDir(), "code-feature.yml"), "utf8");
     expect(await workflowBundledHash(codeFeature)).toBe(await workflowBundledHash(bundled));
 
-    const prSkill = await readFile(path.join(root, "skills", "pr-driven-execution", "SKILL.md"), "utf8");
-    expect(hashBody(prSkill)).toBe(hashBody(DEFAULT_SKILLS["pr-driven-execution/SKILL.md"]!));
-    expect(prSkill).toContain("commit, and push the task branch yourself");
+    for (const id of workflowSkillIds) {
+      const skill = await readSkill(root, id);
+      expect(["agentkit", "mission-control"]).toContain(skill.source);
+      if (skill.source === "agentkit") expect((await readSkill(root, skill.sourceId)).content).toBe(skill.content);
+    }
   });
 
   it("auto-upgrades an unchanged old install when bundled content changes", async () => {
@@ -142,9 +154,9 @@ describe("runtime assets migration", () => {
 
   it("never overwrites a customized skill when manifest entry is missing", async () => {
     await ensureHarnessRepository(root);
-    const skillPath = path.join(root, "skills", "harness-checks", "SKILL.md");
-    const customized = `${await readFile(skillPath, "utf8")}\n\n## Operator note\n`;
-    await writeFile(skillPath, customized, "utf8");
+    const release = (await readDefaultSkill(root, "harness-checks")).content;
+    const customized = release + "\n\n## Operator note\n";
+    const skillPath = await writeLocalChecks(customized);
     const manifest = await readRuntimeAssetsManifest(root);
     delete manifest.skills["harness-checks"];
     await writeFile(
@@ -154,12 +166,13 @@ describe("runtime assets migration", () => {
     );
 
     const result = await migrateRuntimeAssets(root);
-    expect(result.pendingReview.skills).toContain("harness-checks");
+    expect(result.untouched.skills).toContain("harness-checks");
     expect(result.upgraded.skills).not.toContain("harness-checks");
     expect(await readFile(skillPath, "utf8")).toContain("Operator note");
 
     const updated = await readRuntimeAssetsManifest(root);
-    expect(updated.skills["harness-checks"]?.bundledHash).toBe(hashBody(customized));
+    expect(updated.skills["harness-checks"]).toBeUndefined();
+    expect((await readSkill(root, "harness-checks")).content).toBe(customized);
   });
 
   it("reviews unchanged-old workflow without manifest until reset", async () => {
@@ -352,16 +365,16 @@ steps:
     expect(await readFile(legacyPath, "utf8")).toBe(legacyBody);
   });
 
-  it("records a backup and bundled body when resetting a customized skill", async () => {
+  it("backs up the customized skill before an explicit reset to the packaged operation", async () => {
     await ensureHarnessRepository(root);
-    const skillPath = path.join(root, "skills", "harness-checks", "SKILL.md");
-    const customized = `${await readFile(skillPath, "utf8")}\n\n## Operator note\n`;
-    await writeFile(skillPath, customized, "utf8");
+    const release = (await readDefaultSkill(root, "harness-checks")).content;
+    const customized = release + "\n\n## Operator note\n";
+    const skillPath = await writeLocalChecks(customized);
 
     const diff = await diffRuntimeAsset(root, "skill", "harness-checks");
     expect(diff.status).toBe("runtime-customized");
     expect(diff.runtimeBody).toContain("Operator note");
-    expect(diff.bundledBody).toBeTruthy();
+    expect(diff.bundledBody).toBe(release);
 
     const reset = await resetRuntimeAsset(root, "skill", "harness-checks");
     expect(reset.backupPath).toContain(runtimeAssetBackupDir(root));
@@ -369,11 +382,8 @@ steps:
     expect(await readFile(reset.backupPath, "utf8")).toBe(customized);
   });
 
-  it("fresh install seeds packaged workflow-referenced skills at runtime", async () => {
+  it("fresh workflow validation resolves the AgentKit skill contract", async () => {
     await ensureHarnessRepository(root);
-
-    expect(bundledSkillIds()).toContain("technical-investigation");
-    expect(bundledSkillIds()).toContain("content-production");
 
     const bugfix = await loadWorkflow(root, "bugfix");
     await expect(assertWorkflowSkillReferences(root, bugfix)).resolves.toBeUndefined();
@@ -422,15 +432,15 @@ steps:
     expect(upgraded).not.toContain("agent: codex");
   });
 
-  it("diffRuntimeAsset exposes prior bundled, runtime, and current bundled bodies", async () => {
+  it("recovers an installed skill ancestor when its recorded hash matches the runtime file", async () => {
     await ensureHarnessRepository(root);
-    const skillPath = path.join(root, "skills", "harness-checks", "SKILL.md");
-    const customized = `${await readFile(skillPath, "utf8")}\n\n## Operator note\n`;
-    await writeFile(skillPath, customized, "utf8");
+    const release = (await readDefaultSkill(root, "harness-checks")).content;
+    const customized = release + "\n\n## Operator note\n";
+    await writeLocalChecks(customized);
     const manifest = await readRuntimeAssetsManifest(root);
     manifest.skills["harness-checks"] = {
-      bundledHash: bundledSkillHash(customized),
-      priorBundledHash: bundledSkillHash(DEFAULT_SKILLS["harness-checks/SKILL.md"]!),
+      bundledHash: hashBody(customized),
+      priorBundledHash: hashBody(release),
       updatedAt: "2020-01-01T00:00:00.000Z",
       pendingReview: true
     };
@@ -442,21 +452,20 @@ steps:
 
     const diff = await diffRuntimeAsset(root, "skill", "harness-checks");
     expect(diff.runtimeBody).toContain("Operator note");
-    expect(diff.bundledBody).toContain("# Harness Checks");
-    expect(diff.priorBundledHash).toBeTruthy();
-    expect(diff.priorBundledBody).toContain("# Harness Checks");
+    expect(diff.bundledBody).toBe(release);
+    expect(diff.priorBundledHash).toBe(hashBody(customized));
+    expect(diff.priorBundledBody).toBe(customized);
   });
 
   it("uses the installed v2 body as the common ancestor for a v3 comparison", async () => {
     await ensureHarnessRepository(root);
-    const skillPath = path.join(root, "skills", "harness-checks", "SKILL.md");
-    const currentV3 = DEFAULT_SKILLS["harness-checks/SKILL.md"]!;
-    const installedV2 = currentV3.replace("# Harness Checks", "# Harness Checks v2");
+    const currentV3 = (await readDefaultSkill(root, "harness-checks")).content;
+    const installedV2 = "Previous released version of the checks contract.";
     const customizedV2 = `${installedV2}\n\n## Local v2 note\n`;
-    await writeFile(skillPath, customizedV2, "utf8");
+    await writeLocalChecks(customizedV2);
     const manifest = await readRuntimeAssetsManifest(root);
     manifest.skills["harness-checks"] = {
-      bundledHash: bundledSkillHash(installedV2),
+      bundledHash: hashBody(installedV2),
       bundledBody: installedV2,
       updatedAt: "2020-01-01T00:00:00.000Z"
     };
@@ -469,13 +478,20 @@ steps:
     const diff = await diffRuntimeAsset(root, "skill", "harness-checks");
     expect(diff.bundledBody).toBe(currentV3);
     expect(diff.runtimeBody).toBe(customizedV2);
-    expect(diff.priorBundledHash).toBe(bundledSkillHash(installedV2));
+    expect(diff.priorBundledHash).toBe(hashBody(installedV2));
     expect(diff.priorBundledBody).toBe(installedV2);
   });
 
-  it("validation fails when a workflow skill is packaged but missing from runtime", async () => {
+  it.each(["missing", "incompatible"])("validation identifies the blocked skill with a %s release", async (state) => {
     await ensureHarnessRepository(root);
-    await rm(path.join(root, "skills", "technical-investigation"), { recursive: true, force: true });
+    const plugin = path.join(root, "test-release");
+    if (state === "incompatible") {
+      // An older AgentKit release can expose ordinary routers without the referenced portable leaves.
+      await mkdir(path.join(plugin, ".codex-plugin"), { recursive: true });
+      await mkdir(path.join(plugin, "skills"), { recursive: true });
+      await writeFile(path.join(plugin, ".codex-plugin/plugin.json"), JSON.stringify({ name: "agentkit", version: "0.1.0", skills: "./skills/" }));
+    }
+    vi.stubEnv("HARNESS_AGENTKIT_ROOT", plugin);
     resetWorkflowCache();
     const bugfix = validateWorkflow(
       parseYaml(await readFile(path.join(bundledWorkflowsDir(), "bugfix.yml"), "utf8"))

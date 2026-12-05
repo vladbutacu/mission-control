@@ -1,3 +1,4 @@
+import { agentKitBinding } from "../catalog/skill-bindings.ts";
 import type { WorkflowStepKind } from "./index.ts";
 
 /**
@@ -32,6 +33,5 @@ export function isHybridStepKind(kind: WorkflowStepKind): kind is HybridStepKind
 }
 
 export function shouldAttachWorkspaceArtifacts(skill: string | undefined): boolean {
-  if (!skill) return false;
-  return (WORKSPACE_ARTIFACT_SKILLS as readonly string[]).includes(skill);
+  return WORKSPACE_ARTIFACT_SKILLS.some(id => id === skill || agentKitBinding(id) === skill);
 }

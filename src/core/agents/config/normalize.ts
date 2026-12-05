@@ -28,7 +28,7 @@ import type {
 } from "./types.ts";
 import { isEffortLevel } from "../../types.ts";
 
-const VALID_ADAPTERS = new Set<RunnerAdapter>(["codex", "claude", "grok", "opencode", "acp", "generic"]);
+const VALID_ADAPTERS = new Set<RunnerAdapter>(["native", "codex", "claude", "grok", "opencode", "acp", "generic"]);
 const VALID_PROMPT_TRANSPORTS = new Set<PromptTransport>(["stdin", "argv", "file"]);
 const VALID_PROMPT_INPUT_FORMATS = new Set<PromptInputFormat>(["text", "stream-json"]);
 const VALID_EXTERNAL_MCP_INJECTIONS = new Set(["claude-mcp-json", "acp-merge", "opencode-env-content"]);

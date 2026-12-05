@@ -61,6 +61,11 @@
   background: var(--surface);
 }
 
+.wf-activity-row > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .wf-activity-glyph {
   position: relative;
   z-index: 1;
@@ -137,6 +142,30 @@
   font-size: var(--t-xs);
   line-height: 1.55;
   color: var(--ink-muted);
+}
+
+.wf-activity-calls {
+  display: grid;
+  gap: 2px;
+  margin: 0 8px 8px 40px;
+  padding: 0;
+  list-style: none;
+}
+
+.wf-activity-calls li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: 4px 8px;
+  border-left: 2px solid var(--hairline);
+  color: var(--ink-muted);
+  font-size: var(--t-xs);
+}
+
+.wf-activity-call-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
 }
 
 /* ----- per-kind accents on the rail node ----- */

@@ -36,7 +36,12 @@ describe("catalog skills api: create and text search", () => {
 
   it("returns 409 for a duplicate and 400 for a bad name or missing description", async () => {
     const app = createServer({ root });
-    expect((await request(app).post("/api/skills").send({ name: "code-review", description: "x", content: "y" })).status).toBe(409);
+    const input = { name: "content-production", description: "Local review", content: "Operator review criteria." };
+    const external = await request(app).get("/api/skills/agentkit%3Awriting%2Freferences%2Fprose.md").expect(200);
+    await request(app).post("/api/skills").send(input).expect(201);
+    await request(app).post("/api/skills").send(input).expect(409);
+    expect((await request(app).get("/api/skills/content-production")).body.content).toContain(input.content);
+    expect((await request(app).get("/api/skills/agentkit%3Awriting%2Freferences%2Fprose.md")).body.content).toBe(external.body.content);
     expect((await request(app).post("/api/skills").send({ name: "../escape", description: "x", content: "y" })).status).toBe(400);
     expect((await request(app).post("/api/skills").send({ name: "Bad Name", description: "x", content: "y" })).status).toBe(400);
     expect((await request(app).post("/api/skills").send({ name: "ok-name", description: " ", content: "y" })).status).toBe(400);

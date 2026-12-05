@@ -16,6 +16,7 @@ import { EFFORT_OPTIONS } from "@ui/features/workflows/options.js";
 import type { HarnessTask, WorkflowSummary } from "@ui/app/types.js";
 import type { RoutingDecisionView } from "../../../../../../core/runs/routing-decision.ts";
 
+import { ChatGptConnectionWarning } from "@ui/features/settings/agents/chatgpt-plan.js";
 import { AgentLogo, isKnownAgentLogo } from "./agent-logo.js";
 import { agentVisual } from "./step-setting-visual.js";
 import { setStepAgent, setStepEffort, setStepModel } from "./step-actions.js";
@@ -122,6 +123,7 @@ export function AgentModelRow({
   }
 
   const defaultAgent = workflowStepAgent(task, stepId);
+  const usesChatGpt = (savedAgent || defaultAgent) === "mission-control";
   const defaultAgentName = defaultAgent ? (agents.find((entry) => entry.id === defaultAgent)?.displayName ?? defaultAgent) : null;
   const dialogPools = (ui.data?.agentConfig?.pools ?? []).filter(
     (pool) => pool.enabled && pool.modelArgs.length > 0 && pool.toolId === (draftAgent || agentId)
@@ -148,6 +150,10 @@ export function AgentModelRow({
         </span>
         <span class="tk-chev" aria-hidden="true">›</span>
       </button>
+
+      {usesChatGpt && !readOnly && !open && stepId === task.workflowRun?.currentStepId ? (
+        <ChatGptConnectionWarning ticket={task.id} {...(task.blockedReason ? {blockedReason: task.blockedReason} : {})} />
+      ) : null}
 
       <EditDialog
         open={open}

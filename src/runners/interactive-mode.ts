@@ -17,7 +17,7 @@ export interface InteractiveModeInput {
 export function shouldUseInteractiveRunner(input: InteractiveModeInput): boolean {
   if (input.forceHeadless) return false;
   if (input.reviewer || input.checksRemediation) return false;
-  if (input.adapter === "acp") return false;
+  if (input.adapter === "acp" || input.adapter === "native") return false;
   if (input.stepKind !== "agent_turn" && input.stepKind !== "conversation") return false;
   const env = input.env ?? process.env;
   if (env["HARNESS_INTERACTIVE"] === "0") return false;

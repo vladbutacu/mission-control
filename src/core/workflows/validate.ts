@@ -107,6 +107,10 @@ export function validateWorkflow(raw: unknown): WorkflowDefinition {
       }
       if (allowedActions.length === 0) allowedActions = undefined;
     }
+    const checkEvidence = step["review_check_evidence"];
+    if (checkEvidence !== undefined && (kind !== "review" || checkEvidence !== "recorded")) {
+      throw new Error(`Step "${stepId}" can use review_check_evidence: recorded only on a review step.`);
+    }
     const entryContext =
       typeof step["entry_context"] === "string" ? step["entry_context"].trim() || undefined : undefined;
     const exitCriteria =
@@ -207,6 +211,7 @@ export function validateWorkflow(raw: unknown): WorkflowDefinition {
       ...(objective !== undefined ? { objective } : {}),
       ...(requiredArtifact !== undefined ? { requiredArtifact } : {}),
       ...(allowedActions !== undefined ? { allowedActions } : {}),
+      ...(checkEvidence === "recorded" ? { reviewCheckEvidence: checkEvidence } : {}),
       ...(entryContext !== undefined ? { entryContext } : {}),
       ...(exitCriteria !== undefined ? { exitCriteria } : {}),
       ...(riskClass !== undefined ? { riskClass } : {}),

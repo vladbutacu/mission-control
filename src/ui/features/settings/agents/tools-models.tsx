@@ -55,7 +55,7 @@ export function ToolsAndModels(): VNode | null {
   const config = ui.data?.agentConfig;
   const toolIds = (config?.tools ?? []).map((tool) => tool.id);
   const { detected, unavailable, isScanning, scan } = useDetected(toolIds);
-  const [selectedId, setSelectedId] = useState<string>("");
+  const [selectedId, setSelectedId] = useState(() => new URLSearchParams(globalThis.location?.hash.split("?")[1]).get("tool") ?? "");
   const [presence, setPresence] = useState<Presence>({});
   const [probing, setProbing] = useState(false);
   const itemRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -132,7 +132,7 @@ export function ToolsAndModels(): VNode | null {
             const scanning = isScanning(tool.id);
             const savedCount = config.pools.filter((pool) => pool.toolId === tool.id).length;
             const lines = toolRowLines(det, savedCount, scanning);
-            const chip = toolChip(det, scanning);
+            const chip = tool.adapter === "native" ? null : toolChip(det, scanning);
             const active = selected?.id === tool.id;
             const broken = tool.enabled && det !== undefined && det.status !== "ok" && det.status !== "needs-login";
             return (

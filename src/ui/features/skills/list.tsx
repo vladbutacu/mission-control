@@ -6,10 +6,16 @@ export interface SkillSummary {
   name: string;
   description: string;
   category: SkillCategoryId;
+  source?: "harness" | "agentkit" | "mission-control";
+  practice?: string;
+  practiceVersion?: string;
+  sourceId?: string;
+  version?: string;
 }
 
 export interface SkillsResponse {
   skills: SkillSummary[];
+  agentKitVersion?: string | null;
   kernelSections: string[];
   textMatches?: string[];
 }

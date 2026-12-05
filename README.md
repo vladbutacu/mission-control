@@ -59,20 +59,24 @@ npx @vladbutacu/mission-control
 
 The app opens with an inline setup checklist instead of a blocking wizard. A good first pass is:
 
-1. Install at least one supported agent CLI and confirm it is on your `PATH`.
+1. Connect an eligible ChatGPT plan under **Settings → Tools & models → Mission Control Agent**, or install a supported agent CLI on your `PATH`.
 2. Add a project with the `+` next to **Projects** in the sidebar.
 3. Open **Settings -> Agents** and choose the default agent you want workflow steps to use.
 4. Optional: open **Connectors** and add GitHub or GitLab only if you want PR or MR workflows.
 5. Open a project and run one of its quickstarts (for example a planning or feature workflow).
 6. On the plan step, open the **Step** panel: the agent TUI appears in-ticket. Work with the agent there, then press **Done** when the step is finished.
 
-Tasks require at least one supported agent CLI available in the shell that launches Mission Control.
+## AgentKit skills
+
+Open **Settings → Plugins → AgentKit** to check for a release, install it, or update it. Mission Control can also use an existing installation at `~/.agentkit` or `HARNESS_AGENTKIT_ROOT`. Updating a shared installation creates a managed copy for Mission Control. Before uninstalling a managed copy or disconnecting a shared one, you can review which workflows depend on it.
+
+**Settings → Skills** shows where each skill comes from. Mission Control provides its harness operations, including Add an Agent CLI. Reusable practices come from AgentKit. Some workflow steps use both. You can create a local skill to override a workflow binding. **Compare for Code Feature planning** runs a matched fixture comparison and opens a proposal for review.
 
 ## Prerequisites
 
 - Node.js `>=22.6` and npm `>=10`.
 - git on your `PATH`.
-- One or more agent CLIs such as `claude`, `codex`, `grok`, `opencode`, or an ACP-compatible tool.
+- For CLI agents, install the chosen runtime, such as `claude`, `codex`, `grok`, `opencode`, or an ACP-compatible tool.
 - Optional for GitHub: `gh auth login` or a token with `repo` scope.
 - Optional for GitLab: a token with `api` scope.
 
@@ -153,7 +157,7 @@ kernel/           # Seeded policy documents
 tests/            # Unit and integration tests
 ```
 
-The HTTP routes and MCP tools are listed in [`docs/reference.md`](./docs/reference.md).
+The HTTP routes and MCP tools are listed in [`docs/reference/interfaces.md`](./docs/reference/interfaces.md).
 
 The main loop is:
 

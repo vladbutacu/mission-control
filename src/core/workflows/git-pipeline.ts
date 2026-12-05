@@ -1,3 +1,4 @@
+import { findImplementationStepId } from "./graph.ts";
 import { isAwaitingOperator, isAwaitingReview } from "../tasks/status.ts";
 import type { HarnessTask } from "../types.ts";
 import type { WorkflowDefinition } from "./types.ts";
@@ -20,10 +21,8 @@ export function isGitWorkflow(workflow: Pick<WorkflowDefinition, "id" | "steps">
 
 /** Author step that owns branch/commit/push (`pr-driven-execution`), with review-branch fallback. */
 export function findRepoRemediationStepId(workflow: Pick<WorkflowDefinition, "steps">): string | null {
-  for (const [stepId, step] of Object.entries(workflow.steps)) {
-    if (step.skill === "pr-driven-execution") return stepId;
-  }
-  if (workflow.steps["implement"]) return "implement";
+  const author = findImplementationStepId(workflow);
+  if (author) return author;
 
   for (const step of Object.values(workflow.steps)) {
     if (step.kind === "review" && step.branch?.["changes_requested"]) {

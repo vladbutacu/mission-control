@@ -46,7 +46,7 @@ export function WorkflowStepper({
         <span>
           {index >= 0 ? `Step ${index + 1} of ${workflow.stepIds.length}: ` : ""}
           <b>{stepLabel(currentId)}</b>
-          {currentWord ? ` · ${currentWord}` : ""}
+          {currentWord && currentWord !== stepLabel(currentId) ? ` · ${currentWord}` : ""}
         </span>
         <span aria-hidden="true">▾</span>
       </button>
@@ -70,7 +70,7 @@ export function WorkflowStepper({
               >
                 <span class="tk-step-g" aria-hidden="true">{state === "done" ? "✓" : ""}</span>
                 <span>{stepLabel(id)}</span>
-                {isCurrent ? <small>{word}</small> : <small class="sr-only">{word}</small>}
+                {isCurrent && word !== stepLabel(id) ? <small>{word}</small> : <small class="sr-only">{word}</small>}
               </button>
             </li>
           );

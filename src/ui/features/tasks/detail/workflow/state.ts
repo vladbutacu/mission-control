@@ -51,6 +51,7 @@ export function nodeVisualState(
   const run = task.workflowRun;
   if (!run) return "upcoming";
   if (task.resolution) {
+    if (task.resolution === "completed" && stepId === run.currentStepId && workflow.steps[stepId]?.kind === "terminal") return "done";
     return run.completedSteps.includes(stepId) ? "done" : "upcoming";
   }
 

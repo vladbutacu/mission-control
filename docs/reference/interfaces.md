@@ -38,7 +38,7 @@ The MCP server lists these tools from `TOOL_DEFS` in `src/mcp/tool-registry.ts`.
 | `list_hooks` | Reads the hooks defined in `.harness/hooks.yml`. | none | The parsed hook list |
 | `kernel_read` | Reads a kernel policy section. | `section` string, optional | Without `section`: array of section names. With `section`: the section text |
 | `list_skills` | Lists approved skills with their descriptions. | none | Skill list |
-| `read_skill` | Loads one skill body. | `name` string, required | Skill body text |
+| `read_skill` | Reads a local skill or a versioned AgentKit skill or Markdown reference. | `name` string, required | Skill name, content, source, and release version when available |
 | `validate_project_job` | Checks a project job definition against the job schema without saving it. | `job` object, required | `{ valid: true, job }` or `{ valid: false, errors }` |
 | `define_project_job` | Validates and saves a project job. | `job` object, required; `projectId` string, optional (defaults to the current project) | `{ ok: true, job }` or `{ ok: false, errors }`; throws if the project is unknown |
 | `propose_rule` | Queues a change ticket for a `kernel/` file. | `targetPath`, `title`, `rationale`, `content` strings, required; `workflowId` string, optional | `{ id, status, targetPath }` |
@@ -64,10 +64,10 @@ Every route below is served under `/api`, except the browser devtools probe in t
 | POST | `/api/update/apply` | body `mode`: `now` or `idle`, required | `now`: `{ applying, stopped }`. `idle`: `{ queued, idleQueued }` | 400 if mode is invalid; 409 if self-update is unavailable; 500 if the updater did not start |
 | POST | `/api/shutdown` | Same Origin as the app, including port, and JSON body `{"confirmed":true}` | 202, then starts graceful shutdown | 400 confirmation missing, 403 origin mismatch, 415 JSON required, 503 unavailable |
 | GET | `/api/targets/complete` | query `prefix` string, optional | Path completion candidates | 400 |
-| GET | `/api/skills` | query `q` string, optional (max 200 characters) | `{ skills, kernelSections }`; with `q`, also `textMatches`, the names of skills whose body contains `q` (case-insensitive) | 400 |
+| GET | `/api/skills` | query `q` string, optional (max 200 characters) | `{ skills, kernelSections, agentKitVersion, agentKitWorkflowSkills }`; with `q`, also `textMatches`, the names of skills whose body contains `q` (case-insensitive) | 400 |
 | POST | `/api/skills` | body `name` string (lower-case letters, digits, dashes), `description` string, `content` string, all required; `category` string, optional | 201 with the created skill record, written to `skills/<name>/SKILL.md` under the harness root with frontmatter | 400 invalid name, empty description or non-string fields; 409 name taken |
 | GET | `/api/skills/:name` | path `name` | Skill record | 400 invalid name; 404 not found |
-| PUT | `/api/skills/:name` | path `name`; body `content` string, required | Written skill record | 400 invalid name or non-string content; 404 not found |
+| PUT | `/api/skills/:name` | path `name`; body `content` string, required | Written skill record | 400 invalid name or non-string content; 403 read-only AgentKit skill; 404 not found |
 | GET | `/api/kernel/:section` | path `section` | `{ name, content }` | 404 not found. Rate limited (60/min) |
 | PATCH | `/api/settings` | body: any of `defaultAgent` (configured tool id), `theme` (`dark` or `light`), `projectsRoot` (string), `activityThresholds` (`staleMs` at least 30000, `longRunMs` at least 60000) | Updated settings | 400 on invalid values |
 | PUT | `/api/settings/ai/:key` | Replace one AI preference with optional `toolId`, `modelPoolId`, and `effort`. Use an empty object to inherit. Keys include `default`, `light` (the Light jobs tier; may carry `toolId`), `intake`, `quickstarts`, `quality-gate`, `merge-request`, `terminal`, `autonomy:<projectId>:<jobId>`, and `workflow:<workflowId>:<stepId>`. The default tool uses PATCH settings. Workflow keys accept effort only. | Updated settings | 400 invalid key or preference |
@@ -170,6 +170,13 @@ Every route below is served under `/api`, except the browser devtools probe in t
 
 | Method | Path | Input | Response | Errors |
 | --- | --- | --- | --- | --- |
+| GET | `/api/plugins/agentkit` | none | Installed version, owning installation, affected workflows and selection fingerprint |
+| POST | `/api/plugins/agentkit/check` | JSON object, same origin | Plugin status and latest verified release metadata |
+| POST | `/api/plugins/agentkit/apply` | `action`, `fingerprint`, selected `version` and `digest` for install or update | Updated plugin status | 409 changed selection or active run |
+| GET | `/api/native-agent/status` | none | Plan connection status and operator message |
+| POST | `/api/native-agent/sign-in` | optional `ticket` | Opens ChatGPT authorization in the system browser from agent settings |
+| GET | `/api/native-agent/callback` | OAuth callback | Verifies the sign-in and returns to the originating ticket or agent settings |
+| POST | `/api/proposals/compare-review-checks` | optional body `planningSkill` selects a catalog skill to compare against the current planning step | Paired replay evidence in a pending Code Feature workflow proposal | 409 comparison in progress, workflow changed, or active proposal |
 | POST | `/api/proposals/:id/approve` | path `id` | Proposal record | 404 not a proposal |
 | POST | `/api/proposals/:id/reject` | path `id` | Proposal record | 404 not a proposal |
 | GET | `/api/runtime-assets` | none | `{ manifest, migration }` | 400 |

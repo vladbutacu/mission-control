@@ -159,7 +159,7 @@ export function renderTaskDetail(): void {
   }
 
   if (mountedTaskId !== task.id) {
-    selectedStepId = task.workflowRun?.currentStepId ?? null;
+    selectedStepId = null;
     mountedTaskId = task.id;
   }
 

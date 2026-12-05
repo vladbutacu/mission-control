@@ -10,10 +10,14 @@ export function subscribeRunEventStream(
   since: number,
   onEvent: (event: RunEvent) => void
 ): () => void {
+  let latest = since;
   const source = new EventSource(`/api/runs/${runId}/events?since=${since}`);
   source.addEventListener("run-event", (event) => {
     try {
-      onEvent(JSON.parse((event as MessageEvent).data) as RunEvent);
+      const parsed = JSON.parse((event as MessageEvent).data) as RunEvent;
+      if (!Number.isSafeInteger(parsed.seq) || parsed.seq <= latest) return;
+      latest = parsed.seq;
+      onEvent(parsed);
     } catch {
       /* ignore malformed event */
     }

@@ -310,8 +310,9 @@ describe("GET /api/agent-config/detected", () => {
     const res = await request(app).get("/api/agent-config/detected");
     expect(res.status).toBe(200);
     expect(res.body.map((t: { toolId: string }) => t.toolId).sort()).toEqual(
-      ["claude", "codex", "cursor", "grok", "kiro", "opencode"]
+      ["claude", "codex", "cursor", "grok", "kiro", "mission-control", "opencode"]
     );
+    expect(res.body.find((t: {toolId: string}) => t.toolId === "mission-control")).toMatchObject({ status: "no-detector", provider: {id: "openai"} });
     expect(res.body[0]).toEqual(expect.objectContaining({ status: "not-installed", supersededPoolIds: [], models: [] }));
     expect((await request(app).get("/api/agent-config/detected?tool=kiro&refresh=1")).body).toHaveLength(1);
     expect((await request(app).get("/api/agent-config/detected?tool=nope")).status).toBe(404);

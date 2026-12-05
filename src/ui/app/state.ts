@@ -38,6 +38,7 @@ export type SettingsSection =
   | "workspace"
   | "connectors"
   | "skills"
+  | "plugins"
   | "workflows"
   | "maintenance"
   | "appearance"
@@ -51,6 +52,7 @@ const SETTINGS_SECTIONS = new Set<SettingsSection>([
   "workspace",
   "connectors",
   "skills",
+  "plugins",
   "workflows",
   "maintenance",
   "appearance",

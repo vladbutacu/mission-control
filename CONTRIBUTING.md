@@ -17,7 +17,7 @@ Repository-specific instructions for coding agents are in [AGENTS.md](./AGENTS.m
 
 ## Change bundled policy
 
-Discuss behavioral changes to [`kernel/`](./kernel/) or [`skills/`](./skills/) in an issue before submitting a PR. These directories contain policy and skills shipped with Mission Control.
+Discuss behavioral changes to the [bundled kernel policy](./kernel/) or Mission Control’s built-in harness skills in an issue before submitting a PR. Contribute reusable workflow skills to AgentKit. [AgentKit contributing guide](https://github.com/VladButacu/agentkit/blob/main/CONTRIBUTING.md)
 
 A running Mission Control instance keeps its policy, skills, and personal memory under `HARNESS_ROOT`. Use the instance's proposal tools for changes to its local policy or skills. The [workflow policy](./kernel/workflow-policy.md#mrpr-creation) governs PRs and MRs for tasks run through Mission Control.
 

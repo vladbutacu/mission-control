@@ -170,6 +170,7 @@ describe("agent config store", () => {
       "cursor",
       "grok",
       "kiro",
+      "mission-control",
       "opencode"
     ]);
     const unsupportedTools = ["grok", "kiro", "opencode", "cursor"];

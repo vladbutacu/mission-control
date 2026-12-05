@@ -163,7 +163,7 @@ describe("workflow types", () => {
     expect(step.downstreamConsumer).toBe("review step");
   });
 
-  it("rejects workflows that reference unknown skills when loading from harness root", async () => {
+  it("loads unaffected workflows and reports unavailable skills on the affected step", async () => {
     const isolatedRoot = await mkdtemp(path.join(tmpdir(), "harness-workflow-skill-"));
     try {
       await ensureHarnessRepository(isolatedRoot);
@@ -185,16 +185,22 @@ describe("workflow types", () => {
       };
       await writeFile(workflowFilePath(isolatedRoot, "broken-skill"), stringifyYaml(broken));
       resetWorkflowCache();
-      await expect(loadAllWorkflows(isolatedRoot)).rejects.toThrow(
-        "unknown skill(s): definitely-not-a-real-skill"
-      );
+      const workflows = await loadAllWorkflows(isolatedRoot);
+      expect(workflows.has("code-feature")).toBe(true);
+      await expect(loadWorkflow(isolatedRoot, "code-feature")).resolves.toMatchObject({ id: "code-feature" });
+      const affected = workflows.get(broken.id)!;
+      await expect(assertWorkflowSkillReferences(isolatedRoot, affected)).rejects.toThrow("definitely-not-a-real-skill");
+      const error = await stepSkillReferenceError(isolatedRoot, affected.steps["start"]!);
+      expect(error).toContain('Workflow step "start"');
+      expect(error).toContain("definitely-not-a-real-skill");
+      expect(error).toContain("AgentKit");
     } finally {
       resetWorkflowCache();
       await rm(isolatedRoot, { recursive: true, force: true });
     }
   });
 
-  it("assertWorkflowSkillReferences succeeds for bundled workflow skills", async () => {
+  it("assertWorkflowSkillReferences succeeds for external workflow skills", async () => {
     await ensureHarnessRepository(root);
     const workflow = await loadWorkflow(root, "code-feature");
     await expect(assertWorkflowSkillReferences(root, workflow)).resolves.toBeUndefined();

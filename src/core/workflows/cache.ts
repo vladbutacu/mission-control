@@ -10,7 +10,6 @@ import {
   DEFAULT_WORKFLOW_ID,
   type WorkflowDefinition
 } from "./types.ts";
-import { assertWorkflowSkillReferences } from "./skill-validation.ts";
 import { validateWorkflow, validateWorkflowId } from "./validate.ts";
 
 const cachedWorkflowsByRoot = new Map<string, Map<string, WorkflowDefinition>>();
@@ -44,6 +43,12 @@ export async function loadAllWorkflows(root: string): Promise<Map<string, Workfl
   const cached = cachedWorkflowsByRoot.get(root);
   if (cached) return cached;
   await ensureWorkflowFiles(root);
+  const workflows = await readWorkflowFiles(root);
+  cachedWorkflowsByRoot.set(root, workflows);
+  return workflows;
+}
+
+export async function readWorkflowFiles(root: string): Promise<Map<string, WorkflowDefinition>> {
   const dir = workflowsDir(root);
   const entries = await readdir(dir);
   const workflows = new Map<string, WorkflowDefinition>();
@@ -52,14 +57,12 @@ export async function loadAllWorkflows(root: string): Promise<Map<string, Workfl
     if (entry === "ticket.yml" || entry === "ticket.yaml") continue;
     const text = await readFile(path.join(dir, entry), "utf8");
     const workflow = validateWorkflow(parseYaml(text));
-    await assertWorkflowSkillReferences(root, workflow);
     if (workflow.id === "ticket") continue;
     workflows.set(workflow.id, workflow);
   }
   if (!workflows.has(DEFAULT_WORKFLOW_ID)) {
     throw new Error(`Default workflow "${DEFAULT_WORKFLOW_ID}" is missing.`);
   }
-  cachedWorkflowsByRoot.set(root, workflows);
   return workflows;
 }
 

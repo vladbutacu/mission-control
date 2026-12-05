@@ -21,20 +21,13 @@ import {
 } from "../core/tasks/tasks.ts";
 import { deriveExecution } from "../core/tasks/status.ts";
 import { resolveStepExtensions } from "../core/agents/extensions/launch.ts";
-import {
-  formatStepNoRouteMessage,
-  resolveAgentForStep,
-  resolveStepRouting,
-  type ResolvedRouting
-} from "../core/agents/stage-agents.ts";
 import { getCurrentStep } from "../core/workflows/run.ts";
 import {
   getStep,
   loadWorkflow
 } from "../core/workflows/index.ts";
-import type { HarnessTask, ToolId } from "../core/types.ts";
 import { createRunnerForRouting } from "../runners/index.ts";
-import type { AgentActivity, AgentRunner } from "../runners/types.ts";
+import type { AgentActivity } from "../runners/types.ts";
 import { isDeletingTask, trackTaskExecution, withTaskExecution } from "../runtime/task-execution.ts";
 import { clearInflightTurn, registerInflightTurn } from "../runtime/sessions.ts";
 import { captureLessonFromReply } from "../memory/auto-capture.ts";
@@ -52,112 +45,20 @@ import { currentStepNeedsApproval } from "../core/workflows/run.ts";
 import { isWorkflowPlanningStep, usesStructuredExecution } from "../core/workflows/review-policy.ts";
 import { stepModifiesRepo } from "../core/workflows/graph.ts";
 import { finishSteeringAttempt } from "../runtime/steering.ts";
+import { loadRequiredSkillSection } from "../core/workflows/required-skill.ts";
 import { buildSteeringPrompt, hasSteeringFollowup, matchesPreparedPlan } from "./steering-result.ts";
 import { inspectAuthorAttempt } from "./author-attempt.ts";
-import { routingDecisionForTurn } from "./turn-routing.ts";
-import { inspectStepRoutingDecision } from "../core/runs/routing-inspect.ts";
-import { observeProviderCondition } from "../core/agents/provider-conditions.ts";
-
-export class AgentCapacityError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "AgentCapacityError";
-  }
-}
-
-export async function requireStepAgent(
-  root: string,
-  task: HarnessTask,
-  stepId: string,
-  runner?: AgentRunner,
-  installedToolIds?: Set<ToolId>
-): Promise<ResolvedRouting> {
-  if (!task.workflowRun) {
-    throw new Error(`Task ${task.id} has no workflow run.`);
-  }
-  const runtimeEligibility = installedToolIds
-    ? { installedToolIds }
-    : runner ? { installedToolIds: new Set([runner.agent]) } : undefined;
-  const routing = await resolveStepRouting(
-    root,
-    task.workflowRun.workflowId,
-    stepId,
-    task.stageAgentOverrides,
-    task.stageModelPoolOverrides,
-    undefined,
-    task.agentSessionId && task.agentSessionAgent && task.agentSessionModelPool
-      ? { agent: task.agentSessionAgent, modelPoolId: task.agentSessionModelPool }
-      : undefined,
-    task.stageReasoningExceptions,
-    task,
-    runtimeEligibility
-  );
-  if (!routing) {
-    const preferred = await resolveAgentForStep(
-      root,
-      task.workflowRun.workflowId,
-      stepId,
-      task.stageAgentOverrides
-    );
-    if (!preferred) {
-      throw new Error(`No agent configured for workflow step "${stepId}".`);
-    }
-    try {
-      const view = await inspectStepRoutingDecision(root, task, stepId, runtimeEligibility);
-      if (view?.blocked) {
-        const evidenceAt = now();
-        await observeProviderCondition(root, {
-          scope: { kind: "stage", toolId: preferred, taskId: task.id, stageId: stepId },
-          reason: "stage-blocked",
-          evidenceAt,
-          severity: "critical",
-          summary: view.blocked.reason,
-          affectedStages: [stepId],
-          suggestedAction: {
-            kind: task.stageModelPoolOverrides?.[stepId] ? "clear-pin" : "inspect-alternatives",
-            label: task.stageModelPoolOverrides?.[stepId] ? "Review model pin" : "Inspect alternatives"
-          },
-          taskTitle: task.title,
-          alternatives: view.blocked.alternatives
-        });
-      }
-    } catch (error) {
-      console.warn("blocked route warning could not be recorded", error instanceof Error ? error.message : String(error));
-    }
-    throw new AgentCapacityError(
-      await formatStepNoRouteMessage(
-        root,
-        task.workflowRun.workflowId,
-        stepId,
-        task.stageAgentOverrides,
-        task.stageModelPoolOverrides,
-        task,
-        runtimeEligibility
-      )
-    );
-  }
-  return routing;
-}
-
-export async function resolveTurnAgent(
-  root: string,
-  task: HarnessTask,
-  stepId: string,
-  runner?: AgentRunner,
-  installedToolIds?: Set<ToolId>
-): Promise<ResolvedRouting | TurnSummary> {
-  try {
-    return await requireStepAgent(root, task, stepId, runner, installedToolIds);
-  } catch (error) {
-    if (error instanceof AgentCapacityError) {
-      await markTaskBlocked(root, task.id, error.message);
-      return { runId: task.runId ?? task.id, execution: "blocked" };
-    }
-    throw error;
-  }
-}
+import { resolveTurnAgent, routingDecisionForTurn } from "./turn-routing.ts";
+export { AgentCapacityError, requireStepAgent, resolveTurnAgent } from "./turn-routing.ts";
 
 export async function executeAgentTurn(root: string, internal: RunTurnInternal): Promise<TurnSummary | null> {
+  const requiredSkill = internal.requiredSkill ?? await loadRequiredSkillSection(root, internal.step);
+  if (requiredSkill) {
+    const prompt = internal.prompt.includes(requiredSkill.section)
+      ? internal.prompt
+      : `${internal.prompt}\n\n${requiredSkill.section}`;
+    internal = { ...internal, prompt, requiredSkill };
+  }
   return withTaskExecution(root, internal.task.id, () => launchAgentTurn(root, internal));
 }
 
@@ -174,7 +75,8 @@ async function launchAgentTurn(root: string, internal: RunTurnInternal): Promise
   let authorBaseline = previous?.authorBaseline;
   if (structured && !authorBaseline && workspace.isRepo && !internal.reviewer && stepModifiesRepo(step)) {
     try {
-      authorBaseline = await inspectAuthorAttempt(workspace);
+      authorBaseline = await inspectAuthorAttempt(workspace, internal.agent === "mission-control" &&
+        task.pendingNativeHandoff?.stepId === step.id ? task.pendingNativeHandoff : undefined);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       const blocked = await markTaskBlocked(root, task.id, reason);
@@ -192,6 +94,8 @@ async function launchAgentTurn(root: string, internal: RunTurnInternal): Promise
     ...(task.projectId !== undefined ? { projectId: task.projectId } : {}),
     agent: internal.agent,
     status: "running",
+    ...(internal.requiredSkill && prompt.includes(internal.requiredSkill.section)
+      ? { preparedSkill: internal.requiredSkill.revision } : {}),
     startedAt,
     artifacts: ["prompt.md", "log.txt"],
     modelPoolId: internal.modelPoolId,

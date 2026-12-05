@@ -1,3 +1,4 @@
+import { agentKitInstallation, isAgentKitSkill } from "../../core/catalog/agentkit.ts";
 import path from "node:path";
 import { Router } from "express";
 
@@ -283,12 +284,13 @@ export function createSettingsRouter(options: ServerOptions): Router {
         "../../core/catalog/skills-catalog.ts"
       );
       const q = typeof req.query["q"] === "string" ? req.query["q"].slice(0, 200) : "";
-      const [skills, kernelSections, textMatches] = await Promise.all([
+      const [skills, kernelSections, textMatches, plugin] = await Promise.all([
         listSkillsWithCategories(options.root),
         listKernelSectionNames(options.root),
-        q.trim() ? searchSkillText(options.root, q) : Promise.resolve(undefined)
+        q.trim() ? searchSkillText(options.root, q) : Promise.resolve(undefined),
+        agentKitInstallation(options.root)
       ]);
-      res.json({ skills, kernelSections, ...(textMatches ? { textMatches } : {}) });
+      res.json({ skills, kernelSections, agentKitVersion: plugin?.version ?? null, ...(textMatches ? { textMatches } : {}) });
     })
   );
 
@@ -336,10 +338,10 @@ export function createSettingsRouter(options: ServerOptions): Router {
   router.get(
     "/skills/:name",
     asyncRoute(async (req, res) => {
-      const { readSkill } = await import("../../core/catalog/skills-catalog.ts");
+      const { readSkill, skillView } = await import("../../core/catalog/skills-catalog.ts");
       const name = param(req.params["name"], "name");
       try {
-        res.json(await readSkill(options.root, name));
+        res.json(skillView(await readSkill(options.root, name)));
       } catch (error) {
         const message = error instanceof Error ? error.message : "Skill not found.";
         if (message === "Invalid skill name.") {
@@ -356,6 +358,10 @@ export function createSettingsRouter(options: ServerOptions): Router {
     asyncRoute(async (req, res) => {
       const { writeSkill } = await import("../../core/catalog/skills-catalog.ts");
       const name = param(req.params["name"], "name");
+      if (isAgentKitSkill(name)) {
+        res.status(403).json({ error: "AgentKit release skills are read-only." });
+        return;
+      }
       const content = (req.body as { content?: unknown }).content;
       if (typeof content !== "string") {
         res.status(400).json({ error: "content must be a string." });
@@ -365,6 +371,10 @@ export function createSettingsRouter(options: ServerOptions): Router {
         res.json(await writeSkill(options.root, name, content));
       } catch (error) {
         const message = error instanceof Error ? error.message : "Skill not found.";
+        if (message.startsWith("Packaged skills are read-only")) {
+          res.status(403).json({ error: message });
+          return;
+        }
         if (message === "Invalid skill name.") {
           res.status(400).json({ error: message });
           return;

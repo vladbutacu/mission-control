@@ -32,6 +32,12 @@ describe("demo backend", () => {
     expect(state.projects).toHaveLength(3);
   });
 
+  it("shows a disconnected plugin in the browser demo and keeps installation local to the real app", () => {
+    const backend = createDemoBackend();
+    expect(get(backend, "/api/plugins/agentkit").json).toMatchObject({ mode: "disconnected", installedVersion: null });
+    expect(post(backend, "/api/plugins/agentkit/apply", { action: "install" }).status).toBe(400);
+  });
+
   it("keeps edits in memory and drops them on reset", () => {
     const backend = createDemoBackend();
     expect(post(backend, "/api/tasks/7f3a91c2/approve-plan", { version: 1 }).status).toBe(200);

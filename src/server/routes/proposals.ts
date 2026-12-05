@@ -1,3 +1,4 @@
+import { proposeReviewComparison } from "../../core/baseline/review-comparison.ts";
 import { Router } from "express";
 
 import { isProposalTicket } from "../../core/proposals/ticket.ts";
@@ -7,6 +8,25 @@ import { asyncRoute, param, type ServerOptions } from "./helpers.ts";
 
 export function createProposalsRouter(options: ServerOptions): Router {
   const router = Router();
+
+  let comparing = false;
+  router.post("/proposals/compare-review-checks", asyncRoute(async (req, res) => {
+    if (comparing) {
+      res.status(409).json({ error: "A review comparison is already running." });
+      return;
+    }
+    const planningSkill = req.body?.planningSkill;
+    if (planningSkill !== undefined && (typeof planningSkill !== "string" || !planningSkill.trim())) {
+      res.status(400).json({ error: "Select a catalog skill." });
+      return;
+    }
+    comparing = true;
+    try {
+      res.json(await proposeReviewComparison(options.root, planningSkill));
+    } finally {
+      comparing = false;
+    }
+  }));
 
   router.post(
     "/proposals/:id/approve",

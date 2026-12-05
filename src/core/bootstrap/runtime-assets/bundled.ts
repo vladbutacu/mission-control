@@ -1,11 +1,8 @@
-import { readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 
-import { DEFAULT_SKILLS } from "../defaults/skills.ts";
 import { hashBody } from "../../inventory/hash.ts";
-import { bundledSkillsDir } from "../../inventory/paths.ts";
+import { readDefaultSkill } from "../../catalog/default-skills.ts";
 import { containedPath } from "../../paths/contained.ts";
 import { bundledWorkflowsDir } from "../../workflows/paths.ts";
 import {
@@ -35,43 +32,18 @@ export async function readBundledWorkflowHash(workflowId: string): Promise<strin
   return workflowBundledHash(await readBundledWorkflowText(workflowId));
 }
 
-const SKILL_ID_PATTERN = /^[a-z][a-z0-9-]*$/;
-
-export function bundledSkillIds(): string[] {
-  const ids = new Set<string>();
-  for (const fileName of Object.keys(DEFAULT_SKILLS)) {
-    const skillId = fileName.split("/")[0];
-    if (skillId) ids.add(skillId);
-  }
-  try {
-    for (const name of readdirSync(bundledSkillsDir())) {
-      if (SKILL_ID_PATTERN.test(name)) ids.add(name);
-    }
-  } catch {
-    /* packaged skills dir may be unavailable in isolated test contexts */
-  }
-  return [...ids].sort();
-}
-
-export async function readBundledSkillBody(skillId: string): Promise<string | null> {
-  const seeded = DEFAULT_SKILLS[`${skillId}/SKILL.md`];
-  if (seeded) return seeded;
-
-  const packagedPath = containedPath(bundledSkillsDir(), path.join(skillId, "SKILL.md"));
-  if (!packagedPath) return null;
-  try {
-    return await readFile(packagedPath, "utf8");
-  } catch {
-    return null;
-  }
+/** Packaged replacement for a legacy local skill, used only by the operator's diff/reset actions. */
+export async function readBundledSkillBody(root: string, skillId: string): Promise<string | null> {
+  const skill = await readDefaultSkill(root, skillId).catch(() => null);
+  return skill?.source === "mission-control" ? skill.document : skill?.content ?? null;
 }
 
 export function bundledSkillHash(body: string): string {
   return hashBody(body);
 }
 
-export async function readBundledSkillHash(skillId: string): Promise<string | null> {
-  const body = await readBundledSkillBody(skillId);
+export async function readBundledSkillHash(root: string, skillId: string): Promise<string | null> {
+  const body = await readBundledSkillBody(root, skillId);
   return body ? bundledSkillHash(body) : null;
 }
 

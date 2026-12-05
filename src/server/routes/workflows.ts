@@ -1,3 +1,4 @@
+import { assertWorkflowSkillReferences } from "../../core/workflows/skill-validation.ts";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -41,6 +42,7 @@ async function persistWorkflow(
   text: string,
   validated: WorkflowDefinition
 ): Promise<WorkflowDefinition> {
+  await assertWorkflowSkillReferences(root, validated);
   const file = workflowFilePath(root, validated.id);
   await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, text, "utf8");
@@ -126,6 +128,7 @@ export function createWorkflowsRouter(options: ServerOptions): Router {
         const validated = validateWorkflow(
           parseYaml(serializeWorkflow(req.body as WorkflowDefinition))
         );
+        await assertWorkflowSkillReferences(options.root, validated);
         res.json({ valid: true, workflow: validated });
       } catch (error) {
         res.status(400).json({ valid: false, error: errorMessage(error) });

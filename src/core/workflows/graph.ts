@@ -58,7 +58,7 @@ export function findUpstreamStepId(
   return null;
 }
 
-export function findImplementationStepId(workflow: Pick<WorkflowDefinition, "steps">): string | null {
+export function findImplementationStepId(workflow: { steps: Record<string, { skill?: string }> }): string | null {
   for (const [stepId, step] of Object.entries(workflow.steps)) {
     if (step.skill === "pr-driven-execution") return stepId;
   }

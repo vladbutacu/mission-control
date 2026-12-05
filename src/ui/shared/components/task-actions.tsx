@@ -32,8 +32,8 @@ function stepNeedsApproval(
 ): boolean {
   const step = workflow.steps[run.currentStepId];
   if (!step) return false;
-  const approved = run.stepApprovals?.[run.currentStepId]?.status === "approved";
-  return step.approval === "required" && !approved;
+  const status = run.stepApprovals?.[run.currentStepId]?.status;
+  return status === "pending" || (step.approval === "required" && status !== "approved");
 }
 
 function currentStepNeedsApproval(task: HarnessTask): boolean {
@@ -65,6 +65,9 @@ export function getPrimaryAction(task: HarnessTask): PrimaryActionSpec | null {
   }
   if (status === "blocked") {
     return { action: "resume", label: "Resume step", icon: "play", tone: "primary", title: "Resume step" };
+  }
+  if (task.comparisonFingerprint) {
+    return task.resolution ? null : { action: "approve", label: "Approve proposal", icon: "check", tone: "primary" };
   }
   if (planReadyForApproval(task)) {
     return {

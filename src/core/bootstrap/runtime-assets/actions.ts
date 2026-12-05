@@ -130,7 +130,7 @@ export async function diffRuntimeAsset(
     };
   }
 
-  const bundledBody = await readBundledSkillBody(id);
+  const bundledBody = await readBundledSkillBody(root, id);
   const runtimeBody = await readRuntimeSkillBody(root, id);
   const bundledHash = bundledBody ? bundledSkillHash(bundledBody) : null;
   const runtimeHash = runtimeBody ? bundledSkillHash(runtimeBody) : null;
@@ -200,7 +200,7 @@ async function resetRuntimeAssetUnlocked(
     await writeFile(skillPath, diff.bundledBody, "utf8");
     const manifest = await readRuntimeAssetsManifest(root);
     manifest.skills[id] = {
-      bundledHash: (await readBundledSkillHash(id))!,
+      bundledHash: (await readBundledSkillHash(root, id))!,
       bundledBody: diff.bundledBody,
       updatedAt: now()
     };

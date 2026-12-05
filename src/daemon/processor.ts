@@ -222,10 +222,10 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
     return { runId: refreshed.runId ?? refreshed.id, execution: "blocked" };
   }
 
-  let requiredSkillSection = "";
+  let requiredSkill;
   if (step.skill) {
     try {
-      requiredSkillSection = await loadRequiredSkillSection(root, step);
+      requiredSkill = await loadRequiredSkillSection(root, step);
     } catch {
       await markTaskBlocked(
         root,
@@ -236,6 +236,7 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
     }
   }
 
+  const requiredSkillSection = requiredSkill?.section ?? "";
   const stablePrefix = buildStableAgentPrefix(
     root,
     refreshed,
@@ -309,6 +310,7 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
       task: refreshed,
       workspace,
       gitState,
+      checkEvidence: step.reviewCheckEvidence,
       authorReply
     });
     prompt = buildReviewerPrompt({
@@ -329,13 +331,14 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
     const reviewerRunner =
       options?.reviewerRunner ??
       options?.runner ??
-      (await createRunnerForRouting(root, reviewerRouting));
+      (await createRunnerForRouting(root, reviewerRouting, { stepContext: { stepKind: step.kind, reviewer: true } }));
     const reviewerTask = (await getTask(root, refreshed.id))!;
     const reviewerRoutingContext = await executionRoutingContext(
       root, reviewerTask, step.id, workspace.cwd, reviewerRunner, options?.installedToolIds
     );
     return executeAgentTurn(root, {
       task: reviewerTask,
+      ...(requiredSkill ? { requiredSkill } : {}),
       prompt,
       agent: reviewerRouting.toolId,
       modelPoolId: reviewerRouting.modelPoolId,
@@ -454,6 +457,7 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
   const routingContext = await executionRoutingContext(root, executionTask, step.id, workspace.cwd, resolvedRunner, options?.installedToolIds);
   return executeAgentTurn(root, {
     task: executionTask,
+    ...(requiredSkill ? { requiredSkill } : {}),
     prompt,
     agent: routing!.toolId,
     modelPoolId: routing!.modelPoolId,

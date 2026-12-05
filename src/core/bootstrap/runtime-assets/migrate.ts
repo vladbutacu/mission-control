@@ -6,10 +6,7 @@ import { resetWorkflowCache } from "../../workflows/cache.ts";
 import { workflowsDir } from "../../workflows/paths.ts";
 import { withRuntimeAssetMutationLock } from "./mutation-lock.ts";
 import {
-  bundledSkillHash,
-  bundledSkillIds,
   listBundledWorkflowIds,
-  readBundledSkillBody,
   readBundledWorkflowHash,
   readBundledWorkflowText,
   workflowBundledHash
@@ -41,24 +38,10 @@ async function readRuntimeWorkflowText(root: string, workflowId: string): Promis
   return null;
 }
 
-async function readRuntimeSkillBody(root: string, skillId: string): Promise<string | null> {
-  try {
-    return await readFile(path.join(root, "skills", skillId, "SKILL.md"), "utf8");
-  } catch {
-    return null;
-  }
-}
-
 async function writeRuntimeWorkflow(root: string, workflowId: string, text: string): Promise<void> {
   const filePath = path.join(workflowsDir(root), `${workflowId}.yml`);
   await ensureDir(root, path.dirname(filePath));
   await writeFile(filePath, text, "utf8");
-}
-
-async function writeRuntimeSkill(root: string, skillId: string, body: string): Promise<void> {
-  const dir = path.join(root, "skills", skillId);
-  await ensureDir(root, dir);
-  await writeFile(path.join(dir, "SKILL.md"), body, "utf8");
 }
 
 async function listRuntimeWorkflowIds(root: string): Promise<string[]> {
@@ -219,42 +202,6 @@ async function decideWorkflowMigration(
   return { action: "review", bundledHash, runtimeHash };
 }
 
-async function decideSkillMigration(
-  root: string,
-  skillId: string,
-  manifest: RuntimeAssetsManifest
-): Promise<AssetDecision | null> {
-  const bundledBody = await readBundledSkillBody(skillId);
-  if (!bundledBody) return null;
-  const bundledHash = bundledSkillHash(bundledBody);
-  const runtimeBody = await readRuntimeSkillBody(root, skillId);
-  if (!runtimeBody) {
-    return { action: "install", bundledHash };
-  }
-  const runtimeHash = bundledSkillHash(runtimeBody);
-  if (runtimeHash === bundledHash) {
-    return { action: "noop", bundledHash, runtimeHash };
-  }
-  const entry = manifest.skills[skillId];
-  const installedHash = entry?.bundledHash;
-  if (!installedHash) {
-    if (runtimeHash && missingManifestUpgrade(manifest, "skill", skillId, runtimeHash) === "upgrade") {
-      return { action: "upgrade", bundledHash, runtimeHash };
-    }
-    return { action: "review", bundledHash, runtimeHash };
-  }
-  if (runtimeHash === installedHash) {
-    if (entry?.kept) {
-      return { action: "noop", bundledHash, runtimeHash };
-    }
-    if (shouldReviewInsteadOfUpgrade(entry)) {
-      return { action: "review", bundledHash, runtimeHash };
-    }
-    return { action: "upgrade", bundledHash, runtimeHash };
-  }
-  return { action: "review", bundledHash, runtimeHash };
-}
-
 export async function inspectRuntimeAssets(root: string): Promise<RuntimeAssetMigrationResult> {
   const manifest = await readRuntimeAssetsManifest(root);
   const result: RuntimeAssetMigrationResult = {
@@ -281,36 +228,13 @@ export async function inspectRuntimeAssets(root: string): Promise<RuntimeAssetMi
     }
   }
 
-  for (const skillId of bundledSkillIds()) {
-    try {
-      const decision = await decideSkillMigration(root, skillId, manifest);
-      if (!decision) continue;
-      if (decision.action === "install" || decision.action === "upgrade") {
-        result.upgraded.skills.push(skillId);
-      } else if (decision.action === "review") {
-        result.pendingReview.skills.push(skillId);
-      }
-    } catch (error) {
-      result.errors.push({
-        kind: "skill",
-        id: skillId,
-        message: error instanceof Error ? error.message : String(error)
-      });
-    }
-  }
-
   const bundledWorkflowSet = new Set<string>(listBundledWorkflowIds());
-  const bundledSkillSet = new Set(bundledSkillIds());
   for (const workflowId of await listRuntimeWorkflowIds(root)) {
     if (!bundledWorkflowSet.has(workflowId)) {
       result.untouched.workflows.push(workflowId);
     }
   }
-  for (const skillId of await listRuntimeSkillIds(root)) {
-    if (!bundledSkillSet.has(skillId)) {
-      result.untouched.skills.push(skillId);
-    }
-  }
+  result.untouched.skills = await listRuntimeSkillIds(root);
 
   result.upgraded.workflows = sortUnique(result.upgraded.workflows);
   result.upgraded.skills = sortUnique(result.upgraded.skills);
@@ -372,65 +296,13 @@ async function migrateRuntimeAssetsUnlocked(root: string): Promise<RuntimeAssetM
     }
   }
 
-  for (const skillId of bundledSkillIds()) {
-    try {
-      const decision = await decideSkillMigration(root, skillId, manifest);
-      if (!decision) continue;
-      if (decision.action === "install" || decision.action === "upgrade") {
-        const runtimeBody = await readRuntimeSkillBody(root, skillId);
-        const bundledBody = (await readBundledSkillBody(skillId))!;
-        await writeRuntimeSkill(root, skillId, bundledBody);
-        recordUpgradeManifest(
-          manifest,
-          "skill",
-          skillId,
-          decision.bundledHash,
-          bundledBody,
-          decision.runtimeHash,
-          runtimeBody
-        );
-        manifestChanged = true;
-        result.upgraded.skills.push(skillId);
-      } else if (decision.action === "review") {
-        result.pendingReview.skills.push(skillId);
-        if (!manifest.skills[skillId]?.bundledHash && decision.runtimeHash) {
-          manifest.skills[skillId] = {
-            bundledHash: decision.runtimeHash,
-            updatedAt: now(),
-            pendingReview: true
-          };
-          manifestChanged = true;
-        }
-      } else if (recordNoopManifest(
-        manifest,
-        "skill",
-        skillId,
-        decision.bundledHash,
-        (await readBundledSkillBody(skillId))!
-      )) {
-        manifestChanged = true;
-      }
-    } catch (error) {
-      result.errors.push({
-        kind: "skill",
-        id: skillId,
-        message: error instanceof Error ? error.message : String(error)
-      });
-    }
-  }
-
   const bundledWorkflowSet = new Set<string>(listBundledWorkflowIds());
-  const bundledSkillSet = new Set(bundledSkillIds());
   for (const workflowId of await listRuntimeWorkflowIds(root)) {
     if (!bundledWorkflowSet.has(workflowId)) {
       result.untouched.workflows.push(workflowId);
     }
   }
-  for (const skillId of await listRuntimeSkillIds(root)) {
-    if (!bundledSkillSet.has(skillId)) {
-      result.untouched.skills.push(skillId);
-    }
-  }
+  result.untouched.skills = await listRuntimeSkillIds(root);
 
   if (manifestChanged) {
     await writeRuntimeAssetsManifest(root, manifest);

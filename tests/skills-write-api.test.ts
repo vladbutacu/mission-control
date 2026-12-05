@@ -5,7 +5,7 @@ import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
-import { readSkill } from "../src/core/catalog/skills-catalog.ts";
+import { createSkill, readSkill } from "../src/core/catalog/skills-catalog.ts";
 import { createServer } from "../src/server/app.ts";
 
 describe("skills write api", () => {
@@ -22,6 +22,7 @@ describe("skills write api", () => {
 
   it("writes a new body and round-trips while preserving frontmatter", async () => {
     const app = createServer({ root });
+    await createSkill(root, { name: "harness-turn-loop", description: "Local turn loop", body: "Operator steps." });
     const before = await readSkill(root, "harness-turn-loop");
     expect(before.content).toContain("name: harness-turn-loop");
 
@@ -44,6 +45,7 @@ describe("skills write api", () => {
 
   it("writes verbatim when the incoming content already carries frontmatter", async () => {
     const app = createServer({ root });
+    await createSkill(root, { name: "harness-turn-loop", description: "Local turn loop", body: "Operator steps." });
     const full = "---\nname: harness-turn-loop\ndescription: Updated desc\n---\n\nNew body.\n";
     const res = await request(app).put("/api/skills/harness-turn-loop").send({ content: full });
 
@@ -51,6 +53,15 @@ describe("skills write api", () => {
     const after = await readSkill(root, "harness-turn-loop");
     expect(after.content).toBe(full);
     expect(after.content).toContain("description: Updated desc");
+  });
+
+  it("protects the release through both the bare workflow name and its explicit source", async () => {
+    const app = createServer({ root });
+    const body = (await readSkill(root, "agentkit:writing/references/prose.md")).content;
+    for (const id of ["content-production", "agentkit:writing/references/prose.md"]) {
+      await request(app).put(`/api/skills/${encodeURIComponent(id)}`).send({ content: "Replace the release." }).expect(403);
+      expect((await readSkill(root, id)).content).toBe(body);
+    }
   });
 
   it("rejects an invalid skill name with 400", async () => {

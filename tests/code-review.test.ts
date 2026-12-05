@@ -89,6 +89,24 @@ describe("code review", () => {
     expect(context.checksNote).toContain("Mechanical checks passed");
   });
 
+  it("reports only the check record for the reviewed revision when that workflow setting is enabled", async () => {
+    const task = baseTask({
+      lastCheckFailure: "Failure on a prior attempt",
+      validatedAuthorRevision: { branch: "task", revision: "verified", checks: "Nothing was validated.", runId: "run" }
+    });
+    const options = {
+      task, workspace: { cwd: repoDir, isRepo: false, created: false }, authorReply: "",
+      checkEvidence: "recorded" as const
+    };
+    const gitState = {
+      commitCount: 1, hasUnpushedCommits: false, hasUncommittedChanges: false,
+      status: "", diff: "", branch: "task", pushed: true, headSha: "verified"
+    };
+    expect((await gatherReviewContext({ ...options, gitState })).checksNote).toBe("Nothing was validated.");
+    expect((await gatherReviewContext({ ...options, gitState: { ...gitState, headSha: "new" } })).checksNote)
+      .toBe("No verified check result for this revision.");
+  });
+
   it("buildReviewerPrompt includes programmatic workspace and excerpt context", () => {
     const prompt = buildReviewerPrompt({
       task: baseTask(),

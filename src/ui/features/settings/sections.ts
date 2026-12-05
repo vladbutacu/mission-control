@@ -1,6 +1,6 @@
 import type { SettingsSection } from "@ui/app/state.js";
 
-export type SettingsTabId = "agents" | "workflows" | "skills" | "connectors" | "projects" | "system";
+export type SettingsTabId = "agents" | "workflows" | "skills" | "plugins" | "connectors" | "projects" | "system";
 
 /**
  * Settings tabs, in visual (and tab) order. `route` is the existing section id a tab link opens,
@@ -10,6 +10,7 @@ export const SETTINGS_TABS: ReadonlyArray<{ id: SettingsTabId; label: string; ro
   { id: "agents", label: "Agents", route: "agents" },
   { id: "workflows", label: "Workflows", route: "workflows" },
   { id: "skills", label: "Skills", route: "skills" },
+  { id: "plugins", label: "Plugins", route: "plugins" },
   { id: "connectors", label: "Connectors", route: "connectors" },
   { id: "projects", label: "Projects", route: "projects" },
   { id: "system", label: "System", route: "maintenance" }
@@ -43,6 +44,7 @@ const LOCATIONS: Record<SettingsSection, SettingsLocation> = {
   workspace: { tab: "projects", section: "directory" },
   connectors: { tab: "connectors", section: "" },
   skills: { tab: "skills", section: "" },
+  plugins: { tab: "plugins", section: "" },
   workflows: { tab: "workflows", section: "" },
   maintenance: { tab: "system", section: "jobs" },
   appearance: { tab: "system", section: "appearance" },

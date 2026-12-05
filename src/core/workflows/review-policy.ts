@@ -129,6 +129,7 @@ export function effectiveStepNeedsApproval(
   step: Pick<WorkflowStep, "id" | "approval" | "approvalFallback">,
   run: WorkflowRun
 ): boolean {
+  if (run.stepApprovals[step.id]?.status === "pending") return true;
   const policy = run.reviewPolicy;
   if (!policy || !isVersionedPlanStep(run, step.id)) {
     const required = step.approval === "required" ||

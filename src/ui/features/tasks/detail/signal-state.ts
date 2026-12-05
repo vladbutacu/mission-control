@@ -92,6 +92,14 @@ export function ticketSignal(task: HarnessTask, routing?: RoutingDecisionView | 
     };
   }
 
+  if (task.comparisonFingerprint && spec?.action === "approve") {
+    return {
+      tone: "need", attn: "plan", word: "Needs you", headline: "Review the proposed workflow change",
+      detail: "Open Request and details for the evidence and rollback. Approval records your decision.",
+      mode: "action", action: spec, actionIsPrimary: true
+    };
+  }
+
   if (routing?.blocked && stepId) {
     return {
       ...base, tone: "need", attn: "degraded", word: "Needs you", mode: "quota",

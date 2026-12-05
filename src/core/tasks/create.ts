@@ -22,6 +22,9 @@ export async function createTask(root: string, input: CreateTaskInput): Promise<
   });
   const resolvedTargets = await resolveTargetsForGitWorkflow(root, workflow, extractedTargets);
   const workflowRun = createWorkflowRun(workflow);
+  if (input.comparisonFingerprint) {
+    workflowRun.stepApprovals[workflow.initial] = { stepId: workflow.initial, status: "pending" };
+  }
   workflowRun.executionPolicy = {
     version: 1,
     reviewPreference: parseReviewPreference(input.reviewPreference) ?? "auto",
@@ -45,7 +48,7 @@ export async function createTask(root: string, input: CreateTaskInput): Promise<
     workflowRun,
     createdAt: timestamp,
     updatedAt: timestamp,
-    ...spreadDefined({ projectId: input.projectId, repoPath: input.repoPath }),
+    ...spreadDefined({ comparisonPlanningSkill: input.comparisonPlanningSkill, comparisonFingerprint: input.comparisonFingerprint, projectId: input.projectId, repoPath: input.repoPath }),
     ...(input.effort !== undefined ? { effort: input.effort } : {})
   };
   if (!task.title || !task.description) throw new Error("Task title and description are required.");

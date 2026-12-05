@@ -14,7 +14,7 @@ export function resolveInstalledToolIds(
   const installed = new Set<ToolId>();
   for (const tool of tools) {
     if (!tool.enabled) continue;
-    if (resolveCommand(tool, cwd).command) {
+    if (tool.adapter === "native" || resolveCommand(tool, cwd).command) {
       installed.add(tool.id);
     }
   }

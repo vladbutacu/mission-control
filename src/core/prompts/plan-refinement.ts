@@ -1,15 +1,8 @@
 import type { WorkflowRun } from "../types.ts";
-import { stepIsReadOnlyInvestigation } from "../workflows/graph.ts";
+import { findImplementationStepId, stepIsReadOnlyInvestigation } from "../workflows/graph.ts";
 import { extractPlanFromTask, type PlanApprovalTask, type WorkflowPlanApprovalLookup } from "./plan-approval.ts";
 
 export type { PlanApprovalTask, WorkflowPlanApprovalLookup };
-
-function findImplementationStepId(workflow: WorkflowPlanApprovalLookup): string | null {
-  for (const [stepId, step] of Object.entries(workflow.steps)) {
-    if (step.skill === "pr-driven-execution") return stepId;
-  }
-  return workflow.steps["implement"] ? "implement" : null;
-}
 
 function hasPlanReady(task: PlanApprovalTask): boolean {
   return Boolean(extractPlanFromTask(task));
