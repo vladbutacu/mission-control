@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import os from "node:os";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ui } from "../src/ui/app/state.ts";
 import type { AppState } from "../src/ui/app/types.ts";
@@ -7,6 +8,19 @@ import { installDemoBackend } from "../src/ui/demo/install.ts";
 import { attentionSections, runningTasks } from "../src/ui/features/home/selectors.ts";
 
 const NOW = Date.parse("2026-12-05T12:00:00Z");
+
+/**
+ * Text that would mean data from a real machine: generic home folders, token prefixes, and
+ * this machine's own user name and home folder. The last two are read at run time, so no
+ * name or path is written in the repository.
+ * shortcut: a user name under 4 characters is skipped, because it would match ordinary words.
+ */
+function localDataPattern(): RegExp {
+  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const { username } = os.userInfo();
+  const own = [escape(os.homedir()), ...(username.length >= 4 ? [`\\b${escape(username)}\\b`] : [])];
+  return new RegExp(["/Users/", "/home/[a-z]", "ghp_", "github_pat_", "sk-[A-Za-z0-9]{12}", ...own].join("|"), "i");
+}
 
 function get(backend: ReturnType<typeof createDemoBackend>, path: string) {
   return backend.handle({ method: "GET", path, query: new URLSearchParams(), body: null });
@@ -70,7 +84,12 @@ describe("demo backend", () => {
   it("carries nothing from a real machine", () => {
     const backend = createDemoBackend();
     const everything = JSON.stringify([get(backend, "/api/state").json, get(backend, "/api/skills").json, get(backend, "/api/version").json]);
-    expect(everything).not.toMatch(/\/Users\/|vbutacu|\/home\/[a-z]|ghp_|github_pat_|sk-[A-Za-z0-9]{12}/i);
+    expect(everything).not.toMatch(localDataPattern());
+  });
+
+  it("the check itself catches this machine's home folder", () => {
+    expect(`path ${os.homedir()}/repo`).toMatch(localDataPattern());
+    expect("a made-up path /work/northwind-api").not.toMatch(localDataPattern());
   });
 });
 
