@@ -1,7 +1,14 @@
+---
+title: "Edit pattern: rows open a shared dialog"
+description: Editable rows open one shared dialog instead of carrying their own Edit buttons.
+order: 2
+status: accepted
+date: 2026-12-03
+---
+
 # Edit pattern: rows open a shared dialog
 
-- Date: 2026-12-03
-- Status: accepted
+An editable row is a button that opens one shared dialog. There are no separate Edit buttons.
 
 ## Decision
 

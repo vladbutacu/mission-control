@@ -1,7 +1,14 @@
+---
+title: "Settings layout: top tabs, each entry once"
+description: Settings uses top tabs, shows each entry once and keeps Advanced closed.
+order: 1
+status: accepted
+date: 2026-12-03
+---
+
 # Settings layout: top tabs, each entry once
 
-- Date: 2026-12-03
-- Status: accepted
+Settings uses top tabs across the full width, and each setting appears in one place.
 
 ## Decision
 
@@ -19,9 +26,9 @@ Widening a side menu took width from the detail panel and fixed nothing. The own
 
 - A new setting goes under an existing tab and section. Do not add a second entry for it elsewhere.
 - Settings code lives in `src/ui/features/settings/`.
-- The tabs have not landed on `main` yet. They arrive with PR #38.
+- The tabs landed on `main` with PR #38.
 
 ## Links
 
 - Issue #34
-- PR #38 (open)
+- PR #38 (merged)

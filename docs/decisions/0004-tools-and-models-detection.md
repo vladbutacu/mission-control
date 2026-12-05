@@ -1,7 +1,14 @@
+---
+title: "Tools & models: show what each tool really uses"
+description: Tools and models shows the provider and models each tool really uses, and hides built-in models it cannot run.
+order: 4
+status: accepted
+date: 2026-12-03
+---
+
 # Tools & models: show what each tool really uses
 
-- Date: 2026-12-03
-- Status: accepted
+Tools and models lists the provider and models that each agent tool is set up to use.
 
 ## Decision
 
@@ -25,4 +32,4 @@ People saw built-in models that the tool could not run, for example Anthropic mo
 
 - Issue #34
 - PR #41 (merged)
-- PR #38 (open) shows the data in Settings
+- PR #38 (merged) shows the data in Settings

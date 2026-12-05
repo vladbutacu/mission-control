@@ -1,3 +1,9 @@
+---
+title: File lock and atomic write protocol
+description: How writers lock a JSON record and replace it atomically, so several processes can share one harness root.
+order: 1
+---
+
 # File lock and atomic write protocol
 
 Status: describes today's behaviour of `src/core/infra/fs.ts` (commit c99e789). It changes no behaviour.
@@ -22,7 +28,7 @@ The lock for a record is the file `<record path>.lock`, in the same directory. E
 
 Contents, written in one `writeFile` call:
 
-```
+```text
 {"pid":4242,"acquiredAt":1764800000000,"owner":"4242.1764800000000.k3j9x2"}\n
 ```
 
@@ -185,7 +191,7 @@ Items 1 and 2 are fixed and kept here so the numbers of the others stay stable.
 
 ## Running the suite
 
-```
+```sh
 npx vitest run tests/fs-protocol-infra.test.ts tests/fs-protocol-crash-infra.test.ts
 ```
 
