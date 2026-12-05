@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.17.0
+
+### Minor Changes
+
+- bbb1937: Mission Control supplies its own harness operations. Portable workflow skills come from the selected AgentKit plugin. Local customizations take precedence. Run and proposal evidence identifies the exact documents used, including AgentKit references supplied with a Mission Control skill.
+  
+  Manage AgentKit releases in Settings. Disconnecting a shared installation or removing a managed copy shows which workflows will lose access.
+- bbb1937: Connect an eligible ChatGPT plan in Settings and choose Mission Control Agent in a ticket. The native runner reads workflow skills, edits the ticket workspace, delegates read-only investigations, and reports provider token usage in the ticket. The ticket groups read-only calls by kind and shows the final conversation when the work finishes.
+- bbb1937: Compare how Code Feature reviews report mechanical checks from Settings in Daemon jobs. Inspect the paired replay and approve or reject the proposal. Approval records the decision. Enable the change separately in Workflows.
+
 ## 0.16.0
 
 ### Minor Changes
