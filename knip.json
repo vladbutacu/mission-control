@@ -2,6 +2,7 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
     "src/mcp/gbrain-server.ts",
+    "src/ui/demo/entry.ts",
     "scripts/baseline-report.mjs",
     "scripts/mobile-overflow-audit.mjs"
   ],

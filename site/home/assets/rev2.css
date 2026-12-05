@@ -1,0 +1,133 @@
+/* Revision 2: loaded after rev1.css. Fixes from design-qa/QA-2.md. */
+/* poster: the largest, sharpest picture in the hero (1) and one hero picture only (5) */
+.vid{aspect-ratio:1648/836;width:100%;max-width:none}
+.vid img{height:100%;object-fit:cover}
+.hero-top{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:var(--s-8);align-items:end;margin-bottom:var(--s-6)}
+.hero-txt h1{font-family:var(--font-display);font-size:clamp(2rem,3.6vw,3.6rem);line-height:1.05;font-weight:700;letter-spacing:-.02em;color:var(--ink-strong);margin-bottom:var(--s-3)}
+.hero-txt .sub{margin:0;font-size:1.1rem;color:var(--ink-muted)}
+.hero-act{display:flex;flex-direction:column;gap:var(--s-4);min-width:0}
+.dir-a .hero,.dir-c .c-hero{display:block;padding:48px 0 var(--s-6)}
+@media (max-width:1000px){.hero-top{grid-template-columns:minmax(0,1fr);gap:var(--s-5)}.dir-a .hero,.dir-c .c-hero{padding-top:32px}}
+.cmd .cm{color:var(--ink-muted)}
+/* step strips stay on one row (4, 7) */
+.steps{grid-template-columns:repeat(6,minmax(0,1fr));gap:0}
+.steps li{padding-right:6px}
+.mc-main .steps,.plate-fx .steps,.tour-fx .steps,.flow-fx .steps{font-size:11.5px}
+@media (max-width:720px){.steps{grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--s-3) 0}}
+/* A: tour keeps the queue picture now that the hero has only the poster */
+.dir-a .tour-card .mini-q{flex:1}
+/* B */
+.dir-b .b-hero{display:block}
+.dir-b .b-hero h1{max-width:none;font-size:clamp(2rem,4.4vw,4.6rem)}
+.dir-b .b-hero h1 em{background:none;box-shadow:none;text-decoration:underline;text-decoration-color:var(--accent);text-decoration-thickness:.07em;text-underline-offset:.12em}
+.dir-b .b-hero-row2{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:var(--s-8);align-items:center;margin:var(--s-5) 0 var(--s-6)}
+.dir-b .b-hero-row2 .sub{margin:0}
+.dir-b .b-hero-act{display:flex;flex-direction:column;gap:var(--s-4);min-width:0}
+@media (max-width:1100px){.dir-b .b-hero-row2{grid-template-columns:minmax(0,1fr)}}
+.dir-b .plates{align-items:start}
+.dir-b .plate-fx{flex:none}
+.dir-b .sc-t{display:flex;flex-direction:column;gap:2px;flex:1}
+.dir-b .sc-t small{color:var(--ink-muted);font-size:.85rem;font-weight:400}
+/* C */
+.dir-c .c-inst{display:block;padding:var(--s-6) 0}
+.dir-c .c-inst h2{margin-bottom:var(--s-4)}
+.mini-q.wide .queue{columns:2 340px}
+.flow-list{list-style:none;margin:var(--s-5) 0 0;padding:0;display:flex;flex-direction:column;gap:var(--s-3)}
+.flow-list li{display:flex;align-items:center;gap:var(--s-3);color:var(--ink);font-size:.95rem}
+.flow-list li::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent);flex:none}
+/* demo banner: More menu on phones (12) */
+.more{display:none;position:relative}
+.more summary{height:30px;font-size:var(--t-sm);padding:0 var(--s-3);list-style:none;cursor:pointer;display:inline-flex;align-items:center}
+.more summary::-webkit-details-marker{display:none}
+.more-list{position:absolute;right:0;top:36px;z-index:20;background:var(--surface);border:1px solid var(--hairline-strong);border-radius:var(--r-lg);padding:var(--s-2);display:flex;flex-direction:column;min-width:160px;box-shadow:var(--shadow-popover)}
+.more-list a{padding:8px var(--s-3);color:var(--ink-strong);border-radius:var(--r-md);white-space:nowrap}
+.more-list a:hover{background:var(--surface-2);text-decoration:none}
+@media (max-width:560px){.more{display:block}.demo-banner .bn-docs,.demo-banner .bn-install{display:none}.demo-banner .sp{display:none}.demo-banner strong{order:0}}
+/* docs: the on-page column needs room, so it goes below 1500 px (8, 14); edit links move under the article */
+@media (min-width:901px) and (max-width:1499px){.docs-grid{grid-template-columns:268px minmax(0,1fr)}.onpage{display:none}}
+@media (max-width:1499px){.onpage-m{display:block}.meta{display:flex}}
+@media (min-width:1500px){.onpage-m{display:none}.meta{display:none}}
+.onpage-m summary{display:flex;justify-content:space-between;align-items:center}
+.onpage-m summary::after{content:"";width:7px;height:7px;border-right:1.5px solid var(--ink-muted);border-bottom:1.5px solid var(--ink-muted);transform:rotate(-45deg);transition:transform .15s;margin-right:4px}
+.onpage-m[open] summary::after{transform:rotate(45deg)}
+/* sticky first column only where a table scrolls (9) */
+td:first-child,th:first-child{position:static;background:none}
+@media (min-width:641px) and (max-width:900px){td:first-child,th:first-child{position:sticky;left:0;background:var(--bg-elev)}th:first-child{background:var(--surface)}}
+/* phone tables: each row becomes a card of label/value pairs (6, 16) */
+@media (max-width:640px){
+.scroll-x{overflow:visible;border:0;background:none}
+table{min-width:0;display:block}
+thead{display:none}
+tbody,tr,td{display:block}
+tr{border:1px solid var(--hairline);border-radius:var(--r-lg);padding:var(--s-3) var(--s-4);margin-bottom:var(--s-3);background:var(--bg-elev)}
+td{display:grid;grid-template-columns:5.5rem minmax(0,1fr);gap:var(--s-3);border:0;padding:3px 0;line-height:1.45}
+td::before{content:attr(data-label);color:var(--ink-muted);font-size:.8rem;padding-top:2px}
+td:first-child{display:block;font-weight:600;padding-bottom:6px}
+td:first-child::before{display:none}
+td code{overflow-wrap:normal}
+}
+/* phone cards: tighter (6) */
+@media (max-width:640px){
+tr{padding:var(--s-2) var(--s-3)}
+td{grid-template-columns:4.4rem minmax(0,1fr);gap:var(--s-2);font-size:.85rem;padding:2px 0;line-height:1.4}
+td code{font-size:.8em;padding:0 4px}
+td::before{font-size:.75rem}
+}
+/* docs at 1800+: the article takes the width, prose keeps its measure */
+@media (min-width:1800px){.doc,.dir-b .doc{max-width:none}.doc p,.doc li,.doc .lead{max-width:92ch}}
+/* demo split: the queue pane is as wide as its rows need, the ticket gets the rest (4, 10) */
+@media (min-width:1280px){.split{grid-template-columns:minmax(0,620px) minmax(0,1fr)!important}}
+@media (min-width:1500px){
+.split [data-view=ticket] .mc-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,320px);gap:var(--s-5) var(--s-6);align-content:start;max-width:none}
+.split [data-view=ticket] .mc-main>.mc-h,.split [data-view=ticket] .mc-main>.steps{grid-column:1/-1}
+.split [data-view=ticket] .mc-main>*:not(.tk-side):not(.mc-h):not(.steps){grid-column:1}
+}
+.tk-time{display:flex;flex-direction:column;gap:var(--s-3)}
+.tk-time h3{font-size:var(--t-sm);font-weight:600;color:var(--ink-strong)}
+.tk-time ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--s-2);font-size:var(--t-md)}
+.tk-time li{display:flex;justify-content:space-between;gap:var(--s-4);padding:6px 0;border-bottom:1px solid var(--hairline);color:var(--ink)}
+.tk-time em{font-style:normal;color:var(--ink-muted);font-family:var(--font-mono);font-size:var(--t-sm)}
+@media (min-width:1800px){:root{--max:1700px}}
+@media (min-width:2300px){:root{--max:2200px}}
+@media (min-width:1800px) and (max-width:2199px){.fx.split{zoom:1.2}}
+.mini-q.wide .queue{columns:2 260px}
+/* Synced to main 1aaf6a7: ticket layout v5 (#68). Conversation 60%, side column holds plan, agent row and live run, details in a sheet. */
+.tk-wrap{container-type:inline-size}
+.tk-top{display:flex;align-items:center;justify-content:space-between;gap:var(--s-4);flex-wrap:wrap}
+.tk-band{display:flex;align-items:center;gap:var(--s-3);flex-wrap:wrap;padding:var(--s-3) var(--s-4);border-radius:var(--r-lg);background:color-mix(in srgb,var(--a-decide) 12%,var(--bg-elev));border:1px solid color-mix(in srgb,var(--a-decide) 35%,var(--hairline))}
+.tk-sig{display:inline-flex;align-items:center;gap:6px;font-size:var(--t-sm)}.tk-sig strong{font-weight:600}
+.tk-sig-t{font-weight:600;color:var(--ink-strong)}
+.tk-ws{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s-5)}
+.tk-conv{display:flex;flex-direction:column;gap:var(--s-4);min-width:0;align-items:flex-start}
+.tk-conv .tk-msg,.tk-conv .term{width:100%}
+.tk-conv .tk-msg.me{align-self:flex-end;width:auto}
+.tk-side{display:flex;flex-direction:column;gap:var(--s-3);font-size:var(--t-md);min-width:0}
+.tk-side h3{font-size:var(--t-sm);font-weight:600;color:var(--ink-strong);margin-top:var(--s-3)}
+.tk-side h3:first-child{margin-top:0}
+.tk-side h4{font-size:var(--t-sm);font-weight:600;color:var(--ink-muted);margin:0}
+.tk-sum{margin:0;color:var(--ink)}
+.tk-side ul{margin:0;padding-left:1.1rem;color:var(--ink);display:flex;flex-direction:column;gap:6px}
+.tk-links{display:flex;gap:var(--s-4);flex-wrap:wrap}
+.tk-link{color:var(--ink-muted);text-decoration:underline;font-size:var(--t-sm)}
+.tk-link:hover{color:var(--ink-strong)}
+.tk-live{display:flex;flex-direction:column;gap:2px;padding:var(--s-3);border:1px solid var(--hairline);border-radius:var(--r-lg);background:var(--surface)}
+.tk-live span{color:var(--ink-muted);font-size:var(--t-sm)}
+.sheet .sbox{width:min(560px,100% - 32px);max-height:80vh;overflow:auto}
+.sheet-head{display:flex;justify-content:space-between;align-items:center;padding:var(--s-3) var(--s-4);border-bottom:1px solid var(--hairline)}
+.sheet-head h3{font-size:1rem;color:var(--ink-strong)}
+.sheet-body{display:flex;flex-direction:column;gap:var(--s-4);padding:var(--s-4);font-size:var(--t-md)}
+.sheet-body h4{font-size:var(--t-sm);font-weight:600;color:var(--ink-strong);margin:0 0 var(--s-2)}
+.sheet-body p{margin:0;color:var(--ink)}
+.sheet-body .tl{list-style:none;margin:0;padding:0}
+.sheet-body .tl li{display:flex;justify-content:space-between;gap:var(--s-4);padding:6px 0;border-bottom:1px solid var(--hairline)}
+.sheet-body .tl em{font-style:normal;color:var(--ink-muted);font-family:var(--font-mono);font-size:var(--t-sm)}
+/* the old two-column grid on the ticket main is replaced by .tk-ws */
+.split [data-view=ticket] .mc-main{display:flex!important;flex-direction:column;grid-template-columns:none!important;max-width:none!important}
+.split [data-view=ticket] .mc-main>*{grid-column:auto!important;grid-row:auto!important}
+.tk-tl{list-style:none;margin:0;padding:0!important;display:flex;flex-direction:column}
+.tk-tl li{display:flex;justify-content:space-between;gap:var(--s-3);padding:6px 0;border-bottom:1px solid var(--hairline)}
+.tk-tl em{font-style:normal;color:var(--ink-muted);font-family:var(--font-mono);font-size:var(--t-sm)}
+.tk-log{display:flex;flex-direction:column;gap:4px;font:12px/1.5 var(--font-mono);color:var(--ink-muted);padding:var(--s-3);border:1px solid var(--hairline);border-radius:var(--r-lg);background:var(--term-bg)}
+.tk-log div{overflow-wrap:normal}
+[data-theme=light] .tk-log{color:#8b95a4}
+.tk-ws{align-items:start}

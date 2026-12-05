@@ -1,0 +1,15 @@
+/* Revision 3: static v5 ticket render in the hero, wider tour panels. */
+.hero-win{pointer-events:none;user-select:none;margin-top:var(--s-2)}
+.hero-win .mc-body{grid-template-columns:minmax(0,1fr)}
+.hero-win .mc-main{padding:var(--s-5)}
+.hero-win .tk-top .btn{pointer-events:none}
+.play-link{display:inline-flex;align-items:center;gap:6px;padding:0 var(--s-2);font-size:var(--t-md);color:var(--ink-muted);text-decoration:none;white-space:nowrap}
+.play-link .ico{width:12px;height:12px;fill:currentColor;stroke:none}
+.play-link:hover{color:var(--ink-strong);text-decoration:underline}
+/* C tour: text top-aligned beside one wide column of rows */
+.dir-c .flow-p{align-items:start;grid-template-columns:minmax(0,7fr) minmax(0,5fr)}
+.dir-c .flow-t{padding-top:var(--s-3)}
+.flow-stack{display:flex;flex-direction:column;gap:var(--s-4)}
+.mini-q .queue{columns:1}
+.dir-c .flow-p{grid-template-columns:minmax(0,760px) minmax(0,1fr)}
+@media (max-width:1000px){.dir-c .flow-p{grid-template-columns:minmax(0,1fr)}}

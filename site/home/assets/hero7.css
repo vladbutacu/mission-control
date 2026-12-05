@@ -1,0 +1,20 @@
+/* Hero v7: one centred column. Headline, line, actions, install, then the video. */
+.dir-c .h7{position:relative;text-align:center;padding:96px 0 0}
+.dir-c .h7::before{content:"";position:absolute;left:50%;top:-40px;width:100vw;height:900px;transform:translateX(-50%);background:radial-gradient(40% 45% at 50% 62%,var(--accent-soft),transparent 72%);pointer-events:none;z-index:-1}
+.dir-c .h7 h1{font-family:var(--font-display);font-size:clamp(2.3rem,4.6vw,4.5rem);line-height:1.05;letter-spacing:-.02em;max-width:22ch;margin:0 auto;text-wrap:balance}
+.dir-c .h7 .sub{font-size:clamp(1.05rem,1.4vw,1.25rem);color:var(--ink-muted);max-width:56ch;margin:var(--s-5) auto 0;text-wrap:balance}
+.dir-c .h7-cta{display:flex;justify-content:center;flex-wrap:wrap;gap:var(--s-3);margin-top:var(--s-6)}
+.dir-c .h7-cta .btn{min-height:44px;padding-inline:var(--s-5);font-size:var(--t-lg)}
+.dir-c .h7-cmd{display:flex;justify-content:center;margin-top:var(--s-4)}
+.dir-c .h7-cmd .cmd{width:auto;max-width:100%;background:transparent}
+.dir-c .h7-media{position:relative;max-width:1120px;margin:var(--s-10) auto 0;border-radius:var(--r-xl);overflow:hidden;background:var(--bg);box-shadow:0 0 0 1px var(--hairline-strong),0 0 0 7px color-mix(in srgb,var(--ink-muted) 10%,transparent),0 40px 120px -30px var(--accent-soft),0 30px 80px -30px rgba(0,0,0,.6)}
+.dir-c .h7-media video{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;background:var(--bg)}
+@media (max-width:640px){
+  .dir-c .h7{padding-top:48px}
+  .dir-c .h7-cta .btn{flex:1 1 0}
+  .dir-c .h7-cmd .cmd{width:100%;text-align:left;display:flex;flex-wrap:nowrap;align-items:center;gap:var(--s-2)}
+  .dir-c .h7-cmd .cmd button{flex:none}
+  .dir-c .h7-cmd .cmd code{font-size:var(--t-sm);white-space:nowrap;overflow-x:auto;min-width:0;flex:1 1 auto}
+  .dir-c .h7-media{margin-top:var(--s-8);border-radius:var(--r-lg)}
+}
+@media (min-width:1800px){.dir-c .h7-media{max-width:1320px}}

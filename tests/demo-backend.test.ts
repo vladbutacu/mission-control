@@ -1,0 +1,84 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ui } from "../src/ui/app/state.ts";
+import type { AppState } from "../src/ui/app/types.ts";
+import { createDemoBackend } from "../src/ui/demo/backend/backend.ts";
+import { installDemoBackend } from "../src/ui/demo/install.ts";
+import { attentionSections, runningTasks } from "../src/ui/features/home/selectors.ts";
+
+const NOW = Date.parse("2026-12-05T12:00:00Z");
+
+function get(backend: ReturnType<typeof createDemoBackend>, path: string) {
+  return backend.handle({ method: "GET", path, query: new URLSearchParams(), body: null });
+}
+function post(backend: ReturnType<typeof createDemoBackend>, path: string, body: unknown = {}) {
+  return backend.handle({ method: "POST", path, query: new URLSearchParams(), body });
+}
+function load(backend: ReturnType<typeof createDemoBackend>): AppState {
+  const state = get(backend, "/api/state").json as AppState;
+  ui.data = state;
+  return state;
+}
+
+describe("demo backend", () => {
+  beforeEach(() => vi.useFakeTimers({ now: NOW }));
+  afterEach(() => vi.useRealTimers());
+
+  it("puts a ticket in every Home group", () => {
+    const state = load(createDemoBackend());
+    const groups = attentionSections(state.tasks).map((s) => s.id);
+    expect(groups).toEqual(["blocked", "plan_review", "artifact_review", "forge_review", "awaiting", "merge", "stalled", "resumable"]);
+    expect(runningTasks(state.tasks).map((t) => t.id)).toEqual(["b6190e2c", "d49a7e03"]);
+    expect(state.projects).toHaveLength(3);
+  });
+
+  it("keeps edits in memory and drops them on reset", () => {
+    const backend = createDemoBackend();
+    expect(post(backend, "/api/tasks/7f3a91c2/approve-plan", { version: 1 }).status).toBe(200);
+    let state = load(backend);
+    expect(attentionSections(state.tasks).some((s) => s.id === "plan_review")).toBe(false);
+    expect(state.inflightTaskIds).toContain("7f3a91c2");
+    vi.advanceTimersByTime(5000);
+    state = load(backend);
+    expect(state.inflightTaskIds).not.toContain("7f3a91c2");
+    backend.reset();
+    state = load(backend);
+    expect(attentionSections(state.tasks).some((s) => s.id === "plan_review")).toBe(true);
+  });
+
+  it("announces changes to the app", () => {
+    const backend = createDemoBackend();
+    const seen: string[][] = [];
+    backend.subscribe((scopes) => seen.push(scopes));
+    post(backend, "/api/tasks/48a5d3e7/resume");
+    expect(seen.length).toBeGreaterThan(0);
+  });
+
+  it("refuses actions it cannot fake instead of pretending", () => {
+    const backend = createDemoBackend();
+    expect(post(backend, "/api/projects/pick-folder").status).toBe(400);
+    expect(get(backend, "/api/nope").status).toBe(404);
+    expect(post(backend, "/api/tasks/missing/cancel").status).toBe(400);
+  });
+
+  it("carries nothing from a real machine", () => {
+    const backend = createDemoBackend();
+    const everything = JSON.stringify([get(backend, "/api/state").json, get(backend, "/api/skills").json, get(backend, "/api/version").json]);
+    expect(everything).not.toMatch(/\/Users\/|vbutacu|\/home\/[a-z]|ghp_|github_pat_|sk-[A-Za-z0-9]{12}/i);
+  });
+});
+
+describe("demo fetch shim", () => {
+  it("answers /api from memory and leaves other URLs to the real fetch", async () => {
+    const realFetch = vi.fn(async () => new Response("real"));
+    const fake = { fetch: realFetch, location: { href: "https://example.test/demo/", origin: "https://example.test" } } as unknown as typeof globalThis;
+    installDemoBackend(createDemoBackend(), fake);
+
+    const state = (await (await fake.fetch("/api/state")).json()) as AppState;
+    expect(state.tasks.length).toBeGreaterThanOrEqual(9);
+    expect(realFetch).not.toHaveBeenCalled();
+
+    await fake.fetch("https://example.test/theme.css");
+    expect(realFetch).toHaveBeenCalledTimes(1);
+  });
+});
