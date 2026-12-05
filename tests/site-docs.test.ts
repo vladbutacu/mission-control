@@ -9,6 +9,8 @@ const repoRoot = path.resolve(import.meta.dirname, "..");
 const roots: string[] = [];
 
 function fixture(parent: string, files: Record<string, string>): string {
+  // A clean checkout has no tmp/ folder yet.
+  mkdirSync(parent, { recursive: true });
   const root = mkdtempSync(path.join(parent, "site-docs-"));
   roots.push(root);
   for (const [rel, body] of Object.entries(files)) {
