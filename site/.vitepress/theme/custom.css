@@ -44,6 +44,8 @@ body { background-image: radial-gradient(60% 420px at 75% 0, var(--accent-soft),
 .vp-doc tr { background: transparent; border-color: var(--hairline); }
 .vp-doc tr:nth-child(2n) { background: var(--surface); }
 .vp-doc td, .vp-doc th { border-color: var(--hairline); }
+/* A link in a table cell stays on one line; the table scrolls in its own box if it must. */
+.vp-doc td a { white-space: nowrap; }
 .VPSidebar { background: var(--bg); border-right: 1px solid var(--hairline); }
 .VPSidebarItem .text { font-size: 0.9rem; }
 .VPSidebarItem.level-0 > .item .text { font-family: var(--font-display); }
