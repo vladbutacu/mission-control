@@ -271,6 +271,17 @@ describe("ticket workspace", () => {
     expect(html).toContain("Show full plan");
   });
 
+  it("the header chip says Failed for a stopped step and keeps the board status otherwise", async () => {
+    setData([]);
+    const failed = await render(task({ blockedReason: "This implementation attempt did not produce a new revision on the expected branch." }));
+    expect(failed).toMatch(/class="tk-pm is-failed" data-attn="blocked"[^>]*>.*?Failed<\/span>/s);
+    expect(failed).not.toContain(">In progress<");
+    setData(["task-1"]);
+    const running = await render(task());
+    expect(running).toMatch(/class="tk-pm is-(?!failed)/);
+    expect(running).not.toContain("tk-pm is-failed");
+  });
+
   it("names the agent that ran a stopped step", async () => {
     setData([]);
     const html = await render(task({ blockedReason: "This implementation attempt did not produce a new revision on the expected branch." }));

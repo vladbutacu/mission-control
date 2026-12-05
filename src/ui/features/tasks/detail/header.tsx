@@ -7,6 +7,8 @@ import { confirm } from "@ui/overlays/confirm.js";
 import { confirmDeleteTickets } from "../delete-tickets.js";
 import { errorToast, toast } from "@ui/overlays/toast.js";
 import { MergeRequestChip } from "@ui/shared/components/task-chips.js";
+import { ATTENTION_ICON } from "@ui/shared/attention.js";
+import { icon } from "@ui/shell/icons.js";
 import type { EditorOption, HarnessTask, PmStatus } from "@ui/app/types.js";
 import type { RoutingDecisionView } from "../../../../core/runs/routing-decision.ts";
 
@@ -134,6 +136,7 @@ export function TicketHeader({
 }) {
   const workflow = workflowForTask(task);
   const pm = workflow ? taskPmStatus(task) : "in_progress";
+  const failed = signal.mode === "failed";
   return (
     <header class="tk-head" id="taskDetailHeader">
       <div class="tk-head-row">
@@ -146,9 +149,17 @@ export function TicketHeader({
           </div>
         </div>
         <div class="tk-head-acts">
-          <span class={`tk-pm is-${pm}`} title={task.statusOverride ? "Status set by an operator" : "Status from the workflow"}>
-            <i aria-hidden="true" />{pmStatusLabel(pm)}
-          </span>
+          {failed ? (
+            // A stopped step outranks the board column: the chip agrees with the red state line.
+            <span class="tk-pm is-failed" data-attn="blocked" title="The current step stopped">
+              <span class="icon-slot" aria-hidden="true" dangerouslySetInnerHTML={{ __html: icon(ATTENTION_ICON.blocked, 12) }} />
+              Failed
+            </span>
+          ) : (
+            <span class={`tk-pm is-${pm}`} title={task.statusOverride ? "Status set by an operator" : "Status from the workflow"}>
+              <i aria-hidden="true" />{pmStatusLabel(pm)}
+            </span>
+          )}
           {onOpenDetails ? (
             <button class="btn btn-sm" type="button" aria-haspopup="dialog" onClick={onOpenDetails}>
               Request and details

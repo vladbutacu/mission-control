@@ -797,6 +797,13 @@
   background: var(--status-neutral);
 }
 
+.tk-pm.is-failed {
+  border-color: var(--cb);
+  background: var(--ct);
+  color: var(--c);
+  font-weight: var(--w-semi);
+}
+
 .tk-pm.is-done i {
   background: var(--status-completed);
 }
