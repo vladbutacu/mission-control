@@ -1,4 +1,4 @@
-/* global HTMLButtonElement, window */
+/* global Element, HTMLButtonElement, window */
 import { readFileSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
@@ -381,12 +381,8 @@ describe("ui state helpers", () => {
     });
     expect(state.resolvedStepAgent(task, "author")).toBe("codex");
     expect(state.stepRunModelPoolId(task, "author")).toBe("codex-gpt-6-luna");
-    // With "auto" a message resumes the run's session, so it reaches the run's agent.
-    expect(state.nextStepAgent(task, "author")).toBe("codex");
-    // An explicit override for the retry is reported separately from the run's agent.
     const retry = { ...task, stageAgentOverrides: { author: "claude" } };
     expect(state.resolvedStepAgent(retry, "author")).toBe("codex");
-    expect(state.nextStepAgent(retry, "author")).toBe("claude");
   });
 
   it("preferredStepModelPool prefers task overrides over workflow defaults", () => {
@@ -2034,15 +2030,14 @@ describe("ui navigation restructure", () => {
       path.join(process.cwd(), "src/ui/features/system/page.tsx"),
       "utf8"
     );
-    expect(maintenance).toContain("RuntimeAssetsPanel");
+    expect(maintenance).not.toContain("RuntimeAssetsPanel");
+    expect(maintenance).not.toContain("WorkflowUpdates");
 
-    const runtimeAssets = await readFile(
-      path.join(process.cwd(), "src/ui/features/system/runtime-assets.tsx"),
+    const workflows = await readFile(
+      path.join(process.cwd(), "src/ui/features/workflows/page.tsx"),
       "utf8"
     );
-    expect(runtimeAssets).toContain("/api/runtime-assets");
-    expect(runtimeAssets).toContain("Keep");
-    expect(runtimeAssets).toContain("Reset");
+    expect(workflows).toContain("<WorkflowUpdates");
 
     const home = await readFile(path.join(process.cwd(), "src/ui/features/home/page.tsx"), "utf8");
     expect(home).toContain("Needs you");
@@ -2322,14 +2317,14 @@ describe("ui maintenance view", () => {
     vi.unstubAllGlobals();
   });
 
-  it("exposes Daemon jobs under Settings and keeps the view registry entry", async () => {
+  it("exposes Maintenance under Settings and keeps the view registry entry", async () => {
     const settings = await readFile(
       path.join(process.cwd(), "src/ui/features/settings/page.tsx"),
       "utf8"
     );
     const sections = await readFile(path.join(process.cwd(), "src/ui/features/settings/sections.ts"), "utf8");
     expect(sections).toContain('route: "maintenance"');
-    expect(sections).toContain('label: "Daemon jobs"');
+    expect(sections).toContain('label: "Maintenance"');
     expect(settings).toContain("MaintenancePanel");
 
     const layout = await readFile(path.join(process.cwd(), "src/ui/shell/layout.ts"), "utf8");
@@ -2403,6 +2398,33 @@ describe("settings v2 layout", () => {
     const text = await css();
     expect(text).toMatch(/@media \(min-width: 1081px\)\s*\{\s*\.settings-body \{[^}]*overflow:\s*auto[\s\S]*?\.settings-body-catalog \{[^}]*overflow:\s*hidden/);
     expect(text).not.toMatch(/^\.settings-body(-catalog)? \{[^}]*overflow:\s*hidden/m);
+  });
+
+  it("renders Maintenance inside the scrollable Settings page", async () => {
+    const { Window } = await import("happy-dom");
+    const { render } = await import("preact");
+    const browser = new Window();
+    const root = browser.document.createElement("div");
+    root.id = "viewContent";
+    browser.document.body.append(root);
+    vi.stubGlobal("document", browser.document);
+    vi.stubGlobal("window", browser);
+    const { ui } = await import("../src/ui/app/state.ts");
+    const { renderSettingsView } = await import("../src/ui/features/settings/page.tsx");
+    const previousSection = ui.settingsSection;
+    try {
+      ui.settingsSection = "maintenance";
+      renderSettingsView();
+      const page = root.querySelector(".settings-body > .settings-page");
+      expect(page?.textContent ?? "").toContain("Background jobs");
+      expect(page?.querySelector("details:not([open]) > summary")?.textContent).toContain("Job run history");
+      expect(root.querySelector(".settings-body-catalog")).toBeNull();
+    } finally {
+      ui.settingsSection = previousSection;
+      render(null, root as unknown as Element);
+      vi.unstubAllGlobals();
+      await browser.close();
+    }
   });
 
   it("shows keyboard focus on tabs, pills and tool items, and sheets dialogs on phones", async () => {

@@ -1,3 +1,5 @@
+import { AgentOption } from "@ui/shared/components/agent-option.js";
+import { missionControlFirst } from "@ui/shared/agent-options.js";
 import { useState } from "preact/hooks";
 
 import {
@@ -5,8 +7,7 @@ import {
   modelPoolDisplayName,
   preferredStepAgent,
   preferredStepModelPool,
-  nextStepAgent,
-  resolvedStepAgent,
+  stepRunForStep,
   stepRunModelPoolId,
   ui,
   workflowStepAgent
@@ -62,38 +63,37 @@ export function AgentModelRow({
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const agents = ui.data?.agents ?? [];
+  const agents = missionControlFirst(ui.data?.agents ?? []);
   const hasAgent = step.agent !== "none";
-  const agentId = resolvedStepAgent(task, stepId) ?? "";
+  const run = stepRunForStep(task, stepId);
+  const finished = Boolean(task.resolution) ||
+    (Boolean(task.workflowRun?.completedSteps.includes(stepId)) && task.workflowRun?.currentStepId !== stepId);
+  const routedAgent = routing?.decision?.harness;
+  const useRun = run && (finished || run.status === "running" || !routedAgent);
+  const agentId = (useRun ? run.agent : routedAgent) ?? "";
+  const selectionAgent = agentId || preferredStepAgent(task, stepId);
   const automatic = preferredStepAgent(task, stepId) === "auto";
   const agent = agents.find((entry) => entry.id === agentId);
-  const agentName = agent?.displayName ?? (agentId === "auto" ? "Automatic" : agentId || "None");
-  const stepModel = modelPoolDisplayName(stepRunModelPoolId(task, stepId));
+  const missingAgent = hasAgent ? routing?.blocked ? "Unavailable" : "Pending" : "None";
+  const agentName = agent?.displayName ?? (agentId || missingAgent);
+  const stepModel = useRun ? modelPoolDisplayName(stepRunModelPoolId(task, stepId)) : null;
   const selectedPool = task.stageModelPoolOverrides?.[stepId] ?? "";
   const pools = (ui.data?.agentConfig?.pools ?? []).filter(
     (pool) => pool.enabled && pool.modelArgs.length > 0 &&
-      (automatic ? ui.data?.agentConfig?.tools.some((tool) => tool.id === pool.toolId && tool.enabled) : pool.toolId === agentId)
+      (automatic ? ui.data?.agentConfig?.tools.some((tool) => tool.id === pool.toolId && tool.enabled) : pool.toolId === selectionAgent)
   );
   const effectivePool = selectedPool || preferredStepModelPool(task, stepId) || "";
   const routedPool = routing?.decision?.modelPoolId;
-  // The model that ran comes first, so it always pairs with the agent that ran.
-  const modelName = stepModel ?? pools.find((pool) => pool.id === effectivePool)?.displayName ??
-    (routedPool ? modelPoolDisplayName(routedPool) : null) ?? "Default model";
-  const nextId = nextStepAgent(task, stepId);
-  const nextName = nextId && nextId !== agentId
-    ? (agents.find((entry) => entry.id === nextId)?.displayName ?? (nextId === "auto" ? "Automatic" : nextId))
-    : null;
+  const modelName = stepModel ?? (!useRun ? modelPoolDisplayName(routedPool) : null) ??
+    pools.find((pool) => pool.toolId === agentId && pool.id === effectivePool)?.displayName ?? "Default model";
   const effort = effectiveTaskEffort(task, stepId) ?? "";
   const showEffort = hasAgent && (automatic || Boolean(agent?.supportsEffort));
-  const finished = Boolean(task.resolution) ||
-    (Boolean(task.workflowRun?.completedSteps.includes(stepId)) && task.workflowRun?.currentStepId !== stepId);
   const readOnly = finished || !hasAgent;
   const decision = routing?.decision;
   const exhausted = decision?.quotaState === "exhausted" || Boolean(routing?.blocked);
   const label = stepLabel(stepId);
   const running = taskIsRunning(task) && task.workflowRun?.currentStepId === stepId;
-  // A stopped or finished step names the agent that ran; a live or upcoming one, the agent it uses.
-  const ran = finished || (Boolean(task.blockedReason) && task.workflowRun?.currentStepId === stepId);
+  const ran = Boolean(useRun && run.status !== "running");
 
   const [draftAgent, setDraftAgent] = useState("");
   const [draftPool, setDraftPool] = useState("");
@@ -126,7 +126,7 @@ export function AgentModelRow({
   const usesChatGpt = (savedAgent || defaultAgent) === "mission-control";
   const defaultAgentName = defaultAgent ? (agents.find((entry) => entry.id === defaultAgent)?.displayName ?? defaultAgent) : null;
   const dialogPools = (ui.data?.agentConfig?.pools ?? []).filter(
-    (pool) => pool.enabled && pool.modelArgs.length > 0 && pool.toolId === (draftAgent || agentId)
+    (pool) => pool.enabled && pool.modelArgs.length > 0 && pool.toolId === (draftAgent || selectionAgent)
   );
   const fieldId = `tk-agent-${stepId}`;
 
@@ -144,7 +144,6 @@ export function AgentModelRow({
         <span class="tk-rowbtn-v">
           <b>{agentName}</b>
           <span>{modelName}</span>
-          {nextName ? <span>{`Next: ${nextName}`}</span> : null}
           {showEffort && effort ? <span>{`${effort} effort`}</span> : null}
           {exhausted ? <span class="tk-rowbtn-warn">Quota used up</span> : null}
         </span>
@@ -170,10 +169,10 @@ export function AgentModelRow({
         onSubmit={save}
       >
         <EditField label="Agent" htmlFor={`${fieldId}-agent`}>
-          <select id={`${fieldId}-agent`} class="select" disabled={readOnly} value={draftAgent}
+          <select id={`${fieldId}-agent`} class="select agent-picker" disabled={readOnly} value={draftAgent}
             onChange={(e) => { setDraftAgent((e.currentTarget as HTMLSelectElement).value); setDraftPool(""); }}>
             <option value="">{`Workflow default${defaultAgentName ? ` (${defaultAgentName})` : ""}`}</option>
-            {agents.map((entry) => <option key={entry.id} value={entry.id}>{entry.displayName}</option>)}
+            {agents.map((entry) => <AgentOption key={entry.id} value={entry.id}>{entry.displayName}</AgentOption>)}
           </select>
         </EditField>
         <EditField label="Model" htmlFor={`${fieldId}-model`}>

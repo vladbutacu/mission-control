@@ -66,6 +66,7 @@ import { buildInitialPrompt, buildStableAgentPrefix } from "./prompts.ts";
 import { executeCreateMergeRequestStep } from "./step-handlers/merge-request.ts";
 import { executeResolveConflictsStep } from "./step-handlers/resolve-conflicts.ts";
 import { now, type ProcessOptions, type TurnSummary } from "./types.ts";
+import { prepareTurnWorkspace } from "./workspace-preparation.ts";
 
 export type { ProcessOptions, TurnSummary } from "./types.ts";
 export {
@@ -193,7 +194,8 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
   const isFirstTurn = (task.turnCount ?? 0) === 0;
   const turnNumber = (task.turnCount ?? 0) + 1;
   const taskWithTargets = await rehydrateTaskTargets(root, task);
-  const workspace = await prepareStepWorkspace(taskWithTargets, step, { harnessRoot: root });
+  const workspace = await prepareTurnWorkspace(root, taskWithTargets, step);
+  if ("execution" in workspace) return workspace;
   await updateTask(root, taskWithTargets.id, (current) => {
     const nextRepoPath = workspace.repoPath ?? current.repoPath;
     const nextBranch = workspace.branch ?? current.branch;

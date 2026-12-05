@@ -237,16 +237,6 @@ export function resolvedStepAgent(task: HarnessTask, stepId?: string): string | 
   return stepRunForStep(task, stage)?.agent ?? preferredStepAgent(task, stage);
 }
 
-/**
- * Agent the next message or retry on `stepId` reaches. An explicit choice wins; with
- * "auto" the server resumes the step's session, which is the agent of its last run.
- */
-export function nextStepAgent(task: HarnessTask, stepId?: string): string | null {
-  const preferred = preferredStepAgent(task, stepId);
-  if (preferred && preferred !== "auto") return preferred;
-  return resolvedStepAgent(task, stepId) ?? preferred;
-}
-
 export function stepAgentCapacityNote(_task: HarnessTask, _stepId?: string): string | null {
   return null;
 }

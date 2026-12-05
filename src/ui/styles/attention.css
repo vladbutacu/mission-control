@@ -67,16 +67,10 @@
 }
 
 .brand-mark {
-  display: none;
-  place-items: center;
+  display: block;
+  flex: none;
   width: 26px;
   height: 26px;
-  border-radius: 7px;
-  background: var(--accent);
-  color: var(--accent-ink);
-  font-size: 11px;
-  font-weight: var(--w-bold, 700);
-  line-height: 1;
 }
 
 .status-pills-wrap {
@@ -145,10 +139,6 @@ span.status-pill {
 }
 
 @media (max-width: 700px) {
-  .brand-mark {
-    display: grid;
-  }
-
   .app-bar .brand-wordmark,
   .app-bar .status-pill-label {
     display: none;

@@ -76,7 +76,7 @@ export function handleSystem(ctx: DemoContext, req: DemoRequest): DemoResponse |
   }
   if (path === "/api/history") return ok(emptyPage);
   if (path === "/api/runtime-assets" && method === "GET") {
-    return ok({ manifest: { schemaVersion: 1, workflows: {}, skills: {}, hashHistory: { workflows: {}, skills: {} } }, migration: { upgraded: { workflows: [], skills: [] }, pendingReview: [] }, assets: [] });
+    return ok({ manifest: { schemaVersion: 1, workflows: {}, skills: {}, hashHistory: { workflows: {}, skills: {} } }, migration: { upgraded: { workflows: [], skills: [] }, pendingReview: { workflows: [], skills: [] } }, assets: [] });
   }
   if (path === "/api/targets/complete") return ok([]);
   if (path === "/api/backups/schedule" && method !== "GET") return notInDemo();

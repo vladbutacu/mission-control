@@ -54,7 +54,7 @@ function SettingsView() {
   }
 
   const current = where.section;
-  const catalog = CATALOG_TABS.has(tab) || (tab === "system" && current === "jobs");
+  const catalog = CATALOG_TABS.has(tab);
 
   return (
     <div class="view catalog-view settings-view">
@@ -67,7 +67,6 @@ function SettingsView() {
               {tab === "connectors" ? <ConnectorsPanel /> : null}
               {tab === "skills" ? <SkillsPanel /> : null}
               {tab === "workflows" ? <WorkflowsPanel /> : null}
-              {tab === "system" ? <MaintenancePanel /> : null}
             </div>
           </main>
         ) : (
@@ -77,6 +76,7 @@ function SettingsView() {
             {tab === "projects" && current === "repositories" ? <RepositoriesSection /> : null}
             {tab === "projects" && current === "directory" ? <DirectorySection settings={settings} applyPatch={applyPatch} /> : null}
             {tab === "plugins" ? <PluginsPanel /> : null}
+            {tab === "system" && current === "jobs" ? <MaintenancePanel /> : null}
             {tab === "system" && current === "appearance" ? (
               <AppearanceSection theme={theme} onChange={(next) => { setThemeValue(next); void applyPatch({ theme: next }); }} />
             ) : null}

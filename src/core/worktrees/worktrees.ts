@@ -6,8 +6,11 @@ import { promisify } from "node:util";
 import { safeExec, safeGit } from "../infra/git.ts";
 import { ensureDir } from "../infra/fs.ts";
 import type { HarnessTask } from "../types.ts";
-import { stepUsesRepoWorkspace, type WorkflowStep } from "../workflows/index.ts";
+import { stepModifiesRepo, stepUsesRepoWorkspace, type WorkflowStep } from "../workflows/index.ts";
 import { isWorkflowPlanningStep, usesStructuredExecution } from "../workflows/review-policy.ts";
+
+import { fastForwardWorktree, fetchOrigin, originBaseRef, refreshWorktreeFromMain, resolveComparisonBaseBranch } from "./base.ts";
+export { defaultBaseBranch, resolveComparisonBaseBranch } from "./base.ts";
 
 const execFileAsync = promisify(execFile);
 const prepareLocks = new Map<string, Promise<void>>();
@@ -21,6 +24,8 @@ export interface PreparedWorkspace {
   branch?: string;
   /** True when prepareWorkspace had to create the worktree on this call. */
   created: boolean;
+  /** Fetched base revision when the task branch points at it after preparation. */
+  baseRevision?: string;
   /** True when the destination is a git repo (so push-flow applies). */
   isRepo: boolean;
 }
@@ -28,6 +33,8 @@ export interface PreparedWorkspace {
 export interface PrepareWorkspaceOptions {
   /** Absolute harness root used for fallback scratch dirs. */
   harnessRoot: string;
+  /** Synchronize a clean author worktree before dispatch. */
+  syncBase?: boolean;
 }
 
 function shortId(taskId: string): string {
@@ -68,80 +75,8 @@ async function gitTopLevel(dir: string): Promise<string | undefined> {
   }
 }
 
-/** Base branch for comparing a task branch against mainline (prefers main/master). */
-export async function resolveComparisonBaseBranch(repoPath: string): Promise<string> {
-  for (const candidate of ["main", "master"]) {
-    try {
-      await execFileAsync("git", ["rev-parse", "--verify", candidate], { cwd: repoPath });
-      return candidate;
-    } catch {
-      /* try next */
-    }
-  }
-  return defaultBaseBranch(repoPath);
-}
-
-export async function defaultBaseBranch(repoPath: string): Promise<string> {
-  // Prefer origin/HEAD when set, then local main/master, before falling back to HEAD.
-  try {
-    const { stdout } = await execFileAsync("git", ["rev-parse", "--abbrev-ref", "origin/HEAD"], { cwd: repoPath });
-    const ref = stdout.trim();
-    if (ref) return ref.replace(/^origin\//, "");
-  } catch {
-    /* fall through */
-  }
-  for (const candidate of ["main", "master"]) {
-    try {
-      await execFileAsync("git", ["rev-parse", "--verify", candidate], { cwd: repoPath });
-      return candidate;
-    } catch {
-      /* try next */
-    }
-  }
-  try {
-    const { stdout } = await execFileAsync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: repoPath });
-    const ref = stdout.trim();
-    if (ref) return ref;
-  } catch {
-    /* fall through */
-  }
-  return "main";
-}
-
-/** Best-effort fetch so worktrees branch from the latest remote main. */
-async function fetchOrigin(repoPath: string): Promise<void> {
-  try {
-    await execFileAsync("git", ["fetch", "origin"], { cwd: repoPath });
-  } catch {
-    /* offline or no remote — fall back to local refs */
-  }
-}
-
-/** Prefer origin/<base> after fetch; fall back to the local branch when offline. */
-async function originBaseRef(repoPath: string, baseBranch?: string): Promise<string> {
-  const branch = baseBranch ?? (await defaultBaseBranch(repoPath));
-  const originRef = `origin/${branch}`;
-  try {
-    await execFileAsync("git", ["rev-parse", "--verify", originRef], { cwd: repoPath });
-    return originRef;
-  } catch {
-    return branch;
-  }
-}
-
 function isFreshTaskTurn(task: HarnessTask): boolean {
   return (task.turnCount ?? 0) === 0;
-}
-
-/**
- * Align a task worktree with the latest main before a fresh turn.
- * In-progress tasks (turnCount > 0) keep their branch tip so implement → checks → review stay consistent.
- */
-async function refreshWorktreeFromMain(worktreeDir: string, repoPath: string): Promise<void> {
-  await fetchOrigin(repoPath);
-  const baseBranch = await defaultBaseBranch(repoPath);
-  const baseRef = await originBaseRef(repoPath, baseBranch);
-  await execFileAsync("git", ["reset", "--hard", baseRef], { cwd: worktreeDir });
 }
 
 async function resolveComparablePath(candidate: string): Promise<string> {
@@ -235,10 +170,6 @@ async function prepareProjectContextWorkspace(
 
 async function withPrepareLock<T>(worktreeDir: string, prepare: () => Promise<T>): Promise<T> {
   const previous = prepareLocks.get(worktreeDir);
-  if (previous) {
-    await previous.catch(() => {});
-  }
-
   let release!: () => void;
   const current = new Promise<void>((resolve) => {
     release = resolve;
@@ -246,6 +177,7 @@ async function withPrepareLock<T>(worktreeDir: string, prepare: () => Promise<T>
   prepareLocks.set(worktreeDir, current);
 
   try {
+    await previous;
     return await prepare();
   } finally {
     release();
@@ -278,31 +210,32 @@ export async function prepareWorkspace(
   return withPrepareLock(worktreeDir, async () => {
     const alreadyExists = await worktreeExists(repoPath, worktreeDir);
     if (alreadyExists) {
-      if (isFreshTaskTurn(task)) {
+      if (!options.syncBase && isFreshTaskTurn(task)) {
         await refreshWorktreeFromMain(worktreeDir, repoPath);
-      } else {
-        await fetchOrigin(repoPath);
-        await ensureTaskBranchCheckedOut(worktreeDir, branch);
+        return { cwd: worktreeDir, repoPath, branch, isRepo: true, created: false };
       }
-      return { cwd: worktreeDir, repoPath, branch, isRepo: true, created: false };
+      await fetchOrigin(repoPath, options.syncBase);
+      await ensureTaskBranchCheckedOut(worktreeDir, branch);
+      const baseRevision = options.syncBase && await fastForwardWorktree(worktreeDir, repoPath);
+      return { cwd: worktreeDir, repoPath, branch, isRepo: true, created: false, ...(baseRevision ? { baseRevision } : {}) };
     }
 
+    await fetchOrigin(repoPath, options.syncBase);
     await rm(worktreeDir, { recursive: true, force: true });
     await mkdir(path.dirname(worktreeDir), { recursive: true });
-    await fetchOrigin(repoPath);
-    const baseBranch = await defaultBaseBranch(repoPath);
-    const baseRef = await originBaseRef(repoPath, baseBranch);
-
+    const baseRef = await originBaseRef(repoPath);
+    let baseRevision: string | undefined;
     if (await branchExists(repoPath, branch)) {
-      if (isFreshTaskTurn(task)) {
+      if (!options.syncBase && isFreshTaskTurn(task)) {
         await execFileAsync("git", ["branch", "-f", branch, baseRef], { cwd: repoPath });
       }
       await execFileAsync("git", ["worktree", "add", worktreeDir, branch], { cwd: repoPath });
+      if (options.syncBase) baseRevision = await fastForwardWorktree(worktreeDir, repoPath);
     } else {
       await execFileAsync("git", ["worktree", "add", "-b", branch, worktreeDir, baseRef], { cwd: repoPath });
     }
 
-    return { cwd: worktreeDir, repoPath, branch, isRepo: true, created: true };
+    return { cwd: worktreeDir, repoPath, branch, isRepo: true, created: true, ...(baseRevision ? { baseRevision } : {}) };
   });
 }
 
@@ -340,7 +273,7 @@ export async function prepareStepWorkspace(
     return { cwd: targetDir, isRepo: false, created: false };
   }
 
-  return prepareWorkspace(task, options);
+  return prepareWorkspace(task, { ...options, syncBase: options.syncBase === true && step.kind === "agent_turn" && stepModifiesRepo(step) });
 }
 
 /**

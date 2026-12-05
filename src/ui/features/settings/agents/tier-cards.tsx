@@ -1,3 +1,5 @@
+import { AgentOption } from "@ui/shared/components/agent-option.js";
+import { missionControlFirst } from "@ui/shared/agent-options.js";
 import type { VNode } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { jobTier, type AiPreference, type AiTier } from "../../../../core/agents/config/preferences.ts";
@@ -100,8 +102,8 @@ function MainDialog({ settings, config, applyPatch, onClose }: {
   return (
     <EditDialog open title="Main agent" busy={busy} dirty={dirty} onClose={onClose} onSubmit={save}>
       <EditField label="Agent" htmlFor="main-agent-tool">
-        <select id="main-agent-tool" class="select" value={toolId} onChange={(e) => { setToolId(e.currentTarget.value); setModel(""); }}>
-          {config.tools.map((entry) => <option key={entry.id} value={entry.id} disabled={!entry.enabled}>{entry.displayName}</option>)}
+        <select id="main-agent-tool" class="select agent-picker" value={toolId} onChange={(e) => { setToolId(e.currentTarget.value); setModel(""); }}>
+          {missionControlFirst(config.tools).map((entry) => <AgentOption key={entry.id} value={entry.id} disabled={!entry.enabled}>{entry.displayName}</AgentOption>)}
         </select>
       </EditField>
       <EditField label="Model" htmlFor="main-agent-model">

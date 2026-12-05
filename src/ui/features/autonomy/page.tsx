@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import { navigate } from "@ui/app/router.js";
 import { api } from "@ui/data/api.js";
@@ -14,7 +15,12 @@ function Icon({ name, size = 16 }: { name: string; size?: number }) {
 
 function shortSchedule(schedule: string): string {
   const trimmed = schedule.trim();
-  if (trimmed.startsWith("every-")) return trimmed;
+  const interval = /^every-(\d+)([mhd])$/.exec(trimmed);
+  if (interval) {
+    const [, count, unit] = interval;
+    const label = unit === "m" ? "minute" : unit === "h" ? "hour" : "day";
+    return count === "1" ? `Every ${label}` : `Every ${count} ${label}s`;
+  }
   const parts = trimmed
     .split(";")
     .map((part) => part.trim())
@@ -133,7 +139,7 @@ export function AutonomyJobRow({ job, scopeId }: { job: AutonomyJob; scopeId?: s
               disabled={job.isRunning}
               onChange={(e) => void handleStatusChange(e)}
             />
-            <span>Active</span>
+            <span>Enabled</span>
           </label>
         ) : null}
         <label class="autonomy-auto" title="Run automatically on schedule">
@@ -144,7 +150,7 @@ export function AutonomyJobRow({ job, scopeId }: { job: AutonomyJob; scopeId?: s
             disabled={job.isRunning}
             onChange={(e) => void handleRunModeChange(e)}
           />
-          <span>Auto</span>
+          <span>{isProject ? "Auto" : "Scheduled"}</span>
         </label>
         {job.isRunning ? (
           <>
@@ -196,7 +202,7 @@ export function AutonomyJobRow({ job, scopeId }: { job: AutonomyJob; scopeId?: s
  * Autonomy jobs for a single scope. The built-in Mission Control project shows
  * the global jobs; a real project shows only its own scoped jobs.
  */
-export function AutonomyPanel({ scope }: { scope: AutonomyScope }) {
+export function AutonomyPanel({ scope, children }: { scope: AutonomyScope; children?: ComponentChildren }) {
   const jobs = jobsForScope(ui.data?.autonomyJobs ?? [], scope);
   const panelRef = useRef<HTMLDivElement>(null);
   const projectScopeId = scope.kind === "project" ? scope.projectId : undefined;
@@ -208,21 +214,16 @@ export function AutonomyPanel({ scope }: { scope: AutonomyScope }) {
   return (
     <section class="project-panel project-panel-autonomy">
       <div class="project-section-head">
-        <div>
-          <h2>Autonomy</h2>
-          <span class="muted">
-            Background jobs. Toggle Active to enable a job and Auto to run it on schedule.
-          </span>
-        </div>
+        <h2>{scope.kind === "harness" ? "Background jobs" : "Autonomy"}</h2>
         {scope.kind === "harness" && (
-          <button type="button" class="btn btn-sm" onClick={(event) => void withPending(event.currentTarget, async () => {
+          <button type="button" class="btn btn-ghost btn-sm" onClick={(event) => void withPending(event.currentTarget, async () => {
             try {
               const ticket = await api<{ id: string }>("/api/proposals/compare-review-checks", { method: "POST" });
               if (ticket) navigate("task", ticket.id);
             } catch (error) {
               toast(error instanceof Error ? error.message : "Comparison failed.", { tone: "error" });
             }
-          })}>Compare review check evidence</button>
+          })}>Compare review checks</button>
         )}
       </div>
       {jobs.length ? (
@@ -230,8 +231,8 @@ export function AutonomyPanel({ scope }: { scope: AutonomyScope }) {
           <div class="autonomy-head" aria-hidden="true">
             <span>Job</span>
             <span>Schedule</span>
+            <span>Last result</span>
             <span>Last run</span>
-            <span>When</span>
             <span>Controls</span>
           </div>
           {jobs.map((job) => (
@@ -243,8 +244,9 @@ export function AutonomyPanel({ scope }: { scope: AutonomyScope }) {
           ))}
         </div>
       ) : (
-        <div class="empty-state">No autonomy jobs configured.</div>
+        <div class="empty-state">No background jobs configured.</div>
       )}
+      {children}
     </section>
   );
 }

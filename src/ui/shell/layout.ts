@@ -1,3 +1,4 @@
+import { missionControlLogo } from "@ui/shared/brand.js";
 import { $, escapeHtml } from "@ui/shell/dom.js";
 import { icon } from "@ui/shell/icons.js";
 import { ui, type ViewName } from "@ui/app/state.js";
@@ -57,7 +58,7 @@ export function renderAppBar(): void {
 
   bar.innerHTML = `
     <button class="brand brand-btn" id="brandHome" type="button" title="Mission Control — Home" aria-label="Mission Control, Home">
-      <span class="brand-mark" aria-hidden="true">MC</span>
+      <img class="brand-mark" src="${missionControlLogo}" alt="" width="26" height="26" />
       <span class="brand-wordmark">Mission Control</span>
     </button>
     ${updatePillHtml()}

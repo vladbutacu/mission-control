@@ -13,6 +13,7 @@ import { EditDialog } from "@ui/shared/components/edit-dialog.js";
 import { emptyWorkflow } from "./definition.js";
 import { WorkflowDetail } from "./detail.js";
 import { WorkflowRoutingMigration } from "./routing-migration.js";
+import { WorkflowUpdates } from "./update-review.js";
 import { WorkflowSettingsDialog } from "./workflow-dialogs.js";
 
 function Icon({ name, size = 16 }: { name: string; size?: number }) {
@@ -73,6 +74,7 @@ function MoreMenu({ syncing, onSync, onRouting }: { syncing: boolean; onSync: ()
 
 function WorkflowsView() {
   const summaries = (ui.data?.workflows ?? []) as WorkflowSummary[];
+  const [updateRevision, setUpdateRevision] = useState(0);
   const [creating, setCreating] = useState(false);
   const [routing, setRouting] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -91,6 +93,7 @@ function WorkflowsView() {
     [summaries, q]
   );
   const groups = useMemo(() => groupWorkflowsByCategory(filtered), [filtered]);
+  const names = useMemo(() => new Map(summaries.map(({ id, name }) => [id, name])), [summaries]);
 
   useEffect(() => {
     if (selectedId && summaries.some((w) => w.id === selectedId)) return;
@@ -152,6 +155,9 @@ function WorkflowsView() {
               </>
             }
           />
+          <WorkflowUpdates names={names} onReplaced={(id) => {
+            if (selectedId === id) setUpdateRevision((revision) => revision + 1);
+          }} />
           <CatalogSearch label="Search workflows" placeholder="Search workflows" value={query} onInput={setQuery} scope="Searches workflow names and ids." />
           <CatalogStatus
             message={
@@ -202,7 +208,7 @@ function WorkflowsView() {
         <main class="catalog-detail">
           {selected ? (
             <WorkflowDetail
-              key={selected.id}
+              key={`${selected.id}:${updateRevision}`}
               summary={selected}
               {...(ui.data?.agentConfig ? { config: ui.data.agentConfig } : {})}
               onDeleted={() => setSelectedId("")}

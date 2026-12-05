@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -71,5 +71,9 @@ describe("site docs build", () => {
     expect(existsSync(path.join(out, "index.html"))).toBe(true);
     expect(existsSync(path.join(out, "getting-started/install.html"))).toBe(true);
     expect(existsSync(path.join(out, "guides/one.html"))).toBe(true);
+    expect(existsSync(path.join(out, "mission-control.svg"))).toBe(true);
+    const nestedPage = readFileSync(path.join(out, "guides/one.html"), "utf8");
+    expect(nestedPage).toMatch(/<link[^>]*rel="icon"[^>]*href="[^"]*\/docs\/mission-control\.svg"/);
+    expect(nestedPage).toMatch(/<img[^>]*class="[^"]*logo[^"]*"[^>]*src="[^"]*\/docs\/mission-control\.svg"/);
   }, 60_000);
 });

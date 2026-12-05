@@ -48,11 +48,6 @@ export const EFFORT_OPTIONS: readonly EffortLevel[] = ["low", "medium", "high", 
 /** Roles a step may reference (resolved via workflow defaults) plus the no-agent marker. */
 export const STEP_AGENT_ROLES: readonly string[] = ["none", "author", "reviewer"];
 
-export interface AgentOption {
-  id: string;
-  displayName: string;
-}
-
 export function kindLabel(kind: string): string {
   switch (kind) {
     case "agent_turn":

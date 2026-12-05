@@ -1,5 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 
+import { ui } from "@ui/app/state.js";
 import { api } from "@ui/data/api.js";
 import type { HarnessRun } from "@ui/app/types.js";
 import type { RoutingDecisionView } from "../../../../../../core/runs/routing-decision.ts";
@@ -14,28 +15,29 @@ export function useRoutingView(
   updatedAt: string | undefined,
   run: HarnessRun | undefined
 ): { view: RoutingDecisionView | null; reload: () => void } {
-  const [view, setView] = useState<RoutingDecisionView | null>(null);
+  const [result, setResult] = useState<{ key: string; view: RoutingDecisionView } | null>(null);
   const [revision, setRevision] = useState(0);
 
+  const endpoint = !stepId ? null : run
+    ? `/api/runs/${run.id}/routing`
+    : `/api/tasks/${taskId}/steps/${encodeURIComponent(stepId)}/routing`;
+
+  const enabledTools = !run ? ui.data?.agentConfig?.tools.filter((tool) => tool.enabled).map((tool) => tool.id).join(",") : "";
+  const key = `${endpoint ?? ""}|${enabledTools ?? ""}`;
   useEffect(() => {
-    setView(null);
-    if (!stepId) return;
+    if (!endpoint) return;
     let cancelled = false;
-    const endpoint = run
-      ? `/api/runs/${run.id}/routing`
-      : `/api/tasks/${taskId}/steps/${encodeURIComponent(stepId)}/routing`;
     api<RoutingDecisionView>(endpoint)
       .then((payload) => {
-        if (!cancelled) setView(payload ?? null);
+        if (!cancelled) setResult(payload ? { key, view: payload } : null);
       })
       .catch(() => {
-        // Routing is context, not required to act: a failed load hides it.
-        if (!cancelled) setView(null);
+        if (!cancelled) setResult(null);
       });
     return () => {
       cancelled = true;
     };
-  }, [taskId, stepId, run?.id, revision, updatedAt]);
+  }, [endpoint, key, revision, updatedAt]);
 
-  return { view, reload: () => setRevision((value) => value + 1) };
+  return { view: result?.key === key ? result.view : null, reload: () => setRevision((value) => value + 1) };
 }

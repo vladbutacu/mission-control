@@ -8,9 +8,6 @@ import { resolveRunIdentityFromRouting } from "../core/agents/config/run-identit
 import { EntityNotFoundError } from "../core/tasks/errors.ts";
 import { HEARTBEAT_INTERVAL_MS } from "../core/tasks/activity.ts";
 import {
-  prepareStepWorkspace
-} from "../core/worktrees/worktrees.ts";
-import {
   advanceTaskWorkflowStep,
   getTask,
   markTaskBlocked,
@@ -47,6 +44,7 @@ import { stepModifiesRepo } from "../core/workflows/graph.ts";
 import { finishSteeringAttempt } from "../runtime/steering.ts";
 import { loadRequiredSkillSection } from "../core/workflows/required-skill.ts";
 import { buildSteeringPrompt, hasSteeringFollowup, matchesPreparedPlan } from "./steering-result.ts";
+import { prepareTurnWorkspace } from "./workspace-preparation.ts";
 import { inspectAuthorAttempt } from "./author-attempt.ts";
 import { resolveTurnAgent, routingDecisionForTurn } from "./turn-routing.ts";
 export { AgentCapacityError, requireStepAgent, resolveTurnAgent } from "./turn-routing.ts";
@@ -73,6 +71,9 @@ async function launchAgentTurn(root: string, internal: RunTurnInternal): Promise
     ? (await listAllRuns(root)).find(({ id }) => id === task.activeSteeringAttempt?.runId)
     : undefined;
   let authorBaseline = previous?.authorBaseline;
+  if (workspace.baseRevision && authorBaseline?.revision !== workspace.baseRevision) {
+    authorBaseline = undefined;
+  }
   if (structured && !authorBaseline && workspace.isRepo && !internal.reviewer && stepModifiesRepo(step)) {
     try {
       authorBaseline = await inspectAuthorAttempt(workspace, internal.agent === "mission-control" &&
@@ -281,7 +282,8 @@ export async function scheduleAuthorRerun(
   const task = (await getTask(root, taskId))!;
   const workflow = await loadWorkflow(root, task.workflowRun!.workflowId);
   const step = getStep(workflow, stepId ?? task.workflowRun!.currentStepId);
-  const workspace = await prepareStepWorkspace(task, step, { harnessRoot: root });
+  const workspace = await prepareTurnWorkspace(root, task, step);
+  if ("execution" in workspace) return workspace;
   const agentResult = await resolveTurnAgent(root, task, step.id, options?.runner, options?.installedToolIds);
   if ("execution" in agentResult) return agentResult;
   const routing = agentResult;

@@ -1,7 +1,7 @@
 import { useState } from "preact/hooks";
 
 import { isStepActive, stepRunForStep, ui, workflowForTask } from "@ui/app/state.js";
-import { taskIsRunning, uiLegacyStatus } from "@ui/app/task-status.js";
+import { taskIsRunning } from "@ui/app/task-status.js";
 import { confirm } from "@ui/overlays/confirm.js";
 import { api } from "@ui/data/api.js";
 import { requestRefresh } from "@ui/data/refresh.js";
@@ -94,7 +94,7 @@ export function WorkflowPane({
     task.id,
     stepId,
     task.updatedAt,
-    stepRun && !(isActive && uiLegacyStatus(task) === "blocked") ? stepRun : undefined
+    !isActive || stepRun?.status === "running" ? stepRun : undefined
   );
   // The header speaks for the current step, so it needs that step's routing even while another is shown.
   const currentRun = currentStepId ? stepRunForStep(task, currentStepId) : undefined;
@@ -102,7 +102,7 @@ export function WorkflowPane({
     task.id,
     currentStepId && currentStepId !== stepId ? currentStepId : null,
     task.updatedAt,
-    currentRun && uiLegacyStatus(task) !== "blocked" ? currentRun : undefined
+    currentRun?.status === "running" ? currentRun : undefined
   );
   const headerRouting = stepId === currentStepId ? routing : otherRouting;
   const signal = ticketSignal(task, headerRouting);
@@ -149,7 +149,7 @@ export function WorkflowPane({
       </div>
       <div class="tk-mainwrap" id="tk-main">
         {showTerminal ? <TerminalPane sessionId={interactiveSessionId} active={taskIsRunning(task)} /> : null}
-        {showChat ? <StepChat task={task} stepId={stepId} draft={draft} onDraftChange={setDraft} /> : null}
+        {showChat ? <StepChat task={task} stepId={stepId} draft={draft} onDraftChange={setDraft} routing={routing} /> : null}
       </div>
       <aside class="tk-rail" aria-label="Ticket context">
         <div class="tk-ctx">

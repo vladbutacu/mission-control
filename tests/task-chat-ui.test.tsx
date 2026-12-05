@@ -9,6 +9,12 @@ import { act } from "preact/test-utils";
 import { afterEach } from "vitest";
 import { TaskMessagesThread } from "../src/ui/features/tasks/detail/thread.tsx";
 import { StepChat } from "../src/ui/features/tasks/detail/workflow/panel/step-chat.tsx";
+import { builtinAgentConfigBundle } from "../src/core/agents/config/templates.ts";
+import { DEFAULT_HARNESS_SETTINGS } from "../src/core/settings.ts";
+import { ChoiceEditor } from "../src/ui/features/settings/agents/ai-preferences.tsx";
+import { ui } from "../src/ui/app/state.ts";
+import { AgentModelRow } from "../src/ui/features/tasks/detail/workflow/panel/agent-dialog.tsx";
+import type { RoutingDecisionView } from "../src/core/runs/routing-decision.ts";
 import type { HarnessMessage, HarnessTask } from "../src/ui/app/types.ts";
 
 const now = "2026-12-05T12:00:00.000Z";
@@ -41,6 +47,83 @@ function task(messages: HarnessMessage[]): HarnessTask {
 }
 
 describe("ticket conversation", () => {
+  it("uses the eligible route when the saved preference points to Claude Code", () => {
+    const ticket: HarnessTask = {
+      ...task([]),
+      stageAgentOverrides: { implement: "claude" },
+      workflowRun: { workflowId: "code-feature", currentStepId: "implement", completedSteps: [], stepApprovals: {} }
+    };
+    const previousData = ui.data;
+    const routing: RoutingDecisionView = {
+      decision: {
+        harness: "codex", modelPoolId: "gpt-6-luna", capability: "author",
+        source: "optimizer-fallback", reason: "Claude Code disabled", provider: "openai",
+        configuredModel: "gpt-6-luna", quotaState: "unknown", recordedAt: now,
+        rejected: [{ toolId: "claude", modelPoolId: "claude-default", reason: "tool-disabled" }]
+      }
+    };
+    try {
+      ui.data = { agents: [{ id: "codex", displayName: "Codex" }, { id: "claude", displayName: "Claude Code" }] } as unknown as typeof ui.data;
+      ui.data!.runs = [{
+        id: "run-old", taskId: ticket.id, taskTitle: ticket.title, stepId: "implement",
+        agent: "claude", status: "failed", startedAt: now, artifacts: [], modelPoolId: "claude-default"
+      }];
+      const chat = renderToString(h(StepChat, { task: ticket, stepId: "implement", routing, draft: "", onDraftChange: () => {} }));
+      const row = renderToString(h(AgentModelRow, {
+        task: ticket, stepId: "implement", routing, step: { kind: "agent_turn", agent: "claude", approval: "required" }
+      }));
+      expect(chat).toContain("Message Codex about Implement");
+      expect(row).toContain("<b>Codex</b>");
+      expect(row).toContain("gpt-6-luna");
+      expect(row).not.toContain("<b>Claude Code</b>");
+
+      ui.data!.runs = [{
+        id: "run-1", taskId: ticket.id, taskTitle: ticket.title, stepId: "implement",
+        agent: "codex", status: "running", startedAt: now, artifacts: []
+      }];
+      const liveTicket: HarnessTask = {
+        ...ticket,
+        runId: "run-1",
+        activeSteeringAttempt: {
+          runId: "run-1", stepId: "implement", phase: "open", followups: 1,
+          repairReason: "This implementation attempt did not produce a new revision on the expected branch."
+        }
+      };
+      const liveChat = renderToString(h(StepChat, {
+        task: liveTicket, stepId: "implement", draft: "", onDraftChange: () => {}
+      }));
+      expect(liveChat).toContain("Message Codex about Implement");
+      expect(liveChat).toContain("Codex is trying again");
+      expect(liveChat).not.toContain("Claude Code");
+    } finally {
+      ui.data = previousData;
+    }
+  });
+
+  it("puts Mission Control first among actual agents in the ticket and settings pickers", () => {
+    const config = builtinAgentConfigBundle();
+    const previousData = ui.data;
+    const ticket = task([]);
+    try {
+      ui.data = { agents: config.tools, agentConfig: config } as unknown as typeof ui.data;
+      const row = renderToString(h(AgentModelRow, {
+        task: ticket, stepId: "implement", routing: null, step: { kind: "agent_turn", agent: "author", approval: "required" }
+      }));
+      const settings = renderToString(h(ChoiceEditor, {
+        config, settings: DEFAULT_HARNESS_SETTINGS, operation: "intake", draft: {},
+        change: () => {}, disabled: false
+      }));
+      for (const html of [row, settings]) {
+        const firstSelect = html.slice(html.indexOf("<select"), html.indexOf("</select>"));
+        expect(Array.from(firstSelect.matchAll(/<option[^>]*value="([^"]+)"/g), (match) => match[1]).slice(0, 3))
+          .toEqual(["mission-control", "codex", "claude"]);
+        expect(firstSelect).toMatch(/<option[^>]*value="mission-control"[^>]*><img[^>]*src="[^"]*mission-control\.svg"[^>]*>Mission Control Agent<\/option>/);
+      }
+    } finally {
+      ui.data = previousData;
+    }
+  });
+
   it("keeps the final authored answer expanded when a system notice follows it", () => {
     const messages = [
       message("answer", "agent", `## Result\n\n${"Useful detail. ".repeat(36)}`),

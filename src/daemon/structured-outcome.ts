@@ -53,3 +53,11 @@ export function resolveSteeringOutcome(input: OutcomeInput): StructuredTurnOutco
     ...(outcome ? { stepOutcome: outcome } : {})
   };
 }
+
+/** A failed lock write needs operator intervention. Repeating the turn cannot repair it. */
+export function reportedGitWriteBlocker(text: string): string | undefined {
+  return text.split(/\r?\n/).map((line) => line.trim()).find((line) =>
+    /\b(?:fatal:|error:) [^\n]*\.lock\b[^\n]*: (?:operation not permitted|permission denied|read-only file system|file exists)\b/i.test(line) ||
+    /\bgit (?:could not|cannot|can.t) (?:create|write)\b[^\n]*\.lock\b/i.test(line)
+  );
+}

@@ -1,0 +1,180 @@
+.system-maintenance {
+  display: grid;
+  gap: var(--s-4);
+  width: min(100%, 76rem);
+  margin-inline: auto;
+}
+
+.system-maintenance > .project-panel {
+  display: grid;
+  gap: var(--s-3);
+  min-width: 0;
+  padding: clamp(12px, 2vw, 24px);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.system-maintenance .project-section-head h2 {
+  margin: 0;
+  font-size: var(--t-lg);
+}
+
+.system-maintenance .autonomy-panel {
+  box-shadow: none;
+}
+
+.system-maintenance .autonomy-title,
+.system-maintenance .autonomy-summary {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.system-maintenance .autonomy-active input,
+.system-maintenance .autonomy-auto input,
+.backup-schedule-toggle input {
+  accent-color: var(--accent);
+}
+
+.system-disclosure {
+  min-width: 0;
+  border-top: 1px solid var(--hairline);
+}
+
+.system-disclosure > summary {
+  width: fit-content;
+  padding: var(--s-2) 0;
+  color: var(--ink);
+  font-size: var(--t-sm);
+  cursor: pointer;
+}
+
+.system-disclosure > summary:hover {
+  color: var(--ink-strong);
+}
+
+.system-disclosure > summary:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+
+.system-disclosure > p {
+  margin: 0;
+}
+
+.backup-schedule-state {
+  color: var(--ink-muted);
+  font-size: var(--t-sm);
+}
+
+.backup-schedule-form,
+.backup-schedule-status {
+  display: grid;
+  gap: var(--s-3);
+  overflow-wrap: anywhere;
+}
+
+.backup-schedule-form {
+  max-width: 42rem;
+  margin-top: var(--s-2);
+}
+
+.backup-schedule-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.backup-schedule-toggle input {
+  margin: 0;
+}
+
+.backup-schedule-status {
+  gap: var(--s-1);
+  color: var(--ink-muted);
+  font-size: var(--t-sm);
+}
+
+.backup-schedule-status time {
+  margin-inline-start: var(--s-2);
+  color: var(--ink);
+}
+
+.backup-schedule-error {
+  margin: 0;
+  color: var(--status-blocked);
+}
+
+.operational-history-filters {
+  display: grid;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.history-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.history-search .input {
+  flex: 1 1 12rem;
+  min-width: 0;
+  max-width: 26rem;
+}
+
+.history-details {
+  border-top: 0;
+}
+
+.history-filter-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--s-3);
+  padding: var(--s-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+}
+
+.history-filter-fields .input {
+  width: 100%;
+  min-width: 0;
+}
+
+.operational-history-list {
+  gap: 0;
+}
+
+.history-entry {
+  padding: var(--s-3) 0;
+  border-top: 1px solid var(--hairline);
+}
+
+.history-entry .home-review-entry-meta {
+  font-size: var(--t-xs);
+  overflow-wrap: anywhere;
+}
+
+.operational-history-sources {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 960px) {
+  .system-maintenance .autonomy-row {
+    grid-template-areas:
+      "job job"
+      "schedule when"
+      "summary summary"
+      "actions actions";
+  }
+
+  .system-maintenance .autonomy-actions {
+    justify-content: flex-start;
+  }
+}

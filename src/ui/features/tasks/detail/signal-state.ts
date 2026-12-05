@@ -1,4 +1,4 @@
-import { liveness, nextStepAgent, ui } from "@ui/app/state.js";
+import { liveness, stepRunForStep, ui } from "@ui/app/state.js";
 import { planWasRevised, taskIsRunning, uiLegacyStatus } from "@ui/app/task-status.js";
 import { getPrimaryAction, type PrimaryActionSpec } from "@ui/shared/components/task-actions.js";
 import type { AttentionKind } from "@ui/shared/attention.js";
@@ -43,10 +43,11 @@ export function stepLabel(stepId: string | null | undefined): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** Name of the agent a new message on the step reaches. */
-export function recipientName(task: HarnessTask, stepId?: string): string {
-  const id = nextStepAgent(task, stepId) ?? task.agent;
-  return ui.data?.agents?.find((agent) => agent.id === id)?.displayName ?? id;
+/** Name of the agent receiving a message, when the live run or route identifies it. */
+export function recipientName(task: HarnessTask, stepId: string, routing?: RoutingDecisionView | null): string | undefined {
+  const run = stepRunForStep(task, stepId);
+  const id = run?.status === "running" ? run.agent : routing?.decision?.harness;
+  return id === undefined ? undefined : ui.data?.agents?.find((agent) => agent.id === id)?.displayName ?? id;
 }
 
 function hasInteractiveSession(task: HarnessTask): boolean {
@@ -103,7 +104,7 @@ export function ticketSignal(task: HarnessTask, routing?: RoutingDecisionView | 
   if (routing?.blocked && stepId) {
     return {
       ...base, tone: "need", attn: "degraded", word: "Needs you", mode: "quota",
-      headline: `${recipientName(task, stepId)} cannot run this step`,
+      headline: "No eligible agent can run this step",
       detail: `${routing.blocked.reason} Pick a model to continue now, or resume once the limit resets.`
     };
   }
@@ -153,9 +154,10 @@ export function ticketSignal(task: HarnessTask, routing?: RoutingDecisionView | 
   }
 
   if (status === "awaiting_operator" || status === "awaiting_review") {
+    const recipient = stepId ? recipientName(task, stepId, routing) : undefined;
     return {
       tone: "need", attn: "reply", word: "Needs you", headline: "Waiting for your reply",
-      detail: `Reply to ${recipientName(task, stepId ?? undefined)} in the conversation.`,
+      detail: recipient ? `Reply to ${recipient} in the conversation.` : "Reply in the conversation.",
       mode: "action", action: spec, actionIsPrimary: false
     };
   }

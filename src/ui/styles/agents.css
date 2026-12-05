@@ -159,3 +159,47 @@ button.v4-card:hover, .v4-row:hover, .v4-exc:hover { background: var(--surface-2
 /* Subheadings in the tool detail read like the other headings: sentence case, same weight */
 .settings-split .settings-subhead { text-transform: none; letter-spacing: 0; font-size: var(--t-base); font-weight: 600; color: var(--ink-strong); }
 .v4-scan { display: inline-flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; justify-content: flex-end; }
+
+.agent-picker:has(option[value="mission-control"]:checked) {
+  background-image: url("/mission-control.svg");
+  background-position: left 12px center;
+  background-repeat: no-repeat;
+  background-size: 19px;
+  padding-inline-start: 39px;
+}
+
+.agent-option-mark {
+  display: none;
+}
+
+@supports (appearance: base-select) {
+  .agent-picker,
+  .agent-picker::picker(select) {
+    appearance: base-select;
+  }
+
+  .agent-picker::picker(select) {
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-md);
+    color: var(--ink);
+    padding: 4px;
+  }
+
+  .agent-picker option {
+    align-items: center;
+    border-radius: var(--r-sm);
+    gap: 8px;
+    min-height: 34px;
+    padding: 6px 8px;
+  }
+
+  .agent-picker option:enabled:is(:hover, :focus-visible) {
+    background: var(--accent-soft);
+  }
+
+  .agent-picker .agent-option-mark {
+    display: block;
+    flex: none;
+  }
+}
