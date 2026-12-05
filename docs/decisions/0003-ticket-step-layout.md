@@ -1,7 +1,14 @@
+---
+title: "Ticket step layout: one signal, conversation first"
+description: The ticket header gives one signal, and the conversation fills the height beside a context column.
+order: 3
+status: accepted
+date: 2026-12-03
+---
+
 # Ticket step layout: one signal, conversation first
 
-- Date: 2026-12-03
-- Status: accepted
+The ticket screen shows one state signal in the header and puts the conversation first.
 
 ## Decision
 

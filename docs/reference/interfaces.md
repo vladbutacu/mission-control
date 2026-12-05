@@ -1,10 +1,18 @@
+---
+title: Interface reference
+description: Every MCP tool and HTTP route that Mission Control exposes, with inputs, responses and errors.
+order: 2
+---
+
 # Interface reference
 
 This page lists the MCP tools and the HTTP API that Mission Control exposes. Each entry is taken from the code: the tool definitions in `src/mcp/tools/` and the routers in `src/server/routes/`.
 
+## Access rules
+
 The HTTP API binds to `127.0.0.1` only. Requests are accepted only when the Host header is a loopback name (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`), and a cross-site Origin is refused with 403 on non-GET requests.
 
-Common response rules:
+### Common response rules
 
 - Any error thrown by a handler returns status 400 with `{ "error": "<message>" }`. Individual routes return other statuses where they are listed.
 - Host or Origin refusals return 403 with `{ "error": "..." }`. Unknown `/api` paths return 404 with `{ "error": "API endpoint not found" }`.
