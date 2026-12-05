@@ -83,6 +83,36 @@ const RELEASED_BUNDLED_HASHES: Record<RuntimeAssetKind, Record<string, string[]>
   }
 };
 
+// The old migration hash trims whitespace. These hashes cover the exact installed bytes from v0.9.2 through v0.16.0.
+const RELEASED_SKILL_CONTENT_HASHES: Record<string, string> = {
+  "add-agent-cli": "feb4aa223d2f773dbb173157d135f674c8bbedb9d92e4293a32453bfc1612a95",
+  "code-review": "a818bb661afecd942b71893c59fc57ff1b7fc2ae00f7ed924d2b4843a02b009a",
+  "content-production": "d35bc5145b848ada044cecd746c9cb4705a9e506c2334357f6d7d2ee14d5d86e",
+  "customer-support-triage": "98fad189663b201a774744dc7b82d64ea2b6faf4aba6425b274cdeabed0a65b4",
+  "data-analysis": "0d1e6c159c835835e0271d431abaf5501f9304b71893773a0b97878994728a29",
+  "debug-prior-runs": "df9eb2f57c478be602c59fde2f428bc823ce0d7371d9221938e976a35b4abe4d",
+  "frontend-qa": "cc8d10e3ddddf27aec09f0b705e6efd8027dd90bbb6b3d096c04d60112bfcfb2",
+  "harness-checks": "f12d48e9aec9ac7f0a24a3cf4981d5adb987a1d5cd61e770c58293eecd53bfba",
+  "harness-memory": "facfe99704bdbd9e995cb3a19bec59f2c6f6a3b6b85efb36b4925981b29db15b",
+  "harness-quality": "63367cdb7887051373382bac6a0be7535db4ac8ae4def3799f4733a1ac0231c6",
+  "harness-skill-author": "748c95878f28bf2979f522a64b748787a1835087bca0306a0d5e646341e5431e",
+  "harness-turn-loop": "df166a3f2d891628a6171f140eee262f793ef58cb83c3dfe3c33b5c2ddb74af6",
+  "incident-response": "01c91c8be9aa471f1d317dd60a534a6bb7adaaa5a5777da45c49aef2712f2013",
+  "infrastructure-change": "3b59b2a49876d4d57bd64bb4774b226e4198b7c74d2bb363fc0b69969bd272e6",
+  "operator-handoff": "448c515341482af409c6880bfef43095a7df8756a9970fdf34c0b788873966f3",
+  "pr-driven-execution": "895756b718f5207f17ac5416548ea39609f824efe39e1a0e591eb6f19f7d0534",
+  "product-discovery": "40eeb1dbfe47d1119a44b0a4baa7ffe3b84ef251ea731be392a37f94ec69e42a",
+  "proposal-first": "8acbc1d1c5871db3814d61d98086c7973ede297b42391b4040be19bd6d8f1972",
+  "release-readiness": "f78de893a36b3da41131967304b10d8a7c1627aed3708b3c38f2e20b567e73c7",
+  "seo-growth": "ded46448ec39a9c9580dbadf296552b0e5449bae79210a44b1997152d3ebeda8",
+  "tech-debt-capture": "2b0db1259f239da082f2fd505c6015d4550300d1f604b914716cf1b7f93271a3",
+  "technical-investigation": "3b3015ad0a2c3b699d62fa30a8ce556c19812ac704f993938b491e205498d031"
+};
+
+export function matchesReleasedSkillHash(id: string, hash: string): boolean {
+  return RELEASED_SKILL_CONTENT_HASHES[id] === hash;
+}
+
 function historyBucket(
   manifest: RuntimeAssetsManifest,
   kind: RuntimeAssetKind

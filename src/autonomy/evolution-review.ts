@@ -1,16 +1,14 @@
-import path from "node:path";
+import type { SkillRevision } from "../core/types.ts";
 
 import { readJsonFile, writeJsonFile } from "../core/infra/fs.ts";
 import { listAllRuns } from "../core/tasks/runs.ts";
 import { runAutonomyAgentTurn, type RunAutonomyAgentOptions } from "./agent-run.ts";
 import { evolutionReviewedPath } from "./job-types.ts";
 import { now } from "./job-schedule.ts";
-import { readOptionalFile } from "./handlers/shared.ts";
 
 export const EVOLUTION_REVIEW_TASK_ID = "autonomy:turn-evolution-review";
 
 const MAX_RUNS_PER_TURN = 10;
-const SUMMARY_EXCERPT_CHARS = 1200;
 
 interface EvolutionReviewedEntry {
   runId: string;
@@ -22,7 +20,9 @@ interface RunSnapshot {
   taskTitle: string;
   agent: string;
   completedAt?: string;
-  summaryExcerpt: string;
+  stepId?: string;
+  preparedSkill?: SkillRevision;
+  readSkills?: SkillRevision[];
 }
 
 let pendingReviewRunIds: string[] = [];
@@ -38,14 +38,14 @@ async function loadUnreviewedRuns(root: string): Promise<RunSnapshot[]> {
 
   const snapshots: RunSnapshot[] = [];
   for (const run of completed) {
-    const summaryPath = path.join(root, "data", "runs", run.id, "summary.md");
-    const content = await readOptionalFile(summaryPath);
     snapshots.push({
       id: run.id,
       taskTitle: run.taskTitle,
       agent: run.agent,
       ...(run.completedAt !== undefined ? { completedAt: run.completedAt } : {}),
-      summaryExcerpt: content ? content.trim().slice(0, SUMMARY_EXCERPT_CHARS) : "(no summary.md)"
+      ...(run.readSkills?.length ? { readSkills: run.readSkills } : {}),
+      ...(run.preparedSkill ? { preparedSkill: run.preparedSkill } : {}),
+      ...(run.stepId ? { stepId: run.stepId } : {})
     });
   }
 
@@ -53,14 +53,20 @@ async function loadUnreviewedRuns(root: string): Promise<RunSnapshot[]> {
   return snapshots;
 }
 
+function describeSkill(skill: SkillRevision): string {
+  return `${skill.name} (${skill.source}${skill.version ? " " + skill.version : ""}), body SHA-256 ${skill.bodySha256}` + (skill.references?.map(ref => ` + ${describeSkill(ref)}`).join("") ?? "");
+}
+
 export async function buildEvolutionReviewContext(root: string): Promise<string> {
   const snapshots = await loadUnreviewedRuns(root);
   const lines = snapshots.map((snapshot) => {
     const completed = snapshot.completedAt ? snapshot.completedAt.slice(0, 19) : "—";
     return [
-      `### Run ${snapshot.id.slice(0, 8)} · ${snapshot.taskTitle} (${snapshot.agent}) · completed ${completed}`,
+      `### Run ${snapshot.id} · ${snapshot.taskTitle} (${snapshot.agent}) · completed ${completed}`,
       "",
-      snapshot.summaryExcerpt,
+      ...(snapshot.preparedSkill ? [`Workflow skill in prepared prompt: ${describeSkill(snapshot.preparedSkill)}.`] : []),
+      ...(snapshot.readSkills ?? []).map(skill => `Skill read: ${describeSkill(skill)}.`),
+      ...(snapshot.stepId ? [`Workflow step: ${snapshot.stepId}.`] : []),
       ""
     ].join("\n");
   });
@@ -68,7 +74,7 @@ export async function buildEvolutionReviewContext(root: string): Promise<string>
   return [
     `Unreviewed completed runs: ${snapshots.length}`,
     "",
-    "Use `read_run(runId, \"summary.md\" | \"log.txt\")` for full artifacts when an excerpt is truncated.",
+    "Use recorded run IDs to investigate individual artifacts. Cite only metadata and aggregate outcomes in cross-project proposals.",
     "",
     ...lines
   ].join("\n");
@@ -86,6 +92,7 @@ Your job is to find **cross-run patterns** — recurring bugs, failure modes, op
 3. Submit harness improvements via \`propose_skill\` (playbooks/checklists), \`propose_rule\` (kernel policy), or \`propose_hook\`. Use \`gbrain_propose\` for operator-facing lessons that belong in personal memory, not repo-backed harness files.
 4. Do NOT file duplicate \`propose_*\` tickets for a target that already has an active proposal. For substantial implementation work, use \`tech_debt_capture\` instead.
 5. Do NOT edit harness files directly.
+6. Group skill observations by source, release version and body SHA-256. A prepared prompt identifies its bound skill. A recorded read identifies the version returned by the tool. Neither measures task quality. Label skill improvement proposals as hypotheses until a matched comparison verifies better outcomes. Cite run IDs and aggregate measurements, and omit transcripts and repository source. Keep AgentKit changes for upstream review or propose a local alternative.
 
 ## What counts as a cross-run pattern
 

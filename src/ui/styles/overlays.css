@@ -112,7 +112,9 @@
 
 .confirm-dialog {
   width: min(420px, 92vw);
+  max-height: 92vh;
   margin: auto;
+  overflow: auto;
 }
 
 .confirm-panel {
@@ -139,9 +141,27 @@
   line-height: 1.5;
 }
 
+.confirm-items {
+  max-height: min(32vh, 220px);
+  margin: 0;
+  padding: var(--s-3) var(--s-3) var(--s-3) calc(var(--s-3) + 1.25rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  color: var(--ink-muted);
+  font-size: var(--t-sm);
+}
+
+.confirm-items li + li {
+  margin-top: var(--s-1);
+}
+
 .confirm-actions {
+  flex: none;
   display: flex;
   justify-content: flex-end;
+  flex-wrap: wrap;
   gap: var(--s-2);
 }
 

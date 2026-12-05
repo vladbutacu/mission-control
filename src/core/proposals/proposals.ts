@@ -1,5 +1,6 @@
 import { captureMemoryProposal } from "../../memory/capture.ts";
-import { safeRootPath } from "../infra/fs.ts";
+import path from "node:path";
+import { safeRootPath, withFileLock } from "../infra/fs.ts";
 import {
   formatProposalDescription,
   isProposalTicket,
@@ -62,7 +63,7 @@ export async function listProposals(root: string): Promise<HarnessProposal[]> {
 /** File a harness change ticket — identical to operator-created tasks (`source: manual`). */
 export async function createProposal(root: string, input: CreateProposalInput): Promise<HarnessProposal> {
   const targetPath = input.targetPath.trim();
-  safeRootPath(root, targetPath);
+  const absoluteTarget = safeRootPath(root, targetPath);
 
   if (input.kind === "memory") {
     if (!input.projectId) {
@@ -71,19 +72,23 @@ export async function createProposal(root: string, input: CreateProposalInput): 
     return captureMemoryProposal(root, input.projectId, input);
   }
 
-  const tasks = await listTasks(root);
-  const existing = findActiveProposalTask(tasks, { kind: input.kind, targetPath });
-  if (existing) {
-    return proposalTaskToRecord(existing);
-  }
+  return withFileLock(root, path.join(root, "data", "state", "proposal-intake"), async () => {
+    const tasks = await listTasks(root);
+    const existing = findActiveProposalTask(tasks, { kind: input.kind, targetPath });
+    if (existing) {
+      return proposalTaskToRecord(existing);
+    }
 
-  const task = await createTask(root, {
-    title: input.title.trim(),
-    description: formatProposalDescription(input),
-    source: "manual",
-    links: [],
-    targets: [{ raw: targetPath, path: targetPath, kind: "file" }],
-    ...(input.workflowId !== undefined ? { workflowId: input.workflowId } : {})
+    const task = await createTask(root, {
+      ...(input.comparisonPlanningSkill ? { comparisonPlanningSkill: input.comparisonPlanningSkill } : {}),
+      ...(input.comparisonFingerprint ? { comparisonFingerprint: input.comparisonFingerprint } : {}),
+      title: input.title.trim(),
+      description: formatProposalDescription(input),
+      source: "manual",
+      links: [],
+      targets: [{ raw: targetPath, path: input.kind === "workflow" ? absoluteTarget : targetPath, kind: "file" }],
+      ...(input.workflowId !== undefined ? { workflowId: input.workflowId } : {})
+    });
+    return proposalTaskToRecord(task);
   });
-  return proposalTaskToRecord(task);
 }

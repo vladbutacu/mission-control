@@ -11,6 +11,44 @@ export interface RunActivityEntry {
   defaultExpanded: boolean;
   eventSeq: number;
   at: string;
+  calls?: RunActivityCall[];
+}
+
+export interface RunActivityCall {
+  eventSeq: number;
+  at: string;
+  tool?: string;
+}
+
+const READ_ONLY_TOOLS = new Set([
+  "delegate_readonly", "gbrain_index_search", "gbrain_list", "gbrain_read", "gbrain_search",
+  "glob", "grep", "kernel_read", "list_files", "list_hooks", "list_runs", "list_skills",
+  "list_tasks", "read_file", "read_run", "read_skill", "read_task"
+]);
+
+function shortToolName(tool?: string) {
+  return tool?.toLowerCase().split(/(?:__|[.:/])/).at(-1) ?? "";
+}
+
+export function summarizeReadCalls(calls: RunActivityCall[]): string {
+  const counts = { "skill read": 0, "file read": 0, "directory listing": 0, "delegation": 0, "other read-only call": 0 };
+  for (const call of calls) {
+    switch (shortToolName(call.tool)) {
+      case "read_skill": counts["skill read"]++; break;
+      case "read_file": counts["file read"]++; break;
+      case "list_files": counts["directory listing"]++; break;
+      case "delegate_readonly": counts.delegation++; break;
+      default: counts["other read-only call"]++;
+    }
+  }
+  return Object.entries(counts).filter(([, count]) => count > 0)
+    .map(([label, count]) => `${count} ${label}${count === 1 ? "" : "s"}`).join(" · ");
+}
+
+function readOnlyCall(event: RunEvent): RunActivityCall | null {
+  const tool = event.tool?.trim();
+  if (!tool || !READ_ONLY_TOOLS.has(shortToolName(tool))) return null;
+  return { eventSeq: event.seq, at: event.at, tool };
 }
 
 export function deriveRunActivity(events: RunEvent[]): RunActivityEntry[] {
@@ -18,6 +56,29 @@ export function deriveRunActivity(events: RunEvent[]): RunActivityEntry[] {
 }
 
 export function appendRunActivityEntry(entries: RunActivityEntry[], event: RunEvent): RunActivityEntry[] {
+  const call = event.type === "tool_call" ? readOnlyCall(event) : null;
+  if (call) {
+    const previous = entries[entries.length - 1];
+    if (previous?.calls) {
+      const calls = [...previous.calls, call];
+      return [...entries.slice(0, -1), {
+        ...previous,
+        title: `${calls.length} read-only ${calls.length === 1 ? "call" : "calls"}`,
+        calls,
+        eventSeq: event.seq,
+        at: event.at
+      }];
+    }
+    return [...entries, {
+      id: `action-${event.seq}`,
+      kind: "action",
+      title: "1 read-only call",
+      calls: [call],
+      defaultExpanded: false,
+      eventSeq: event.seq,
+      at: event.at
+    }];
+  }
   const next = entryFromEvent(event);
   if (!next) return entries;
 
@@ -46,18 +107,14 @@ function entryFromEvent(event: RunEvent): RunActivityEntry | null {
     case "operator_message":
       return textEntry(event, "operator", "Operator message", true);
     case "tool_call":
-      {
-        const detail = toolDetail(event.toolInput);
-        return {
-          id: `action-${event.seq}`,
-          kind: "action",
-          title: event.tool ?? "tool",
-          ...(detail ? { detail } : {}),
-          defaultExpanded: true,
-          eventSeq: event.seq,
-          at: event.at
-        };
-      }
+      return {
+        id: `action-${event.seq}`,
+        kind: "action",
+        title: event.tool ?? "tool",
+        defaultExpanded: true,
+        eventSeq: event.seq,
+        at: event.at
+      };
     case "permission_request":
       return {
         id: `action-${event.seq}`,
@@ -114,15 +171,4 @@ function textEntry(
 
 function canCoalesce(previous: RunActivityEntry, next: RunActivityEntry): boolean {
   return previous.kind === next.kind && (next.kind === "thinking" || next.kind === "message");
-}
-
-function toolDetail(input: unknown): string | undefined {
-  if (typeof input === "string") return input;
-  if (!input || typeof input !== "object") return undefined;
-  const record = input as Record<string, unknown>;
-  const command = record["command"] ?? record["cmd"];
-  if (typeof command === "string") return command;
-  const filePath = record["file_path"] ?? record["path"];
-  if (typeof filePath === "string") return filePath;
-  return undefined;
 }

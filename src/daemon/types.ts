@@ -1,5 +1,5 @@
 import type { AgentRunner } from "../runners/types.ts";
-import type { EffortLevel, ExecutionState, HarnessTask } from "../core/types.ts";
+import type { EffortLevel, ExecutionState, HarnessTask, SkillRevision } from "../core/types.ts";
 import type { ModelPoolId, ToolId } from "../core/types.ts";
 import type { RouteRequest, RoutingExplanation } from "../core/agents/config/optimizer.ts";
 import type { ResolvedRouting } from "../core/agents/stage-agents.ts";
@@ -27,6 +27,7 @@ export interface TurnSummary {
 }
 
 export interface RunTurnInternal {
+  requiredSkill?: { section: string; revision: SkillRevision };
   task: HarnessTask;
   prompt: string;
   agent: ToolId;

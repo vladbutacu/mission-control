@@ -33,6 +33,7 @@ function TicketMenu({ task }: { task: HarnessTask }) {
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const cancelLabel = task.comparisonFingerprint ? "Reject proposal" : "Cancel ticket";
   const editors = canOpenWorktree(task) ? ui.data?.editors ?? [] : [];
 
   useEffect(() => {
@@ -66,9 +67,9 @@ function TicketMenu({ task }: { task: HarnessTask }) {
   async function cancelTicket(): Promise<void> {
     setOpen(false);
     const ok = await confirm({
-      title: "Cancel this ticket?",
-      message: "The ticket is closed as won't-fix. You can requeue it later.",
-      confirmLabel: "Cancel ticket",
+      title: task.comparisonFingerprint ? "Reject this proposal?" : "Cancel this ticket?",
+      message: task.comparisonFingerprint ? "Close this comparison and keep the current workflow." : "The ticket is closed as won't-fix. You can requeue it later.",
+      confirmLabel: cancelLabel,
       tone: "danger"
     });
     if (!ok) return;
@@ -112,7 +113,7 @@ function TicketMenu({ task }: { task: HarnessTask }) {
           {editors.length ? <hr /> : null}
           <button type="button" role="menuitem" class="tk-menu-item" onClick={() => void moveToBacklog()}>Move to Backlog</button>
           {task.resolution ? null : (
-            <button type="button" role="menuitem" class="tk-menu-item is-danger" onClick={() => void cancelTicket()}>Cancel ticket…</button>
+            <button type="button" role="menuitem" class="tk-menu-item is-danger" onClick={() => void cancelTicket()}>{cancelLabel}…</button>
           )}
           <button type="button" role="menuitem" class="tk-menu-item is-danger" disabled={deleting} onClick={() => void deleteTicket()}>
             Delete ticket…

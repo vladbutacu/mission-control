@@ -1,7 +1,14 @@
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 
-import { listFileNames } from "../infra/fs.ts";
+import { defaultSkillNames, readDefaultSkill } from "./default-skills.ts";
+import { isLegacyDefault, saveLocalSkill } from "./legacy-skills.ts";
+import { readRuntimeAssetsManifest } from "../bootstrap/runtime-assets/manifest.ts";
+import type { RuntimeAssetsManifest } from "../bootstrap/runtime-assets/types.ts";
+import { parseDocument } from "yaml";
+import { agentKitInstallation, agentKitNames, isAgentKitSkill, readAgentKitSkill } from "./agentkit.ts";
+import type { SkillRevision } from "../types.ts";
 import { containedPath } from "../paths/contained.ts";
 import { resolveSkillCategory, type SkillCategoryId } from "./skill-categories.ts";
 
@@ -23,60 +30,99 @@ function skillFilePath(root: string, name: string): string {
   return file;
 }
 
-function parseSkillDescription(body: string): string {
-  return body.match(/description:\s*(.+)/)?.[1]?.trim() ?? "";
-}
-
 export interface SkillSummary {
   name: string;
   description: string;
+  source: SkillRevision["source"];
+  practice?: string;
+  practiceVersion?: string;
+  sourceId?: string;
+  version?: string;
 }
 
 export interface SkillSummaryWithCategory extends SkillSummary {
   category: SkillCategoryId;
 }
 
-export async function listSkills(root: string): Promise<SkillSummary[]> {
-  const dir = path.join(root, "skills");
-  const names = (await listFileNames(root, dir)).sort();
-  const out: SkillSummary[] = [];
-  for (const skillName of names) {
-    if (skillName === "README.md") continue;
-    try {
-      const body = await readFile(path.join(dir, skillName, "SKILL.md"), "utf8");
-      out.push({ name: skillName, description: parseSkillDescription(body) });
-    } catch {
-      /* skip */
-    }
-  }
-  return out;
+async function skillNames(root: string) {
+  const plugin = await agentKitInstallation(root);
+  const local = (await readdir(path.join(root, "skills")).catch(() => [] as string[])).filter(id => SKILL_NAME_PATTERN.test(id)).sort();
+  return [...new Set([...defaultSkillNames, ...(plugin ? await agentKitNames(plugin) : []), ...local])];
 }
 
 export async function listSkillsWithCategories(root: string): Promise<SkillSummaryWithCategory[]> {
-  const dir = path.join(root, "skills");
-  const entries = await readdir(dir).catch(() => [] as string[]);
-  const skills: SkillSummaryWithCategory[] = [];
-  for (const name of entries.sort()) {
-    if (name === "README.md") continue;
+  const catalog = await catalogSkills(root);
+  const rows = catalog.map(resolved => {
+    const { name } = resolved;
     try {
-      const body = await readFile(path.join(dir, name, "SKILL.md"), "utf8");
-      const description = parseSkillDescription(body);
-      const frontmatterCategory = body.match(/category:\s*(.+)/)?.[1]?.trim();
-      const category = resolveSkillCategory(name, frontmatterCategory).id;
-      skills.push({ name, description, category });
-    } catch {
-      /* skip */
+      const header = resolved.content.match(FRONTMATTER_PATTERN)?.[1];
+      const doc = parseDocument(header ?? "");
+      const field = (key: string) => {
+        const value = doc.errors.length ? undefined : doc.get(key);
+        if (typeof value === "string") return value.trim();
+        return header?.match(new RegExp(`^${key}:\\s*(.+)$`, "m"))?.[1]?.trim();
+      };
+      const description = field("description") ?? resolved.content.match(/^# (.+)$/m)?.[1] ?? "";
+      const category = resolveSkillCategory(name.replace(/^agentkit:/, ""), field("category")).id;
+      return {
+        name, description, category, source: resolved.source,
+        ...(resolved.source !== "harness" && resolved.version ? { version: resolved.version } : {}),
+        ...(resolved.source === "agentkit" ? { sourceId: resolved.sourceId } : {}),
+        ...(resolved.source === "mission-control" && resolved.practice
+          ? { practice: resolved.practice.name, practiceVersion: resolved.practice.version } : {})
+      };
+    } catch { return null; }
+  });
+  return rows.filter(row => row !== null);
+}
+
+export async function listSkills(root: string): Promise<SkillSummary[]> {
+  return (await listSkillsWithCategories(root)).map(({ category: _category, ...skill }) => skill);
+}
+
+async function resolveSkill(root: string, name: string, manifest?: RuntimeAssetsManifest) {
+  if (isAgentKitSkill(name)) return readAgentKitSkill(root, name);
+  const target = skillFilePath(root, name);
+  const content = await readFile(target, "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+  if (content !== null) {
+    if (defaultSkillNames.includes(name) && isLegacyDefault(manifest ?? await readRuntimeAssetsManifest(root), name, content)) {
+      return readDefaultSkill(root, name);
     }
+    return { name, content, source: "harness" as const };
   }
-  return skills;
+  return readDefaultSkill(root, name);
 }
 
-export async function readSkill(root: string, name: string): Promise<{ name: string; content: string }> {
-  const content = await readFile(skillFilePath(root, name), "utf8");
-  return { name, content };
+export function readSkill(root: string, name: string) {
+  return resolveSkill(root, name);
 }
 
-const FRONTMATTER_PATTERN = /^---\n[\s\S]*?\n---\n?/;
+async function catalogSkills(root: string) {
+  const [names, manifest] = await Promise.all([skillNames(root), readRuntimeAssetsManifest(root)]);
+  const rows = await Promise.all(names.map(name => resolveSkill(root, name, manifest).catch(() => null)));
+  return rows.filter(row => row !== null);
+}
+
+export function skillRevision(skill: Awaited<ReturnType<typeof readSkill>>): SkillRevision {
+  return {
+    name: skill.source === "agentkit" ? skill.sourceId : skill.name,
+    source: skill.source,
+    ...(skill.source !== "harness" && skill.version ? { version: skill.version } : {}),
+    bodySha256: createHash("sha256").update(skill.source === "mission-control" ? skill.document : skill.content).digest("hex"),
+    ...(skill.source === "mission-control" && skill.practice ? { references: [skillRevision(skill.practice)] } : {})
+  };
+}
+
+export function skillView(skill: Awaited<ReturnType<typeof readSkill>>) {
+  const { name, content, source } = skill;
+  const revision = skillRevision(skill);
+  return { ...revision, name, content, source, ...(skill.source === "agentkit" ? { sourceId: skill.sourceId } : {}) };
+}
+
+const FRONTMATTER_PATTERN = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 
 function extractFrontmatter(content: string): string {
   return content.match(FRONTMATTER_PATTERN)?.[0] ?? "";
@@ -96,14 +142,11 @@ export async function writeSkill(
   name: string,
   content: string
 ): Promise<{ name: string; content: string }> {
+  if (isAgentKitSkill(name)) throw new Error("Packaged skills are read-only. Add a local skill to customize one.");
   const file = skillFilePath(root, name);
-  // Reading first guarantees the skill exists (ENOENT → caller maps to 404)
-  // and gives us the frontmatter to preserve on body-only edits.
-  const existing = await readFile(file, "utf8");
-  const carriesFrontmatter = FRONTMATTER_PATTERN.test(content);
-  const next = carriesFrontmatter ? content : extractFrontmatter(existing) + content;
-  await writeFile(file, next, "utf8");
-  return { name, content: next };
+  return saveLocalSkill(root, name, file, false, existing =>
+    FRONTMATTER_PATTERN.test(content) ? content : extractFrontmatter(existing) + content
+  );
 }
 
 /** One-line frontmatter value: no newlines, no frontmatter fence. */
@@ -117,35 +160,19 @@ export async function createSkill(
   input: { name: string; description: string; category?: SkillCategoryId; body: string }
 ): Promise<{ name: string; content: string }> {
   const file = skillFilePath(root, input.name);
-  await mkdir(path.dirname(file), { recursive: true });
   const lines = ["---", `name: ${input.name}`, `description: ${frontmatterValue(input.description)}`];
   if (input.category) lines.push(`category: ${input.category}`);
   const content = `${lines.join("\n")}\n---\n\n${input.body.replace(FRONTMATTER_PATTERN, "")}`;
-  try {
-    await writeFile(file, content, { encoding: "utf8", flag: "wx" });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Error("Skill exists.");
-    throw error;
-  }
-  return { name: input.name, content };
+  return saveLocalSkill(root, input.name, file, true, () => content);
 }
 
 /** Names of skills whose body (frontmatter excluded) contains `query`, case-insensitive. */
 export async function searchSkillText(root: string, query: string): Promise<string[]> {
   const needle = query.trim().toLowerCase();
   if (!needle) return [];
-  const dir = path.join(root, "skills");
-  const entries = await readdir(dir).catch(() => [] as string[]);
-  const hits: string[] = [];
-  for (const name of entries.sort()) {
-    try {
-      const body = (await readFile(path.join(dir, name, "SKILL.md"), "utf8")).replace(FRONTMATTER_PATTERN, "");
-      if (body.toLowerCase().includes(needle)) hits.push(name);
-    } catch {
-      /* not a skill directory */
-    }
-  }
-  return hits;
+  return (await catalogSkills(root)).filter(skill =>
+    skill.content.replace(FRONTMATTER_PATTERN, "").toLowerCase().includes(needle)
+  ).map(skill => skill.name);
 }
 
 export async function listKernelSectionNames(root: string): Promise<string[]> {

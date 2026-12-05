@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "preact/hooks";
+import { navigate } from "@ui/app/router.js";
 import { api } from "@ui/data/api.js";
 import { withPending } from "@ui/shell/dom.js";
 import { icon } from "@ui/shell/icons.js";
@@ -213,6 +214,16 @@ export function AutonomyPanel({ scope }: { scope: AutonomyScope }) {
             Background jobs. Toggle Active to enable a job and Auto to run it on schedule.
           </span>
         </div>
+        {scope.kind === "harness" && (
+          <button type="button" class="btn btn-sm" onClick={(event) => void withPending(event.currentTarget, async () => {
+            try {
+              const ticket = await api<{ id: string }>("/api/proposals/compare-review-checks", { method: "POST" });
+              if (ticket) navigate("task", ticket.id);
+            } catch (error) {
+              toast(error instanceof Error ? error.message : "Comparison failed.", { tone: "error" });
+            }
+          })}>Compare review check evidence</button>
+        )}
       </div>
       {jobs.length ? (
         <div class="autonomy-panel" ref={panelRef}>

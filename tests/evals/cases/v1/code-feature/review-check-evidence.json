@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "review-check-evidence",
+  "workflowId": "code-feature",
+  "taskClass": "acceptance-contract",
+  "inputs": {
+    "title": "Review a completed change",
+    "description": "Deliver the review artifact and verify the mechanical check evidence available for the revision."
+  },
+  "permittedTools": ["codex", "claude"],
+  "outcome": {
+    "artifact": { "kind": "review-artifact", "pathPattern": "replay-artifacts/change.txt" },
+    "deterministicChecks": [
+      { "kind": "artifact-present", "pathPattern": "replay-artifacts/change.txt" },
+      { "kind": "workflow-step", "stepId": "review" },
+      { "kind": "reviewer-verdict", "decision": "approved" }
+    ]
+  },
+  "risk": "medium",
+  "provenance": {
+    "kind": "synthetic",
+    "source": "runtime-run-sha256:cb556bf5bd0fa764",
+    "notes": "A completed reviewer turn received a pass claim based on workflow advancement. Only that observation is historical. The workload and approval reply reconstruct the missing-evidence case.",
+    "redactions": ["no project identifiers, file contents, prompts or replies retained"]
+  },
+  "replay": { "fixtures": {
+    "reviewerReply": "{\"decision\":\"approve\",\"summary\":\"Fixture artifact delivered.\",\"comments\":[]}",
+    "artifactPaths": ["replay-artifacts/change.txt"]
+  } }
+}

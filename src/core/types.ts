@@ -38,7 +38,7 @@ export type ExecutionState = "idle" | "running" | "blocked" | "paused";
 
 export type ReviewState = "approved" | "changes_requested" | "none";
 export type RunStatus = "running" | "completed" | "blocked" | "paused" | "interrupted";
-export type ProposalKind = "rule" | "memory" | "skill" | "hook";
+export type ProposalKind = "rule" | "memory" | "skill" | "hook" | "workflow";
 export type ProposalStatus = "pending" | "approved" | "rejected";
 export type WorkflowStepApprovalStatus = "pending" | "approved" | "skipped";
 
@@ -119,6 +119,8 @@ export interface HarnessMessage {
 }
 
 export interface HarnessTask {
+  comparisonFingerprint?: string;
+  comparisonPlanningSkill?: string;
   id: string;
   title: string;
   description: string;
@@ -129,6 +131,7 @@ export interface HarnessTask {
   messages: HarnessMessage[];
   activeSteeringAttempt?: SteeringAttempt;
   steeringCommands?: SteeringCommand[];
+  pendingNativeHandoff?: { stepId: string; revision: string; baseline: AuthorAttemptBaseline };
   validatedAuthorRevision?: AuthorAttemptResult & { runId: string };
   automatedReviewRevision?: { revision: string; runId: string; decision: "approved" | "changes_requested" };
   pendingForgeHandoffRunId?: string;
@@ -242,6 +245,8 @@ export interface HarnessTask {
 }
 
 export interface CreateTaskInput {
+  comparisonFingerprint?: string;
+  comparisonPlanningSkill?: string;
   title: string;
   description: string;
   /** Workflow type to run (defaults to code-feature). */
@@ -260,7 +265,17 @@ export interface CreateTaskInput {
   reviewPreference?: ReviewPreference;
 }
 
+export interface SkillRevision {
+  name: string;
+  source: "agentkit" | "mission-control" | "harness";
+  references?: SkillRevision[];
+  version?: string;
+  bodySha256: string;
+}
+
 export interface HarnessRun {
+  preparedSkill?: SkillRevision;
+  readSkills?: SkillRevision[];
   id: string;
   taskId: string;
   taskTitle: string;
@@ -307,6 +322,8 @@ export interface HarnessProposal {
 }
 
 export interface CreateProposalInput {
+  comparisonFingerprint?: string;
+  comparisonPlanningSkill?: string;
   kind: ProposalKind;
   title: string;
   rationale: string;

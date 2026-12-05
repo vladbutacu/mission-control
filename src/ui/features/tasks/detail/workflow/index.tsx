@@ -23,6 +23,7 @@ import { useRoutingView } from "./panel/routing.js";
 import { canShowStructuredSteeringChat, StepChat } from "./panel/step-chat.js";
 import { WorkflowSplitPane } from "./split-pane.js";
 import { WorkflowStepper, workflowHasParallelLanes } from "./stepper.js";
+import { resolveTaskStepId } from "./step-messages.js";
 
 export interface WorkflowPaneProps {
   task: HarnessTask;
@@ -85,7 +86,7 @@ export function WorkflowPane({
   const workflow = workflowForTask(task);
   const [draft, setDraft] = useState("");
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const stepId = selectedStepId ?? task.workflowRun?.currentStepId ?? null;
+  const stepId = resolveTaskStepId(task, workflow ?? null, selectedStepId);
   const currentStepId = task.workflowRun?.currentStepId ?? null;
   const stepRun = stepId ? stepRunForStep(task, stepId) : undefined;
   const isActive = stepId ? isStepActive(task, stepId) : false;

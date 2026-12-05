@@ -5,29 +5,23 @@ description: Explore the codebase and architecture to produce an actionable tech
 
 # Technical Investigation
 
-## When to use
+Read the ticket and any approved plan. Trace actual entry points, callers, tests and config in the worktree. Check prior decisions with `gbrain_search` and prior attempts with `read_run`.
 
-Before implementing a feature, bugfix, infra change, or SEO remediation. Use when you need to understand where code lives, what will break, and how to sequence work.
+Name the affected files, APIs, migrations and failure modes. Follow the step's requested artifact format. For a read-only investigation, stay in the prepared workspace, inspect existing evidence and keep the worktree intact. Fill every heading in this template and submit it in the requested plan envelope (`<proposed_plan>` or `FINAL_PLAN:` for marker-based steps).
 
-## How
+```markdown
+## Reproduction
+<observed failure and how to reproduce it>
+## Root Cause
+<supported cause, or clearly labeled hypothesis>
+## Evidence
+<specific observations and source locations>
+## Affected Surface
+<files, callers and behavior impacted>
+## Test Strategy
+<ordered checks that would demonstrate the fix>
+## Confidence
+<level, evidence and remaining uncertainty>
+```
 
-1. Read the task description and any plan from prior conversation steps.
-2. Search the workspace: grep for symbols, read entry points, trace call paths.
-3. Identify touch points: files, APIs, config, tests, migrations.
-4. List risks: regressions, missing tests, backward compatibility, rollout order.
-5. Produce a plan with ordered steps, each small enough to verify independently.
-
-For conversation steps, wrap the final plan in `<proposed_plan>`. For agent turns, use markdown headings: Approach, Files, Risks, Verification.
-
-## Anti-patterns
-
-- Planning from memory instead of reading the repo.
-- Giant refactors when a surgical change suffices.
-- Skipping test impact analysis.
-- Proposing changes to files you have not opened.
-
-## Programmatic surface
-
-- `gbrain_search(query)` — prior architecture decisions.
-- `read_run(runId, "log.txt")` — what a previous agent already tried.
-- `tech_debt_capture(...)` — file follow-ups discovered during investigation.
+For ordinary investigation turns without a prescribed artifact, report **Approach**, **Files**, **Risks** and **Verification**. Capture unrelated follow-ups with `tech_debt_capture`.

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
+import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { docsSidebar } from "../site/.vitepress/sidebar.ts";
@@ -60,8 +61,9 @@ describe("site docs build", () => {
   // The fixture sits inside the repository so VitePress can resolve its dependencies.
   it("builds a docs folder with frontmatter, folders and a docs landing page", () => {
     const root = fixture(path.join(repoRoot, "tmp"), withFrontmatter);
-    const out = path.join(repoRoot, "_site/docs");
-    execFileSync("npx", ["vitepress", "build", "site"], {
+    const out = path.join(root, "_site/docs");
+    const cli = fileURLToPath(new URL("./bin/vitepress.js", import.meta.resolve("vitepress/package.json")));
+    execFileSync(process.execPath, [cli, "build", "site"], {
       cwd: repoRoot,
       env: { ...process.env, SITE_REPO_ROOT: root },
       stdio: "pipe"

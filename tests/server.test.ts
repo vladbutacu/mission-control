@@ -12,6 +12,7 @@ import {
 } from "../src/runtime/sessions.ts";
 import { emitStateChange, taskScopes } from "../src/core/infra/state-bus.ts";
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
+import * as runEvents from "../src/core/runs/events.ts";
 import { createRun } from "../src/core/tasks/runs.ts";
 import { approveTask, setTaskStatus, updateTask } from "../src/core/tasks/tasks.ts";
 import type { AgentRunner } from "../src/runners/types.ts";
@@ -58,6 +59,34 @@ describe("server routes", () => {
       });
     }
   }
+
+  it("delivers a live run event written between the history snapshot and replay completion", async () => {
+    const runId = "70bb1695-0729-4a63-8334-083ec4146711";
+    const snapshot = runEvents.readRunEvents;
+    await runEvents.appendRunEvent(root, runId, { type: "tool_call", tool: "read_file" });
+    const read = vi.spyOn(runEvents, "readRunEvents").mockImplementationOnce(async (...args) => {
+      const history = await snapshot(...args);
+      await runEvents.appendRunEvent(root, runId, { type: "tool_call", tool: "read_skill" });
+      return history;
+    });
+    try {
+      await withSseServer(async (port) => {
+        const response = await fetch(`http://127.0.0.1:${port}/api/runs/${runId}/events`, {
+          signal: AbortSignal.timeout(3_000)
+        });
+        const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+        try {
+          let stream = "";
+          while (!stream.includes("read_skill")) {
+            const chunk = await reader.read();
+            if (chunk.done) break;
+            stream += chunk.value;
+          }
+          expect([...stream.matchAll(/^id: (\d+)$/gm)].map(match => match[1])).toEqual(["1", "2"]);
+        } finally { await reader.cancel(); }
+      });
+    } finally { read.mockRestore(); }
+  });
 
   it("returns SSE headers for /api/events", async () => {
     await withSseServer(async (port, abort) => {

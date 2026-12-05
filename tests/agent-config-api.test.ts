@@ -29,6 +29,7 @@ describe("agent config API", () => {
       "cursor",
       "grok",
       "kiro",
+      "mission-control",
       "opencode"
     ]);
     expect(response.body.agentUsageSnapshots.snapshots).toEqual([]);

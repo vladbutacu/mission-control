@@ -3,7 +3,7 @@ import { liveness, relativeTime, ui } from "@ui/app/state.js";
 import { taskIsRunning } from "@ui/app/task-status.js";
 import { subscribeRunEventStream } from "@ui/data/run-events.js";
 import { icon } from "@ui/shell/icons.js";
-import { appendRunActivityEntry, type RunActivityEntry } from "@harness/core/runs/activity.ts";
+import { appendRunActivityEntry, summarizeReadCalls, type RunActivityEntry } from "@harness/core/runs/activity.ts";
 import { capabilityTier, capabilityTierLabel } from "@harness/core/agents/config/capabilities.ts";
 import type { RunEvent } from "@harness/core/runs/events.ts";
 import type { HarnessTask } from "@ui/app/types.js";
@@ -70,6 +70,30 @@ function RunActivityRow({ entry }: { entry: RunActivityEntry }) {
   const body = entry.text ?? entry.detail;
   const summary = activitySummary(entry);
   const time = activityTime(entry.at);
+
+  if (entry.calls) {
+    const breakdown = summarizeReadCalls(entry.calls);
+    return (
+      <details class="wf-activity-row is-action wf-activity-group">
+        <summary aria-label={`${breakdown}. Expand to inspect calls in order`}>
+          <span class="wf-activity-glyph" dangerouslySetInnerHTML={{ __html: icon("terminal", 12) }} />
+          <span class="wf-activity-head">
+            <span class="wf-activity-chevron" dangerouslySetInnerHTML={{ __html: icon("chevron-right", 11) }} />
+            <span class="wf-activity-title">{breakdown}</span>
+          </span>
+          {time ? <span class="wf-activity-time">{time}</span> : null}
+        </summary>
+        <ol class="wf-activity-calls" aria-label="Read-only calls in chronological order">
+          {entry.calls.map((call) => (
+            <li key={call.eventSeq}>
+              <span class="wf-activity-call-name">{call.tool ?? "Tool name unavailable"}</span>
+              <span class="wf-activity-time">{activityTime(call.at)}</span>
+            </li>
+          ))}
+        </ol>
+      </details>
+    );
+  }
 
   return (
     <details class={`wf-activity-row is-${entry.kind}`}>
@@ -180,7 +204,7 @@ export function LiveRunPanel({ task }: { task: HarnessTask }) {
   return (
     <section class="wf-live-tail tk-live" aria-labelledby={`tk-live-h-${task.id}`}>
       <div class="wf-live-title">
-        <h3 class="tk-h" id={`tk-live-h-${task.id}`}>Live run</h3>
+        <h3 class="tk-h" id={`tk-live-h-${task.id}`}>{task.resolution === "completed" ? "Run activity" : "Live run"}</h3>
         {running ? <CapabilityBadge task={task} /> : null}
       </div>
       {live ? (

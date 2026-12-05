@@ -135,7 +135,11 @@ async function prefetchChangedFiles(cwd: string, changedFiles: string[]): Promis
   return blocks.length ? blocks.join("\n\n") : "(no readable changed files)";
 }
 
-function checksNoteFor(task: HarnessTask): string {
+function checksNoteFor(task: HarnessTask, head?: string, mode?: WorkflowStep["reviewCheckEvidence"]): string {
+  if (mode === "recorded") {
+    const record = task.validatedAuthorRevision;
+    return (head && record?.revision === head && record.checks?.trim()) || "No verified check result for this revision.";
+  }
   if (task.lastCheckFailure?.trim()) {
     return `Mechanical checks last failed:\n${task.lastCheckFailure.trim()}`;
   }
@@ -152,6 +156,7 @@ export async function gatherReviewContext(options: {
   task: HarnessTask;
   workspace: PreparedWorkspace;
   gitState: PostTurnGitState | null;
+  checkEvidence?: WorkflowStep["reviewCheckEvidence"];
   authorReply: string;
 }): Promise<ReviewContext> {
   const { task, workspace, gitState, authorReply } = options;
@@ -170,7 +175,7 @@ export async function gatherReviewContext(options: {
     diffTruncated: Boolean(gitState?.diff?.includes("[diff truncated]")),
     prefetchedFiles: "",
     authorReply,
-    checksNote: checksNoteFor(task),
+    checksNote: checksNoteFor(task, gitState?.headSha, options.checkEvidence),
     mergeRequestNote: mergeRequestNoteFor(task)
   };
 

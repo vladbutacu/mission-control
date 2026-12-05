@@ -25,13 +25,19 @@ async function remoteRevision(cwd: string, branch: string): Promise<string | nul
   }
 }
 
-export async function inspectAuthorAttempt(workspace: PreparedWorkspace): Promise<AuthorAttemptBaseline> {
+export async function inspectAuthorAttempt(
+  workspace: PreparedWorkspace,
+  pending?: { revision: string; baseline: AuthorAttemptBaseline }
+): Promise<AuthorAttemptBaseline> {
   const { branch, cwd } = workspace;
   if (!branch || await git(cwd, ["branch", "--show-current"]) !== branch) {
     throw new Error("The checked-out branch does not match the workflow's task branch.");
   }
   const revision = await git(cwd, ["rev-parse", "--verify", "HEAD"]);
-  return { branch, revision, remoteRevision: await remoteRevision(cwd, branch) };
+  const remote = await remoteRevision(cwd, branch);
+  if (pending?.revision === revision && pending.baseline.branch === branch &&
+      (remote === pending.baseline.remoteRevision || remote === revision)) return pending.baseline;
+  return { branch, revision, remoteRevision: remote };
 }
 
 export async function verifyAuthorAttempt(

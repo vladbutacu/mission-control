@@ -75,6 +75,7 @@ export interface WorkflowStep {
   mergeRequestDescription?: string;
   /** Artifact-specific review rubric for review steps. */
   reviewProfile?: ReviewProfileId;
+  reviewCheckEvidence?: "recorded";
   /** When set, overrides profile default for independent verification. */
   reviewerIndependence?: boolean;
   next?: string;

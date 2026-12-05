@@ -8,7 +8,3 @@ const PACKAGE_ROOT =
 export function packageRoot(): string {
   return PACKAGE_ROOT;
 }
-
-export function bundledSkillsDir(): string {
-  return path.join(PACKAGE_ROOT, "skills");
-}

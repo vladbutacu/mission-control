@@ -4,6 +4,7 @@ import { bindDialogDismiss } from "./dialog.ts";
 export interface ConfirmOptions {
   title: string;
   message: string;
+  listItems?: string[];
   confirmLabel?: string;
   cancelLabel?: string;
   tone?: "danger" | "default";
@@ -20,11 +21,18 @@ export function confirm(opts: ConfirmOptions): Promise<boolean> {
   const confirmLabel = opts.confirmLabel ?? "Confirm";
   const cancelLabel = opts.cancelLabel ?? "Cancel";
   const confirmClass = opts.tone === "danger" ? "btn btn-danger" : "btn btn-primary";
+  const items = opts.listItems?.length
+    ? `<ul id="confirmItems" class="confirm-items" aria-label="Affected workflows">${opts.listItems
+        .map((item) => `<li>${escapeHtml(item)}</li>`)
+        .join("")}</ul>`
+    : "";
+  const describedBy = items ? "confirmMessage confirmItems" : "confirmMessage";
 
   dlg.innerHTML = `
-    <div class="confirm-panel" role="alertdialog" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
+    <div class="confirm-panel" role="alertdialog" aria-labelledby="confirmTitle" aria-describedby="${describedBy}">
       <h2 id="confirmTitle" class="confirm-title">${escapeHtml(opts.title)}</h2>
       <p id="confirmMessage" class="confirm-message">${escapeHtml(opts.message)}</p>
+      ${items}
       <div class="confirm-actions">
         <button class="btn btn-ghost" type="button" id="confirmCancel">${escapeHtml(cancelLabel)}</button>
         <button class="${confirmClass}" type="button" id="confirmOk">${escapeHtml(confirmLabel)}</button>

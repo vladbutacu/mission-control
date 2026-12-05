@@ -3,6 +3,7 @@
   "entry": [
     "src/mcp/gbrain-server.ts",
     "src/ui/demo/entry.ts",
+    "src/core/baseline/review-worker.ts",
     "scripts/baseline-report.mjs",
     "scripts/mobile-overflow-audit.mjs"
   ],

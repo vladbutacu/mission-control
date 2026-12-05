@@ -26,7 +26,6 @@ import {
   createWorkflowRun,
   fastForwardToImplementStep,
   getCurrentStep,
-  markStepApproved,
   routeWorkflowToImplementation,
   routeWorkflowToMergeRequest
 } from "../workflows/run.ts";
@@ -62,7 +61,8 @@ import { isEffortLevel } from "../types.ts";
 import { isMergePending } from "./status.ts";
 import { getTask, updateTask } from "./store.ts";
 import { approveVersionedPlan, PlanDecisionConflict } from "./plan-decisions.ts";
-import { effectiveStepNeedsApproval, isVersionedPlanStep } from "../workflows/review-policy.ts";
+import { resolveComparison } from "./approval.ts";
+export { approveTask } from "./approval.ts";
 export { createTask } from "./create.ts";
 export { updateTaskFields } from "./plan-decisions.ts";
 export { deleteTask, getTask, listTasks, repointProjectTasks, updateTask, updateTaskActivity } from "./store.ts";
@@ -123,45 +123,6 @@ export async function addTaskMessage(
     if (task) void captureFromOperatorMessage(root, task, message.body).catch(() => {});
   }
   return message;
-}
-
-export async function approveTask(root: string, taskId: string, actor = "unknown"): Promise<HarnessTask> {
-  const task = await getTask(root, taskId);
-  if (!task) throw new EntityNotFoundError("task", taskId);
-  if (!task.workflowRun) throw new Error(`Task ${taskId} has no workflow run.`);
-
-  const workflow = await loadWorkflow(root, task.workflowRun.workflowId);
-  const timestamp = now();
-  return updateTask(root, taskId, (current) => {
-    const run = current.workflowRun!;
-    const step = getCurrentStep(workflow, run);
-    if (isVersionedPlanStep(run, step.id)) {
-      throw new PlanDecisionConflict("This step requires a versioned plan decision.");
-    }
-    const workflowRun = effectiveStepNeedsApproval(step, run) ? markStepApproved(run, step.id) : run;
-    return applyOverrideClearing(
-      {
-        ...current,
-        workflowRun,
-        approvedAt: current.approvedAt ?? timestamp,
-        updatedAt: timestamp
-      },
-      workflow
-    );
-  }, { history: (previous, next) => {
-    const stepId = previous.workflowRun?.currentStepId ?? "unknown";
-    return {
-      id: `${taskId}:approval:${stepId}:${crypto.randomUUID()}`,
-      eventTime: timestamp,
-      actor,
-      action: "step_approved",
-      outcome: "success",
-      summary: `Approved workflow step ${stepId}.`,
-      taskId: next.id,
-      taskTitle: next.title,
-      ...(next.projectId ? { projectId: next.projectId } : {})
-    };
-  } });
 }
 
 export async function preparePlanRefinementTurn(root: string, taskId: string): Promise<HarnessTask | null> {
@@ -558,6 +519,8 @@ export async function setTaskResolution(
   taskId: string,
   resolution: Resolution
 ): Promise<HarnessTask> {
+  const task = await getTask(root, taskId);
+  if (task?.comparisonFingerprint) return resolveComparison(root, task, resolution, "operator");
   const { listAllRuns, updateRun } = await import("./runs.ts");
   const { abortInflightTurn } = await import("../../runtime/sessions.ts");
   abortInflightTurn(taskId);

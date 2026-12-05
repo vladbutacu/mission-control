@@ -31,6 +31,7 @@ export default defineConfig({
     testTimeout: 30_000,
     maxWorkers,
     restoreMocks: true,
+    globalSetup: ["./tests/agentkit-global-setup.ts"],
     setupFiles: ["./tests/setup.ts"],
     include: [...INTEGRATION_TEST_GLOBS],
     exclude: ["**/node_modules/**", "**/dist/**", "**/data/**"]

@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import * as storage from "../src/core/infra/fs.ts";
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 import { onboardProject, projectDir } from "../src/core/projects/registry.ts";
 import {
@@ -12,6 +13,7 @@ import {
   createRun,
   listAllRuns,
   listRuns,
+  recordSkillRead,
   updateRun
 } from "../src/core/tasks/runs.ts";
 
@@ -56,6 +58,52 @@ describe("per-project run storage", () => {
     expect(JSON.parse(stored)[0].id).toBe(run.id);
     // Not in the maintenance bucket.
     expect(await listRuns(root)).toEqual([]);
+  });
+
+  it("preserves concurrent run creation and skill evidence in the same project", async () => {
+    const projectId = await onboard(root, "alpha");
+    const observed = await createRun(root, baseRun(projectId, "observed"));
+    const revision = { name: "shared", source: "agentkit" as const, bodySha256: "a".repeat(64), version: "1" };
+    const file = path.join(projectDir(root, projectId), "runs.json");
+    let pauseRead!: () => void;
+    let resumeRead!: () => void;
+    const paused = new Promise<void>(resolve => { pauseRead = resolve; });
+    const resumed = new Promise<void>(resolve => { resumeRead = resolve; });
+    const read = storage.readJsonFile;
+    const intercept = vi.spyOn(storage, "readJsonFile").mockImplementation(async (harness, target, fallback) => {
+      const current = await read(harness, target, fallback);
+      if (target === file) {
+        intercept.mockRestore();
+        pauseRead();
+        await resumed;
+      }
+      return current;
+    });
+    try {
+      const creating = createRun(root, baseRun(projectId, "another"));
+      // Interleave the evidence write between any unlocked read and its later append.
+      await Promise.race([creating, paused]);
+      intercept.mockRestore();
+      await recordSkillRead(root, observed.id, projectId, revision);
+      resumeRead();
+      const created = await creating;
+      const stored = await listRuns(root, projectId);
+      expect(stored.map(run => run.id)).toEqual([created.id, observed.id]);
+      expect(stored[1]?.readSkills).toEqual([revision]);
+    } finally {
+      resumeRead();
+      intercept.mockRestore();
+    }
+  });
+
+  it("preserves each distinct skill source once", async () => {
+    const run = await createRun(root, baseRun(undefined, "observed"));
+    const external = { name: "shared", source: "agentkit" as const, bodySha256: "a".repeat(64) };
+    const local = { ...external, source: "harness" as const };
+    for (const revision of [external, local, external, local]) {
+      await recordSkillRead(root, run.id, undefined, revision);
+    }
+    expect((await listRuns(root))[0]?.readSkills).toEqual([external, local]);
   });
 
   it("isolates runs between projects", async () => {

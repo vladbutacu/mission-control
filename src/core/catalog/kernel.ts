@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
+import { listSkills } from "./skills-catalog.ts";
 import { listFileNames } from "../infra/fs.ts";
 
 async function readIfPresent(filePath: string): Promise<string> {
@@ -31,21 +32,15 @@ export async function loadKernelText(root: string): Promise<string> {
   return parts.filter(Boolean).join("\n");
 }
 
-/**
- * Render an inventory line for each approved harness skill. Returns
- * "- <name>: <description> (skills/<name>/SKILL.md)" lines, or a single
- * placeholder line when no skills exist.
- */
 export async function loadSkillsIndex(root: string): Promise<string> {
-  const dir = path.join(root, "skills");
-  const names = (await listFileNames(root, dir)).sort();
-  const entries: string[] = [];
-  for (const name of names) {
-    if (name === "README.md") continue;
-    const content = (await readIfPresent(path.join(dir, name, "SKILL.md"))).trim();
-    if (!content) continue;
-    const description = content.match(/description:\s*(.+)/)?.[1]?.trim() ?? "Harness skill";
-    entries.push(`- ${name}: ${description} (skills/${name}/SKILL.md)`);
+  const skills = await listSkills(root);
+  if (!skills.length) return "- No approved harness skills yet.";
+  const lines = skills.map(({ name, description, source, version }) => {
+    const owner = source === "agentkit" ? "AgentKit " + version : source === "mission-control" ? "Mission Control" : "Operator";
+    return `- ${name} (${owner}): ${description}`;
+  });
+  if (skills.some(skill => skill.source === "agentkit")) {
+    lines.push('Load AgentKit references with read_skill("agentkit:<domain>/references/<file>.md").');
   }
-  return entries.length ? entries.join("\n") : "- No approved harness skills yet.";
+  return lines.join("\n");
 }

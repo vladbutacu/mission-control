@@ -12,7 +12,7 @@ Install Mission Control from npm, or run it from a source checkout.
 
 - Node.js `>=22.6` and npm `>=10`.
 - git on your `PATH`.
-- One or more agent CLIs, such as `claude`, `codex`, `grok`, `opencode`, or an ACP-compatible tool.
+- For CLI agents, install the chosen runtime, such as `claude`, `codex`, `grok`, `opencode`, or an ACP-compatible tool.
 - Optional, for GitHub: `gh auth login`, or a token with `repo` scope.
 - Optional, for GitLab: a token with `api` scope.
 

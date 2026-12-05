@@ -1351,7 +1351,7 @@
 
 .tk-thread-in {
   display: grid;
-  align-content: end;
+  align-content: start;
   gap: var(--s-4);
   min-height: 100%;
   max-width: 680px;
@@ -1390,7 +1390,8 @@
 }
 
 .tk-thread .message-header-main {
-  flex: none;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .tk-thread .message-time {
@@ -1403,16 +1404,40 @@
   text-transform: none;
 }
 
+.tk-thread .message-author.agent {
+  color: var(--ink-strong);
+}
+
+.tk-thread .message-author.operator {
+  color: var(--accent);
+}
+
+.tk-thread .message-author.system {
+  color: var(--ink-faint);
+}
+
 .tk-thread .message-author span {
   display: none;
 }
 
 .tk-thread .message-time {
+  flex: 0 0 auto;
   color: var(--ink-faint);
 }
 
 .tk-thread .message-body {
+  min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.tk-thread .message-body pre,
+.tk-thread .message-body table {
+  max-width: 100%;
+}
+
+.tk-thread .message-body table {
+  width: 100%;
+  table-layout: fixed;
 }
 
 .tk-receipts {

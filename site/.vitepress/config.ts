@@ -42,7 +42,7 @@ export default defineConfig({
   base: `${siteBase}docs/`,
   srcDir: repo,
   srcExclude: exclude,
-  outDir: "../_site/docs",
+  outDir: path.join(repo, "_site/docs"),
   cleanUrls: true,
   appearance: "dark",
   lastUpdated: true,

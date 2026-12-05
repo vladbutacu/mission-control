@@ -929,6 +929,106 @@
   color: var(--ink-faint);
 }
 
+.settings-plugin-panel {
+  display: grid;
+  gap: var(--s-4);
+}
+
+.settings-plugin-heading,
+.settings-plugin-card-head,
+.settings-plugin-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+
+.settings-plugin-heading h1,
+.settings-plugin-card-head .card-title,
+.settings-plugin-source {
+  margin: 0;
+}
+
+.settings-plugin-card {
+  display: grid;
+  gap: var(--s-4);
+}
+
+.settings-plugin-source {
+  font-size: var(--t-base);
+  font-weight: var(--w-medium);
+  color: var(--ink-strong);
+}
+
+.settings-plugin-card .settings-facts {
+  margin: 0;
+}
+
+.settings-plugin-card .settings-facts dd {
+  margin: 0;
+}
+
+.settings-plugin-note {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--t-sm);
+}
+
+.settings-plugin-error {
+  margin: 0;
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid color-mix(in srgb, var(--status-blocked) 55%, var(--hairline));
+  border-radius: var(--r-md);
+  color: var(--status-blocked);
+  background: var(--surface);
+}
+
+.settings-plugin-menu {
+  position: relative;
+  min-width: max-content;
+  border-top: 0;
+  padding-top: 0;
+}
+
+.settings-plugin-menu > summary {
+  padding: 6px 0;
+}
+
+.settings-plugin-menu > button {
+  margin-top: var(--s-2);
+}
+
+.settings-plugin-warning {
+  border: 1px solid color-mix(in srgb, var(--status-blocked) 45%, var(--hairline));
+  border-radius: var(--r-md);
+  padding: 0 var(--s-3);
+  background: var(--surface);
+}
+
+.settings-plugin-warning > summary {
+  color: var(--status-blocked);
+}
+
+.settings-plugin-warning p,
+.settings-plugin-warning ul {
+  margin: 0 0 var(--s-3);
+  color: var(--ink-muted);
+  font-size: var(--t-sm);
+}
+
+@media (max-width: 700px) {
+  .settings-plugin-heading,
+  .settings-plugin-card-head,
+  .settings-plugin-actions {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .settings-plugin-card .settings-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .settings-count {
   color: var(--ink-faint);
   font-weight: 400;

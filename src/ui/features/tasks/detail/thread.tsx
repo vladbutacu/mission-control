@@ -40,20 +40,18 @@ function authorIcon(author: string): ComponentChild {
 function PlanningMessageBody({
   task,
   message,
-  index,
-  total
+  isFinalAuthored
 }: {
   task: HarnessTask;
   message: HarnessMessage;
-  index: number;
-  total: number;
+  isFinalAuthored: boolean;
 }) {
   const parts = splitPlanningMessage(message.body);
   if (!parts) {
     return <div class="message-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(message.body) }} />;
   }
 
-  const defaultExpanded = index === total - 1;
+  const defaultExpanded = isFinalAuthored;
   const blocks: ComponentChild[] = [];
 
   if (parts.preamble) {
@@ -90,13 +88,11 @@ function PlanningMessageBody({
 function MessageArticle({
   task,
   message,
-  index,
-  total
+  isFinalAuthored
 }: {
   task: HarnessTask;
   message: HarnessMessage;
-  index: number;
-  total: number;
+  isFinalAuthored: boolean;
 }) {
   const created = new Date(message.createdAt);
   // Today's messages show the time only; older ones keep the date.
@@ -105,7 +101,7 @@ function MessageArticle({
     : created.toLocaleString(undefined, { hour: "2-digit", minute: "2-digit", month: "short", day: "numeric" });
   const planningParts = splitPlanningMessage(message.body);
   const collapsible = !planningParts && isCollapsibleText(message.body);
-  const defaultExpanded = index === total - 1;
+  const defaultExpanded = isFinalAuthored;
   const key = collapseKey(task.id, message.id);
   const expanded = isBlockExpanded(task.id, message.id, defaultExpanded);
   const summaryText = planningParts
@@ -113,7 +109,7 @@ function MessageArticle({
     : message.body;
 
   const bodyContent = planningParts ? (
-    <PlanningMessageBody task={task} message={message} index={index} total={total} />
+    <PlanningMessageBody task={task} message={message} isFinalAuthored={isFinalAuthored} />
   ) : (
     <div class="message-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(message.body) }} />
   );
@@ -138,7 +134,7 @@ function MessageArticle({
           {authorIcon(message.author)}
           {authorName(task, message.author)}
         </span>
-        <span class="collapsible-summary">{collapseSummary(summaryText)}</span>
+        {!expanded ? <span class="collapsible-summary">{collapseSummary(summaryText)}</span> : null}
       </span>
       <span class="message-time">{time}</span>
     </button>
@@ -214,6 +210,11 @@ export function TaskMessagesThread({
     return <div class="thread-empty">{emptyMessage}</div>;
   }
 
+  const finalAuthoredIndex = messages.reduce(
+    (last, message, index) => message.author === "system" ? last : index,
+    -1
+  );
+
   return (
     <div class="thread">
       {messages.map((message, index) => (
@@ -221,8 +222,7 @@ export function TaskMessagesThread({
           key={message.id}
           task={task}
           message={message}
-          index={index}
-          total={messages.length}
+          isFinalAuthored={index === finalAuthoredIndex}
         />
       ))}
       {isRunning && showRunning ? <RunningIndicator task={task} /> : null}

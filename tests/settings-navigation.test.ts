@@ -6,7 +6,7 @@ import { CATALOG_TABS, locateSection, SETTINGS_TABS, settingsHref, TAB_SECTIONS 
 
 const OLD_IDS = [
   "agents", "tools", "monitoring", "projects", "workspace", "connectors",
-  "skills", "workflows", "maintenance", "appearance", "about"
+  "skills", "workflows", "maintenance", "appearance", "about", "plugins"
 ] as const;
 
 function stubBrowser(): { hash: { value: string } } {
@@ -42,7 +42,7 @@ describe("settings navigation", () => {
     expect(locateSection("connectors").tab).toBe("connectors");                            // configure a connector
     expect(locateSection("maintenance")).toEqual({ tab: "system", section: "jobs" });      // inspect daemon jobs
     expect(SETTINGS_TABS.map((tab) => tab.label)).toEqual(
-      ["Agents", "Workflows", "Skills", "Connectors", "Projects", "System"]
+      ["Agents", "Workflows", "Skills", "Plugins", "Connectors", "Projects", "System"]
     );
   });
 

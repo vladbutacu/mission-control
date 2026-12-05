@@ -75,6 +75,7 @@ export function StepChat({
   const [requiresPlanReview, setRequiresPlanReview] = useState(false);
   const [pendingCommand, setPendingCommand] = useState<{ runId: string; body: string; id: string } | null>(null);
   const localRef = useRef<HTMLDivElement | null>(null);
+  const followingThreadRef = useRef<boolean | null>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const messages = messagesForStep(task.messages ?? [], stepId);
   const isActive = getActiveStepIds(task).includes(stepId);
@@ -88,10 +89,14 @@ export function StepChat({
   const retry = retryInfo(task, stepId);
   const canSend = (isActive || steerable) && !atGate && !task.resolution;
 
-  // Open on the newest message, and follow new ones.
+  // Open on the newest message, then follow new ones only while already at the bottom.
   useLayoutEffect(() => {
     const el = localRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    if (followingThreadRef.current === null || followingThreadRef.current) {
+      el.scrollTop = el.scrollHeight;
+    }
+    followingThreadRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 32;
   }, [stepId, messages.length]);
 
   async function postMessage(): Promise<void> {
@@ -150,6 +155,10 @@ export function StepChat({
         class="tk-thread"
         tabIndex={0}
         aria-label={`Conversation for ${stepLabel(stepId)}`}
+        onScroll={(event) => {
+          const el = event.currentTarget;
+          followingThreadRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 32;
+        }}
         ref={(el) => {
           localRef.current = el;
           if (threadRef) threadRef.current = el;

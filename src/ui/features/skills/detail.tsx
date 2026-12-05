@@ -1,5 +1,7 @@
 import { useState } from "preact/hooks";
 import type { SkillCategoryId } from "../../../core/catalog/skill-categories.ts";
+import { navigate } from "@ui/app/router.js";
+import { withPending } from "@ui/shell/dom.js";
 import { api } from "@ui/data/api.js";
 import { toast } from "@ui/overlays/toast.js";
 import { renderMarkdown, stripFrontmatter } from "@ui/shared/lib/markdown.js";
@@ -72,7 +74,8 @@ export function SkillDetail({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const body = loaded.data ? stripFrontmatter(loaded.data.content) : "";
-  const editable = selection.kind === "skill" && loaded.status === "ready";
+  const pluginSkill = skill?.source === "agentkit";
+  const editable = skill?.source !== "mission-control" && !pluginSkill && selection.kind === "skill" && loaded.status === "ready";
 
   function openEditor(): void {
     if (!editable) return;
@@ -114,9 +117,11 @@ export function SkillDetail({
         <div class="catalog-id-text">
           <div class="catalog-id-title-row">
             <h2 class="catalog-id-title">{selection.name}</h2>
-            <span class="catalog-badge">{selection.kind === "kernel" ? "Kernel section · read-only" : "Skill"}</span>
+            <span class="catalog-badge">{selection.kind === "kernel" ? "Kernel section · read-only" : pluginSkill ? `AgentKit ${skill.version} · read-only` : skill?.source === "mission-control" ? `Mission Control${skill.version ? " " + skill.version : ""} · read-only` : "Operator skill"}</span>
             {skill ? <span class="catalog-badge">{CATEGORY_LABELS[skill.category]}</span> : null}
           </div>
+          {skill?.practice ? <p class="catalog-id-account">AgentKit {skill.practiceVersion} · <code>{skill.practice}</code></p> : null}
+          {pluginSkill && skill.sourceId !== skill.name ? <p class="catalog-id-account"><code>{skill.sourceId}</code></p> : null}
           {skill?.description ? <p class="catalog-id-account">{skill.description}</p> : null}
         </div>
       </header>
@@ -126,7 +131,7 @@ export function SkillDetail({
         <p class="edit-row-section-desc">
           {selection.kind === "kernel"
             ? "Kernel sections are policy shipped with Mission Control. They are read-only here."
-            : "Click the text to edit it. Name and category are kept."}
+            : skill?.source === "mission-control" || pluginSkill ? "Choose New skill to add your own version." : "Click the text to edit it. Name and category are kept."}
         </p>
         {loaded.status === "loading" ? (
           <div class="skill-text-card is-muted">Loading…</div>
@@ -153,7 +158,19 @@ export function SkillDetail({
         )}
       </section>
 
-      {selection.kind === "skill" ? (
+      {selection.kind === "skill" && loaded.status === "ready" ? (
+        <button type="button" class="btn btn-sm" onClick={event => void withPending(event.currentTarget, async () => {
+          try {
+            const ticket = await api<{ id: string }>("/api/proposals/compare-review-checks", {
+              method: "POST", body: JSON.stringify({ planningSkill: selection.name })
+            });
+            if (ticket) navigate("task", ticket.id);
+          } catch (error) {
+            toast(error instanceof Error ? error.message : "Comparison failed.", { tone: "error" });
+          }
+        })}>Compare for Code Feature planning</button>
+      ) : null}
+      {editable ? (
         <EditDialog
           open={open}
           title={`${selection.name} · Skill text`}

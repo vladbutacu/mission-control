@@ -1,4 +1,4 @@
-import { copyFile, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -162,21 +162,22 @@ steps:
     expect(missing?.status).toBe("invalid-reference");
   });
 
-  it("packages harness-quality so workflow references resolve after seeding", async () => {
+  it("reports the external Code Feature planning skill and version on a fresh install", async () => {
     const inventory = await collectRuntimeInventory(root);
-    const harnessQuality = inventory.skills.find((entry) => entry.id === "harness-quality");
-    expect(harnessQuality?.seeded).toBe(true);
-    expect(harnessQuality?.runtime).toBe(true);
-    expect(harnessQuality?.status).toBe("unchanged");
+    const planning = inventory.skills.find(entry => entry.id === "product-discovery");
+    expect(planning).toMatchObject({ packaged: false, runtime: false, seeded: false, pluginVersion: expect.any(String) });
+    expect(inventory.drift.missingSkillPackaging).not.toContain("product-discovery");
   });
 
-  it("surfaces contradictory pr-driven-execution bodies across packaged and runtime sources", async () => {
+  it("surfaces contradictory pr-driven-execution bodies across release and operator sources", async () => {
+    await mkdir(path.join(root, "skills/pr-driven-execution"), { recursive: true });
+    await writeFile(path.join(root, "skills/pr-driven-execution/SKILL.md"), "Operator customization.");
     const inventory = await collectRuntimeInventory(root);
     const contradiction = inventory.drift.contradictorySkillBodies.find(
       (entry) => entry.skill === "pr-driven-execution"
     );
     expect(contradiction).toBeDefined();
-    expect(contradiction?.sources.length).toBeGreaterThanOrEqual(2);
+    expect(contradiction?.sources.map(({ source }) => source).sort()).toEqual(["packaged", "runtime"]);
     expect(new Set(contradiction?.sources.map((source) => source.bodyHash)).size).toBeGreaterThan(1);
   });
 

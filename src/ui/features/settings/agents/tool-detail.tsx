@@ -9,6 +9,7 @@ import { confirm } from "@ui/overlays/confirm.js";
 import { AgentLogo, isKnownAgentLogo } from "@ui/features/tasks/detail/workflow/panel/agent-logo.js";
 import { agentVisual } from "@ui/features/tasks/detail/workflow/panel/step-setting-visual.js";
 import { EditRow, EditRowList, FactRow } from "@ui/shared/components/edit-row.js";
+import { ChatGptPlanSettings } from "./chatgpt-plan.js";
 import { Chip } from "../chrome.js";
 import { AgentCliSetupModal } from "./cli-setup-modal.js";
 import { ExtensionsModal } from "./extensions-modal.js";
@@ -131,7 +132,8 @@ export function ToolDetail({ tool, config, detected, scanning, presence, extensi
   const pools = visiblePools(detected, allPools);
   const unmatched = pooledWithoutDetection(detected, allPools);
   const hasModels = Boolean(detected?.models.length);
-  const chip = toolChip(detected, scanning);
+  const native = tool.adapter === "native";
+  const chip = native ? null : toolChip(detected, scanning);
   const supportsExtensions = tool.adapter === "claude" || tool.adapter === "codex" || tool.id === "kiro" || tool.id === "cursor";
   const scanned = scanClock(detected?.scannedAt);
 
@@ -182,16 +184,17 @@ export function ToolDetail({ tool, config, detected, scanning, presence, extensi
               <span class="settings-switch-track" />
             </span>
           </label>
-          <button type="button" class="btn" disabled={scanning} onClick={onRescan}>
+          {native ? null : <button type="button" class="btn" disabled={scanning} onClick={onRescan}>
             {scanning ? "Scanning…" : `Re-scan ${tool.displayName}`}
-          </button>
+          </button>}
         </div>
       </header>
 
-      <ToolNotices tool={tool} detected={detected} presence={presence} onSetup={setSetupMode} />
+      {native ? null : <ToolNotices tool={tool} detected={detected} presence={presence} onSetup={setSetupMode} />}
 
       <div class="v4-td-body">
         <div class="v4-td-main">
+      {native ? <ChatGptPlanSettings /> : null}
       <EditRowList
         title="Models it can use"
         actions={<button type="button" class="btn btn-sm" onClick={() => setAdding(true)}>Add model</button>}

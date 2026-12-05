@@ -19,6 +19,9 @@ export function handleSystem(ctx: DemoContext, req: DemoRequest): DemoResponse |
   const state = ctx.state;
   let m: RegExpExecArray | null;
 
+  if (path === "/api/plugins/agentkit" && method === "GET") {
+    return ok({ mode: "disconnected", installedVersion: null, sharedVersion: null, fingerprint: "demo", affectedWorkflows: [] });
+  }
   if (path === "/api/version") return ok(DEMO_VERSION);
   if (path === "/api/version/check" || path === "/api/update/apply" || path === "/api/shutdown") return notInDemo();
 

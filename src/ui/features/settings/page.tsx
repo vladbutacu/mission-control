@@ -14,6 +14,7 @@ import { AgentDefaults } from "./agents/defaults.js";
 import { ToolsAndModels } from "./agents/tools-models.js";
 import { AppearanceSection } from "./appearance-section.js";
 import { SettingsSectionPills, SettingsTabBar } from "./chrome.js";
+import { PluginsPanel } from "./plugins.js";
 import { DirectorySection, RepositoriesSection } from "./projects-section.js";
 import { CATALOG_TABS, locateSection } from "./sections.js";
 
@@ -75,6 +76,7 @@ function SettingsView() {
             {tab === "agents" && current === "tools" ? <ToolsAndModels /> : null}
             {tab === "projects" && current === "repositories" ? <RepositoriesSection /> : null}
             {tab === "projects" && current === "directory" ? <DirectorySection settings={settings} applyPatch={applyPatch} /> : null}
+            {tab === "plugins" ? <PluginsPanel /> : null}
             {tab === "system" && current === "appearance" ? (
               <AppearanceSection theme={theme} onChange={(next) => { setThemeValue(next); void applyPatch({ theme: next }); }} />
             ) : null}

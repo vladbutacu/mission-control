@@ -1,3 +1,4 @@
+import { findImplementationStepId } from "../workflows/graph.ts";
 import { extractFinalPlan } from "../workflows/prompts.ts";
 import type { ExecutionPolicy, PlanArtifact, PlanDecision, ReviewPolicy } from "../workflows/review-policy.ts";
 /** Minimal task shape for browser-safe plan approval checks. */
@@ -27,13 +28,6 @@ export interface WorkflowPlanApprovalLookup {
       modifiesRepo?: boolean;
     }
   >;
-}
-
-function findImplementationStepId(workflow: WorkflowPlanApprovalLookup): string | null {
-  for (const [stepId, step] of Object.entries(workflow.steps)) {
-    if (step.skill === "pr-driven-execution") return stepId;
-  }
-  return workflow.steps["implement"] ? "implement" : null;
 }
 
 /** Extract plan text from the latest agent message, then the description section. */

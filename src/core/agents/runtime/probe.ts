@@ -30,6 +30,7 @@ export async function probeAgentRuntime(
   tool: AgentToolConfig,
   input: { cwd: string; force?: boolean }
 ): Promise<AgentRuntimeProbe> {
+  if (tool.adapter === "native") return { available: true, command: tool.displayName, capabilities: {}, diagnostics: [] };
   const cacheKey = `${tool.id}:${tool.command}:${input.cwd}`;
   if (input.force) probeCache.delete(cacheKey);
   const cached = probeCache.get(cacheKey);

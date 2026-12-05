@@ -18,12 +18,13 @@ export interface SkillAsset {
   status: AssetStatus;
   packaged: boolean;
   seeded: boolean;
+  pluginVersion?: string;
   runtime: boolean;
   bodyHash?: string;
 }
 
 export interface SkillBodySource {
-  source: "packaged" | "seeded" | "runtime";
+  source: "packaged" | "seeded" | "runtime" | "agentkit";
   bodyHash: string;
 }
 
