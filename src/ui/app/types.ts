@@ -1,6 +1,7 @@
 import type { HarnessSettings } from "../../core/settings.ts";
 import type {
   ConnectorsState,
+  UpstreamIssue,
   ExecutionState,
   PmStatus,
   Resolution,
@@ -48,6 +49,7 @@ export interface HarnessTask {
   description: string;
   agent: string;
   source: string;
+  upstream?: UpstreamIssue;
   links: Array<{ label: string; url: string }>;
   targets: Array<{ raw: string; path: string; kind: string }>;
   messages: HarnessMessage[];

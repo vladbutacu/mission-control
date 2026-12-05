@@ -19,6 +19,7 @@ import type { ProjectRecord } from "../src/core/projects/registry.ts";
 
 const GLOBAL_MAINTENANCE_IDS = [
   "clickup-ticket-sync",
+  "linked-issue-sync",
   "merge-status-sweep",
   "workflow-reconcile-sweep",
   "worktree-cleanup-sweep"
@@ -40,6 +41,14 @@ describe("autonomy job reclassification", () => {
     it("seeds only cross-cutting daemon-maintenance jobs", async () => {
       const jobs = await listAutonomyJobs(root);
       expect(jobs.map((j) => j.id).sort()).toEqual(GLOBAL_MAINTENANCE_IDS);
+    });
+
+    it("enables linked ticket closure on an installation with stored maintenance jobs", async () => {
+      const existing = (await listAutonomyJobs(root)).filter(job => job.id !== "linked-issue-sync");
+      await writeJsonFile(root, jobsPath(root), existing);
+      expect((await listAutonomyJobs(root)).find(job => job.id === "linked-issue-sync")).toMatchObject({
+        status: "active", runMode: "automatic", schedule: "every-5m"
+      });
     });
 
     it("does not seed the per-project jobs as globals", async () => {

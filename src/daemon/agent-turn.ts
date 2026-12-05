@@ -108,6 +108,7 @@ async function launchAgentTurn(root: string, internal: RunTurnInternal): Promise
   if (!run) return null;
 
   const launched = await updateTask(root, task.id, (current) => {
+    if (current.upstream?.closedAt) return current;
     const active = current.workflowRun;
     if (structured && (!active || current.resolution || current.pausedAt || current.interruptedAt ||
         active.currentStepId !== step.id || currentStepNeedsApproval(workflow, active) ||
@@ -173,8 +174,8 @@ async function launchAgentTurn(root: string, internal: RunTurnInternal): Promise
     return { runId: run.id, execution: deriveExecution(blocked) };
   }
 
-  const current = structured ? await getTask(root, task.id) : launched;
-  if (isDeletingTask(root, task.id) || !current || (structured && (current.runId !== run.id || current.resolution ||
+  const current = structured || launched.upstream ? await getTask(root, task.id) : launched;
+  if (isDeletingTask(root, task.id) || !current || current.upstream?.closedAt || (structured && (current.runId !== run.id || current.resolution ||
       current.workflowRun?.currentStepId !== step.id || currentStepNeedsApproval(workflow, current.workflowRun) ||
       !matchesPreparedPlan(task.workflowRun, current.workflowRun)))) {
     await updateRun(root, run.id, { status: "interrupted", completedAt: now(), blockedReason: "The workflow changed before dispatch." });

@@ -45,6 +45,7 @@ describe("autonomy jobs", () => {
     const ids = jobs.map((job) => job.id).sort();
     expect(ids).toEqual([
       "clickup-ticket-sync",
+      "linked-issue-sync",
       "merge-status-sweep",
       "workflow-reconcile-sweep",
       "worktree-cleanup-sweep"

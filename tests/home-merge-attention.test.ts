@@ -1,3 +1,4 @@
+import { reviewRequestsForTask } from "../src/core/tasks/review-identity.ts";
 import {
   attentionSections,
   awaitingMergeTasks,
@@ -87,6 +88,26 @@ describe("home awaiting-merge data mapping", () => {
 });
 
 describe("home attention sections", () => {
+  it("retires dismissed PR plans and upstream-closed work from Needs you and review requests", () => {
+    const plan = task("pr", {
+      workflowRun: { planDecision: { status: "pending", version: 1 } },
+      mergeRequest: { provider: "github", url: "u", number: 1, state: "open" }
+    } as Partial<HarnessTask>);
+    const cancelled = { ...plan, resolution: "cancelled" } as const;
+    const upstreamClosed = { ...plan, id: "issue", pausedAt: plan.updatedAt,
+      upstream: { provider: "github", project: "owner/repo", id: "2", url: "u", closedAt: plan.updatedAt } } as const;
+    expect(attentionSections([cancelled, upstreamClosed])).toEqual([]);
+    expect(awaitingMergeTasks([cancelled, upstreamClosed])).toEqual([]);
+    expect(reviewRequestsForTask(cancelled)).toEqual([]);
+    expect(reviewRequestsForTask(upstreamClosed)).toEqual([]);
+    const completed = task("deliverable", {
+      resolution: "completed", upstream: upstreamClosed.upstream,
+      artifactHandoff: { version: 1, file: "summary.md", stepId: "draft", runId: "run", createdAt: plan.updatedAt, status: "pending" }
+    });
+    expect(attentionFor(completed)?.title).toBe("Review deliverable");
+    expect(reviewRequestsForTask(completed).map(review => review.kind)).toEqual(["artifact"]);
+  });
+
   it("assigns each task to at most one group, most urgent group first", () => {
     const merge = task("merge", {
       mergeRequest: { provider: "github", url: "u", number: 1, state: "open" },

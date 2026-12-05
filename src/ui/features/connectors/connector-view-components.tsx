@@ -4,10 +4,9 @@ import type {
   ConnectorResourceOption
 } from "../../../core/types.ts";
 import type { ProjectSummary } from "@ui/app/types.js";
-import { withPending } from "@ui/shell/dom.js";
 import { icon } from "@ui/shell/icons.js";
 import { CatalogEmpty, CatalogListHead, CatalogSearch, CatalogStatus } from "@ui/shared/components/catalog-controls.js";
-import { EditRowList } from "@ui/shared/components/edit-row.js";
+import { IssueDiscoveryPanel, LegacyPullRequestPlans } from "./issue-discovery-panel.js";
 import { ClickUpListControl } from "./clickup-list-control.js";
 import { ClickUpTicketSyncPanel } from "./clickup-ticket-sync-panel.js";
 import { ConnectSection, ConnectionSection } from "./connection-section.js";
@@ -27,10 +26,6 @@ export function subscribedListCount(connection?: ConnectorConnection): number {
     ...(connection.config.clickup?.listId ? [connection.config.clickup.listId] : [])
   ]);
   return ids.size;
-}
-
-function Icon({ name, size = 16 }: { name: string; size?: number }) {
-  return <span dangerouslySetInnerHTML={{ __html: icon(name, size) }} />;
 }
 
 function SpinningIcon({ name, size = 16, spinning = false }: { name: string; size?: number; spinning?: boolean }) {
@@ -224,31 +219,11 @@ function IdentityHeader({ provider, connection }: { provider: ConnectorProviderS
   );
 }
 
-function ImportButton({ connectionId, disabled = false, onImport }: { connectionId: string; disabled?: boolean; onImport: (id: string) => Promise<void> }) {
-  return (
-    <button
-      class="btn btn-primary"
-      type="button"
-      data-import={connectionId}
-      disabled={disabled}
-      onClick={(event) =>
-        void withPending(event.currentTarget as HTMLButtonElement, async () => {
-          await onImport(connectionId);
-        })
-      }
-    >
-      <Icon name="inbox" size={14} />
-      <span>Import now</span>
-    </button>
-  );
-}
-
 export interface DetailHandlers {
   onConnectToken: (providerId: string, token: string) => Promise<void>;
   onConnectGh: () => Promise<void>;
   onDisconnect: (connectionId: string) => Promise<void>;
   onSync: (connectionId: string) => void;
-  onImport: (connectionId: string) => Promise<void>;
   onListChange: (
     connectionId: string,
     listIds: string[],
@@ -306,33 +281,19 @@ export function DetailPanel({
                       <SpinningIcon name="refresh" size={14} spinning={syncing} />
                       <span>Sync lists</span>
                     </button>
-                    <ImportButton
-                      connectionId={connection.id}
-                      disabled={subscribedListCount(connection) === 0}
-                      onImport={handlers.onImport}
-                    />
                   </div>
                 </div>
                 <ClickUpListControl connection={connection} resources={resources} projects={projects} onChange={handlers.onListChange} />
               </section>
             </>
-          ) : (
-            <EditRowList title="Import">
-              <div class="edit-row is-static connector-import-row">
-                <span class="edit-row-main">
-                  <span class="edit-row-label">Import open issues</span>
-                  <span class="edit-row-hint">
-                    Scans all accessible repos and binds open issues to local clones under your projects directory.
-                  </span>
-                </span>
-                <ImportButton connectionId={connection.id} onImport={handlers.onImport} />
-              </div>
-            </EditRowList>
-          )}
+          ) : null}
+          <IssueDiscoveryPanel key={connection.id} connectionId={connection.id} provider={provider.id}
+            disabled={connection.status !== "connected" || (isClickUp && subscribedListCount(connection) === 0)} />
         </>
       ) : (
         <ConnectSection provider={provider} onConnectToken={handlers.onConnectToken} onConnectGh={handlers.onConnectGh} />
       )}
+      {provider.id === "github" ? <LegacyPullRequestPlans /> : null}
     </div>
   );
 }

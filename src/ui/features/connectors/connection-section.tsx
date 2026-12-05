@@ -176,10 +176,7 @@ export function ConnectSection({
 
   return (
     <>
-      <EditRowList
-        title="Connect"
-        description={`Once connected, ${provider.displayName} issues can be imported and bound to local repos under your projects directory.`}
-      >
+      <EditRowList title="Connect">
         {showGhCli ? (
           <div class="edit-row is-static connector-cli-row">
             <span class="edit-row-main">

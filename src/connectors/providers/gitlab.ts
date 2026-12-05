@@ -15,6 +15,7 @@ interface GitlabProject {
 
 interface GitlabIssue {
   iid: number;
+  state?: string;
   title: string;
   web_url: string;
 }
@@ -69,6 +70,7 @@ export async function importGitlabIssues(options: {
   projectsRoot: string;
   fetchImpl?: FetchLike;
   perProjectLimit?: number;
+  projectId?: string;
   totalLimit?: number;
 }): Promise<CreateTaskInput[]> {
   if (!options.token) {
@@ -85,15 +87,17 @@ export async function importGitlabIssues(options: {
   const tasks: CreateTaskInput[] = [];
   for (const project of projects) {
     if (tasks.length >= totalLimit) break;
+    if (options.projectId && options.projectId !== String(project.id)) continue;
     const response = await fetchImpl(
       `https://gitlab.com/api/v4/projects/${encodeURIComponent(String(project.id))}/issues?state=opened&per_page=${perProjectLimit}`,
       { headers: { Authorization: `Bearer ${options.token}` } }
     );
     if (!response.ok) {
-      continue;
+      throw new Error(`GitLab issue lookup failed with status ${response.status}`);
     }
     const issues = (await response.json()) as GitlabIssue[];
     for (const issue of issues) {
+      if (issue.state === "closed") continue;
       if (tasks.length >= totalLimit) break;
       const bound = bindIssueTask({
         title: `GitLab ${project.path_with_namespace} #${issue.iid}: ${issue.title}`,
@@ -109,6 +113,7 @@ export async function importGitlabIssues(options: {
         description: bound.description,
         agent: "claude",
         source: "gitlab",
+        upstream: { provider: "gitlab", project: String(project.id), id: String(issue.iid), url: issue.web_url },
         links: [{ label: `#${issue.iid}`, url: issue.web_url }],
         targets: bound.targets
       });

@@ -22,6 +22,9 @@ export function handleSystem(ctx: DemoContext, req: DemoRequest): DemoResponse |
   if (path === "/api/plugins/agentkit" && method === "GET") {
     return ok({ mode: "disconnected", installedVersion: null, sharedVersion: null, fingerprint: "demo", affectedWorkflows: [] });
   }
+  if (method === "GET" && (path === "/api/connectors/conn-github/issues" || path === "/api/connectors/legacy-pr-plans")) {
+    return ok([]);
+  }
   if (path === "/api/version") return ok(DEMO_VERSION);
   if (path === "/api/version/check" || path === "/api/update/apply" || path === "/api/shutdown") return notInDemo();
 

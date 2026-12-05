@@ -41,6 +41,7 @@ function outcomeFor(state: MergeRequestState | null): Exclude<MergeRefreshOutcom
  * preserves any existing completion timestamp so a re-run never overwrites it.
  */
 function withCompletion(current: HarnessTask, completedAt: string): HarnessTask {
+  if (current.upstream && current.resolution === "cancelled") return current;
   return {
     ...current,
     resolution: "completed" as Resolution,

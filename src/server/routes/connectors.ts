@@ -5,11 +5,10 @@ import {
   connectWithGhCli,
   connectWithToken,
   disconnectConnector,
-  importConnectorTasks,
   listConnectorResources,
   patchConnectorConfig
 } from "../../connectors/connections.ts";
-import { createTask } from "../../core/tasks/tasks.ts";
+import { discoverIssues, listDiscoveredIssues, startDiscoveredIssue } from "../../connectors/issue-discovery.ts";
 import { recordOperationalEvent } from "../../core/tasks/history.ts";
 import { asConnectorProviderId, asyncRoute, connectorVaultOptions, param, type ServerOptions } from "./helpers.ts";
 
@@ -83,28 +82,30 @@ export function createConnectorsRouter(options: ServerOptions): Router {
   router.post(
     "/connectors/:connectionId/import",
     asyncRoute(async (req, res) => {
-      const imported = await importConnectorTasks(
-        options.root,
-        param(req.params["connectionId"], "connectionId"),
-        connectorVaultOptions(options)
-      );
-      const tasks = [];
-      for (const input of imported) {
-        tasks.push(await createTask(options.root, input));
-      }
+      const id = param(req.params["connectionId"], "connectionId");
+      const issues = await discoverIssues(options.root, id, connectorVaultOptions(options));
       await recordOperationalEvent(options.root, {
-        id: `connector:${param(req.params["connectionId"], "connectionId")}:import:${randomUUID()}`,
+        id: `connector:${id}:import:${randomUUID()}`,
         eventTime: new Date().toISOString(),
         actor: "operator",
         action: "connector_imported",
         outcome: "success",
-        summary: `Imported ${tasks.length} task${tasks.length === 1 ? "" : "s"} from a provider connection.`,
-        targetId: param(req.params["connectionId"], "connectionId"),
+        summary: `Discovered ${issues.length} open ticket${issues.length === 1 ? "" : "s"}.`,
+        targetId: id,
         targetTitle: "Provider connection"
       });
-      res.status(201).json(tasks);
+      res.json(issues);
     })
   );
+
+  router.get("/connectors/:connectionId/issues", asyncRoute(async (req, res) => {
+    res.json(await listDiscoveredIssues(options.root, param(req.params["connectionId"], "connectionId")));
+  }));
+
+  router.post("/connectors/:connectionId/issues/start", asyncRoute(async (req, res) => {
+    const id = param(req.params["connectionId"], "connectionId");
+    res.json(await startDiscoveredIssue(options.root, id, req.body?.key, connectorVaultOptions(options)));
+  }));
 
   return router;
 }

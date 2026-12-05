@@ -115,7 +115,7 @@ export function isTaskRunning(task: HarnessTask, inflightIds?: string[]): boolea
 }
 
 export function isTaskResumable(task: HarnessTask): boolean {
-  if (task.resolution) return false;
+  if (task.resolution || task.upstream?.closedAt) return false;
   return Boolean(task.pausedAt || task.interruptedAt || task.blockedReason);
 }
 
@@ -143,7 +143,7 @@ export function isAwaitingReview(task: HarnessTask, workflow: WorkflowDefinition
 export function isDaemonQueueCandidate(task: HarnessTask, workflow: WorkflowDefinition): boolean {
   const run = task.workflowRun;
   if (!run) return false;
-  if (task.resolution || task.blockedReason || task.pausedAt || task.interruptedAt) return false;
+  if (task.resolution || task.upstream?.closedAt || task.blockedReason || task.pausedAt || task.interruptedAt) return false;
   if (currentStepNeedsApproval(workflow, run)) return false;
   const planningResponse = Boolean(run.planQuestion && hasOperatorReplySinceLastAgentTurn(task));
   const attempt = task.activeSteeringAttempt;
@@ -164,7 +164,7 @@ export function isTaskQueuedForApproval(task: HarnessTask, workflow: WorkflowDef
 }
 
 export function isTaskRunnable(task: HarnessTask, workflow: WorkflowDefinition): boolean {
-  if (task.resolution || task.blockedReason) return false;
+  if (task.resolution || task.upstream?.closedAt || task.blockedReason) return false;
   if (isTaskTerminal(task, workflow)) return false;
   const run = task.workflowRun;
   return Boolean(run && !currentStepNeedsApproval(workflow, run));

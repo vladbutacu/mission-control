@@ -1,3 +1,4 @@
+import { hasActiveReviewWork } from "../../../core/tasks/review-identity.ts";
 import { forgeReviewIsInactive } from "../../../core/merge-request/review-lifecycle.ts";
 import { liveness } from "@ui/app/state.js";
 import { isMergePending, uiLegacyStatus } from "@ui/app/task-status.js";
@@ -44,7 +45,7 @@ export interface AttentionSection {
  */
 export function awaitingMergeTasks(tasks: HarnessTask[]): HarnessTask[] {
   return tasks
-    .filter(isMergePending)
+    .filter(task => hasActiveReviewWork(task) && isMergePending(task))
     .sort((a, b) => {
       const aClosed = a.mergeRequest?.state === "closed" ? 0 : 1;
       const bClosed = b.mergeRequest?.state === "closed" ? 0 : 1;
@@ -70,7 +71,7 @@ export function forgeReviewSection(tasks: HarnessTask[]): AttentionSection {
     id: "forge_review",
     title: attentionGroup("forge_review").title,
     tasks: tasks.filter((task) =>
-      !forgeReviewIsInactive(task) && (
+      hasActiveReviewWork(task) && !forgeReviewIsInactive(task) && (
         task.forgeReview?.status === "ready" ||
         task.forgeReview?.status === "changes_requested" ||
         task.forgeReview?.status === "changes_requested_stale" ||
@@ -87,12 +88,13 @@ export function forgeReviewSection(tasks: HarnessTask[]): AttentionSection {
  * request, merge, blocked, stalled, reply, resume). Running work is not asked
  * of anyone and comes from {@link runningTasks}.
  */
-export function attentionSections(tasks: HarnessTask[]): AttentionSection[] {
-  const artifactReview = tasks.filter((task) =>
+export function attentionSections(allTasks: HarnessTask[]): AttentionSection[] {
+  const artifactReview = allTasks.filter((task) =>
     task.resolution === "completed" && !task.mergeRequest && task.artifactHandoff?.status === "pending"
   );
   const claimed = new Set(artifactReview.map((task) => task.id));
 
+  const tasks = allTasks.filter(hasActiveReviewWork);
   const planReview = tasks.filter((task) => task.workflowRun?.planDecision?.status === "pending");
   for (const task of planReview) claimed.add(task.id);
 

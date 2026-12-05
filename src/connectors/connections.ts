@@ -188,7 +188,7 @@ export async function getProviderAccessToken(
   });
 }
 
-async function getConnectorAccessToken(
+export async function getConnectorAccessToken(
   connectionId: string,
   options?: { root?: string; vault?: ConnectorVault }
 ): Promise<string | null> {
@@ -276,6 +276,7 @@ export async function importConnectorTasks(
     return importGithubIssues({
       token,
       projectsRoot: settings.projectsRoot,
+      ...(connection.config.github ? { scope: connection.config.github } : {}),
       fetchImpl
     });
   }
@@ -283,12 +284,15 @@ export async function importConnectorTasks(
     return importGitlabIssues({
       token,
       projectsRoot: settings.projectsRoot,
+      ...(connection.config.gitlab?.projectId ? { projectId: connection.config.gitlab.projectId } : {}),
       fetchImpl
     });
   }
-  return importClickUpTasks({
-    token,
-    fetchImpl,
-    ...(connection.config.clickup?.listId ? { listId: connection.config.clickup.listId } : {})
-  });
+  const config = connection.config.clickup;
+  const lists = new Set([...(config?.subscribedListIds ?? []), ...(config?.listId ? [config.listId] : [])]);
+  const inputs: CreateTaskInput[] = [];
+  for (const listId of lists) {
+    inputs.push(...await importClickUpTasks({ token, fetchImpl, listId }));
+  }
+  return inputs;
 }

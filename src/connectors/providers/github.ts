@@ -15,6 +15,8 @@ interface GithubRepo {
 
 interface GithubIssue {
   number: number;
+  pull_request?: object;
+  state?: string;
   title: string;
   html_url: string;
 }
@@ -78,6 +80,7 @@ export async function importGithubIssues(options: {
   projectsRoot: string;
   fetchImpl?: FetchLike;
   perRepoLimit?: number;
+  scope?: { owner?: string; repo?: string };
   totalLimit?: number;
 }): Promise<CreateTaskInput[]> {
   if (!options.token) {
@@ -94,38 +97,42 @@ export async function importGithubIssues(options: {
   const tasks: CreateTaskInput[] = [];
   for (const repo of repos) {
     if (tasks.length >= totalLimit) break;
-    const response = await fetchImpl(
-      `https://api.github.com/repos/${repo.full_name}/issues?state=open&per_page=${perRepoLimit}`,
-      {
-        headers: {
-          Authorization: `Bearer ${options.token}`,
-          Accept: "application/vnd.github+json"
-        }
+    const { owner, repo: repoName } = options.scope ?? {};
+    if (owner && owner.toLowerCase() !== repo.owner.login.toLowerCase()) continue;
+    if (repoName && repoName.toLowerCase() !== repo.name.toLowerCase()) continue;
+    let selected = 0;
+    let nextPage = true;
+    for (let page = 1; nextPage && selected < perRepoLimit && tasks.length < totalLimit; page++) {
+      const response = await fetchImpl(
+        `https://api.github.com/repos/${repo.full_name}/issues?state=open&per_page=100&page=${page}`,
+        { headers: { Authorization: `Bearer ${options.token}`, Accept: "application/vnd.github+json" } }
+      );
+      if (!response.ok) throw new Error(`GitHub issue lookup failed with status ${response.status}`);
+      nextPage = (response.headers.get("link") ?? "").includes('rel="next"');
+      const issues = (await response.json()) as GithubIssue[];
+      for (const issue of issues) {
+        if ("pull_request" in issue || issue.state === "closed") continue;
+        if (selected >= perRepoLimit || tasks.length >= totalLimit) break;
+        selected++;
+        const bound = bindIssueTask({
+          title: `GitHub ${repo.full_name} #${issue.number}: ${issue.title}`,
+          issueUrl: issue.html_url,
+          source: "github",
+          host: "github.com",
+          slug: repo.full_name,
+          projectsRoot: options.projectsRoot,
+          repoIndex
+        });
+        tasks.push({
+          title: `GitHub ${repo.full_name} #${issue.number}: ${issue.title}`,
+          description: bound.description,
+          agent: "claude",
+          source: "github",
+          upstream: { provider: "github", project: repo.full_name, id: String(issue.number), url: issue.html_url },
+          links: [{ label: `#${issue.number}`, url: issue.html_url }],
+          targets: bound.targets
+        });
       }
-    );
-    if (!response.ok) {
-      continue;
-    }
-    const issues = (await response.json()) as GithubIssue[];
-    for (const issue of issues) {
-      if (tasks.length >= totalLimit) break;
-      const bound = bindIssueTask({
-        title: `GitHub ${repo.full_name} #${issue.number}: ${issue.title}`,
-        issueUrl: issue.html_url,
-        source: "github",
-        host: "github.com",
-        slug: repo.full_name,
-        projectsRoot: options.projectsRoot,
-        repoIndex
-      });
-      tasks.push({
-        title: `GitHub ${repo.full_name} #${issue.number}: ${issue.title}`,
-        description: bound.description,
-        agent: "claude",
-        source: "github",
-        links: [{ label: `#${issue.number}`, url: issue.html_url }],
-        targets: bound.targets
-      });
     }
   }
   return tasks;
