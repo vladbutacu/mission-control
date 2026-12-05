@@ -10,6 +10,7 @@ import { retryInfo, retryLabel } from "../../retry.js";
 import { isPlanDecisionPending } from "./step-state.js";
 import { messagesForStep } from "../step-messages.js";
 import { AttachmentInput } from "@ui/shared/components/attachments.js";
+import type { RoutingDecisionView } from "../../../../../../core/runs/routing-decision.ts";
 import type { HarnessAttachment, HarnessTask } from "@ui/app/types.js";
 
 interface StepChatSubmission {
@@ -61,12 +62,14 @@ export function StepChat({
   stepId,
   draft,
   onDraftChange,
+  routing,
   threadRef
 }: {
   task: HarnessTask;
   stepId: string;
   draft: string;
   onDraftChange: (value: string) => void;
+  routing?: RoutingDecisionView | null;
   /** The scrolling thread, so the workspace can keep its position across tabs. */
   threadRef?: { current: HTMLDivElement | null };
 }) {
@@ -82,7 +85,7 @@ export function StepChat({
   const attempt = task.activeSteeringAttempt;
   const steerable = Boolean(attempt && attempt.stepId === stepId && (attempt.phase === "open" || attempt.phase === "settling"));
   const steeringCommands = (task.steeringCommands ?? []).filter((command) => command.stepId === stepId);
-  const recipient = recipientName(task, stepId);
+  const recipient = recipientName(task, stepId, routing);
   const canPlanChange = steerable && Boolean(task.workflowRun?.reviewPolicy);
   const planChange = canPlanChange && requiresPlanReview;
   const atGate = isPlanDecisionPending(task, stepId);
@@ -141,7 +144,7 @@ export function StepChat({
 
   const placeholder = planChange
     ? "What should change in the plan?"
-    : `Message ${recipient} about ${stepLabel(stepId)}…`;
+    : `Message${recipient ? ` ${recipient}` : ""} about ${stepLabel(stepId)}…`;
   const fieldId = `tk-msg-${stepId}`;
   const readOnlyNote = atGate
     ? "To reply, use Request changes in the header."
@@ -177,7 +180,7 @@ export function StepChat({
               {retry.noCommit ? (
                 <span>
                   {`${stepLabel(stepId)} ended without a new commit. `}
-                  {task.blockedReason ? "No retries are left." : `${recipient} is trying again with the same plan.`}
+                  {attempt?.phase === "open" && recipient ? `${recipient} is trying again with the same plan.` : null}
                 </span>
               ) : null}
             </div>
@@ -209,7 +212,7 @@ export function StepChat({
                 <b>Plan change.</b> This sends the plan back to review. Work on this step waits until the new plan is approved.
               </p>
             ) : null}
-            <label class="sr-only" for={fieldId}>{planChange ? "Plan change" : `Message to ${recipient}`}</label>
+            <label class="sr-only" for={fieldId}>{planChange ? "Plan change" : recipient ? `Message to ${recipient}` : "Message"}</label>
             <textarea
               id={fieldId}
               ref={textRef}

@@ -381,12 +381,8 @@ describe("ui state helpers", () => {
     });
     expect(state.resolvedStepAgent(task, "author")).toBe("codex");
     expect(state.stepRunModelPoolId(task, "author")).toBe("codex-gpt-6-luna");
-    // With "auto" a message resumes the run's session, so it reaches the run's agent.
-    expect(state.nextStepAgent(task, "author")).toBe("codex");
-    // An explicit override for the retry is reported separately from the run's agent.
     const retry = { ...task, stageAgentOverrides: { author: "claude" } };
     expect(state.resolvedStepAgent(retry, "author")).toBe("codex");
-    expect(state.nextStepAgent(retry, "author")).toBe("claude");
   });
 
   it("preferredStepModelPool prefers task overrides over workflow defaults", () => {

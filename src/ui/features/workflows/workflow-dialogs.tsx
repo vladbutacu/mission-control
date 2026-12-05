@@ -1,10 +1,12 @@
+import { AgentOption } from "@ui/shared/components/agent-option.js";
+import { missionControlFirst } from "@ui/shared/agent-options.js";
 import { useEffect, useState } from "preact/hooks";
 import type { EffortLevel } from "../../../core/types.ts";
 import type { WorkflowDefinition } from "../../../core/workflows/types.ts";
 import { api } from "@ui/data/api.js";
 import { ui } from "@ui/app/state.js";
 import { EditDialog, EditField, EditGroup } from "@ui/shared/components/edit-dialog.js";
-import { EFFORT_OPTIONS, planReviewDeclaration, type AgentOption, type PlanReviewSelection } from "./options.js";
+import { EFFORT_OPTIONS, planReviewDeclaration, type PlanReviewSelection } from "./options.js";
 
 const EMPTY_SELECTION: PlanReviewSelection = { planningStepId: "", gateStepId: "", implementationStepId: "" };
 
@@ -32,7 +34,7 @@ export function WorkflowSettingsDialog({
   const [selection, setSelection] = useState<PlanReviewSelection>(def.planReview ?? EMPTY_SELECTION);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const agents: AgentOption[] = (ui.data?.agents ?? []) as AgentOption[];
+  const agents = missionControlFirst(ui.data?.agents ?? []);
   const stepIds = Object.keys(draft.steps);
 
   useEffect(() => {
@@ -66,7 +68,7 @@ export function WorkflowSettingsDialog({
     <EditField label={label} htmlFor={`wf-default-${role}`}>
       <select
         id={`wf-default-${role}`}
-        class="select"
+        class="select agent-picker"
         value={draft.defaults[role]}
         onChange={(e) =>
           setDraft({
@@ -77,9 +79,7 @@ export function WorkflowSettingsDialog({
       >
         <option value="auto">Automatic routing</option>
         {agents.map((a) => (
-          <option key={a.id} value={a.id}>
-            {a.displayName}
-          </option>
+          <AgentOption key={a.id} value={a.id}>{a.displayName}</AgentOption>
         ))}
       </select>
     </EditField>

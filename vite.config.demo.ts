@@ -9,6 +9,7 @@ const siteBase = (process.env.SITE_BASE ?? "/mission-control/").replace(/\/?$/, 
 export default defineConfig({
   plugins: [preact()],
   root: "src/ui/demo",
+  publicDir: path.resolve(__dirname, "src/ui/public"),
   base: `${siteBase}demo/`,
   resolve: {
     alias: {

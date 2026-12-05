@@ -1,3 +1,5 @@
+import { AgentOption } from "@ui/shared/components/agent-option.js";
+import { missionControlFirst } from "@ui/shared/agent-options.js";
 import { useEffect, useState } from "preact/hooks";
 import type { EffortLevel } from "../../../core/types.ts";
 import type { WorkflowDefinition, WorkflowStepAgent, WorkflowStepApproval, WorkflowStepKind } from "../../../core/workflows/types.ts";
@@ -13,7 +15,6 @@ import {
   WORKFLOW_KINDS,
   approvalChangePatch,
   kindLabel,
-  type AgentOption,
   type StepPatch
 } from "./options.js";
 
@@ -38,7 +39,7 @@ export function StageDialog({
   const [draft, setDraft] = useState(def);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const agents: AgentOption[] = (ui.data?.agents ?? []) as AgentOption[];
+  const agents = missionControlFirst(ui.data?.agents ?? []);
   const extensions: ToolExtension[] = ui.data?.agentExtensions?.extensions ?? [];
 
   useEffect(() => {
@@ -227,7 +228,7 @@ export function StageDialog({
             <EditField label="Agent" htmlFor={`${sid}-agent`}>
               <select
                 id={`${sid}-agent`}
-                class="select"
+                class="select agent-picker"
                 value={step.agent}
                 onChange={(e) => patch({ agent: (e.currentTarget as HTMLSelectElement).value as WorkflowStepAgent })}
               >
@@ -237,9 +238,7 @@ export function StageDialog({
                   </option>
                 ))}
                 {agents.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.displayName}
-                  </option>
+                  <AgentOption key={a.id} value={a.id}>{a.displayName}</AgentOption>
                 ))}
               </select>
             </EditField>

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 156 156" role="img" aria-label="Cadence, three connected workflow steps">
+  <defs>
+    <linearGradient id="cadence-tile" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#15363b"/>
+      <stop offset="1" stop-color="#0e1e23"/>
+    </linearGradient>
+    <linearGradient id="cadence-run" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#a1fff1"/>
+      <stop offset="1" stop-color="#45dec9"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="154" height="154" rx="35" fill="url(#cadence-tile)" stroke="#376069" stroke-width="2"/>
+  <path d="M48 113h24a6 6 0 0 0 6-6V96m19-18h14a7 7 0 0 0 7-7V56"
+        fill="none" stroke="#57b9b1" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="19" y="96" width="34" height="34" rx="10" fill="#16383c" stroke="#71e7d8" stroke-width="4"/>
+  <path d="m27.5 113 5.5 5.5 10.5-11" fill="none" stroke="#a2fff1" stroke-width="4.8"
+        stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="57" y="57" width="42" height="42" rx="13" fill="url(#cadence-run)"/>
+  <path d="M74 68a2 2 0 0 0-3 1.7v16.6a2 2 0 0 0 3 1.7l13-8.3a2 2 0 0 0 0-3.4Z" fill="#133139"/>
+  <circle cx="118" cy="41" r="13.5" fill="#142b30" stroke="#72c2bb" stroke-width="5"/>
+</svg>

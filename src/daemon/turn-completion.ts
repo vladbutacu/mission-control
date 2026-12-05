@@ -30,10 +30,7 @@ import {
   hashStableInstructions
 } from "../core/agents/session.ts";
 import { sanitizeAgentMessageBody } from "../core/agents/output.ts";
-import { classifyProviderFailure, inferAgentFailureReason } from "../core/agents/provider-failure.ts";
-import { loadAgentConfig } from "../core/agents/config/store.ts";
-import { routeAgent } from "../core/agents/config/optimizer.ts";
-import { loadUsageSnapshots } from "../core/agents/config/usage-store.ts";
+import { inferAgentFailureReason } from "../core/agents/provider-failure.ts";
 import { isWorkflowPlanningStep, usesStructuredExecution } from "../core/workflows/review-policy.ts";
 import {
   findRepoRemediationStepId,
@@ -48,21 +45,20 @@ import type { AgentActivity, AgentRunner } from "../runners/types.ts";
 import { isDeletingTask } from "../runtime/task-execution.ts";
 import { abortInflightTurn, clearInflightTurn } from "../runtime/sessions.ts";
 import { captureTaskCompletion } from "../memory/auto-capture.ts";
-import { clearRuntimePoolExhaustion, markPoolExhaustedFromFailure } from "../core/agents/config/usage-store.ts";
-import {
-  observeProviderCondition,
-  resolveProviderCondition
-} from "../core/agents/provider-conditions.ts";
+import { markPoolExhaustedFromFailure } from "../core/agents/config/usage-store.ts";
 import { completePlanningTurn } from "./planning-completion.ts";
 import { advanceWorkflowStep, currentStepNeedsApproval } from "../core/workflows/run.ts";
 import { sealSteeringAttempt } from "../runtime/steering.ts";
-import { resolveSteeringOutcome, type StructuredTurnOutcome } from "./structured-outcome.ts";
+import { reportedGitWriteBlocker, resolveSteeringOutcome, type StructuredTurnOutcome } from "./structured-outcome.ts";
 import {
   finishScopeChange, recordStoppedAuthorEffect, repairStructuredAttempt, requireSteeringReceipts, saveSteeringReceipts
 } from "./steering-completion.ts";
 import { scheduleAuthorRerun } from "./agent-turn.ts";
 import { now, type RunTurnInternal, type TurnSummary } from "./types.ts";
 import { markMergeRequestReadyAtHandoff } from "./forge-handoff.ts";
+import {
+  recordProviderTurnCondition, recordSuccessfulFallback, resolveRecoveredProviderTurnConditions
+} from "./turn-provider-conditions.ts";
 import { completeAuthorTurn } from "./author-completion.ts";
 import { assertPublishedRevision } from "./author-attempt.ts";
 import { matchesPreparedPlan } from "./steering-result.ts";
@@ -71,114 +67,6 @@ const STRUCTURED_TURN_TIMEOUT_MS = 30 * 60_000;
 
 function turnResult(runId: string, task: HarnessTask): TurnSummary {
   return { runId, execution: deriveExecution(task) };
-}
-
-function conditionReasonLabel(reason: string): string {
-  switch (reason) {
-    case "credits-exhausted": return "provider quota is exhausted";
-    case "rate-limited": return "provider is rate limiting requests";
-    case "authentication-failed": return "provider authentication failed";
-    case "missing-executable": return "the tool executable could not be found";
-    case "execution-mode-unsupported": return "the tool cannot enforce this stage's execution mode";
-    default: return "the provider reported a failure";
-  }
-}
-
-async function recordProviderTurnCondition(
-  root: string,
-  internal: RunTurnInternal,
-  run: HarnessRun,
-  failureText: string,
-  completedAt: string
-): Promise<void> {
-  const failure = classifyProviderFailure(failureText);
-  if (!failure) return;
-  const poolScoped = failure.reason === "credits-exhausted" || failure.reason === "rate-limited";
-  await observeProviderCondition(root, {
-    scope: poolScoped
-      ? { kind: "pool", toolId: internal.agent, modelPoolId: internal.modelPoolId, taskId: internal.task.id }
-      : { kind: failure.reason === "execution-mode-unsupported" ? "stage" : "tool", toolId: internal.agent,
-          taskId: internal.task.id,
-          ...(failure.reason === "execution-mode-unsupported" ? { stageId: internal.step.id } : {}) },
-    reason: failure.reason,
-    evidenceAt: completedAt,
-    severity: failure.reason === "credits-exhausted" || failure.reason === "missing-executable" ? "critical" : "warning",
-    summary: `${internal.agent} ${conditionReasonLabel(failure.reason)}${poolScoped ? ` for ${internal.modelPoolId}` : ""}.`,
-    affectedStages: [internal.step.id],
-    suggestedAction: failure.reason === "credits-exhausted" || failure.reason === "rate-limited"
-      ? { kind: "refresh-usage", label: "Refresh usage" }
-      : failure.reason === "execution-mode-unsupported"
-        ? { kind: "inspect-alternatives", label: "Inspect alternatives" }
-        : { kind: "probe-tool", label: "Retry tool probe" },
-    ...(failure.resetAt ? { resetAt: failure.resetAt } : {}),
-    taskTitle: internal.task.title,
-    runId: run.id
-  });
-}
-
-async function resolveRecoveredProviderTurnConditions(
-  root: string,
-  internal: RunTurnInternal,
-  completedAt: string
-): Promise<void> {
-  const preferredTool = internal.routingContext?.routing.preferred ?? internal.agent;
-  await Promise.all([
-    resolveProviderCondition(root, { kind: "pool", toolId: internal.agent, modelPoolId: internal.modelPoolId }, "credits-exhausted", completedAt),
-    resolveProviderCondition(root, { kind: "pool", toolId: internal.agent, modelPoolId: internal.modelPoolId }, "rate-limited", completedAt),
-    resolveProviderCondition(root, { kind: "tool", toolId: internal.agent }, "authentication-failed", completedAt),
-    resolveProviderCondition(root, { kind: "tool", toolId: internal.agent }, "missing-executable", completedAt),
-    resolveProviderCondition(root, { kind: "stage", toolId: internal.agent, taskId: internal.task.id, stageId: internal.step.id }, "execution-mode-unsupported", completedAt),
-    resolveProviderCondition(root, { kind: "stage", toolId: preferredTool, taskId: internal.task.id, stageId: internal.step.id }, "stage-blocked", completedAt)
-  ]);
-  await clearRuntimePoolExhaustion(root, internal.agent, internal.modelPoolId);
-}
-
-async function recordSuccessfulFallback(root: string, internal: RunTurnInternal, run: HarnessRun, completedAt: string): Promise<void> {
-  const context = internal.routingContext;
-  if (context?.routing.source !== "optimizer-fallback") return;
-  const [bundle, usage] = await Promise.all([loadAgentConfig(root), loadUsageSnapshots(root)]);
-  const rejected = context.explanation?.rejected ?? [];
-  const modeRejected = rejected.filter((candidate) => candidate.reason === "unsupported-mode");
-  let skippedToolId: string | undefined;
-  let modeWasCause = false;
-  if (modeRejected.length) {
-    const { executionMode: _executionMode, ...withoutExecutionMode } = context.routeRequest;
-    const hypothetical = routeAgent(bundle, usage, withoutExecutionMode);
-    const wouldHaveWon = modeRejected.find((candidate) =>
-      candidate.toolId === hypothetical?.toolId && candidate.modelPoolId === hypothetical?.modelPoolId
-    );
-    if (wouldHaveWon) {
-      skippedToolId = wouldHaveWon.toolId;
-      modeWasCause = true;
-    }
-  }
-  if (!skippedToolId) {
-    const preferredTool = bundle.tools.find((tool) => tool.id === context.routing.preferred);
-    const actionableReasons = new Set(["quota-exhausted", "not-installed", "missing-reasoning-class", "effort-mismatch"]);
-    if (preferredTool?.enabled && rejected.some((candidate) =>
-      candidate.toolId === preferredTool.id && actionableReasons.has(candidate.reason)
-    )) skippedToolId = preferredTool.id;
-  }
-  if (!skippedToolId) return;
-  const skipped = bundle.tools.find((tool) => tool.id === skippedToolId)?.displayName ?? skippedToolId;
-  const selected = bundle.tools.find((tool) => tool.id === context.routing.toolId)?.displayName ?? internal.agent;
-  const detail = modeWasCause
-    ? `could not enforce the required mode for ${internal.step.id}`
-    : `could not qualify for ${internal.step.id}`;
-  const scope = { kind: "stage" as const, toolId: skippedToolId, taskId: internal.task.id, stageId: internal.step.id };
-  await observeProviderCondition(root, {
-    scope,
-    reason: "preferred-tool-skipped",
-    evidenceAt: completedAt,
-    severity: "info",
-    summary: `${skipped} ${detail}. ${selected} ran this step.`,
-    affectedStages: [internal.step.id],
-    suggestedAction: { kind: "inspect-alternatives", label: "Inspect alternatives" },
-    taskTitle: internal.task.title,
-    runId: run.id
-  });
-  await resolveProviderCondition(root, scope, "preferred-tool-skipped", completedAt);
-  await resolveProviderCondition(root, scope, "stage-blocked", completedAt);
 }
 
 export async function finalizeCompletedTaskMemory(root: string, taskId: string, replyBody: string): Promise<void> {
@@ -332,6 +220,11 @@ export async function completeAgentTurn(params: CompleteAgentTurnParams): Promis
     turnSucceeded, isAborted, verifiesRevision: run.authorBaseline !== undefined
   });
   const { replyBody, receipts } = outcome;
+  const authorBlocker = !isAborted && run.authorBaseline
+    ? outcome.stepOutcome?.kind === "failure" ? outcome.stepOutcome.text
+      : reportedGitWriteBlocker(rawReply) ?? reportedGitWriteBlocker(result.blockedReason ?? "")
+    : undefined;
+  const runBlockedReason = authorBlocker ?? result.blockedReason;
   const scopeChange = structured && !attempt?.pauseRequestedAt && (attempt?.scopeChange ?? outcome.scopeChange);
   const approvalChanged = structured && current.workflowRun &&
     (currentStepNeedsApproval(workflow, current.workflowRun) || !matchesPreparedPlan(task.workflowRun, current.workflowRun));
@@ -341,12 +234,12 @@ export async function completeAgentTurn(params: CompleteAgentTurnParams): Promis
   await appendRunEvent(
     root,
     run.id,
-    turnSucceeded && !isAborted
+    turnSucceeded && !isAborted && !authorBlocker
       ? { type: "done", exitCode: result.exitCode }
       : {
           type: "error",
           exitCode: result.exitCode,
-          ...(result.blockedReason !== undefined ? { text: result.blockedReason } : {})
+          ...(runBlockedReason !== undefined ? { text: runBlockedReason } : {})
         }
   );
 
@@ -415,13 +308,13 @@ export async function completeAgentTurn(params: CompleteAgentTurnParams): Promis
 
   await writeFile(path.join(runDir, "summary.md"), `${replyBody || result.blockedReason || "(no reply)"}\n`, "utf8");
 
-  const runStatus = isAborted ? "paused" : turnSucceeded ? "completed" : "blocked";
+  const runStatus = isAborted ? "paused" : turnSucceeded && !authorBlocker ? "completed" : "blocked";
   await updateRun(root, run.id, {
     status: runStatus,
     completedAt,
     command: result.command,
     exitCode: result.exitCode,
-    ...(result.blockedReason !== undefined ? { blockedReason: result.blockedReason } : {}),
+    ...(runBlockedReason !== undefined ? { blockedReason: runBlockedReason } : {}),
     ...(effort ? { effort } : {}),
     artifacts: ["prompt.md", "summary.md", "log.txt"]
   });
@@ -451,6 +344,10 @@ export async function completeAgentTurn(params: CompleteAgentTurnParams): Promis
     if (isAborted) await recordStoppedAuthorEffect(context);
     if (!isAborted && approvalChanged) {
       const blocked = await markTaskBlocked(root, task.id, "Approval changed during the attempt.", { ...baseUpdates, completedAt });
+      return turnResult(run.id, blocked);
+    }
+    if (authorBlocker) {
+      const blocked = await markTaskBlocked(root, task.id, authorBlocker, { ...baseUpdates, completedAt });
       return turnResult(run.id, blocked);
     }
     if (!isAborted && !outcome.waitsForOperator) {

@@ -156,7 +156,7 @@ describe("ticket workspace", () => {
     it("quota: a blocked route asks for a model, ahead of any failure text", async () => {
       setData([]);
       const s = await signal(task({ blockedReason: "usage limit reached" }), quotaRouting);
-      expect(s).toMatchObject({ tone: "need", mode: "quota", headline: "Grok cannot run this step" });
+      expect(s).toMatchObject({ tone: "need", mode: "quota", headline: "No eligible agent can run this step" });
     });
 
     it("quota from the provider error: the step failed and Retry is offered", async () => {
@@ -237,7 +237,12 @@ describe("ticket workspace", () => {
 
     it("shows agent, model and effort once, in the row that opens the dialog", async () => {
       setData(["task-1"]);
-      const html = await render(task());
+      const { ui } = await import("../src/ui/app/state.ts");
+      ui.data!.runs = [{
+        id: "run-1", taskId: "task-1", taskTitle: "Example", agent: "grok", status: "running",
+        startedAt: "2026-06-06T12:00:00.000Z", artifacts: [], stepId: "implement"
+      }];
+      const html = await render(task({ runId: "run-1" }));
       expect(html).toContain('aria-label="Change agent and model for Implement"');
       expect(html.split("<dialog")[0]!.match(/>Grok</g)?.length).toBe(1);
       expect(html).toContain("a change applies from its next turn");
@@ -282,12 +287,16 @@ describe("ticket workspace", () => {
     expect(running).not.toContain("tk-pm is-failed");
   });
 
-  it("names the agent that ran a stopped step", async () => {
+  it("names the recorded agent for a stopped step when a live route is unavailable", async () => {
     setData([]);
-    const html = await render(task({ blockedReason: "This implementation attempt did not produce a new revision on the expected branch." }));
+    const { ui } = await import("../src/ui/app/state.ts");
+    ui.data!.runs = [{
+      id: "run-1", taskId: "task-1", taskTitle: "Example", agent: "codex", status: "failed",
+      startedAt: "2026-06-06T12:00:00.000Z", artifacts: [], stepId: "implement"
+    }];
+    const html = await render(task({ runId: "run-1", blockedReason: "This implementation attempt did not produce a new revision on the expected branch." }));
     expect(html).toMatch(/tk-rowbtn-k">Ran</);
-    setData(["task-1"]);
-    expect(await render(task())).toMatch(/tk-rowbtn-k">Uses</);
+    expect(html).toContain("<b>Codex</b>");
   });
 
   it("labels a retry that ended without a commit, in the state line and the chat", async () => {

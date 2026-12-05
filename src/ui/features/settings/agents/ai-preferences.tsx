@@ -1,3 +1,5 @@
+import { AgentOption } from "@ui/shared/components/agent-option.js";
+import { missionControlFirst } from "@ui/shared/agent-options.js";
 import { effectiveAiPreference, jobTier, type AiPreference } from "../../../../core/agents/config/preferences.ts";
 import type { AgentConfigBundle } from "../../../../core/agents/config/types.ts";
 import type { HarnessSettings } from "../../../../core/settings.ts";
@@ -49,11 +51,11 @@ export function ChoiceEditor({ config, settings, operation, draft, change, disab
   return (
     <>
       <label class="settings-field"><span>Agent</span>
-        <select class="select settings-control" aria-label="Agent" value={draft.toolId ?? ""} disabled={disabled}
+        <select class="select settings-control agent-picker" aria-label="Agent" value={draft.toolId ?? ""} disabled={disabled}
           onChange={(event) => pickTool(event.currentTarget.value)}>
           <option value="">{workflowAuthor ? "Workflow author" : `${origin()} (${label(inheritedToolId)})`}</option>
-          {config.tools.filter((entry) => (operation !== "terminal" || entry.adapter !== "acp") || entry.id === draft.toolId)
-            .map((entry) => <option value={entry.id} key={entry.id} disabled={!entry.enabled}>{entry.displayName}</option>)}
+          {missionControlFirst(config.tools).filter((entry) => (operation !== "terminal" || entry.adapter !== "acp") || entry.id === draft.toolId)
+            .map((entry) => <AgentOption value={entry.id} key={entry.id} disabled={!entry.enabled}>{entry.displayName}</AgentOption>)}
           {draft.toolId && !config.tools.some((entry) => entry.id === draft.toolId) &&
             <option disabled value={draft.toolId}>{draft.toolId} (unavailable)</option>}
         </select></label>

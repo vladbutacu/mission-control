@@ -113,6 +113,9 @@ export async function buildSteeringPrompt(root: string, internal: RunTurnInterna
   } else if (!isWorkflowPlanningStep(step, task.workflowRun) && !internal.workspace.isRepo && !step.modifiesRepo) {
     sections.push('Report the native deliverable as {"outcome":"artifact","content":"<deliverable or verified artifact summary>"}. For a blocker, emit {"outcome":"question","text":"<decision needed>"} or {"outcome":"failure","text":"<failure details>"}.');
   }
+  if (internal.workspace.isRepo && step.kind === "agent_turn" && stepModifiesRepo(step)) {
+    sections.push('If Git is blocked by a lock or permission error you cannot resolve, return {"outcome":"failure","text":"<exact Git error>"} so the operator can fix the worktree.');
+  }
   if (task.workflowRun?.reviewPolicy?.implementationStepId === step.id) {
     sections.push('If the work needs a change to the authorized scope, stop further writes and return {"outcome":"scope_change","text":"<decision needed>"} so the operator can review a revised plan.');
   }

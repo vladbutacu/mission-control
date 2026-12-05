@@ -44,6 +44,7 @@ export default defineConfig({
   srcExclude: exclude,
   outDir: path.join(repo, "_site/docs"),
   cleanUrls: true,
+  vite: { publicDir: path.resolve(here, "../../src/ui/public") },
   appearance: "dark",
   lastUpdated: true,
   rewrites: {
@@ -87,9 +88,10 @@ export default defineConfig({
       });
     }
   },
-  head: [["link", { rel: "icon", href: "data:," }]],
+  head: [["link", { rel: "icon", type: "image/svg+xml", href: `${siteBase}docs/mission-control.svg` }]],
   themeConfig: {
     siteTitle: "Mission Control",
+    logo: { src: "/mission-control.svg", alt: "" },
     logoLink: siteBase,
     nav: [
       { text: "Docs", link: "/", activeMatch: "^/" },
