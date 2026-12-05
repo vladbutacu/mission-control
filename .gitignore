@@ -25,3 +25,7 @@ coverage/
 .eslintcache
 # Windows
 Thumbs.db
+
+# Pages site build output and VitePress cache
+_site/
+site/.vitepress/cache/

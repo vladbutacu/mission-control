@@ -1,0 +1,26 @@
+/* The demo bar sits above the app. The app fills the rest of the window. */
+.demo-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 28px;
+  padding: 0 12px;
+  font-size: 12px;
+  color: var(--ink-muted, #99a1b0);
+  background: var(--bg-elev, #121317);
+  border-bottom: 1px solid var(--hairline, #262a32);
+}
+.demo-bar-reset {
+  font: inherit;
+  color: var(--accent, #2dd4bf);
+  background: none;
+  border: 0;
+  padding: 2px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.demo-bar-reset:hover { text-decoration: underline; }
+html.is-demo body { display: flex; flex-direction: column; height: 100svh; height: 100dvh; overflow: hidden; }
+html.is-demo .app-shell { flex: 1 1 0; min-height: 0; height: auto; }
+.demo-bar { flex: none; }

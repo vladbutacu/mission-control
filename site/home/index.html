@@ -1,0 +1,69 @@
+<!doctype html><html lang="en" data-default="dark" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mission Control</title><meta name="description" content="Run AI coding agents on your own repositories. Describe the work, approve the plan, get the pull request."><link rel="icon" href="data:,"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="assets/tokens.css"><link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/site.css"><link rel="stylesheet" href="assets/c.css"><link rel="stylesheet" href="assets/rev1.css"><link rel="stylesheet" href="assets/rev2.css"><link rel="stylesheet" href="assets/rev3.css"><link rel="stylesheet" href="assets/rev4.css"><link rel="stylesheet" href="assets/c5.css"><link rel="stylesheet" href="assets/hero7.css"><link rel="stylesheet" href="assets/home7.css"><script src="assets/site.js"></script></head><body class="dir-c"><svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-plan" viewBox="0 0 24 24"><path d="M9 3h6v3H9z"/><path d="M7 5H5v16h14V5h-2"/><path d="m9 14 2 2 4-4"/></symbol>
+<symbol id="i-review" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/></symbol>
+<symbol id="i-merge" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="14" r="2"/><path d="M6 8v8M18 12c0-4-4-4-8-4"/></symbol>
+<symbol id="i-reply" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
+<symbol id="i-blocked" viewBox="0 0 24 24"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17v.5"/></symbol>
+<symbol id="i-warn" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+<symbol id="i-run" viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></symbol>
+<symbol id="i-idle" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+<symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/></symbol>
+<symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4 10 14M18 14v6H4V6h6"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4v16l13-8z" fill="currentColor"/></symbol>
+<symbol id="i-term" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></symbol>
+<symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13h5l2 3h4l2-3h5"/><path d="M5 5h14l2 8v6H3v-6z"/></symbol>
+<symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
+<symbol id="i-flow" viewBox="0 0 24 24"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="15" width="6" height="6" rx="1"/><path d="M6 9v3a3 3 0 0 0 3 3h6"/></symbol>
+<symbol id="i-mem" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
+</defs></svg><header class="site-head"><div class="wrap head-in">
+<a class="logo" href="./" aria-label="Mission Control home"><span class="mc-dot"></span><span>Mission Control</span></a>
+<nav class="nav" aria-label="Main"><a href="docs/">Docs</a><a href="demo/">Demo</a><a href="https://github.com/VladButacu/mission-control">GitHub <svg class="ico " aria-hidden="true"><use href="#i-ext"/></svg></a></nav>
+<span class="sp"></span>
+<a class="search-btn" data-search href="docs/?search" aria-label="Search docs"><svg class="ico " aria-hidden="true"><use href="#i-search"/></svg><span>Search docs</span><kbd>⌘K</kbd></a>
+<button class="icon-btn" data-theme-toggle type="button" aria-label="Switch light or dark theme"><svg class="ico " aria-hidden="true"><use href="#i-sun"/></svg></button>
+<button class="icon-btn menu-btn" data-menu-btn="nav" aria-expanded="false" aria-label="Menu" type="button"><svg class="ico " aria-hidden="true"><use href="#i-menu"/></svg></button>
+</div>
+<div class="menu" data-menu="nav" data-open="false"><div class="wrap"><a href="docs/">Docs</a><a href="demo/">Demo</a><a href="https://github.com/VladButacu/mission-control">GitHub</a></div></div></header><main><section class="wrap h7"><h1>Run AI coding agents on your own repositories.</h1><p class="sub">Describe the work. An agent plans it, you approve, it opens the pull request.</p><div class="h7-cta"><a class="btn primary" href="demo/">Try the demo</a><a class="btn" href="docs/">Read the docs</a></div><div class="h7-cmd" id="install"><div class="cmd"><code><span class="pr">$</span> npm install -g @vladbutacu/mission-control</code><button type="button" data-copy="npm install -g @vladbutacu/mission-control"><span>Copy</span></button></div></div><figure class="h7-media"><video src="https://github.com/user-attachments/assets/efb8b8bd-3b10-4145-8d1c-4260a35c4e6a" poster="assets/teaser-poster.jpg" width="1920" height="1080" controls playsinline muted loop preload="metadata" aria-label="Mission Control overview video"></video></figure></section>
+<section class="wrap s7-agents" aria-label="Supported agents"><p>Works with the agent CLIs you already use</p><ul><li>Claude</li><li>Codex</li><li>Grok</li><li>OpenCode</li><li>Kiro</li></ul></section>
+
+<section class="wrap s7" id="how"><div class="s7-head"><h2>From request to pull request</h2><p>You decide at every step that matters.</p></div>
+<ol class="s7-steps">
+<li><span class="s7-num">1</span><h3>Describe</h3><p>Write the request in plain words. It becomes a scoped ticket.</p></li>
+<li><span class="s7-num">2</span><h3>Plan</h3><p>An agent reads the repo and drafts a plan.</p></li>
+<li><span class="s7-num">3</span><h3>Approve</h3><p>Nothing changes until you approve the plan.</p></li>
+<li><span class="s7-num">4</span><h3>Pull request</h3><p>The agent builds it, checks run, then it opens the PR or MR.</p></li>
+</ol></section>
+
+<section class="wrap s7" id="features"><div class="s7-head"><h2>Built around what needs you</h2></div>
+<div class="s7-grid">
+<article class="s7-card"><span class="s7-ic"><svg class="ico" aria-hidden="true"><use href="#i-inbox"/></svg></span><h3>One queue</h3><p>Everything waiting on you in one list. Blocked work first, finished work leaves.</p></article>
+<article class="s7-card"><span class="s7-ic"><svg class="ico" aria-hidden="true"><use href="#i-term"/></svg></span><h3>The live agent, in the ticket</h3><p>The real Claude or Codex terminal opens inside the ticket. Type into it any time.</p></article>
+<article class="s7-card"><span class="s7-ic"><svg class="ico" aria-hidden="true"><use href="#i-cpu"/></svg></span><h3>Any agent</h3><p>Claude, Codex, Grok, OpenCode, or ACP agents such as Kiro.</p></article>
+<article class="s7-card"><span class="s7-ic"><svg class="ico" aria-hidden="true"><use href="#i-flow"/></svg></span><h3>Workflows for real work</h3><p>Bug fixes, features, docs, incidents, frontend changes and research.</p></article>
+<article class="s7-card"><span class="s7-ic"><svg class="ico" aria-hidden="true"><use href="#i-mem"/></svg></span><h3>Project memory</h3><p>Each project keeps its own memory, so agents start with context.</p></article>
+<article class="s7-card"><span class="s7-ic"><svg class="ico" aria-hidden="true"><use href="#i-merge"/></svg></span><h3>Review and merge</h3><p>Checks and review status on every ticket. Connect GitHub or GitLab when you want PRs.</p></article>
+</div></section>
+
+<section class="wrap s7" id="install-local"><div class="s7-local">
+<div><h2>Local-first, by design</h2><ul class="s7-checks">
+<li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Your source code stays on your machine.</li>
+<li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Runtime state lives outside your checkout.</li>
+<li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Connectors are optional.</li>
+<li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Node 22.6 or newer, git, and one agent CLI.</li>
+</ul></div>
+<div class="s7-term" role="img" aria-label="Terminal: npm install -g @vladbutacu/mission-control, then mission-control, which opens http://127.0.0.1:4827"><div class="s7-term-bar" aria-hidden="true"><i></i><i></i><i></i><span>Terminal</span></div><pre aria-hidden="true"><span class="p">$</span> npm install -g @vladbutacu/mission-control
+<span class="p">$</span> mission-control
+<span class="g">✓</span> Mission Control is running
+<span class="m">→</span> http://127.0.0.1:4827</pre></div>
+</div></section>
+
+<section class="wrap"><div class="s7-end"><h2>See it before you install</h2><p>The demo runs the real app with made-up projects and tickets.</p><div class="h7-cta"><a class="btn primary" href="demo/">Try the demo</a><a class="btn" href="https://github.com/VladButacu/mission-control">View on GitHub</a></div></div></section>
+</main><footer class="site-foot c-foot"><div class="wrap fc-in">
+<div class="fc-brand"><span class="logo"><span class="mc-dot"></span><span>Mission Control</span></span><p>Run AI coding agents on your own repositories.</p></div>
+<div class="fc-col"><h2>Learn</h2><ul><li><a href="docs/">Quick start</a></li><li><a href="docs/reference">Interface list</a></li><li><a href="docs/decisions/0001-settings-layout">Design notes</a></li></ul></div>
+<div class="fc-col"><h2>Project</h2><ul><li><a href="https://github.com/VladButacu/mission-control/issues">Issues</a></li><li><a href="https://www.npmjs.com/package/@vladbutacu/mission-control">npm</a></li></ul></div>
+<p class="fc-legal">MIT licence · Node 22.6 or newer</p></div></footer><script>(function(){var v=document.querySelector(".h7-media video");if(v&&!matchMedia("(prefers-reduced-motion: reduce)").matches){v.autoplay=true;v.play().catch(function(){})}})()</script></body></html>

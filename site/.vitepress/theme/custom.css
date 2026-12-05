@@ -1,0 +1,65 @@
+/* Map the shared tokens onto VitePress. Same look as the home page. */
+:root {
+  --vp-font-family-base: var(--font-ui);
+  --vp-font-family-mono: var(--font-mono);
+  --vp-nav-height: 60px;
+}
+html.dark, html:not(.dark) {
+  --vp-c-bg: var(--bg);
+  --vp-c-bg-alt: var(--bg-elev);
+  --vp-c-bg-elv: var(--surface);
+  --vp-c-bg-soft: var(--surface-2);
+  --vp-c-divider: var(--hairline);
+  --vp-c-gutter: var(--hairline);
+  --vp-c-border: var(--hairline-strong);
+  --vp-c-text-1: var(--ink-strong);
+  --vp-c-text-2: var(--ink-muted);
+  --vp-c-text-3: var(--ink-faint);
+  --vp-c-brand-1: var(--accent);
+  --vp-c-brand-2: var(--accent-hover);
+  --vp-c-brand-3: var(--accent);
+  --vp-c-brand-soft: var(--accent-soft);
+  --vp-button-brand-bg: var(--accent);
+  --vp-button-brand-hover-bg: var(--accent-hover);
+  --vp-button-brand-text: var(--accent-ink);
+  --vp-code-block-bg: var(--term-bg);
+  --vp-code-line-height: 1.6;
+  --vp-c-default-soft: var(--surface-2);
+  --vp-sidebar-bg-color: var(--bg);
+}
+body { background-image: radial-gradient(60% 420px at 75% 0, var(--accent-soft), transparent), radial-gradient(var(--grid-dot) 1px, transparent 1px); background-size: auto, 24px 24px; background-repeat: no-repeat, repeat; }
+.VPNavBar, .VPNavBar .content-body, .VPNavBar .divider-line { background: color-mix(in srgb, var(--bg) 88%, transparent); }
+.VPNavBar { backdrop-filter: blur(10px); }
+.VPNavBarTitle .title { font-family: var(--font-display); font-weight: 600; font-size: 1.05rem; color: var(--ink-strong); }
+.VPNavBarTitle .title::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent-glow); }
+.VPNavBarTitle .title { gap: 10px; }
+.vp-doc h1, .vp-doc h2, .vp-doc h3 { font-family: var(--font-display); letter-spacing: -0.015em; color: var(--ink-strong); }
+.vp-doc h1 { font-size: 2.1rem; line-height: 1.12; font-weight: 700; }
+.vp-doc h2 { border-top: 1px solid var(--hairline); }
+.vp-doc a { font-weight: 500; text-underline-offset: 3px; }
+.vp-doc :not(pre) > code { font-size: 0.86em; background: var(--surface-2); border: 1px solid var(--hairline); border-radius: var(--r-sm); color: var(--ink-strong); }
+.vp-doc div[class*="language-"] { border: 1px solid var(--hairline-strong); border-radius: var(--r-lg); }
+.vp-doc table { border: 1px solid var(--hairline); border-radius: var(--r-lg); max-width: 100%; }
+.vp-doc th { background: var(--surface-2); color: var(--ink-strong); }
+.vp-doc tr { background: transparent; border-color: var(--hairline); }
+.vp-doc tr:nth-child(2n) { background: var(--surface); }
+.vp-doc td, .vp-doc th { border-color: var(--hairline); }
+.VPSidebar { background: var(--bg); border-right: 1px solid var(--hairline); }
+.VPSidebarItem .text { font-size: 0.9rem; }
+.VPSidebarItem.level-0 > .item .text { font-family: var(--font-display); }
+.VPDocAsideOutline .outline-title { font-family: var(--font-display); }
+.VPLocalSearchBox { --vp-c-bg: var(--surface); }
+.VPNavBarSearchButton { border: 1px solid var(--hairline-strong); border-radius: var(--r-md); background: var(--surface); }
+/* Wide content: long unbroken text and images never push the page sideways. */
+.vp-doc img { max-width: 100%; height: auto; }
+.vp-doc table { display: block; overflow-x: auto; }
+@media (min-width: 1800px) {
+  :root { --vp-layout-max-width: 1560px; }
+  html { font-size: 17px; }
+  .VPDoc .container, .VPDoc.has-aside .content-container { max-width: 1180px; }
+}
+@media (min-width: 2300px) {
+  :root { --vp-layout-max-width: 1920px; }
+  html { font-size: 19px; }
+  .VPDoc .container, .VPDoc.has-aside .content-container { max-width: none; }
+}

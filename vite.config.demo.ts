@@ -1,0 +1,38 @@
+import preact from "@preact/preset-vite";
+import path from "node:path";
+import { defineConfig } from "vite";
+
+// The demo: the real UI plus an in-browser backend (src/ui/demo). Built apart from
+// vite.config.client.ts so it can never write into dist/ui, which ships to npm.
+const siteBase = (process.env.SITE_BASE ?? "/mission-control/").replace(/\/?$/, "/");
+
+export default defineConfig({
+  plugins: [preact()],
+  root: "src/ui/demo",
+  base: `${siteBase}demo/`,
+  resolve: {
+    alias: {
+      "@harness/core": path.resolve(__dirname, "src/core"),
+      "@ui/app": path.resolve(__dirname, "src/ui/app"),
+      "@ui/data": path.resolve(__dirname, "src/ui/data"),
+      "@ui/shell": path.resolve(__dirname, "src/ui/shell"),
+      "@ui/features": path.resolve(__dirname, "src/ui/features"),
+      "@ui/shared": path.resolve(__dirname, "src/ui/shared"),
+      "@ui/overlays": path.resolve(__dirname, "src/ui/overlays")
+    }
+  },
+  build: {
+    outDir: path.resolve(__dirname, "_site/demo"),
+    emptyOutDir: true,
+    target: "es2022",
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("node_modules/@xterm")) return "xterm";
+          if (id.includes("node_modules/marked")) return "marked";
+          if (id.includes("node_modules/preact")) return "preact";
+        }
+      }
+    }
+  }
+});
