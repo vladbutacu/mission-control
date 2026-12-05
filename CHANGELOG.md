@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.16.0
+
+### Minor Changes
+
+- 5bb60c8: Rework the ticket screen: the conversation takes 60% of the width and the side column holds the approved plan, the agent row and the live run; from 2200px the live run gets its own column. The plan shows a short summary and Changes list, and "Show full plan" renders it as markdown without the code fence and `<proposed_plan>` wrapper. The request, why the workflow was chosen, ticket facts, reviews, timeline and usage move to a "Request and details" sheet. An Implement retry that ended without a commit reads "Retry 1 of 2 · no commit yet" in the chat and the state line, and the stopped state reads "Implement stopped: no new commit". Esc now closes read-only edit dialogs on the first press.
+
+### Patch Changes
+
+- c9e9223: Fix the Implement step prompt so agents may edit, commit and push, show the agent and model that actually ran a failed step, and stop showing "Workflow completed" for a failed step.
+
 ## 0.15.1
 
 ### Patch Changes
