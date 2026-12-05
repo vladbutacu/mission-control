@@ -612,37 +612,6 @@
   overflow-wrap: anywhere;
 }
 
-.operational-history-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: var(--s-3);
-  margin: var(--s-4) 0;
-}
-
-.operational-history-filters label {
-  display: grid;
-  flex: 1 1 12rem;
-  min-width: 0;
-  gap: var(--s-1);
-  color: var(--ink-muted);
-  font-size: var(--t-sm);
-}
-
-.operational-history-filters input {
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-}
-
-.operational-history-sources {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: var(--s-2);
-  min-width: 0;
-}
-
 .home-review-task-link {
   width: fit-content;
   padding: 0;

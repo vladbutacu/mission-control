@@ -48,16 +48,18 @@ describe("System operational history", () => {
       ui.data = previousData;
     }
 
-    expect(markup).toContain("Operational history");
-    expect(markup).toContain("Search operational history");
+    expect(markup).toContain("Activity history");
+    expect(markup).toContain("Search activity history");
+    expect(markup).toMatch(/<details class="system-disclosure history-details"><summary>More filters<\/summary>/);
     expect(markup).toContain("Apply filters");
-    expect(markup).toContain("Reset");
+    expect(markup).not.toContain("Clear filters");
     expect(markup).toContain("Update the guide");
     expect(markup).toContain("Removed task context · task deleted");
     expect(markup).toContain("Run run-1234");
     expect(markup).toContain('href="/api/runs/run-12345678/tail?since=0"');
     expect(markup).toContain("GitHub · connector settings");
     expect(markup).toContain("Load older history");
+    expect(markup).not.toContain("merge-state-closed");
   });
 
   it("shows deleted connector targets without a broken settings link", () => {

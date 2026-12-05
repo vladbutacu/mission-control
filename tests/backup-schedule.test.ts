@@ -129,9 +129,11 @@ describe("scheduled state backups", () => {
     const markup = renderToString(h(BackupSchedulePanel, {}));
 
     expect(markup).toContain("Destination folder");
-    expect(markup).toContain("Backup every (hours)");
+    expect(markup).toMatch(/<details class="system-disclosure"><summary>Backup settings<\/summary>/);
+    expect(markup).toContain("Backup interval (hours)");
     expect(markup).toContain("Keep verified copies");
-    expect(markup).toContain("Last successful backup:");
+    expect(markup).toContain("Last successful backup");
+    expect(markup).not.toContain("Latest attempt");
     expect(markup).toContain("latest.mcbk");
     ui.data = null;
   });

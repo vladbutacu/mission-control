@@ -27,7 +27,7 @@ export const TAB_SECTIONS = {
     { id: "directory", label: "Projects directory", route: "workspace" }
   ],
   system: [
-    { id: "jobs", label: "Daemon jobs", route: "maintenance" },
+    { id: "jobs", label: "Maintenance", route: "maintenance" },
     { id: "appearance", label: "Appearance", route: "appearance" },
     { id: "about", label: "About", route: "about" }
   ]

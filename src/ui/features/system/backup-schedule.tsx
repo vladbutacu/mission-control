@@ -50,76 +50,88 @@ export function BackupSchedulePanel() {
   return (
     <section class="project-panel backup-schedule-panel" aria-labelledby="backupScheduleHeading">
       <div class="project-section-head">
-        <div>
-          <h2 id="backupScheduleHeading">Scheduled backups</h2>
-          <span class="muted">Keep verified recovery copies outside the harness data folder.</span>
-        </div>
+        <h2 id="backupScheduleHeading">Scheduled backups</h2>
+        <span class="backup-schedule-state">{saved?.restorePaused ? "Paused after restore" : saved?.enabled ? "On" : "Off"}</span>
       </div>
-      <form class="backup-schedule-form" onSubmit={(event) => void save(event)}>
-        {saved?.restorePaused ? (
-          <p class="muted" role="status">This schedule was paused during restore. Review its destination before enabling it.</p>
+      <div class="backup-schedule-status">
+        {saved?.lastSuccessfulBackup ? (
+          <span>Last successful backup <time dateTime={saved.lastSuccessfulBackup.completedAt}>{displayDate(saved.lastSuccessfulBackup.completedAt)}</time></span>
+        ) : <span>No completed backup yet.</span>}
+        {saved?.lastAttemptAt && saved.lastAttemptAt !== saved.lastSuccessfulBackup?.completedAt && saved.latestFailure ? (
+          <span>Last attempt <time dateTime={saved.lastAttemptAt}>{displayDate(saved.lastAttemptAt)}</time></span>
         ) : null}
-        <label class="backup-schedule-toggle">
-          <input
-            type="checkbox"
-            checked={enabled}
-            onChange={(event) => setEnabled((event.currentTarget as HTMLInputElement).checked)}
-          />
-          <span>Enable scheduled backups</span>
-        </label>
-        <div class="form-grid">
-          <label class="field wide">
-            <span class="field-label">Destination folder</span>
-            <input
-              class="input"
-              type="text"
-              value={destination}
-              placeholder="/path/to/recovery-copies"
-              onInput={(event) => setDestination((event.currentTarget as HTMLInputElement).value)}
-            />
-          </label>
-          <label class="field">
-            <span class="field-label">Backup every (hours)</span>
-            <input
-              class="input"
-              type="number"
-              min={1}
-              max={8760}
-              step={1}
-              value={intervalHours}
-              onInput={(event) => setIntervalHours(Number((event.currentTarget as HTMLInputElement).value))}
-            />
-          </label>
-          <label class="field">
-            <span class="field-label">Keep verified copies</span>
-            <input
-              class="input"
-              type="number"
-              min={1}
-              max={30}
-              step={1}
-              value={retentionCount}
-              onInput={(event) => setRetentionCount(Number((event.currentTarget as HTMLInputElement).value))}
-            />
-          </label>
-        </div>
-        <div class="backup-schedule-status">
-          <span>Last successful backup: {displayDate(saved?.lastSuccessfulBackup?.completedAt)}</span>
-          {saved?.lastSuccessfulBackup ? <code>{saved.lastSuccessfulBackup.archivePath}</code> : null}
-          <span>Latest attempt: {displayDate(saved?.lastAttemptAt)}</span>
-          {saved?.latestFailure ? <p class="backup-schedule-error" role="alert">{saved.latestFailure.message}</p> : null}
-          {saved?.latestRotationFailure ? (
-            <p class="backup-schedule-error" role="alert">
-              The backup succeeded, but older copies could not be rotated: {saved.latestRotationFailure.message}
-            </p>
+        {saved?.latestFailure ? <p class="backup-schedule-error" role="alert">{saved.latestFailure.message}</p> : null}
+        {saved?.latestRotationFailure ? (
+          <p class="backup-schedule-error" role="alert">
+            The backup succeeded. Older copies could not be removed. {saved.latestRotationFailure.message}
+          </p>
+        ) : null}
+      </div>
+      <details class="system-disclosure">
+        <summary>Backup settings</summary>
+        <form class="backup-schedule-form" onSubmit={(event) => void save(event)}>
+          {saved?.restorePaused ? (
+            <p class="muted" role="status">Check the destination before turning backups back on.</p>
           ) : null}
-        </div>
-        <div class="form-actions">
-          <button type="submit" class="btn btn-primary" disabled={busy}>
-            {busy ? "Saving…" : "Save schedule"}
-          </button>
-        </div>
-      </form>
+          {saved?.lastSuccessfulBackup ? <code class="muted">{saved.lastSuccessfulBackup.archivePath}</code> : null}
+          <label class="backup-schedule-toggle">
+            <input
+              type="checkbox"
+              disabled={busy}
+              checked={enabled}
+              onChange={(event) => setEnabled((event.currentTarget as HTMLInputElement).checked)}
+            />
+            <span>Enable scheduled backups</span>
+          </label>
+          <div class="form-grid">
+            <label class="field wide">
+              <span id="backup-destination-label" class="field-label">Destination folder</span>
+              <input
+                class="input"
+                type="text"
+                disabled={busy}
+                value={destination}
+                placeholder="/path/to/backups"
+                aria-labelledby="backup-destination-label"
+                aria-describedby="backup-destination-help"
+                onInput={(event) => setDestination((event.currentTarget as HTMLInputElement).value)}
+              />
+              <span id="backup-destination-help" class="muted">Choose a folder outside the Mission Control data folder.</span>
+            </label>
+            <label class="field">
+              <span class="field-label">Backup interval (hours)</span>
+              <input
+                class="input"
+                type="number"
+                disabled={busy}
+                min={1}
+                max={8760}
+                step={1}
+                value={intervalHours}
+                onInput={(event) => setIntervalHours(Number((event.currentTarget as HTMLInputElement).value))}
+              />
+            </label>
+            <label class="field">
+              <span class="field-label">Keep verified copies</span>
+              <input
+                class="input"
+                type="number"
+                disabled={busy}
+                min={1}
+                max={30}
+                step={1}
+                value={retentionCount}
+                onInput={(event) => setRetentionCount(Number((event.currentTarget as HTMLInputElement).value))}
+              />
+            </label>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary" disabled={busy}>
+              {busy ? "Saving…" : "Save schedule"}
+            </button>
+          </div>
+        </form>
+      </details>
     </section>
   );
 }

@@ -99,10 +99,8 @@ export function OperationalHistory({ initialSnapshot }: { initialSnapshot?: Hist
   const [draft, setDraft] = useState<HistoryFilters>(EMPTY_FILTERS);
   const requestId = useRef(0);
   const activeFilters = useRef(filters);
-  const activeOlderEntries = useRef(olderEntries);
   const activeHasPaged = useRef(hasPaged);
   activeFilters.current = filters;
-  activeOlderEntries.current = olderEntries;
   activeHasPaged.current = hasPaged;
   const entries = [...(snapshot?.entries ?? []), ...olderEntries];
 
@@ -121,7 +119,7 @@ export function OperationalHistory({ initialSnapshot }: { initialSnapshot?: Hist
         setCursor(page.nextCursor);
       }
     } catch (error) {
-      if (request === requestId.current) errorToast(error instanceof Error ? error.message : "Could not load operational history.");
+      if (request === requestId.current) errorToast(error instanceof Error ? error.message : "Could not load activity history.");
     } finally {
       if (request === requestId.current) setLoading(false);
     }
@@ -180,37 +178,53 @@ export function OperationalHistory({ initialSnapshot }: { initialSnapshot?: Hist
     setDraft((current) => ({ ...current, [key]: value }));
   };
 
+  const filtered = Object.values(filters).some(Boolean);
+  const extraFilters = Object.entries(filters).filter(([key, value]) => key !== "q" && value).length;
+
   return (
     <section class="project-panel" aria-labelledby="operational-history-title">
       <header class="project-section-head">
-        <div>
-          <h2 id="operational-history-title">Operational history</h2>
-          <span class="muted">Approvals, retries, steering, connector changes, and recovery decisions across this installation.</span>
-        </div>
+        <h2 id="operational-history-title">Activity history</h2>
       </header>
-      <form class="operational-history-filters" onSubmit={applyFilters} role="search" aria-label="Search operational history">
-        <label>Search <input type="search" value={draft.q} onInput={(event) => updateDraft("q", (event.currentTarget as HTMLInputElement).value)} /></label>
-        <label>Project ID <input type="search" value={draft.projectId} onInput={(event) => updateDraft("projectId", (event.currentTarget as HTMLInputElement).value)} /></label>
-        <label>Task ID <input type="search" value={draft.taskId} onInput={(event) => updateDraft("taskId", (event.currentTarget as HTMLInputElement).value)} /></label>
-        <label>Actor <input type="search" value={draft.actor} onInput={(event) => updateDraft("actor", (event.currentTarget as HTMLInputElement).value)} /></label>
-        <label>Action <input type="search" value={draft.action} onInput={(event) => updateDraft("action", (event.currentTarget as HTMLInputElement).value)} /></label>
-        <label>From <input type="date" value={draft.from} onInput={(event) => updateDraft("from", (event.currentTarget as HTMLInputElement).value)} /></label>
-        <label>To <input type="date" value={draft.to} onInput={(event) => updateDraft("to", (event.currentTarget as HTMLInputElement).value)} /></label>
-        <button type="submit">Apply filters</button>
-        <button type="button" onClick={resetFilters}>Reset</button>
+      <form class="operational-history-filters" onSubmit={applyFilters} role="search" aria-label="Search activity history">
+        <div class="history-search">
+          <input class="input" type="search" aria-label="Search history" placeholder="Search history" value={draft.q}
+            onInput={(event) => updateDraft("q", (event.currentTarget as HTMLInputElement).value)} />
+          <button class="btn btn-sm" type="submit">Apply filters</button>
+          {filtered ? <button class="btn btn-sm btn-ghost" type="button" onClick={resetFilters}>Clear filters</button> : null}
+        </div>
+        <details class="system-disclosure history-details">
+          <summary>More filters{extraFilters ? ` (${extraFilters} applied)` : ""}</summary>
+          <div class="history-filter-fields">
+            {([
+              ["projectId", "Project ID", "search"],
+              ["taskId", "Task ID", "search"],
+              ["actor", "Performed by", "search"],
+              ["action", "Action", "search"],
+              ["from", "From", "date"],
+              ["to", "To", "date"]
+            ] as const).map(([key, label, type]) => (
+              <label class="field" key={key}>
+                <span class="field-label">{label}</span>
+                <input class="input" {...(type === "date" ? { type: "date" } : { type: "search" })} value={draft[key]}
+                  onInput={(event) => updateDraft(key, (event.currentTarget as HTMLInputElement).value)} />
+              </label>
+            ))}
+          </div>
+        </details>
       </form>
       {entries.length ? (
         <ol class="home-review-list operational-history-list">
           {entries.map((entry) => (
-            <li class="home-review-entry is-read" key={entry.id}>
+            <li class="history-entry" key={entry.id}>
               <div class="home-review-entry-content">
+                <p class="home-review-summary">{entry.summary}</p>
                 <div class="home-review-entry-meta">
                   <span>{entry.action.replaceAll("_", " ")}</span>
-                  <span class="merge-state merge-state-closed">{entry.outcome}</span>
+                  {entry.outcome !== "success" ? <span class="chip">{entry.outcome}</span> : null}
                   <span>{entry.actor || "unknown"}</span>
                   <time dateTime={entry.eventTime}>{formattedTime(entry.eventTime)}</time>
                 </div>
-                <p class="home-review-summary">{entry.summary}</p>
                 <HistorySource
                   entry={entry}
                   taskExists={Boolean(ui.data?.tasks.some((task) => task.id === entry.taskId))}
@@ -221,17 +235,17 @@ export function OperationalHistory({ initialSnapshot }: { initialSnapshot?: Hist
           ))}
         </ol>
       ) : loading ? (
-        <div class="empty-state" role="status">Loading operational history…</div>
+        <div class="empty-state" role="status">Loading activity…</div>
       ) : (
         <div class="empty-state" role="status">
-          {Object.values(filters).some(Boolean)
+          {filtered
             ? cursor ? "No matches on this page. Search older history to continue." : "No history matches these filters."
-            : cursor ? "No events on this page. Load older history to continue." : "No operational history yet."}
+            : cursor ? "No events on this page. Load older history to continue." : "No activity yet."}
         </div>
       )}
       {cursor ? (
         <button class="home-review-load-more" type="button" disabled={loading} onClick={() => void loadOlder()}>
-          {loading ? "Loading…" : !entries.length && Object.values(filters).some(Boolean) ? "Search older history" : "Load older history"}
+          {loading ? "Loading…" : !entries.length && filtered ? "Search older history" : "Load older history"}
         </button>
       ) : null}
     </section>

@@ -2034,15 +2034,14 @@ describe("ui navigation restructure", () => {
       path.join(process.cwd(), "src/ui/features/system/page.tsx"),
       "utf8"
     );
-    expect(maintenance).toContain("RuntimeAssetsPanel");
+    expect(maintenance).not.toContain("RuntimeAssetsPanel");
+    expect(maintenance).not.toContain("WorkflowUpdates");
 
-    const runtimeAssets = await readFile(
-      path.join(process.cwd(), "src/ui/features/system/runtime-assets.tsx"),
+    const workflows = await readFile(
+      path.join(process.cwd(), "src/ui/features/workflows/page.tsx"),
       "utf8"
     );
-    expect(runtimeAssets).toContain("/api/runtime-assets");
-    expect(runtimeAssets).toContain("Keep");
-    expect(runtimeAssets).toContain("Reset");
+    expect(workflows).toContain("<WorkflowUpdates");
 
     const home = await readFile(path.join(process.cwd(), "src/ui/features/home/page.tsx"), "utf8");
     expect(home).toContain("Needs you");
@@ -2322,14 +2321,14 @@ describe("ui maintenance view", () => {
     vi.unstubAllGlobals();
   });
 
-  it("exposes Daemon jobs under Settings and keeps the view registry entry", async () => {
+  it("exposes Maintenance under Settings and keeps the view registry entry", async () => {
     const settings = await readFile(
       path.join(process.cwd(), "src/ui/features/settings/page.tsx"),
       "utf8"
     );
     const sections = await readFile(path.join(process.cwd(), "src/ui/features/settings/sections.ts"), "utf8");
     expect(sections).toContain('route: "maintenance"');
-    expect(sections).toContain('label: "Daemon jobs"');
+    expect(sections).toContain('label: "Maintenance"');
     expect(settings).toContain("MaintenancePanel");
 
     const layout = await readFile(path.join(process.cwd(), "src/ui/shell/layout.ts"), "utf8");
@@ -2405,7 +2404,7 @@ describe("settings v2 layout", () => {
     expect(text).not.toMatch(/^\.settings-body(-catalog)? \{[^}]*overflow:\s*hidden/m);
   });
 
-  it("renders Daemon jobs inside the scrollable Settings page", async () => {
+  it("renders Maintenance inside the scrollable Settings page", async () => {
     const { Window } = await import("happy-dom");
     const { render } = await import("preact");
     const browser = new Window();
@@ -2421,7 +2420,8 @@ describe("settings v2 layout", () => {
       ui.settingsSection = "maintenance";
       renderSettingsView();
       const page = root.querySelector(".settings-body > .settings-page");
-      expect(page?.textContent ?? "").toContain("Maintenance runs");
+      expect(page?.textContent ?? "").toContain("Background jobs");
+      expect(page?.querySelector("details:not([open]) > summary")?.textContent).toContain("Job run history");
       expect(root.querySelector(".settings-body-catalog")).toBeNull();
     } finally {
       ui.settingsSection = previousSection;
