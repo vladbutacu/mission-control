@@ -1,23 +1,16 @@
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 
 import { relativeTime } from "@ui/app/state.js";
 import type { HarnessTask } from "@ui/app/types.js";
 import { planWasRevised } from "@ui/app/task-status.js";
+import { renderMarkdown } from "@ui/shared/lib/markdown.js";
+import { planParts } from "./plan-text.js";
 import { currentPlanArtifact, isPlanDecisionPending } from "./step-state.js";
 
 function reviewModeLabel(mode: string): string {
   if (mode === "plan_and_final") return "plan and final review";
   if (mode === "investigate") return "read-only investigation";
   return "final review only";
-}
-
-/** First three plan items, without list markers. */
-export function planSummary(content: string): string[] {
-  return content
-    .split("\n")
-    .map((line) => line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim())
-    .filter((line) => line && !/^references?:/i.test(line))
-    .slice(0, 3);
 }
 
 type Decision = NonNullable<NonNullable<HarnessTask["workflowRun"]>["planDecision"]>;
@@ -39,12 +32,31 @@ function Toggle({ label, open, onToggle, controls }: { label: string; open: bool
   );
 }
 
+const WIDE_PLAN = "(min-width: 2200px)";
+
+/** The full plan is open by default in its own column and closed below that, until the operator chooses. */
+function useFullPlanOpen(openByDefault: boolean): [boolean, () => void] {
+  const [choice, setChoice] = useState<boolean | null>(null);
+  const [wide, setWide] = useState(() => typeof matchMedia === "function" && matchMedia(WIDE_PLAN).matches);
+  useEffect(() => {
+    if (typeof matchMedia !== "function") return;
+    const query = matchMedia(WIDE_PLAN);
+    const update = (): void => setWide(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  const open = choice ?? (openByDefault || wide);
+  return [open, () => setChoice(!open)];
+}
+
 /**
- * The plan, in plain words. An open decision shows its questions and the full
- * text; a settled plan shows three bullets with the rest one click away.
+ * The plan, in plain words. An open decision opens on the full text; a settled plan
+ * shows its title, a one-line summary and a short Changes list. The full plan
+ * replaces that short view and never sits beside it.
  */
 export function PlanReviewPanel({ task }: { task: HarnessTask }) {
-  const [showFull, setShowFull] = useState(false);
+  const pendingNow = isPlanDecisionPending(task, task.workflowRun?.currentStepId ?? "");
+  const [showFull, toggleFull] = useFullPlanOpen(pendingNow);
   const [showHistory, setShowHistory] = useState(false);
   const run = task.workflowRun;
   const policy = run?.reviewPolicy;
@@ -56,6 +68,9 @@ export function PlanReviewPanel({ task }: { task: HarnessTask }) {
   const revised = planWasRevised(task);
   const past = (run.planDecisionHistory ?? []).filter((entry) => entry !== decision);
   const fullId = `tk-plan-full-${task.id}`;
+  const parts = artifact ? planParts(artifact.content) : null;
+  // Without a summary or a list the full text is the only view worth showing.
+  const shortView = Boolean(parts && (parts.summary || parts.changes.length) && !pending);
   const historyId = `tk-plan-history-${task.id}`;
 
   const heading = pending
@@ -93,23 +108,40 @@ export function PlanReviewPanel({ task }: { task: HarnessTask }) {
       ) : null}
       {!artifact ? (
         <p class="tk-plan-meta">The plan text is not available. Refresh before deciding.</p>
-      ) : pending ? (
-        <pre class="tk-plan-pre" tabIndex={0} aria-label="Full plan">{artifact.content}</pre>
       ) : (
-        <ul class="tk-plan-list">
-          {planSummary(artifact.content).map((line) => <li key={line}>{line}</li>)}
-        </ul>
+        <>
+          {parts?.title ? <p class="tk-plan-title">{parts.title}</p> : null}
+          {showFull || !shortView ? (
+            <div
+              class="tk-plan-md message-body"
+              id={fullId}
+              tabIndex={0}
+              role="region"
+              aria-label="Full plan"
+              dangerouslySetInnerHTML={{ __html: renderMarkdown(parts?.body ?? "", "description") }}
+            />
+          ) : (
+            <>
+              {parts?.summary ? <p class="tk-plan-summary">{parts.summary}</p> : null}
+              {parts?.changes.length ? (
+                <>
+                  <p class="tk-plan-sub">Changes</p>
+                  <ol class="tk-plan-list">
+                    {parts.changes.map((line) => <li key={line}><span class="tk-plan-line" title={line}>{line}</span></li>)}
+                  </ol>
+                </>
+              ) : null}
+            </>
+          )}
+        </>
       )}
       <div class="tk-plan-links">
-        {artifact && !pending ? (
-          <Toggle label={showFull ? "Hide full plan" : "Show full plan"} open={showFull} controls={fullId} onToggle={() => setShowFull((v) => !v)} />
+        {artifact && shortView ? (
+          <Toggle label={showFull ? "Hide full plan" : "Show full plan"} open={showFull} controls={fullId} onToggle={toggleFull} />
         ) : null}
         <Toggle label={showHistory ? "Hide plan history" : "Show plan history"} open={showHistory} controls={historyId} onToggle={() => setShowHistory((v) => !v)} />
       </div>
-      {artifact && !pending ? (
-        <pre class="tk-plan-pre" id={fullId} hidden={!showFull} tabIndex={0} aria-label="Full plan">{artifact.content}</pre>
-      ) : null}
-      {artifact?.references.length && (pending || showFull) ? (
+      {artifact?.references.length && (pending || showFull || !shortView) ? (
         <p class="tk-plan-meta mono">{`References: ${artifact.references.join(", ")}`}</p>
       ) : null}
       {history}

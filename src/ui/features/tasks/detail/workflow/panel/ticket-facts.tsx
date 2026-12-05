@@ -1,27 +1,15 @@
 import { effectiveTaskEffort, relativeTime, workflowForTask } from "@ui/app/state.js";
-import { renderMarkdown } from "@ui/shared/lib/markdown.js";
 import { AttachmentChips } from "@ui/shared/components/attachments.js";
 import type { HarnessTask } from "@ui/app/types.js";
-
-import { TaskUsageReportPanel, type TaskUsageReportState } from "../../usage-report.js";
 
 function repoName(path: string): string {
   return path.split("/").filter(Boolean).pop() ?? path;
 }
 
-/** Read-only ticket facts. The current step and resolution live elsewhere (stepper, header). */
-export function TicketFacts({
-  task,
-  usage,
-  onRefreshUsage
-}: {
-  task: HarnessTask;
-  usage: TaskUsageReportState;
-  onRefreshUsage: () => void;
-}) {
+/** Read-only ticket facts, shown in the Details sheet. The current step and resolution live elsewhere (stepper, header). */
+export function TicketFacts({ task }: { task: HarnessTask }) {
   const workflow = workflowForTask(task);
   const targets = task.targets?.map((t) => t.path).join(", ");
-  const description = task.description?.trim() ?? "";
   const effort = effectiveTaskEffort(task);
 
   return (
@@ -59,13 +47,6 @@ export function TicketFacts({
           </>
         ) : null}
       </dl>
-      {description ? (
-        <div class="tk-desc message-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(description, "description") }} />
-      ) : null}
-      <details class="tk-adv">
-        <summary>Reported usage <small>tokens per run</small></summary>
-        <TaskUsageReportPanel state={usage} onRefresh={onRefreshUsage} />
-      </details>
     </section>
   );
 }

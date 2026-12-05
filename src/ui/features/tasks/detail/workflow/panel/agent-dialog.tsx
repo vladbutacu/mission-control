@@ -91,6 +91,8 @@ export function AgentModelRow({
   const exhausted = decision?.quotaState === "exhausted" || Boolean(routing?.blocked);
   const label = stepLabel(stepId);
   const running = taskIsRunning(task) && task.workflowRun?.currentStepId === stepId;
+  // A stopped or finished step names the agent that ran; a live or upcoming one, the agent it uses.
+  const ran = finished || (Boolean(task.blockedReason) && task.workflowRun?.currentStepId === stepId);
 
   const [draftAgent, setDraftAgent] = useState("");
   const [draftPool, setDraftPool] = useState("");
@@ -135,6 +137,7 @@ export function AgentModelRow({
         aria-label={readOnly ? `Show agent and model used for ${label}` : `Change agent and model for ${label}`}
         onClick={openDialog}
       >
+        <span class="tk-rowbtn-k">{ran ? "Ran" : "Uses"}</span>
         <Logo id={agentId} name={agentName} />
         <span class="tk-rowbtn-v">
           <b>{agentName}</b>

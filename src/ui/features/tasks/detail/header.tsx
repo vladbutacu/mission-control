@@ -124,11 +124,13 @@ function TicketMenu({ task }: { task: HarnessTask }) {
 export function TicketHeader({
   task,
   signal,
-  routing
+  routing,
+  onOpenDetails
 }: {
   task: HarnessTask;
   signal: TicketSignal;
   routing: RoutingDecisionView | null;
+  onOpenDetails?: () => void;
 }) {
   const workflow = workflowForTask(task);
   const pm = workflow ? taskPmStatus(task) : "in_progress";
@@ -147,6 +149,11 @@ export function TicketHeader({
           <span class={`tk-pm is-${pm}`} title={task.statusOverride ? "Status set by an operator" : "Status from the workflow"}>
             <i aria-hidden="true" />{pmStatusLabel(pm)}
           </span>
+          {onOpenDetails ? (
+            <button class="btn btn-sm" type="button" aria-haspopup="dialog" onClick={onOpenDetails}>
+              Request and details
+            </button>
+          ) : null}
           <TicketMenu task={task} />
         </div>
       </div>

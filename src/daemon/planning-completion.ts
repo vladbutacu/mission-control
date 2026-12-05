@@ -1,3 +1,4 @@
+import { unwrapPlanContent } from "../core/prompts/plan-markers.ts";
 import { asRecord } from "../core/infra/record.ts";
 import { mergeInvestigationPlanIntoDescription } from "../core/prompts/investigation.ts";
 import { deriveExecution } from "../core/tasks/status.ts";
@@ -36,7 +37,8 @@ function parseStructuredOutcome(reply: string): PlanningOutcome | undefined {
       const text = textOrNull(doc["text"]);
       return text ? { kind, text } : { kind: "missing" };
     }
-    const content = textOrNull(doc["content"]);
+    const rawContent = textOrNull(doc["content"]);
+    const content = rawContent ? unwrapPlanContent(rawContent) || null : null;
     const references = doc["references"];
     const scope = doc["scope"];
     const openDecision = textOrNull(doc["openDecision"]);

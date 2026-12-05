@@ -3,8 +3,6 @@ import { liveness, relativeTime, ui } from "@ui/app/state.js";
 import { taskIsRunning } from "@ui/app/task-status.js";
 import { subscribeRunEventStream } from "@ui/data/run-events.js";
 import { icon } from "@ui/shell/icons.js";
-import { WorkflowEmptyState } from "./empty-state.js";
-import { ReviewsList } from "./reviews.js";
 import { appendRunActivityEntry, type RunActivityEntry } from "@harness/core/runs/activity.ts";
 import { capabilityTier, capabilityTierLabel } from "@harness/core/agents/config/capabilities.ts";
 import type { RunEvent } from "@harness/core/runs/events.ts";
@@ -119,14 +117,11 @@ function RunActivityFeed({ runId }: { runId: string }) {
   if (entries.length === 0) return null;
 
   return (
-    <>
-      <h3 class="tk-h">Live log</h3>
-      <div class="wf-activity-feed">
-        {entries.map((entry) => (
-          <RunActivityRow entry={entry} key={entry.id} />
-        ))}
-      </div>
-    </>
+    <div class="wf-activity-feed tk-live-feed" tabIndex={0} role="region" aria-label="Live log">
+      {entries.map((entry) => (
+        <RunActivityRow entry={entry} key={entry.id} />
+      ))}
+    </div>
   );
 }
 
@@ -177,77 +172,43 @@ export function timelineEntries(task: HarnessTask): Array<{ title: string; at?: 
     .slice(0, 12);
 }
 
-/** Live-run header card — only while a run is actively streaming. */
-function LiveTailSection({ task }: { task: HarnessTask }) {
+/** Live run: the agent's state line while it runs, and its log in a bounded scroll region. */
+export function LiveRunPanel({ task }: { task: HarnessTask }) {
   const runId = task.runId;
   const running = taskIsRunning(task) && Boolean(runId);
-  const live = liveness(task);
-
-  if (!running || !runId) return null;
-
+  const live = running ? liveness(task) : null;
   return (
-    <section class="wf-live-tail">
-      <div class="wf-live-head">
-        <div class="wf-live-main">
-          <div class="wf-live-title">
-            Live run <CapabilityBadge task={task} />
-          </div>
-          {live ? (
-            <p class={`wf-live-meta${live.warn ? " warn" : ""}`}>
-              <span dangerouslySetInnerHTML={{ __html: icon("activity", 12) }} />
-              {live.text}
-              {task.currentActivity ? ` · ${task.currentActivity}` : ""}
-            </p>
-          ) : null}
-        </div>
+    <section class="wf-live-tail tk-live" aria-labelledby={`tk-live-h-${task.id}`}>
+      <div class="wf-live-title">
+        <h3 class="tk-h" id={`tk-live-h-${task.id}`}>Live run</h3>
+        {running ? <CapabilityBadge task={task} /> : null}
       </div>
+      {live ? (
+        <p class={`wf-live-meta${live.warn ? " warn" : ""}`}>
+          <span dangerouslySetInnerHTML={{ __html: icon("activity", 12) }} />
+          {live.text}
+          {task.currentActivity ? ` · ${task.currentActivity}` : ""}
+        </p>
+      ) : null}
+      {runId ? <RunActivityFeed runId={runId} /> : <p class="wf-desc muted">Nothing has run yet.</p>}
     </section>
   );
 }
 
-export function WorkflowActivityPanel({ task }: { task: HarnessTask }) {
+/** Milestones of the ticket, oldest last. Lives in the Details sheet. */
+export function TimelineList({ task }: { task: HarnessTask }) {
   const entries = timelineEntries(task);
-  const runId = task.runId;
-  const running = taskIsRunning(task) && Boolean(runId);
-
-  // Nothing ran and no durable milestones yet: a single clear empty state
-  // reads better than an empty "Timeline" heading over a muted line.
-  if (!running && !runId && entries.length === 0) {
-    return (
-      <div class="wf-pane wf-activity-pane">
-        <WorkflowEmptyState
-          icon="activity"
-          title="No workflow events yet"
-          body="Run the task to start a turn. Actions, thinking, and status stream here."
-        />
-      </div>
-    );
-  }
-
-  return (
-    <div class="wf-pane wf-activity-pane">
-      <LiveTailSection task={task} />
-
-      {/* Stream persists after the run completes so operators can review what
-          the agent did; the live-run header above only shows while running. */}
-      {runId ? <RunActivityFeed runId={runId} /> : null}
-
-      <ReviewsList taskId={task.id} />
-
-      <h3 class="tk-h">Timeline</h3>
-      {entries.length === 0 ? (
-        <p class="wf-desc muted">No milestones recorded yet.</p>
-      ) : (
-        <div class="wf-milestones">
-          {entries.map((entry) => (
-            <div class="wf-milestone" key={`${entry.title}-${entry.at}`}>
-              <span class="wf-milestone-dot" aria-hidden="true" />
-              <span class="wf-milestone-title">{entry.title}</span>
-              <span class="wf-milestone-time">{relativeTime(entry.at)}</span>
-            </div>
-          ))}
+  return entries.length === 0 ? (
+    <p class="wf-desc muted">No milestones recorded yet.</p>
+  ) : (
+    <div class="wf-milestones">
+      {entries.map((entry) => (
+        <div class="wf-milestone" key={`${entry.title}-${entry.at}`}>
+          <span class="wf-milestone-dot" aria-hidden="true" />
+          <span class="wf-milestone-title">{entry.title}</span>
+          <span class="wf-milestone-time">{relativeTime(entry.at)}</span>
         </div>
-      )}
+      ))}
     </div>
   );
 }

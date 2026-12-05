@@ -221,7 +221,10 @@ async function launchAgentTurn(root: string, internal: RunTurnInternal): Promise
       currentActivity: "starting up",
       ...(structured ? { activeSteeringAttempt: {
         stepId: step.id, runId: run.id, phase: "open",
-        followups: continuing ? (current.activeSteeringAttempt?.followups ?? 0) + 1 : 0
+        followups: continuing ? (current.activeSteeringAttempt?.followups ?? 0) + 1 : 0,
+        // The retry keeps the reason it was queued for, so the operator can read it.
+        ...(continuing && current.activeSteeringAttempt?.repairReason
+          ? { repairReason: current.activeSteeringAttempt.repairReason } : {})
       } } : {})
     };
   });

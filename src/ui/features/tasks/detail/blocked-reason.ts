@@ -62,6 +62,11 @@ const INTERNAL_PATTERNS: Array<{
     hint: "Raise limits, add fallbacks, or refresh usage in Settings → Agents, then resume the task."
   },
   {
+    test: /did not produce a new revision/i,
+    message: "no new commit",
+    hint: "The agent ended without a commit on the task branch. Retry the step, or retry with a different agent."
+  },
+  {
     test: /exceeded maximum resume attempts/i,
     message: "This step was resumed the maximum number of times.",
     hint: "Retry with a different agent to reset the per-step limit, or adjust the task before resuming."

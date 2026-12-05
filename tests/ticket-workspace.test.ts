@@ -120,8 +120,6 @@ describe("ticket workspace", () => {
       task: t,
       selectedStepId: stepId,
       onSelectStep: () => {},
-      activeTab: "conversation",
-      onTabChange: () => {},
       usage: { status: "loading", report: null },
       onRefreshUsage: () => {}
     }));
@@ -199,13 +197,13 @@ describe("ticket workspace", () => {
       expect(html).not.toMatch(/version \d/);
     });
 
-    it("an approved plan reads as history: three bullets, no decision text", async () => {
+    it("an approved plan reads as history: a short numbered list, no decision text", async () => {
       setData([]);
       const html = await render(withPlan(task(), "approved", "implement"));
       expect(html).toContain("Approved plan");
-      expect(html).toContain("<li>Reuse the helper</li>");
-      expect(html).toContain("<li>Cover the empty state</li>");
-      expect(html).not.toContain("<li>Add tests</li>");
+      expect(html).toMatch(/<li><span[^>]*>Reuse the helper<\/span><\/li>/);
+      expect(html).toMatch(/<li><span[^>]*>Cover the empty state<\/span><\/li>/);
+      expect(html).toContain("<ol");
       expect(html).not.toContain("Open question:");
       expect(html).toContain("Show full plan");
     });
@@ -262,9 +260,72 @@ describe("ticket workspace", () => {
     expect(source).not.toContain("<dialog");
   });
 
-  it("the plan summary is the first three plan lines without list markers", async () => {
-    const { planSummary } = await import("../src/ui/features/tasks/detail/workflow/panel/plan-review.tsx");
-    expect(planSummary("- a\n\n2) b\n* c\n4. d\nReferences: x")).toEqual(["a", "b", "c"]);
+  it("shows the short plan or the full plan, never both", async () => {
+    const { h } = await import("preact");
+    const { renderToString } = await import("preact-render-to-string");
+    const { PlanReviewPanel } = await import("../src/ui/features/tasks/detail/workflow/panel/plan-review.tsx");
+    setData([]);
+    const html = renderToString(h(PlanReviewPanel, { task: withPlan(task(), "approved", "implement") }));
+    expect(html).toContain("tk-plan-list");
+    expect(html).not.toContain("tk-plan-md");
+    expect(html).toContain("Show full plan");
+  });
+
+  it("names the agent that ran a stopped step", async () => {
+    setData([]);
+    const html = await render(task({ blockedReason: "This implementation attempt did not produce a new revision on the expected branch." }));
+    expect(html).toMatch(/tk-rowbtn-k">Ran</);
+    setData(["task-1"]);
+    expect(await render(task())).toMatch(/tk-rowbtn-k">Uses</);
+  });
+
+  it("labels a retry that ended without a commit, in the state line and the chat", async () => {
+    setData(["task-1"]);
+    const retrying = task({
+      currentActivity: "thinking",
+      activeSteeringAttempt: {
+        runId: "run-1", stepId: "implement", phase: "open", followups: 1,
+        repairReason: "This implementation attempt did not produce a new revision on the expected branch."
+      }
+    });
+    expect((await signal(retrying)).detail).toContain("Implement, retry 1 of 2:");
+    const html = await render(retrying);
+    expect(html).toContain("Retry 1 of 2 · no commit yet");
+    expect(html.match(/Retry 1 of 2 · no commit yet/g)?.length).toBe(2);
+    expect(await render(task())).not.toContain("Retry 1 of");
+  });
+
+  it("a stopped retry reads as no new commit, not as the raw error", async () => {
+    setData([]);
+    const s = await signal(task({
+      blockedReason: "This implementation attempt did not produce a new revision on the expected branch."
+    }));
+    expect(s).toMatchObject({ mode: "failed", headline: "Implement stopped: no new commit" });
+  });
+
+  it("moves the request, facts, reviews and timeline out of the side column into Details", async () => {
+    setData(["task-1"]);
+    const html = await render(task({ description: "Add a queue limit.\n\n---\nIntake rationale: It changes one module." }));
+    const at = html.lastIndexOf("<dialog");
+    const screen = html.slice(0, at);
+    const sheet = html.slice(at);
+    expect(screen).toContain("Request and details");
+    expect(screen).not.toContain("Reported usage");
+    expect(screen).not.toContain("Timeline");
+    expect(sheet).toContain("Why this workflow");
+    expect(sheet).toContain("It changes one module.");
+    expect(sheet).toContain("Reported usage");
+  });
+
+  it("orders the side column: plan, agent row, live run", async () => {
+    setData(["task-1"]);
+    const html = await render(withPlan(task({ runId: "run-1" }), "approved", "implement"));
+    const plan = html.indexOf("Approved plan");
+    const agent = html.indexOf("Agent and model</h3>");
+    const live = html.indexOf("Live run</h3>");
+    expect(plan).toBeGreaterThan(-1);
+    expect(plan).toBeLessThan(agent);
+    expect(agent).toBeLessThan(live);
   });
 
   it("keeps the file split under the 500-line rule", () => {
@@ -295,31 +356,37 @@ describe("ticket workspace", () => {
       return parts.join("\n");
     };
 
-    it("stacks through 1080px with content-sized rows and the plan before the conversation", () => {
+    it("stacks through 1080px: plan, agent, live run, then the conversation with a pinned composer", () => {
       const narrow = block("max-width: 1080px");
       expect(narrow).toMatch(/\.tk-ws \{\s*flex: none/);
-      expect(narrow).toMatch(/"steps" "plan" "fa" "tabs" "main" "agent" "facts"/);
+      expect(narrow).toMatch(/"steps" "plan" "fa" "agent" "live" "head" "main"/);
       expect(narrow).toMatch(/\.tk-thread \{\s*overflow: visible/);
       expect(narrow).toMatch(/\.tk-cwrap \{[^}]*position: sticky/);
     });
 
-    it("splits into conversation and rail from 1081px, with bounded scroll regions", () => {
+    it("splits 60/40 from 1081px, with bounded scroll regions", () => {
       const wide = block("min-width: 1081px");
-      expect(wide).toMatch(/grid-template-columns: minmax\(0, 1fr\) var\(--tk-side\)/);
+      expect(wide).toMatch(/grid-template-columns: minmax\(0, 6fr\) minmax\(0, 4fr\)/);
       expect(wide).toMatch(/\.tk-rail \{[^}]*overflow: auto/);
       expect(css).toMatch(/\.tk-thread \{[^}]*overflow: auto/);
-      expect(css).toMatch(/\.tk-thread-in \{[^}]*max-width: 740px/);
+      expect(css).toMatch(/\.tk-live-feed \{[^}]*overflow: auto/);
     });
 
-    it("adds the Live log column and drops the Activity tab from 1800px", () => {
-      const xl = block("min-width: 1800px");
-      expect(xl).toMatch(/"tabs rail act"/);
-      expect(xl).toMatch(/\.tk-tab-act \{\s*display: none/);
-      expect(css).toMatch(/max-width: 840px/);
+    it("gives the live run its own 42/34/24 column from 2200px", () => {
+      const xl = block("min-width: 2200px");
+      expect(xl).toMatch(/minmax\(0, 42fr\) minmax\(0, 34fr\) minmax\(0, 24fr\)/);
+      expect(xl).toMatch(/"head ctx live" "main ctx live"/);
+      expect(xl).toMatch(/\.tk-plan-md \{[^}]*max-height: none/);
+    });
+
+    it("caps the reading text at 680px, 760px from 1500px and 840px from 1800px", () => {
+      expect(css).toMatch(/\.tk-thread-in \{[^}]*max-width: 680px/);
+      expect(block("min-width: 1500px")).toMatch(/max-width: 760px/);
+      expect(block("min-width: 1800px")).toMatch(/max-width: 840px/);
     });
 
     it("hides the plan bullets behind Show full plan on phones", () => {
-      expect(css).toMatch(/@media \(max-width: 700px\) \{\s*\/\*[^*]*\*\/\s*\.tk-plan-list \{\s*display: none/);
+      expect(css).toMatch(/@media \(max-width: 700px\) \{\s*\/\*[^*]*\*\/\s*\.tk-plan-sub,\s*\.tk-plan-list \{\s*display: none/);
     });
   });
 });

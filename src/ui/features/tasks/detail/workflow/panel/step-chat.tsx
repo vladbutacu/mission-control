@@ -6,6 +6,7 @@ import { getActiveStepIds } from "@ui/app/task-status.js";
 import { errorToast } from "@ui/overlays/toast.js";
 import { TaskMessagesThread } from "../../thread.js";
 import { recipientName, stepLabel } from "../../signal-state.js";
+import { retryInfo, retryLabel } from "../../retry.js";
 import { isPlanDecisionPending } from "./step-state.js";
 import { messagesForStep } from "../step-messages.js";
 import { AttachmentInput } from "@ui/shared/components/attachments.js";
@@ -84,6 +85,7 @@ export function StepChat({
   const canPlanChange = steerable && Boolean(task.workflowRun?.reviewPolicy);
   const planChange = canPlanChange && requiresPlanReview;
   const atGate = isPlanDecisionPending(task, stepId);
+  const retry = retryInfo(task, stepId);
   const canSend = (isActive || steerable) && !atGate && !task.resolution;
 
   // Open on the newest message, and follow new ones.
@@ -160,6 +162,17 @@ export function StepChat({
             emptyMessage="No conversation for this step yet."
             showRunning={false}
           />
+          {retry ? (
+            <div class={`tk-retry${retry.count >= retry.max ? " is-last" : ""}`} role="note">
+              <b>{retryLabel(retry)}</b>
+              {retry.noCommit ? (
+                <span>
+                  {`${stepLabel(stepId)} ended without a new commit. `}
+                  {task.blockedReason ? "No retries are left." : `${recipient} is trying again with the same plan.`}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
           {steeringCommands.length ? (
             <ul class="tk-receipts" aria-label="Corrections sent to the active attempt">
               {steeringCommands.map((command) => (

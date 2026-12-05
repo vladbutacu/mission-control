@@ -6,6 +6,7 @@ import type { HarnessTask } from "@ui/app/types.js";
 import type { RoutingDecisionView } from "../../../../core/runs/routing-decision.ts";
 
 import { formatBlockedReason } from "./blocked-reason.js";
+import { retryCount } from "./retry.js";
 import { isPlanDecisionPending } from "./workflow/panel/step-state.js";
 import { messagesForStep } from "./workflow/step-messages.js";
 
@@ -119,7 +120,7 @@ export function ticketSignal(task: HarnessTask, routing?: RoutingDecisionView | 
       word: started ? "Running" : "Starting",
       headline: interactive ? "Mark the turn done when you are finished" : "Nothing needed from you",
       detail: started
-        ? `${step}: ${live?.text ?? task.currentActivity ?? "working"}.`
+        ? `${step}${retryCount(task, stepId)}: ${live?.text ?? task.currentActivity ?? "working"}.`
         : `${step} is starting. The agent has not reported anything yet.`,
       mode: interactive ? "interactive" : "action",
       action: spec,
