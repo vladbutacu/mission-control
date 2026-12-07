@@ -84,6 +84,24 @@ describe("gatherProjectIntel", () => {
     expect(source?.diagnostic).toBeUndefined();
   });
 
+  it("keeps Claude YAML block paths scoped and reports invalid path metadata", async () => {
+    await mkdir(path.join(root, ".claude/rules"), { recursive: true });
+    await writeFile(path.join(root, ".claude/rules/ui.md"), "---\npaths:\n  - src/ui/**\n  - components/**\n---\nUI only", "utf8");
+    await writeFile(path.join(root, ".claude/rules/broken.md"), "---\npaths: [1]\n---\nInvalid", "utf8");
+
+    const sources = await gatherProjectIntel(root);
+    const ui = sources.guidance.find((source) => source.path.endsWith("ui.md"))!;
+    const broken = sources.guidance.find((source) => source.path.endsWith("broken.md"))!;
+    expect(ui.patterns).toEqual(["src/ui/**", "components/**"]);
+    expect(ui.scope).toBe("path-pattern");
+    expect(selectProjectGuidance([ui], ["src/ui/button.tsx"]).map((source) => source.path)).toEqual([".claude/rules/ui.md"]);
+    expect(selectProjectGuidance([ui], ["src/server/api.ts"]).map((source) => source.path)).toEqual([]);
+    expect(selectProjectGuidance([ui], []).map((source) => source.path)).toEqual([]);
+    expect(broken.scope).toBe("path-pattern");
+    expect(broken.diagnostic).toContain("paths");
+    expect(selectProjectGuidance([broken], []).map((source) => source.path)).toEqual([]);
+  });
+
   it("refreshes guidance inventory after a source is removed", async () => {
     const file = path.join(root, "GEMINI.md");
     await writeFile(file, "first", "utf8");

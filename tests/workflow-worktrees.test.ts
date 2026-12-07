@@ -83,6 +83,39 @@ describe("implementation worktree", () => {
     expect(await git(workspace.cwd, "branch", "--show-current")).toBe(workspace.branch);
   });
 
+  it("loads refreshed checkout guidance into the task prompt with matching scopes", async () => {
+    await mkdir(path.join(repo, ".claude/rules"), { recursive: true });
+    await mkdir(path.join(repo, ".agents/skills/ui"), { recursive: true });
+    await mkdir(path.join(repo, "src/ui"), { recursive: true });
+    await writeFile(path.join(repo, "AGENTS.md"), "Repository instructions.");
+    await writeFile(path.join(repo, "CONTRIBUTING.md"), "Contribution checks.");
+    await writeFile(path.join(repo, ".claude/rules/ui.md"), "---\npaths:\n  - src/ui/**\n---\nUI scoped rule.");
+    await writeFile(path.join(repo, ".claude/rules/server.md"), "---\npaths: [src/server/**]\n---\nServer only.");
+    await writeFile(path.join(repo, ".agents/skills/ui/SKILL.md"), "UI skill body.");
+    await writeFile(path.join(repo, "src/ui/app.tsx"), "export {};");
+    await git(repo, "add", ".");
+    await git(repo, "commit", "-m", "Add repo guidance");
+    await git(repo, "push", "origin", "main");
+    const task = await createTask(root, {
+      title: "Edit UI", description: "Update the app.", source: "manual", workflowId: "implement-only",
+      repoPath: repo, links: [], targets: [{ raw: "src/ui/app.tsx", path: path.join(repo, "src/ui/app.tsx"), kind: "file" }]
+    });
+    await approveTask(root, task.id);
+    const runner = new DeterministicAgentRunner("claude");
+    runner.setReplies(['{"outcome":"failure","text":"Stop after checking prompt."}']);
+    const runTurn = vi.spyOn(runner, "runTurn");
+
+    await runTaskTurn(root, task.id, { runner, wait: true });
+
+    const prompt = runTurn.mock.calls[0]?.[0].prompt ?? "";
+    expect(prompt).toContain("AGENTS.md (instructions, repository)");
+    expect(prompt).toContain("CONTRIBUTING.md (contribution, repository)");
+    expect(prompt).toContain(".claude/rules/ui.md (rule, path-pattern: src/ui/**)");
+    expect(prompt).toContain("UI scoped rule.");
+    expect(prompt).toContain("UI skill body.");
+    expect(prompt).not.toContain("Server only.");
+  });
+
   it.each(["dirty", "diverged"])("preserves a %s task worktree", async (state) => {
     const { task, workspace } = await approvedWorktree(1);
     const localFile = path.join(workspace.cwd, "task.txt");

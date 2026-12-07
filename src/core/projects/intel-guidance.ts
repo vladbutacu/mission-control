@@ -1,5 +1,6 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
+import { parseDocument } from "yaml";
 
 export type GuidanceType = "instructions" | "contribution" | "rule" | "skill";
 export interface ProjectGuidanceSource {
@@ -30,16 +31,18 @@ async function walk(root: string, dir: string): Promise<string[]> {
   return found;
 }
 
-function patternsFrom(content: string): string[] {
+function patternsFrom(content: string): { declared: boolean; patterns: string[]; invalid: boolean } {
   const frontmatter = content.match(/^---\s*\n([\s\S]*?)\n---(?:\s*\n|$)/)?.[1];
-  if (!frontmatter) return [];
-  const match = frontmatter.match(/^\s*(?:applyTo|paths):\s*(.+?)\s*$/m);
-  if (!match) return [];
-  const raw = match[1]!.trim();
-  const value = raw.startsWith("[") && raw.endsWith("]")
-    ? raw.slice(1, -1)
-    : raw;
-  return value.split(",").map((item) => item.trim().replace(/^['"]|['"]$/g, "")).filter(Boolean);
+  if (!frontmatter) return { declared: false, patterns: [], invalid: false };
+  const document = parseDocument(frontmatter);
+  if (document.errors.length) return { declared: true, patterns: [], invalid: true };
+  const value = document.toJS() as Record<string, unknown> | null;
+  const key = value && Object.hasOwn(value, "paths") ? "paths" : value && Object.hasOwn(value, "applyTo") ? "applyTo" : undefined;
+  if (!key) return { declared: false, patterns: [], invalid: false };
+  const raw = value![key];
+  const patterns = typeof raw === "string" ? [raw] : Array.isArray(raw) ? raw : [];
+  const valid = patterns.length > 0 && patterns.every((item) => typeof item === "string" && item.trim().length > 0);
+  return { declared: true, patterns: valid ? patterns.map((item) => (item as string).trim()) : [], invalid: !valid };
 }
 
 /** Read recognized guidance only. Referenced files and commands are never followed or run. */
@@ -59,19 +62,20 @@ export async function discoverProjectGuidance(root: string): Promise<ProjectGuid
   for (const [file, metadata] of candidates) {
     try {
       const content = await readFile(path.join(root, file), "utf8");
-      const patterns = metadata.scope === "path-pattern" ? patternsFrom(content) : [];
+      const parsed = metadata.scope === "path-pattern" ? patternsFrom(content) : { declared: false, patterns: [], invalid: false };
+      const patterns = parsed.patterns;
       const isClaudeRule = file.startsWith(".claude/rules/");
-      const scope = metadata.scope === "path-pattern" && patterns.length === 0 && isClaudeRule
+      const scope = metadata.scope === "path-pattern" && !parsed.declared && isClaudeRule
         ? "repository"
         : metadata.scope;
-      const malformed = metadata.scope === "path-pattern" && patterns.length === 0 && !isClaudeRule;
+      const malformed = metadata.scope === "path-pattern" && (parsed.invalid || (patterns.length === 0 && !isClaudeRule));
       result.push({
         path: file,
         type: metadata.type,
         scope,
         content,
         ...(patterns.length ? { patterns } : {}),
-        ...(malformed ? { diagnostic: "No supported applyTo path pattern was found; this source is not selected for tasks." } : {})
+        ...(malformed ? { diagnostic: `Invalid ${file.startsWith(".claude/rules/") ? "paths" : "applyTo"} path metadata; this source is not selected for tasks.` } : {})
       });
     } catch (error) {
       result.push({ path: file, ...metadata, diagnostic: `Unable to read guidance file: ${String(error)}` });
@@ -107,7 +111,7 @@ function globToRegExp(pattern: string): RegExp {
 export function selectProjectGuidance(sources: ProjectGuidanceSource[], workPaths: string[]): ProjectGuidanceSource[] {
   const normalized = workPaths.map((value) => value.replaceAll("\\", "/").replace(/^\.\//, ""));
   return sources.filter((source) => {
-    if (source.type === "skill") return false;
+    if (source.type === "skill") return true;
     if (source.scope === "repository") return true;
     if (source.scope === "directory") return normalized.some((target) => target.startsWith(`${path.posix.dirname(source.path)}/`));
     if (source.scope === "path-pattern") return normalized.length > 0 && (source.patterns ?? []).some((pattern) => {

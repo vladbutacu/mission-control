@@ -51,6 +51,8 @@ import {
   loadWorkflow
 } from "../core/workflows/index.ts";
 import type { HarnessTask, ToolId } from "../core/types.ts";
+import path from "node:path";
+import { discoverProjectGuidance, selectProjectGuidance } from "../core/projects/intel-guidance.ts";
 import { isWorkflowPlanningStep, usesStructuredExecution } from "../core/workflows/review-policy.ts";
 import { assertPublishedRevision } from "./author-attempt.ts";
 import { withTaskExecution } from "../runtime/task-execution.ts";
@@ -423,6 +425,25 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
       const artifacts = await gatherWorkspaceArtifacts(workspace);
       prompt += `\n\n${formatWorkspaceArtifactsSection(artifacts)}`;
     }
+  }
+
+  const guidanceSources = await discoverProjectGuidance(workspace.cwd);
+  const workPaths = refreshed.targets.map((target) => {
+    if (!path.isAbsolute(target.path)) return target.path;
+    const relative = path.relative(workspace.cwd, target.path);
+    if (!relative.startsWith("..")) return relative;
+    if (refreshed.repoPath) {
+      const repoRelative = path.relative(refreshed.repoPath, target.path);
+      if (!repoRelative.startsWith("..")) return repoRelative;
+    }
+    return target.raw && !path.isAbsolute(target.raw) ? target.raw : "";
+  }).filter(Boolean);
+  const selectedGuidance = selectProjectGuidance(guidanceSources, workPaths);
+  if (selectedGuidance.length) {
+    prompt += `\n\n## Repository guidance\n\n${selectedGuidance.map((source) => {
+      const scope = source.patterns?.length ? `${source.scope}: ${source.patterns.join(", ")}` : source.scope;
+      return `### ${source.path} (${source.type}, ${scope})\n\n${source.diagnostic ? `Diagnostic: ${source.diagnostic}\n\n` : ""}${source.content ?? ""}`;
+    }).join("\n\n")}`;
   }
 
   await markTaskRunning(root, refreshed.id, { startedAt: refreshed.startedAt ?? now() });
