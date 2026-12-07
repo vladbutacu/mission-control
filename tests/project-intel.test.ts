@@ -154,6 +154,46 @@ describe("gatherProjectIntel", () => {
     expect(prompt).toContain("src/server/AGENTS.md");
     expect(prompt).not.toContain("UI-only instructions");
     expect(prompt).not.toContain("Server-only instructions");
+    expect(prompt).toContain("Informational only. Do not open these paths during review.");
+  });
+
+  it("continues reviewer guidance when the base exists only as a remote ref", async () => {
+    await execFileAsync("git", ["init", "-q", "-b", "feature"], { cwd: root });
+    await writeFile(path.join(root, "AGENTS.md"), "Trusted instructions", "utf8");
+    await execFileAsync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "add", "AGENTS.md"], { cwd: root });
+    await execFileAsync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "base"], { cwd: root });
+    await execFileAsync("git", ["update-ref", "refs/remotes/origin/HEAD", "HEAD"], { cwd: root });
+    await execFileAsync("git", ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop"], { cwd: root });
+    await execFileAsync("git", ["update-ref", "refs/remotes/origin/develop", "HEAD"], { cwd: root });
+    expect((await reviewerGuidanceFromBase(root)).find((source) => source.path === "AGENTS.md")?.content).toContain("Trusted instructions");
+  });
+
+  it("continues review dispatch when the trusted base has no merge base", async () => {
+    await execFileAsync("git", ["init", "-q", "-b", "feature"], { cwd: root });
+    await writeFile(path.join(root, "file.txt"), "feature", "utf8");
+    await execFileAsync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "add", "."], { cwd: root });
+    await execFileAsync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "feature"], { cwd: root });
+    await execFileAsync("git", ["checkout", "--orphan", "unrelated-base"], { cwd: root });
+    await writeFile(path.join(root, "base.txt"), "base", "utf8");
+    await execFileAsync("git", ["add", "."], { cwd: root });
+    await execFileAsync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "base"], { cwd: root });
+    const base = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: root })).stdout.trim();
+    await execFileAsync("git", ["update-ref", "refs/remotes/origin/develop", base], { cwd: root });
+    await execFileAsync("git", ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop"], { cwd: root });
+    await execFileAsync("git", ["checkout", "feature"], { cwd: root });
+    await expect(reviewerGuidanceFromBase(root)).resolves.toEqual([]);
+  });
+
+  it("continues reading committed guidance after one source exceeds git show buffer", async () => {
+    await execFileAsync("git", ["init", "-q", "-b", "main"], { cwd: root });
+    await writeFile(path.join(root, "AGENTS.md"), "x".repeat(1024 * 1024 + 1), "utf8");
+    await writeFile(path.join(root, "CLAUDE.md"), "Readable guidance", "utf8");
+    await execFileAsync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "add", "."], { cwd: root });
+    await execFileAsync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "base"], { cwd: root });
+    await execFileAsync("git", ["checkout", "-qb", "feature"], { cwd: root });
+    const sources = await reviewerGuidanceFromBase(root);
+    expect(sources.find((source) => source.path === "CLAUDE.md")?.content).toContain("Readable guidance");
+    expect(sources.find((source) => source.path === "AGENTS.md")?.diagnostic).toContain("Unable to read guidance file");
   });
 
   it("loads reviewer guidance from the committed revision instead of worktree edits", async () => {

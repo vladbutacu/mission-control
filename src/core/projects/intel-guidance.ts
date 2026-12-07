@@ -106,6 +106,7 @@ export async function discoverProjectGuidanceAtRevision(root: string, revision: 
   const { mkdtemp, rm, mkdir, writeFile } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
   const snapshot = await mkdtemp(path.join(tmpdir(), "mission-control-review-guidance-"));
+  const diagnostics: ProjectGuidanceSource[] = [];
   try {
     for (const file of files) {
       const base = path.posix.basename(file);
@@ -116,12 +117,20 @@ export async function discoverProjectGuidanceAtRevision(root: string, revision: 
         ((file.startsWith(".claude/skills/") || file.startsWith(".agents/skills/")) && base === "SKILL.md") ||
         /^CONTRIBUTING(?:\.[^/]+)?$/i.test(base);
       if (!recognized) continue;
-      const { stdout: content } = await execFileAsync("git", ["show", `${revision}:${file}`], { cwd: root, encoding: "utf8", maxBuffer: 1024 * 1024 });
-      const target = path.join(snapshot, file);
-      await mkdir(path.dirname(target), { recursive: true });
-      await writeFile(target, content, "utf8");
+      try {
+        const { stdout: content } = await execFileAsync("git", ["show", `${revision}:${file}`], { cwd: root, encoding: "utf8", maxBuffer: 1024 * 1024 });
+        const target = path.join(snapshot, file);
+        await mkdir(path.dirname(target), { recursive: true });
+        await writeFile(target, content, "utf8");
+      } catch (error) {
+        const metadata = ROOT_FILES.find(([rootFile]) => rootFile === file);
+        const type: GuidanceType = metadata?.[1] ?? (file.startsWith(".claude/rules/") ? "rule" :
+          file.startsWith(".agents/skills/") || file.startsWith(".claude/skills/") ? "skill" :
+          /^CONTRIBUTING(?:\.[^/]+)?$/i.test(base) ? "contribution" : "instructions");
+        diagnostics.push({ path: file, type, scope: "repository", diagnostic: `Unable to read guidance file from ${revision}: ${String(error)}` });
+      }
     }
-    return await discoverProjectGuidance(snapshot);
+    return [...await discoverProjectGuidance(snapshot), ...diagnostics].sort((a, b) => a.path.localeCompare(b.path));
   } finally {
     await rm(snapshot, { recursive: true, force: true });
   }

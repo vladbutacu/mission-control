@@ -89,8 +89,25 @@ export async function reviewerGuidanceFromBase(cwd: string): Promise<Awaited<Ret
   const baseBranch = await resolveComparisonBaseBranch(cwd);
   const { stdout: currentBranch } = await execFileAsync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd });
   if (baseBranch === "HEAD" || baseBranch === currentBranch.trim()) return [];
-  const { stdout } = await execFileAsync("git", ["merge-base", "HEAD", baseBranch], { cwd });
-  return discoverProjectGuidanceAtRevision(cwd, stdout.trim());
+  let baseRef: string | undefined;
+  for (const candidate of [`refs/remotes/origin/${baseBranch}`, `refs/heads/${baseBranch}`]) {
+    try {
+      await execFileAsync("git", ["rev-parse", "--verify", `${candidate}^{commit}`], { cwd });
+      baseRef = candidate;
+      break;
+    } catch { /* try the next trusted ref */ }
+  }
+  if (!baseRef) {
+    console.warn(`Reviewer guidance unavailable: no trusted base ref for ${baseBranch}`);
+    return [];
+  }
+  try {
+    const { stdout } = await execFileAsync("git", ["merge-base", "HEAD", baseRef], { cwd });
+    return await discoverProjectGuidanceAtRevision(cwd, stdout.trim());
+  } catch (error) {
+    console.warn(`Reviewer guidance unavailable for ${baseRef}: ${String(error)}`);
+    return [];
+  }
 }
 
 function changedGuidanceEvidence(paths: string[]): string {
@@ -146,7 +163,7 @@ export function formatSelectedGuidance(sources: Awaited<ReturnType<typeof discov
   return `\n\n## Repository guidance\n\n${selected.map((source) => {
     const scope = source.patterns?.length ? `${source.scope}: ${source.patterns.join(", ")}` : source.scope;
     return `### ${source.path} (${source.type}, ${scope})\n\n${source.content ?? ""}`;
-  }).join("\n\n")}${scopedReferences.length ? `\n\n### Scoped guidance references\n\nThese rules apply only when work touches a matching path. Read the referenced file before working in those paths.\n\n${scopedReferences.map((source) => `- ${source.path} (${source.patterns?.join(", ") ?? (source.scope === "directory" ? `directory: ${path.posix.dirname(source.path)}` : "declared path scope")})`).join("\n")}` : ""}${diagnostics.length ? `\n\n### Guidance diagnostics\n\n${diagnostics.map((source) => `- ${source.path}: ${source.diagnostic}`).join("\n")}` : ""}`;
+  }).join("\n\n")}${scopedReferences.length ? `\n\n### Scoped guidance references\n\nInformational only. Do not open these paths during review. Applicable rules are provided inline from the trusted base revision.\n\n${scopedReferences.map((source) => `- ${source.path} (${source.patterns?.join(", ") ?? (source.scope === "directory" ? `directory: ${path.posix.dirname(source.path)}` : "declared path scope")})`).join("\n")}` : ""}${diagnostics.length ? `\n\n### Guidance diagnostics\n\n${diagnostics.map((source) => `- ${source.path}: ${source.diagnostic}`).join("\n")}` : ""}`;
 }
 
 function taskWorkPaths(task: HarnessTask, cwd: string): string[] {
