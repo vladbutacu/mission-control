@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { gatherProjectIntel } from "../src/core/projects/intel.ts";
+import { selectProjectGuidance } from "../src/core/projects/intel-guidance.ts";
 
 describe("gatherProjectIntel", () => {
   let root: string;
@@ -47,6 +48,48 @@ describe("gatherProjectIntel", () => {
     const pytest = intel.commands.find((c) => c.command === "pytest");
     expect(pytest?.category).toBe("test");
     expect(pytest?.source).toContain("pyproject.toml [tool.pytest]");
+  });
+
+  it("discovers guidance with provenance and scopes path rules to matching work", async () => {
+    await mkdir(path.join(root, ".github/instructions"), { recursive: true });
+    await mkdir(path.join(root, ".claude/rules"), { recursive: true });
+    await mkdir(path.join(root, ".agents/skills/review"), { recursive: true });
+    await writeFile(path.join(root, "AGENTS.md"), "Root guidance", "utf8");
+    await writeFile(path.join(root, "CONTRIBUTING.md"), "Run checks", "utf8");
+    await writeFile(path.join(root, ".github/instructions/frontend.instructions.md"), "---\napplyTo: src/ui/**\n---\nUI guidance", "utf8");
+    await writeFile(path.join(root, ".claude/rules/backend.md"), "---\npaths: [\"src/server/**/*.ts\"]\n---\nBackend guidance", "utf8");
+    await writeFile(path.join(root, ".agents/skills/review/SKILL.md"), "Review skill", "utf8");
+
+    const intel = await gatherProjectIntel(root);
+    expect(intel.guidance.map((source) => source.path)).toEqual(expect.arrayContaining([
+      "AGENTS.md", "CONTRIBUTING.md", ".github/instructions/frontend.instructions.md", ".claude/rules/backend.md", ".agents/skills/review/SKILL.md"
+    ]));
+    expect(selectProjectGuidance(intel.guidance, ["src/ui/app.tsx"]).map((source) => source.path)).toContain(".github/instructions/frontend.instructions.md");
+    expect(selectProjectGuidance(intel.guidance, ["src/server/api/index.ts"]).map((source) => source.path)).toContain(".claude/rules/backend.md");
+    expect(selectProjectGuidance(intel.guidance, ["src/server/index.ts"]).map((source) => source.path)).toContain(".claude/rules/backend.md");
+    expect(selectProjectGuidance(intel.guidance, ["src/server/index.ts"]).map((source) => source.path)).not.toContain(".github/instructions/frontend.instructions.md");
+    expect(selectProjectGuidance(intel.guidance, []).map((source) => source.path)).not.toContain(".github/instructions/frontend.instructions.md");
+  });
+
+  it("reports malformed scoped guidance and refreshes edited content", async () => {
+    await mkdir(path.join(root, ".github/instructions"), { recursive: true });
+    const file = path.join(root, ".github/instructions/broken.instructions.md");
+    await writeFile(file, "missing frontmatter", "utf8");
+    let source = (await gatherProjectIntel(root)).guidance.find((item) => item.path.endsWith("broken.instructions.md"));
+    expect(source?.diagnostic).toContain("applyTo");
+    expect(selectProjectGuidance([source!], ["src/app.ts"]).length).toBe(0);
+    await writeFile(file, "---\napplyTo: src/**\n---\nupdated", "utf8");
+    source = (await gatherProjectIntel(root)).guidance.find((item) => item.path.endsWith("broken.instructions.md"));
+    expect(source?.content).toContain("updated");
+    expect(source?.diagnostic).toBeUndefined();
+  });
+
+  it("refreshes guidance inventory after a source is removed", async () => {
+    const file = path.join(root, "GEMINI.md");
+    await writeFile(file, "first", "utf8");
+    expect((await gatherProjectIntel(root)).guidance.map((source) => source.path)).toContain("GEMINI.md");
+    await rm(file);
+    expect((await gatherProjectIntel(root)).guidance.map((source) => source.path)).not.toContain("GEMINI.md");
   });
 
   it("prefixes Python commands with the declared runner (uv.lock -> uv run)", async () => {

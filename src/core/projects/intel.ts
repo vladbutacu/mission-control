@@ -1,5 +1,6 @@
 import { detectBuildConfigs, detectManifestCommands, detectMarkers } from "./intel-markers.ts";
 import { collectCiCommands, collectDocCommands } from "./intel-docs-ci.ts";
+import { discoverProjectGuidance, type ProjectGuidanceSource } from "./intel-guidance.ts";
 
 /**
  * Quality-gate categories the system reasons about. Intentionally tool-agnostic:
@@ -60,6 +61,8 @@ export interface ProjectIntel {
   docs: DocExcerpt[];
   /** Commands run by CI workflows. */
   ci: DetectedCommand[];
+  /** Repository-local agent and contribution guidance, with source provenance. */
+  guidance: ProjectGuidanceSource[];
   /** Build-config files present (generic existence check; the agent interprets). */
   buildConfigs: string[];
   /** Human-readable bullets summarizing the intel for the agent prompt. */
@@ -109,6 +112,9 @@ function buildSummary(intel: Omit<ProjectIntel, "summary">): string[] {
   if (intel.ci.length) {
     lines.push(`CI runs: ${[...new Set(intel.ci.map((c) => c.command))].join(", ")}.`);
   }
+  for (const source of intel.guidance) {
+    lines.push(`Project guidance (${source.type}, ${source.scope}) from ${source.path}.`);
+  }
   return lines;
 }
 
@@ -124,6 +130,7 @@ export async function gatherProjectIntel(repoPath: string): Promise<ProjectIntel
   const docs = await collectDocCommands(repoPath);
   const ci = await collectCiCommands(repoPath);
   const buildConfigs = await detectBuildConfigs(repoPath);
+  const guidance = await discoverProjectGuidance(repoPath);
 
   const base: Omit<ProjectIntel, "summary"> = {
     repoPath,
@@ -131,7 +138,8 @@ export async function gatherProjectIntel(repoPath: string): Promise<ProjectIntel
     commands: dedupeCommands(commands),
     docs,
     ci,
-    buildConfigs
+    buildConfigs,
+    guidance
   };
   return { ...base, summary: buildSummary(base) };
 }

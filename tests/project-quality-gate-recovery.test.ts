@@ -145,7 +145,7 @@ describe("quality-gate generation recovery", () => {
     expect((await readProjectQualityGate(root, project.id)).status).toBe("generating");
 
     // Release the stalled gather so generation completes and frees the in-flight guard.
-    resolveGather({ repoPath: repo, markers: [], commands: [], docs: [], ci: [], buildConfigs: [], summary: [] });
+    resolveGather({ repoPath: repo, markers: [], commands: [], docs: [], ci: [], buildConfigs: [], guidance: [], summary: [] });
     const stored = await waitForQualityGate(root, project.id, "failed");
     expect(stored.status).toBe("failed");
   });
