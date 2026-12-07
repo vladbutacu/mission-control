@@ -43,7 +43,10 @@
     "browserslist": "4.28.7",
     "form-data": "^4.0.6",
     "launch-editor": "2.14.2",
-    "shell-quote": "1.11.0"
+    "shell-quote": "1.11.0",
+    "vitepress": {
+      "vite": "6.4.6"
+    }
   },
   "scripts": {
     "build": "vite build -c vite.config.client.ts",
