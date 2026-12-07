@@ -298,11 +298,6 @@ body.rail-resizing {
     width: 32px;
     height: 32px;
   }
-
-  .rail-project-toggle {
-    width: 32px;
-    height: 36px;
-  }
 }
 
 .rail-heading-action:hover {
@@ -409,12 +404,13 @@ body.rail-resizing {
 
 .rail-project-head {
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 2px;
 }
 
-.rail-project-toggle {
+.rail-project-toggle,
+.rail-project-edit {
   display: inline-grid;
   place-items: center;
   width: 22px;
@@ -423,7 +419,16 @@ body.rail-resizing {
   color: var(--ink-faint);
 }
 
-.rail-project-toggle:hover {
+@media (pointer: coarse) {
+  .rail-project-toggle,
+  .rail-project-edit {
+    width: 32px;
+    height: 36px;
+  }
+}
+
+.rail-project-toggle:hover,
+.rail-project-edit:hover {
   background: var(--surface);
   color: var(--ink);
 }
@@ -559,6 +564,7 @@ body.rail-resizing {
 .app-shell.collapsed .rail-project-status,
 .app-shell.collapsed .rail-project-tickets,
 .app-shell.collapsed .rail-project-toggle,
+.app-shell.collapsed .rail-project-edit,
 .app-shell.collapsed .rail-projects-empty {
   display: none;
 }

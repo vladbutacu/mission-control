@@ -1,6 +1,7 @@
 import { getClickUpSyncState, type ClickUpSyncedTask } from "./providers/clickup-sync-state.ts";
 import { listTasks, updateTask } from "../core/tasks/tasks.ts";
 import type { HarnessTask, UpstreamIssue } from "../core/types.ts";
+import { parseGitIssueUrl } from "./repo-bind.ts";
 
 export function legacyLink(task: HarnessTask): UpstreamIssue | undefined {
   if (task.links.length !== 1) return;
@@ -15,11 +16,8 @@ export function legacyLink(task: HarnessTask): UpstreamIssue | undefined {
   if (provider !== "github" && provider !== "gitlab") return;
   const name = provider === "github" ? "GitHub" : "GitLab";
   if (task.description.split("\n", 1)[0] !== `Imported from ${name} issue ${url}`) return;
-  const pattern = provider === "github"
-    ? /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/([1-9]\d*)\/?$/
-    : /^https:\/\/gitlab\.com\/([\w.-]+(?:\/[\w.-]+)+)\/-\/issues\/([1-9]\d*)\/?$/;
-  const match = pattern.exec(url);
-  if (match?.[1] && match[2]) return { provider, project: match[1], id: match[2], url };
+  const match = parseGitIssueUrl(provider, url);
+  if (match) return { provider, project: match.slug, id: match.id, url };
 }
 
 export async function adoptLegacyIssueLinks(root: string): Promise<void> {

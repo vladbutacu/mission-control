@@ -1,25 +1,11 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-
 import { getProviderAccessToken } from "../../connectors/connections.ts";
 import type { ConnectorVault } from "../../connectors/vault/types.ts";
-import { parseRemoteRepoRef } from "../../connectors/repo-bind.ts";
+import { parseRemoteRepoRef, readOriginRemote } from "../../connectors/repo-bind.ts";
 import { createGithubMergeRequestProvider } from "./github.ts";
 import { createGitlabMergeRequestProvider } from "./gitlab.ts";
 import type { MergeRequestProvider, MergeRequestProviderId, RemoteRepoIdentity } from "./types.ts";
 
-const execFileAsync = promisify(execFile);
-
 type FetchLike = typeof fetch;
-
-export async function readOriginRemote(repoDir: string): Promise<string | null> {
-  try {
-    const { stdout } = await execFileAsync("git", ["remote", "get-url", "origin"], { cwd: repoDir });
-    return stdout.trim() || null;
-  } catch {
-    return null;
-  }
-}
 
 export function hostToProviderId(host: RemoteRepoIdentity["host"]): MergeRequestProviderId {
   return host === "github.com" ? "github" : "gitlab";

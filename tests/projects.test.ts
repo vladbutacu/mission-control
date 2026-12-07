@@ -262,6 +262,21 @@ describe("project API", () => {
   it("PATCH /api/projects/:id repoints the project and cascades to its tasks", async () => {
     const { execSync } = await import("node:child_process");
     const { createTask, getTask } = await import("../src/core/tasks/tasks.ts");
+    const { withFileLock } = await import("../src/core/infra/fs.ts");
+    const taskStore = await import("../src/core/tasks/store.ts");
+    const repointTasks = taskStore.repointProjectTasks;
+    let registryLockedDuringCascade = false;
+    const cascade = vi.spyOn(taskStore, "repointProjectTasks").mockImplementationOnce(async (...args) => {
+      try {
+        await withFileLock(tmp, "data/state/projects.json", () => undefined, {
+          maxAttempts: 1, retryDelayMs: 0
+        });
+      } catch (error) {
+        if (!(error instanceof Error) || !error.message.includes("Timed out acquiring lock")) throw error;
+        registryLockedDuringCascade = true;
+      }
+      await repointTasks(...args);
+    });
     const repoA = path.join(tmp, "repo-a");
     const repoB = path.join(tmp, "repo-b");
     execSync("git init repo-a", { cwd: tmp });
@@ -285,6 +300,8 @@ describe("project API", () => {
     const res = await request(app).patch(`/api/projects/${id}`).send({ repoPath: repoB });
     expect(res.status).toBe(200);
     expect(res.body.repoPath).toBe(realB);
+    expect(cascade).toHaveBeenCalledOnce();
+    expect(registryLockedDuringCascade).toBe(true);
 
     const after = await getTask(tmp, task.id);
     expect(after?.repoPath).toBe(realB);

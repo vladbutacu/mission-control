@@ -6,6 +6,7 @@ import {
   onboardProject,
   updateProject,
   removeProject,
+  type OnboardProjectInput,
   type UpdateProjectInput
 } from "../../core/projects/registry.ts";
 import {
@@ -31,7 +32,6 @@ import {
 } from "../../core/projects/quality-gate-generation.ts";
 import { pickFolder } from "../../core/projects/folder-picker.ts";
 import { runProjectGateChecks } from "../../core/projects/project-checks.ts";
-import { repointProjectTasks } from "../../core/tasks/tasks.ts";
 import {
   addIntakeMessage,
   confirmIntakeDraft,
@@ -84,13 +84,14 @@ export function createProjectsRouter(options: ServerOptions): Router {
   router.post(
     "/projects",
     asyncRoute(async (req, res) => {
-      const body = req.body as { repoPath?: string; name?: string };
+      const body = req.body as Partial<OnboardProjectInput>;
       if (!body.repoPath?.trim()) {
         res.status(400).json({ error: "repoPath is required." });
         return;
       }
-      const input: { repoPath: string; name?: string } = {
-        repoPath: body.repoPath.trim()
+      const input: OnboardProjectInput = {
+        repoPath: body.repoPath.trim(),
+        ...(body.repositoryUrl !== undefined ? { repositoryUrl: body.repositoryUrl } : {})
       };
       if (body.name?.trim()) {
         input.name = body.name.trim();
@@ -127,20 +128,15 @@ export function createProjectsRouter(options: ServerOptions): Router {
       if (body.repoPath !== undefined && body.repoPath.trim()) {
         input.repoPath = body.repoPath.trim();
       }
+      if (body.repositoryUrl !== undefined) {
+        input.repositoryUrl = body.repositoryUrl;
+      }
 
-      // Capture the pre-update path so a repoint can cascade onto the project's
-      // existing tasks. updateProject is the single source of truth for path
-      // validation (git worktree, collisions, nesting).
-      const before = await getProject(options.root, projectId);
-      if (!before) {
+      if (!(await getProject(options.root, projectId))) {
         res.status(404).json({ error: `Project not found: ${projectId}` });
         return;
       }
-      const project = await updateProject(options.root, projectId, input);
-      if (project.repoPath !== before.repoPath) {
-        await repointProjectTasks(options.root, projectId, before.repoPath, project.repoPath);
-      }
-      res.json(project);
+      res.json(await updateProject(options.root, projectId, input));
     })
   );
 

@@ -134,6 +134,13 @@ export function renderRail(): void {
     document.dispatchEvent(new CustomEvent("harness:new-project"));
   });
 
+  rail.querySelectorAll<HTMLButtonElement>("[data-edit-project-id]").forEach((button) => {
+    button.addEventListener("click", () => {
+      button.focus();
+      document.dispatchEvent(new CustomEvent("harness:edit-project", { detail: { projectId: button.dataset["editProjectId"] } }));
+    });
+  });
+
   rail.querySelector<HTMLElement>("[data-collapse-all-projects]")?.addEventListener("click", (event) => {
     event.stopPropagation();
     toggleAllProjectsCollapse();
@@ -212,6 +219,10 @@ function projectRailHtml(): string {
             <span class="label">${escapeHtml(project.name)}</span>
             ${open.length ? `<span class="count">${open.length}</span>` : ""}
           </button>
+          <button class="rail-project-edit" data-edit-project-id="${escapeHtml(project.id)}" type="button"
+            title="Edit project" aria-label="Edit project ${escapeHtml(project.name)}" aria-haspopup="dialog">
+            ${icon("edit", 14)}
+          </button>
         </div>
         ${projectStatusHtml(scoped)}
         <div class="rail-project-tickets">
@@ -238,7 +249,7 @@ function projectRailHtml(): string {
         </button>`
             : ""
         }
-        <button class="rail-heading-action" data-new-project type="button" title="Add project" aria-label="Add project">
+        <button class="rail-heading-action" data-new-project type="button" title="Add project" aria-label="Add project" aria-haspopup="dialog">
           ${icon("plus", 14)}
         </button>
       </div>
@@ -247,7 +258,7 @@ function projectRailHtml(): string {
       ${
         rows.length
           ? rows.join("")
-          : `<span class="rail-project-empty rail-projects-empty">No projects yet. Select a folder with +.</span>`
+          : `<span class="rail-project-empty rail-projects-empty">No projects yet.</span>`
       }
     </div>
   `;

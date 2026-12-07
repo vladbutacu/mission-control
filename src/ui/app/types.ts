@@ -248,6 +248,7 @@ export interface ProjectSummary {
   id: string;
   name: string;
   repoPath: string;
+  repositoryUrl?: string;
   status: "active" | "paused";
   createdAt: string;
   updatedAt: string;

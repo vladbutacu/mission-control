@@ -1,11 +1,14 @@
 import { createHash } from "node:crypto";
 import { readJsonFile, updateJsonFile, withFileLock } from "../core/infra/fs.ts";
+import { withProjectRegistryLock } from "../core/projects/registry.ts";
 import { createTask, listTasks, updateTask } from "../core/tasks/tasks.ts";
 import type { ConnectorConnection, CreateTaskInput, HarnessTask, UpstreamIssue } from "../core/types.ts";
 import { getConnectorAccessToken, importConnectorTasks } from "./connections.ts";
 import { readIssueState } from "./issue-closure-provider.ts";
 import { adoptLegacyIssueLinks, legacyLink } from "./legacy-issue-links.ts";
+import { resolveIssueProject } from "./project-issue-binding.ts";
 import { projectAssignmentForList } from "./providers/clickup-sync-state.ts";
+import { bindIssueToLocalRepo } from "./repo-bind.ts";
 import { getConnection } from "./store.ts";
 import type { ConnectorVault } from "./vault/index.ts";
 
@@ -43,7 +46,10 @@ function active(task: HarnessTask): boolean {
   return !task.upstream?.closedAt && (!task.resolution || (task.resolution === "completed" && Boolean(task.upstream)));
 }
 
-export async function pickupLinkedIssue(root: string, input: CreateTaskInput, options?: { restartClosed?: boolean }): Promise<HarnessTask> {
+export async function pickupLinkedIssue(root: string, input: CreateTaskInput, options?: {
+  restartClosed?: boolean;
+  create?: () => Promise<HarnessTask>;
+}): Promise<HarnessTask> {
   const issue = input.upstream;
   if (!issue || issue.provider !== input.source) throw new Error("A matching upstream ticket is required.");
   return withFileLock(root, "data/state/issue-pickup", async () => {
@@ -56,7 +62,7 @@ export async function pickupLinkedIssue(root: string, input: CreateTaskInput, op
       if (existing.upstream || existing.resolution) return existing;
       return updateTask(root, existing.id, (task) => task.resolution ? task : { ...task, upstream: issue });
     }
-    return createTask(root, input);
+    return options?.create ? options.create() : createTask(root, input);
   });
 }
 
@@ -124,9 +130,10 @@ export async function startDiscoveredIssue(root: string, id: string, key: unknow
   if (!token) throw new Error("Reconnect this provider to start work.");
   const state = await readIssueState(input.upstream, token);
   if (state.closed) throw new Error("This ticket is closed upstream.");
-  const description = state.description ? `${input.description}\n\n${state.description}` : input.description;
-  const selected = { ...input, title: state.title ?? input.title, description };
-  if (input.source === "clickup") {
+  const withSourceDetails = (description: string) => state.description ? `${description}\n\n${state.description}` : description;
+  const selected = { ...input, title: state.title ?? input.title, description: withSourceDetails(input.description) };
+  const { provider, url } = input.upstream;
+  if (provider === "clickup") {
     const config = connection.config.clickup;
     if (!state.listId || (state.listId !== config?.listId && !config?.subscribedListIds?.includes(state.listId))) {
       throw new Error("This ticket is outside the subscribed lists.");
@@ -134,5 +141,17 @@ export async function startDiscoveredIssue(root: string, id: string, key: unknow
     const assignment = await projectAssignmentForList(root, state.listId);
     return pickupLinkedIssue(root, { ...selected, ...assignment }, { restartClosed: true });
   }
-  return pickupLinkedIssue(root, selected, { restartClosed: true });
+  return pickupLinkedIssue(root, selected, {
+    restartClosed: true,
+    // A project repoint must see the new task before it updates task paths.
+    create: () => withProjectRegistryLock(root, async () => {
+      const project = await resolveIssueProject(root, provider, url);
+      if (!project) return createTask(root, selected);
+      const bound = bindIssueToLocalRepo(provider, url, project.repoPath);
+      return createTask(root, {
+        ...selected, ...bound, description: withSourceDetails(bound.description),
+        projectId: project.id, repoPath: project.repoPath
+      });
+    })
+  });
 }

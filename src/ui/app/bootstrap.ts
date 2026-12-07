@@ -142,7 +142,12 @@ document.addEventListener("harness:new-task", () => {
   void import("@ui/features/home/page.js").then((m) => m.focusIntakeInput());
 });
 document.addEventListener("harness:new-project", () => {
-  void import("@ui/features/projects/add.js").then((m) => m.addProjectViaPicker());
+  void import("@ui/features/projects/project-dialog.js").then((m) => m.openProjectDialog());
+});
+document.addEventListener("harness:edit-project", (event) => {
+  const { projectId } = (event as CustomEvent<{ projectId: string }>).detail;
+  const project = ui.data?.projects?.find(project => project.id === projectId);
+  if (project) void import("@ui/features/projects/project-dialog.js").then((m) => m.openProjectDialog(project));
 });
 document.addEventListener("harness:capture-memory", (event) => {
   const detail = (event as CustomEvent<{ projectId?: string }>).detail;
