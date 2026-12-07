@@ -13,6 +13,7 @@ export interface ProjectGuidanceSource {
   scope: "repository" | "directory" | "path-pattern" | "skill";
   content?: string;
   patterns?: string[];
+  skillDescription?: string;
   diagnostic?: string;
 }
 
@@ -52,9 +53,25 @@ function patternsFrom(content: string): { declared: boolean; patterns: string[];
   const key = Object.hasOwn(metadata, "paths") ? "paths" : Object.hasOwn(metadata, "applyTo") ? "applyTo" : undefined;
   if (!key) return { declared: false, patterns: [], invalid: false };
   const raw = metadata[key];
-  const patterns = typeof raw === "string" ? raw.split(",") : Array.isArray(raw) ? raw : [];
+  const patterns = typeof raw === "string" ? splitPatternList(raw) : Array.isArray(raw) ? raw : [];
   const valid = patterns.length > 0 && patterns.every((item) => typeof item === "string" && item.trim().length > 0);
   return { declared: true, patterns: valid ? patterns.map((item) => (item as string).trim()) : [], invalid: !valid };
+}
+
+function splitPatternList(value: string): string[] {
+  const patterns: string[] = [];
+  let start = 0;
+  let depth = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    if (value[index] === "{") depth += 1;
+    else if (value[index] === "}") depth = Math.max(0, depth - 1);
+    else if (value[index] === "," && depth === 0) {
+      patterns.push(value.slice(start, index).trim());
+      start = index + 1;
+    }
+  }
+  patterns.push(value.slice(start).trim());
+  return patterns;
 }
 
 /** Read recognized guidance only. Referenced files and commands are never followed or run. */
@@ -78,6 +95,7 @@ export async function discoverProjectGuidance(root: string): Promise<ProjectGuid
     try {
       const content = await readFile(path.join(root, file), "utf8");
       const parsed = metadata.scope === "path-pattern" ? patternsFrom(content) : { declared: false, patterns: [], invalid: false };
+      const description = metadata.type === "skill" ? skillDescription(content) : undefined;
       const patterns = parsed.patterns;
       const isClaudeRule = file.startsWith(".claude/rules/");
       const scope = metadata.scope === "path-pattern" && !parsed.declared && !parsed.invalid && isClaudeRule
@@ -89,11 +107,18 @@ export async function discoverProjectGuidance(root: string): Promise<ProjectGuid
         type: metadata.type,
         scope,
         content,
+        ...(description !== undefined ? { skillDescription: description } : {}),
         ...(patterns.length ? { patterns } : {}),
         ...(malformed ? { diagnostic: `Invalid ${file.startsWith(".claude/rules/") ? "paths" : "applyTo"} path metadata; this source is not selected for tasks.` } : {})
       });
     } catch (error) {
-      result.push({ path: file, ...metadata, diagnostic: `Unable to read guidance file: ${String(error)}` });
+      result.push({
+        path: file,
+        ...metadata,
+        diagnostic: metadata.type === "skill"
+          ? `Invalid skill metadata: ${String(error)}`
+          : `Unable to read guidance file: ${String(error)}`
+      });
     }
   }
   return result.sort((a, b) => a.path.localeCompare(b.path));
@@ -137,26 +162,45 @@ export async function discoverProjectGuidanceAtRevision(root: string, revision: 
 }
 
 function globToRegExp(pattern: string): RegExp {
-  let source = "^";
-  for (let index = 0; index < pattern.length; index += 1) {
-    const character = pattern[index]!;
-    if (character === "*" && pattern[index + 1] === "*") {
-      index += 1;
-      if (pattern[index + 1] === "/") {
-        index += 1;
-        source += "(?:.*/)?";
-      } else {
-        source += ".*";
+  const compile = (glob: string): string => {
+    let source = "";
+    for (let index = 0; index < glob.length; index += 1) {
+      const character = glob[index]!;
+      if (character === "{") {
+        let depth = 1;
+        let end = index + 1;
+        for (; end < glob.length && depth > 0; end += 1) {
+          if (glob[end] === "{") depth += 1;
+          else if (glob[end] === "}") depth -= 1;
+        }
+        if (depth === 0) {
+          const alternatives = splitPatternList(glob.slice(index + 1, end - 1));
+          if (alternatives.length > 1) {
+            source += `(?:${alternatives.map(compile).join("|")})`;
+            index = end - 1;
+            continue;
+          }
+        }
       }
-    } else if (character === "*") {
-      source += "[^/]*";
-    } else if (character === "?") {
-      source += "[^/]";
-    } else {
-      source += character.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+      if (character === "*" && glob[index + 1] === "*") {
+        index += 1;
+        if (glob[index + 1] === "/") {
+          index += 1;
+          source += "(?:.*/)?";
+        } else {
+          source += ".*";
+        }
+      } else if (character === "*") {
+        source += "[^/]*";
+      } else if (character === "?") {
+        source += "[^/]";
+      } else {
+        source += character.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+      }
     }
-  }
-  return new RegExp(`${source}$`);
+    return source;
+  };
+  return new RegExp(`^${compile(pattern)}$`);
 }
 
 function includesSkillIdentifier(taskText: string, skillName: string): boolean {
@@ -168,10 +212,11 @@ function skillDescription(content: string): string {
   const frontmatter = content.match(/^---\s*\n([\s\S]*?)\n---(?:\s*\n|$)/)?.[1];
   if (!frontmatter) return "";
   const document = parseDocument(frontmatter);
-  if (document.errors.length) return "";
+  if (document.errors.length) throw document.errors[0];
   const value = document.toJS() as unknown;
   if (!value || typeof value !== "object" || Array.isArray(value)) return "";
   const description = (value as Record<string, unknown>)["description"];
+  if (description !== undefined && typeof description !== "string") throw new Error("description must be a string");
   return typeof description === "string" ? description.toLowerCase() : "";
 }
 
@@ -189,8 +234,9 @@ export function selectProjectGuidance(sources: ProjectGuidanceSource[], workPath
   const taskText = taskContext.toLowerCase();
   return sources.filter((source) => {
     if (source.type === "skill") {
+      if (source.diagnostic) return false;
       const skillName = path.posix.basename(path.posix.dirname(source.path)).toLowerCase();
-      return includesSkillIdentifier(taskText, skillName) || descriptionMatchesTask(skillDescription(source.content ?? ""), taskText);
+      return includesSkillIdentifier(taskText, skillName) || descriptionMatchesTask(source.skillDescription ?? "", taskText);
     }
     if (source.scope === "repository") return true;
     if (source.scope === "directory") {

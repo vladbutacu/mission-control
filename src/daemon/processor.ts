@@ -172,7 +172,7 @@ export function formatSelectedGuidance(sources: Awaited<ReturnType<typeof discov
 }
 
 function taskWorkPaths(task: HarnessTask, cwd: string): string[] {
-  return task.targets.filter((target) => target.kind === "file").map((target) => {
+  const targetPaths = task.targets.filter((target) => target.kind === "file").map((target) => {
     if (!path.isAbsolute(target.path)) return target.path;
     const relative = path.relative(cwd, target.path);
     if (relative === "") return ".";
@@ -184,6 +184,28 @@ function taskWorkPaths(task: HarnessTask, cwd: string): string[] {
     }
     return target.raw && !path.isAbsolute(target.raw) ? target.raw : "";
   }).filter(Boolean);
+  return [...new Set([...targetPaths, ...approvedPlanWorkPaths(task)])];
+}
+
+function approvedPlanWorkPaths(task: HarnessTask): string[] {
+  const run = task.workflowRun;
+  const decision = run?.planDecision;
+  if (!run || decision?.status !== "approved" || !decision.version ||
+      (run.reviewPolicy && decision.policyRevision !== run.reviewPolicy.revision)) return [];
+  const artifact = run.planArtifacts?.filter((candidate) =>
+    candidate.version === decision.version &&
+    (!run.reviewPolicy || candidate.stepId === run.reviewPolicy.planningStepId)
+  ).at(-1);
+  if (!artifact) return [];
+
+  const paths = artifact.content.match(/(?<![A-Za-z0-9_./-])(?:\.\/)?[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)+\.[A-Za-z0-9._-]+/g) ?? [];
+  return paths.flatMap((candidate) => {
+    const normalized = candidate.replace(/^\.\//, "");
+    const segments = normalized.split("/");
+    if (path.posix.isAbsolute(normalized) || normalized.includes("\\") ||
+        segments.some((segment) => segment === "." || segment === "..")) return [];
+    return [normalized];
+  });
 }
 
 function reviewRequiresMergeRequest(task: HarnessTask): boolean {

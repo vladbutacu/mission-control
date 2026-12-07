@@ -116,6 +116,60 @@ describe("implementation worktree", () => {
     expect(prompt).not.toContain("Server only.");
   });
 
+  it("selects scoped guidance from the approved plan path for repository-level tasks", async () => {
+    await mkdir(path.join(repo, ".github/instructions"), { recursive: true });
+    await writeFile(
+      path.join(repo, ".github/instructions/ui.instructions.md"),
+      "---\napplyTo: src/ui/**\n---\nUse the UI component conventions.",
+      "utf8"
+    );
+    await git(repo, "add", ".github/instructions/ui.instructions.md");
+    await git(repo, "commit", "-m", "Add UI guidance");
+    await git(repo, "push", "origin", "main");
+    const task = await createTask(root, {
+      title: "Update repository UI",
+      description: "Implement the approved plan.",
+      source: "manual",
+      workflowId: "implement-only",
+      repoPath: repo,
+      links: [],
+      targets: [{ raw: repo, path: repo, kind: "directory" }]
+    });
+    await approveTask(root, task.id);
+    const approvedAt = new Date().toISOString();
+    await updateTask(root, task.id, (current) => ({
+      ...current,
+      workflowRun: {
+        ...current.workflowRun!,
+        planArtifacts: [{
+          version: 1,
+          content: "Update `src/ui/button.tsx` to follow the component conventions.",
+          runId: "plan-run",
+          stepId: "plan",
+          createdAt: approvedAt,
+          references: []
+        }],
+        planDecision: {
+          version: 1,
+          policyRevision: 1,
+          reason: "The implementation path is clear.",
+          openDecision: null,
+          status: "approved",
+          createdAt: approvedAt,
+          resolvedAt: approvedAt
+        }
+      }
+    }));
+    const runner = new DeterministicAgentRunner("claude");
+    runner.setReplies(['{"outcome":"failure","text":"Stop after checking prompt."}']);
+    const runTurn = vi.spyOn(runner, "runTurn");
+
+    await runTaskTurn(root, task.id, { runner, wait: true });
+
+    expect(runTurn.mock.calls[0]?.[0].prompt).toContain("Use the UI component conventions.");
+    expect(runTurn.mock.calls[0]?.[0].prompt).toContain("src/ui/**");
+  });
+
   it.each(["dirty", "diverged"])("preserves a %s task worktree", async (state) => {
     const { task, workspace } = await approvedWorktree(1);
     const localFile = path.join(workspace.cwd, "task.txt");

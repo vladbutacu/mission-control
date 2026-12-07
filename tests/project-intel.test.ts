@@ -6,7 +6,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 import { gatherProjectIntel } from "../src/core/projects/intel.ts";
-import { selectProjectGuidance } from "../src/core/projects/intel-guidance.ts";
+import { discoverProjectGuidance, selectProjectGuidance } from "../src/core/projects/intel-guidance.ts";
 import { formatSelectedGuidance, reviewerGuidanceFromBase } from "../src/daemon/processor.ts";
 
 const execFileAsync = promisify(execFile);
@@ -88,6 +88,36 @@ describe("gatherProjectIntel", () => {
     expect(selectProjectGuidance([source], ["src/app.ts"]).map((item) => item.path)).toEqual([source.path]);
     expect(selectProjectGuidance([source], ["src/app.tsx"]).map((item) => item.path)).toEqual([source.path]);
     expect(selectProjectGuidance([source], ["src/app.vue"])).toEqual([]);
+  });
+
+  it("matches Claude brace globs and preserves commas inside scalar alternatives", async () => {
+    await mkdir(path.join(root, ".claude/rules"), { recursive: true });
+    await writeFile(
+      path.join(root, ".claude/rules/ui.md"),
+      '---\npaths: "src/**/*.{ts,tsx}, tests/**/*.test.{ts,tsx}"\n---\nUI guidance',
+      "utf8"
+    );
+    const sources = await discoverProjectGuidance(root);
+    const ui = sources.find((source) => source.path === ".claude/rules/ui.md")!;
+    expect(ui.patterns).toEqual(["src/**/*.{ts,tsx}", "tests/**/*.test.{ts,tsx}"]);
+    expect(selectProjectGuidance([ui], ["src/ui/app.tsx"]).map((source) => source.path)).toEqual([ui.path]);
+    expect(selectProjectGuidance([ui], ["tests/ui.test.tsx"]).map((source) => source.path)).toEqual([ui.path]);
+    expect(selectProjectGuidance([ui], ["src/ui/app.vue"])).toEqual([]);
+  });
+
+  it("diagnoses malformed skill metadata without blocking other guidance", async () => {
+    await writeFile(path.join(root, "AGENTS.md"), "Keep the task defaults.", "utf8");
+    await mkdir(path.join(root, ".agents/skills/broken"), { recursive: true });
+    await writeFile(
+      path.join(root, ".agents/skills/broken/SKILL.md"),
+      "---\nname: broken\ndescription: *missing\n---\nBroken skill body.",
+      "utf8"
+    );
+
+    const sources = await discoverProjectGuidance(root);
+    const selected = selectProjectGuidance(sources, [], "unrelated task");
+    expect(selected.map((source) => source.path)).toContain("AGENTS.md");
+    expect(sources.find((source) => source.path.endsWith("SKILL.md"))?.diagnostic).toContain("metadata");
   });
 
   it("reports malformed scoped guidance and refreshes edited content", async () => {
