@@ -85,8 +85,10 @@ export {
 const openingMergeRequests = new Set<string>();
 const execFileAsync = promisify(execFile);
 
-async function reviewerGuidanceFromBase(cwd: string): Promise<Awaited<ReturnType<typeof discoverProjectGuidanceAtRevision>>> {
+export async function reviewerGuidanceFromBase(cwd: string): Promise<Awaited<ReturnType<typeof discoverProjectGuidanceAtRevision>>> {
   const baseBranch = await resolveComparisonBaseBranch(cwd);
+  const { stdout: currentBranch } = await execFileAsync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd });
+  if (baseBranch === "HEAD" || baseBranch === currentBranch.trim()) return [];
   const { stdout } = await execFileAsync("git", ["merge-base", "HEAD", baseBranch], { cwd });
   return discoverProjectGuidanceAtRevision(cwd, stdout.trim());
 }
@@ -148,7 +150,7 @@ export function formatSelectedGuidance(sources: Awaited<ReturnType<typeof discov
 }
 
 function taskWorkPaths(task: HarnessTask, cwd: string): string[] {
-  return task.targets.map((target) => {
+  return task.targets.filter((target) => target.kind === "file").map((target) => {
     if (!path.isAbsolute(target.path)) return target.path;
     const relative = path.relative(cwd, target.path);
     if (relative === "") return ".";

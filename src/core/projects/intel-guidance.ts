@@ -168,13 +168,11 @@ export function selectProjectGuidance(sources: ProjectGuidanceSource[], workPath
     if (source.scope === "repository") return true;
     if (source.scope === "directory") {
       const sourceDirectory = path.posix.dirname(source.path);
-      return concretePaths.some((target) =>
-        target === sourceDirectory || target.startsWith(`${sourceDirectory}/`)
-      );
+      return concretePaths.some((target) => target.startsWith(`${sourceDirectory}/`));
     }
     if (source.scope === "path-pattern") return !source.diagnostic && concretePaths.length > 0 && (source.patterns ?? []).some((pattern) => {
       const matcher = globToRegExp(pattern);
-      return concretePaths.some((target) => matcher.test(target) || matcher.test(`${target}/__scope__`));
+      return concretePaths.some((target) => matcher.test(target));
     });
     return false;
   });

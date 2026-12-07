@@ -6,8 +6,8 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 import { gatherProjectIntel } from "../src/core/projects/intel.ts";
-import { discoverProjectGuidanceAtRevision, selectProjectGuidance } from "../src/core/projects/intel-guidance.ts";
-import { formatSelectedGuidance } from "../src/daemon/processor.ts";
+import { selectProjectGuidance } from "../src/core/projects/intel-guidance.ts";
+import { formatSelectedGuidance, reviewerGuidanceFromBase } from "../src/daemon/processor.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -157,14 +157,41 @@ describe("gatherProjectIntel", () => {
   });
 
   it("loads reviewer guidance from the committed revision instead of worktree edits", async () => {
-    await writeFile(path.join(root, "AGENTS.md"), "Trusted instructions", "utf8");
     await execFileAsync("git", ["init", "-q"], { cwd: root });
+    await execFileAsync("git", ["checkout", "-b", "main"], { cwd: root });
+    await writeFile(path.join(root, "AGENTS.md"), "Trusted instructions", "utf8");
     await execFileAsync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "add", "AGENTS.md"], { cwd: root });
     await execFileAsync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "base"], { cwd: root });
+    const base = (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: root })).stdout.trim();
+    await execFileAsync("git", ["checkout", "-b", "feature"], { cwd: root });
     await writeFile(path.join(root, "AGENTS.md"), "Proposed instructions", "utf8");
-    const sources = await discoverProjectGuidanceAtRevision(root, "HEAD");
+    await execFileAsync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "add", "AGENTS.md"], { cwd: root });
+    await execFileAsync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "change guidance"], { cwd: root });
+    const mergeBase = (await execFileAsync("git", ["merge-base", "HEAD", "main"], { cwd: root })).stdout.trim();
+    expect(mergeBase).toBe(base);
+    const sources = await reviewerGuidanceFromBase(root);
     expect(sources.find((source) => source.path === "AGENTS.md")?.content).toContain("Trusted instructions");
     expect(sources.find((source) => source.path === "AGENTS.md")?.content).not.toContain("Proposed instructions");
+  });
+
+  it("omits reviewer guidance when the checkout has no distinct base branch", async () => {
+    await execFileAsync("git", ["init", "-q", "-b", "feature"], { cwd: root });
+    await writeFile(path.join(root, "AGENTS.md"), "Branch instructions", "utf8");
+    await execFileAsync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "add", "AGENTS.md"], { cwd: root });
+    await execFileAsync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "reviewed branch"], { cwd: root });
+    expect(await reviewerGuidanceFromBase(root)).toEqual([]);
+  });
+
+  it("defers scoped guidance when only a directory target is known", async () => {
+    await mkdir(path.join(root, ".github/instructions"), { recursive: true });
+    await mkdir(path.join(root, "src/ui"), { recursive: true });
+    await writeFile(path.join(root, "src/ui/AGENTS.md"), "UI only", "utf8");
+    await writeFile(path.join(root, ".github/instructions/ui.instructions.md"), "---\napplyTo: src/ui/**\n---\nScoped UI", "utf8");
+    const sources = (await gatherProjectIntel(root)).guidance;
+    expect(selectProjectGuidance(sources, ["src/ui"]).map((source) => source.path)).toEqual([]);
+    expect(selectProjectGuidance(sources, ["src/ui/button.tsx"]).map((source) => source.path)).toEqual([
+      ".github/instructions/ui.instructions.md", "src/ui/AGENTS.md"
+    ]);
   });
 
   it("rejects Claude rule frontmatter that is not a mapping", async () => {
@@ -208,7 +235,7 @@ describe("gatherProjectIntel", () => {
     await writeFile(path.join(root, ".agents/skills/release/SKILL.md"), "Release skill", "utf8");
     const sources = await gatherProjectIntel(root);
     const selected = selectProjectGuidance(sources.guidance, ["src/"], "Update UI components");
-    expect(selected.map((source) => source.path)).toContain("src/AGENTS.md");
+    expect(selected.map((source) => source.path)).not.toContain("src/AGENTS.md");
     expect(selected.map((source) => source.path)).toContain(".agents/skills/ui/SKILL.md");
     expect(selected.map((source) => source.path)).not.toContain(".agents/skills/release/SKILL.md");
     expect(selectProjectGuidance(sources.guidance, [], "Update ui_components").map((source) => source.path))
