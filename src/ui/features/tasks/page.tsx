@@ -393,23 +393,20 @@ function TasksView() {
   }
 
   if (!tasks.length) {
+    const hasProjects = Boolean(ui.data?.projects?.length);
     return (
       <ViewShell
         title="Tasks"
-        subtitle="Tickets created from the home chat and connector imports appear here."
         actions={
           <button class="btn btn-primary" type="button" onClick={handleNewTask}>
             <Icon name="sparkles" size={14} />
-            <span>Start on Home</span>
+            <span>{hasProjects ? "New task" : "Go to Home"}</span>
           </button>
         }
       >
         <div class="empty-state">
           <h3>No tasks yet</h3>
-          <p>
-            Go to <strong>Home</strong> for tickets that need attention, or open a project in the
-            sidebar to start new work.
-          </p>
+          {!hasProjects ? <p>Add a project to start a task.</p> : null}
         </div>
       </ViewShell>
     );

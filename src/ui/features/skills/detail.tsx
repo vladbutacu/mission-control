@@ -128,11 +128,6 @@ export function SkillDetail({
 
       <section class="skill-text-section" tabIndex={-1} data-skill-detail>
         <h3 class="edit-row-section-title">{selection.kind === "kernel" ? "Section text" : "Skill text"}</h3>
-        <p class="edit-row-section-desc">
-          {selection.kind === "kernel"
-            ? "Kernel sections are policy shipped with Mission Control. They are read-only here."
-            : skill?.source === "mission-control" || pluginSkill ? "Choose New skill to add your own version." : "Click the text to edit it. Name and category are kept."}
-        </p>
         {loaded.status === "loading" ? (
           <div class="skill-text-card is-muted">Loading…</div>
         ) : loaded.status === "ready" ? (

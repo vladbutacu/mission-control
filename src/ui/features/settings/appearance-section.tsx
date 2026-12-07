@@ -14,7 +14,6 @@ export function AppearanceSection({ theme, onChange }: {
       <div class="edit-row is-static">
         <span class="edit-row-main">
           <span class="edit-row-label">Color theme</span>
-          <span class="edit-row-hint">Choose between dark and light interface themes.</span>
         </span>
         <div class="settings-segmented" role="group" aria-label="Theme">
           {THEME_OPTIONS.map((option) => (

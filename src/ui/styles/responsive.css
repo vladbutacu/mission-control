@@ -1623,10 +1623,6 @@ button.catalog-group-head:focus-visible,
   min-width: 0;
 }
 
-.connector-lists-foot code {
-  font-size: 0.95em;
-}
-
 .connector-list-poll {
   display: inline-flex;
   align-items: center;

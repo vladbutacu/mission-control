@@ -268,10 +268,7 @@ export function QualityGatePanel({ projectId }: { projectId: string }) {
       <div class="project-section-head">
         <div>
           <h2>Quality gate</h2>
-          <span class="muted">
-            Project-specific checks the gate runs.
-            {gate?.generatedAt ? ` Last generated ${relativeTime(gate.generatedAt)}.` : ""}
-          </span>
+          {gate?.generatedAt ? <span class="muted">Last generated {relativeTime(gate.generatedAt)}</span> : null}
         </div>
         <div class="quality-gate-actions">
           <button

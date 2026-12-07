@@ -140,8 +140,7 @@ export function Catalog({
         placeholder="Search connectors"
         value={query}
         onInput={onQuery}
-        scope="Searches connector names and ids."
-      /> 
+      />
       <CatalogStatus
         message={
           q
@@ -266,10 +265,7 @@ export function DetailPanel({
               <ClickUpTicketSyncPanel />
               <section class="edit-row-section">
                 <div class="edit-row-section-head">
-                  <div>
-                    <h3 class="edit-row-section-title">Lists</h3>
-                    <p class="edit-row-section-desc">Switch a list on to poll it. Click a list to bind it to a project.</p>
-                  </div>
+                  <h3 class="edit-row-section-title">Lists</h3>
                   <div class="edit-row-section-actions">
                     <button
                       class="btn"

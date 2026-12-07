@@ -42,7 +42,7 @@ export function ProjectTickets({ tasks }: { tasks: HarnessTask[] }) {
   <section class="project-tickets">
     <div class="project-section-head">
       <h2>Tickets</h2>
-      <span class="muted">{tasks.length ? `${tasks.length} scoped` : "No tickets"}</span>
+      {tasks.length ? <span class="muted">{tasks.length} total</span> : null}
     </div>
     {tasks.length ? (
       <>
@@ -163,7 +163,6 @@ export function ProjectTickets({ tasks }: { tasks: HarnessTask[] }) {
     ) : (
       <div class="empty-state">
         <h3>No tickets</h3>
-        <p>Create a project conversation above to open the first scoped ticket.</p>
       </div>
     )}
   </section>

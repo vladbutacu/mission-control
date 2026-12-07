@@ -113,10 +113,7 @@ export function WorkflowDetail({
         <div role="tabpanel" aria-label="Flow">
           <section class="edit-row-section">
             <div class="edit-row-section-head">
-              <div>
-                <h3 class="edit-row-section-title">Flow</h3>
-                <p class="edit-row-section-desc">Click a stage to edit it.</p>
-              </div>
+              <h3 class="edit-row-section-title">Flow</h3>
               <div class="edit-row-section-actions">
                 <button
                   class="btn btn-sm"
@@ -163,7 +160,7 @@ export function WorkflowDetail({
               disabled={!ready}
               onOpen={() => setDialog("settings")}
             />
-            <EditRow label="Definition (YAML)" hint="The whole workflow as text." value={`${summary.id}.yml`} disabled={!ready} onOpen={() => setDialog("yaml")} />
+            <EditRow label="Definition (YAML)" value={`${summary.id}.yml`} disabled={!ready} onOpen={() => setDialog("yaml")} />
           </EditRowList>
         </div>
       ) : (

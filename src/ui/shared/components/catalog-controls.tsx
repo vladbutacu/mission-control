@@ -14,7 +14,6 @@ export function CatalogSearch({
   value,
   onInput,
   id,
-  scope,
   children
 }: {
   label: string;
@@ -22,13 +21,9 @@ export function CatalogSearch({
   value: string;
   onInput: (value: string) => void;
   id?: string;
-  /** Always-visible line saying what the search covers, linked with aria-describedby. */
-  scope?: string;
-  /** Extra controls under the scope line, e.g. a search-option checkbox. */
   children?: ComponentChildren;
 }) {
   const input = useRef<HTMLInputElement>(null);
-  const scopeId = useRef(`catalog-scope-${Math.random().toString(36).slice(2, 9)}`).current;
   const clear = () => {
     onInput("");
     input.current?.focus();
@@ -44,7 +39,6 @@ export function CatalogSearch({
         type="text"
         autocomplete="off"
         aria-label={label}
-        aria-describedby={scope ? scopeId : undefined}
         placeholder={placeholder}
         value={value}
         onInput={(e) => onInput((e.currentTarget as HTMLInputElement).value)}
@@ -61,11 +55,6 @@ export function CatalogSearch({
         </button>
       ) : null}
     </div>
-      {scope ? (
-        <p class="catalog-search-scope" id={scopeId}>
-          {scope}
-        </p>
-      ) : null}
       {children}
     </div>
   );

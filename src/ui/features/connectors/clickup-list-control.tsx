@@ -103,7 +103,6 @@ export function ClickUpListControl({ connection, resources, projects, onChange }
       <div class="edit-row is-static connector-map-empty">
         <span class="edit-row-main">
           <span class="edit-row-label">No ClickUp lists synced yet.</span>
-          <span class="edit-row-hint">Use “Sync lists” to pull your workspace lists, then subscribe the ones to poll.</span>
         </span>
       </div>
     );
@@ -115,7 +114,7 @@ export function ClickUpListControl({ connection, resources, projects, onChange }
     <>
       <div class="connector-lists-toolbar">
         <span class="connector-map-count">
-          <b>{subscribedCount}</b> of {rows.length} {rows.length === 1 ? "list" : "lists"} polled
+          <b>{subscribedCount}</b> of {rows.length} {rows.length === 1 ? "list" : "lists"} polled for <code>@omc</code>
         </span>
         {rows.length > 6 ? (
           <input
@@ -150,11 +149,6 @@ export function ClickUpListControl({ connection, resources, projects, onChange }
           </div>
         ) : null}
       </div>
-      <p class="edit-row-section-desc connector-lists-foot">
-        Polled lists are checked for tasks and comments containing <code>@omc</code>. The bound project receives
-        imported tasks.
-      </p>
-
       <EditDialog
         open={editing !== null}
         title={editing ? `ClickUp list · ${editing.name}` : "ClickUp list"}
@@ -168,7 +162,7 @@ export function ClickUpListControl({ connection, resources, projects, onChange }
         <EditGroup title="Polling">
           <label class="connector-list-poll">
             <input type="checkbox" checked={draftOn} onChange={(e) => setDraftOn((e.currentTarget as HTMLInputElement).checked)} />
-            <span>Poll this list for tasks and @omc comments</span>
+            <span>Poll tasks and comments for @omc</span>
           </label>
         </EditGroup>
         <EditGroup title="Project">

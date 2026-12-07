@@ -242,7 +242,6 @@ export function RunsPanel({ projectId }: { projectId: string }) {
       {runs.length === 0 ? (
         <div class="empty-state">
           <h3>No runs yet</h3>
-          <p>A run is created every time an agent turn starts.</p>
         </div>
       ) : null}
       <RunGroupList runs={runs} />

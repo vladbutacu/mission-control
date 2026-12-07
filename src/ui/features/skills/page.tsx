@@ -15,7 +15,7 @@ import { CATEGORY_ICONS, CatalogItem, Group, type Selection, type SkillBody, typ
 import { NewSkillDialog } from "./new-skill-dialog.js";
 
 const KERNEL_GROUP_ID = "__kernel";
-const SCOPE = "Searches skill names and descriptions, and kernel section names";
+const SEARCH_FIELDS = "skill names and descriptions, and kernel section names";
 
 let cached: SkillsResponse | null = null;
 
@@ -72,7 +72,7 @@ function SkillsView({ data, onCreated }: { data: SkillsResponse; onCreated: (nam
   const kernelMatches = data.kernelSections.filter((section) => !q || section.toLowerCase().includes(q.toLowerCase()));
   const total = data.skills.length + data.kernelSections.length;
   const shown = filteredSkills.length + kernelMatches.length;
-  const scope = searchText ? `${SCOPE}, and skill text.` : `${SCOPE}.`;
+  const searchFields = searchText ? `${SEARCH_FIELDS}, and skill text` : SEARCH_FIELDS;
 
   function isExpanded(id: string): boolean {
     // A live search force-expands matching groups so a hit is never hidden.
@@ -155,7 +155,6 @@ function SkillsView({ data, onCreated }: { data: SkillsResponse; onCreated: (nam
             placeholder="Search skills and kernel sections"
             value={query}
             onInput={setQuery}
-            scope={scope}
           >
             <label class="catalog-search-option">
               <input type="checkbox" checked={searchText} onChange={(e) => setSearchText((e.currentTarget as HTMLInputElement).checked)} />
@@ -216,7 +215,7 @@ function SkillsView({ data, onCreated }: { data: SkillsResponse; onCreated: (nam
             <CatalogEmpty
               noun="skills or kernel sections"
               query={query}
-              searched={scope.replace(/^Searches /, "").replace(/\.$/, "")}
+              searched={searchFields}
               onClear={() => setQuery("")}
             />
           ) : null}
