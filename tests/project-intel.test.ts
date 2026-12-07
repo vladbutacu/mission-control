@@ -103,6 +103,17 @@ describe("gatherProjectIntel", () => {
     expect(selectProjectGuidance([broken], ["."]).map((source) => source.path)).toEqual([]);
   });
 
+  it("includes scoped guidance for repository-root work and rejects malformed Claude frontmatter", async () => {
+    await mkdir(path.join(root, ".claude/rules"), { recursive: true });
+    await writeFile(path.join(root, ".claude/rules/root.md"), "---\npaths: src/**\n---\nScoped", "utf8");
+    await writeFile(path.join(root, ".claude/rules/broken.md"), "---\npaths: src/**\nBroken frontmatter", "utf8");
+    const sources = (await gatherProjectIntel(root)).guidance;
+    const selected = selectProjectGuidance(sources, ["."]);
+    expect(selected.map((source) => source.path)).toContain(".claude/rules/root.md");
+    expect(selected.map((source) => source.path)).not.toContain(".claude/rules/broken.md");
+    expect(sources.find((source) => source.path.endsWith("broken.md"))?.diagnostic).toContain("paths");
+  });
+
   it("matches complete hyphenated skill invocations", async () => {
     await mkdir(path.join(root, ".agents/skills/isolated-test-gate"), { recursive: true });
     await writeFile(path.join(root, ".agents/skills/isolated-test-gate/SKILL.md"), "Gate", "utf8");
@@ -110,6 +121,8 @@ describe("gatherProjectIntel", () => {
     expect(selectProjectGuidance(sources.guidance, [], "Use isolated-test-gate").map((source) => source.path))
       .toContain(".agents/skills/isolated-test-gate/SKILL.md");
     expect(selectProjectGuidance(sources.guidance, [], "Use my-isolated-test-gate2").map((source) => source.path))
+      .not.toContain(".agents/skills/isolated-test-gate/SKILL.md");
+    expect(selectProjectGuidance(sources.guidance, [], "Use my-isolated-test-gate-extra").map((source) => source.path))
       .not.toContain(".agents/skills/isolated-test-gate/SKILL.md");
   });
 
@@ -125,6 +138,8 @@ describe("gatherProjectIntel", () => {
     expect(selected.map((source) => source.path)).toContain("src/AGENTS.md");
     expect(selected.map((source) => source.path)).toContain(".agents/skills/ui/SKILL.md");
     expect(selected.map((source) => source.path)).not.toContain(".agents/skills/release/SKILL.md");
+    expect(selectProjectGuidance(sources.guidance, [], "Update ui_components").map((source) => source.path))
+      .not.toContain(".agents/skills/ui/SKILL.md");
     expect(selectProjectGuidance(sources.guidance, ["."], "Update UI components").map((source) => source.path)).not.toContain("src/AGENTS.md");
   });
 
