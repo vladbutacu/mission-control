@@ -22,6 +22,7 @@ import { taskLegacyStatus } from "./helpers/task-status.ts";
 import { rmRoot } from "./helpers/rm-root.ts";
 import { isMergePending } from "../src/core/tasks/status.ts";
 import {
+  addMockGitHubOrigin,
   createWorkflowDaemonRoot,
   execFileAsync,
   persistLegacyWorkflowRun,
@@ -246,7 +247,7 @@ describe("workflow-driven daemon", () => {
       await exec("git", ["config", "user.name", "Test"], { cwd: repoDir });
       await exec("git", ["branch", "-M", "main"], { cwd: repoDir });
       await exec("git", ["commit", "--allow-empty", "-m", "Initial"], { cwd: repoDir });
-      await exec("git", ["remote", "add", "origin", "https://github.com/octocat/hello-world.git"], { cwd: repoDir });
+      await addMockGitHubOrigin(repoDir);
       await exec("git", ["commit", "--allow-empty", "-m", "Mission Control change"], { cwd: repoDir });
       await writeFile(path.join(repoDir, "AGENTS.md"), "Reviewer must follow repository guidance.", "utf8");
       await exec("git", ["add", "AGENTS.md"], { cwd: repoDir });

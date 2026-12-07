@@ -7,7 +7,7 @@ import { createTask, getTask, updateTask } from "../src/core/tasks/tasks.ts";
 import { runTaskTurn } from "../src/daemon/processor.ts";
 import { loadWorkflow } from "../src/core/workflows/index.ts";
 import { DeterministicAgentRunner } from "./helpers/deterministic-runner.ts";
-import { createWorkflowDaemonRoot, persistLegacyWorkflowRun } from "./helpers/workflow-daemon-helpers.ts";
+import { addMockGitHubOrigin, createWorkflowDaemonRoot, persistLegacyWorkflowRun } from "./helpers/workflow-daemon-helpers.ts";
 
 describe("create_merge_request workflow step", () => {
   let root: string;
@@ -63,7 +63,7 @@ describe("create_merge_request workflow step", () => {
       await exec("git", ["config", "user.name", "Test"], { cwd: repoDir });
       await exec("git", ["branch", "-M", "main"], { cwd: repoDir });
       await exec("git", ["commit", "--allow-empty", "-m", "Initial"], { cwd: repoDir });
-      await exec("git", ["remote", "add", "origin", "https://github.com/octocat/hello-world.git"], { cwd: repoDir });
+      await addMockGitHubOrigin(repoDir);
 
       const task = await createTask(root, {
         title: "Repo task",
@@ -114,7 +114,7 @@ describe("create_merge_request workflow step", () => {
       await exec("git", ["config", "user.name", "Test"], { cwd: repoDir });
       await exec("git", ["branch", "-M", "main"], { cwd: repoDir });
       await exec("git", ["commit", "--allow-empty", "-m", "Initial"], { cwd: repoDir });
-      await exec("git", ["remote", "add", "origin", "https://github.com/octocat/hello-world.git"], { cwd: repoDir });
+      await addMockGitHubOrigin(repoDir);
       await exec("git", ["commit", "--allow-empty", "-m", "Harness change"], { cwd: repoDir });
 
       const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
@@ -295,7 +295,7 @@ describe("create_merge_request workflow step", () => {
       await exec("git", ["config", "user.name", "Test"], { cwd: repoDir });
       await exec("git", ["branch", "-M", "main"], { cwd: repoDir });
       await exec("git", ["commit", "--allow-empty", "-m", "Initial"], { cwd: repoDir });
-      await exec("git", ["remote", "add", "origin", "https://github.com/octocat/hello-world.git"], { cwd: repoDir });
+      await addMockGitHubOrigin(repoDir);
 
       const fetchImpl = vi.fn(async (_url: string) => new Response("not found", { status: 404 }));
       vi.stubGlobal("fetch", fetchImpl);

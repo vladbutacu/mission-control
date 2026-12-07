@@ -12,6 +12,12 @@ import { getTask, updateTask } from "../../src/core/tasks/tasks.ts";
 
 export const execFileAsync = promisify(execFile);
 
+export async function addMockGitHubOrigin(cwd: string): Promise<void> {
+  // The forge is mocked. Fetching the real octocat history would replace the fixture's base.
+  await execFileAsync("git", ["config", "protocol.https.allow", "never"], { cwd });
+  await execFileAsync("git", ["remote", "add", "origin", "https://github.com/octocat/hello-world.git"], { cwd });
+}
+
 export class BlockingRunner implements AgentRunner {
   agent = "claude" as const;
 

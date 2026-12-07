@@ -17,6 +17,7 @@ import { rmRoot } from "./helpers/rm-root.ts";
 import { isMergePending } from "../src/core/tasks/status.ts";
 import {
   BlockingRunner,
+  addMockGitHubOrigin,
   createWorkflowDaemonRoot,
   waitForTask
 } from "./helpers/workflow-daemon-helpers.ts";
@@ -204,7 +205,7 @@ describe("workflow-driven daemon", () => {
       await exec("git", ["config", "user.name", "Test"], { cwd: repoDir });
       await exec("git", ["branch", "-M", "main"], { cwd: repoDir });
       await exec("git", ["commit", "--allow-empty", "-m", "Initial"], { cwd: repoDir });
-      await exec("git", ["remote", "add", "origin", "https://github.com/octocat/hello-world.git"], { cwd: repoDir });
+      await addMockGitHubOrigin(repoDir);
       await exec("git", ["commit", "--allow-empty", "-m", "Mission Control change"], { cwd: repoDir });
 
       const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {

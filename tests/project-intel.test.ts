@@ -2,10 +2,14 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 
 import { gatherProjectIntel } from "../src/core/projects/intel.ts";
-import { selectProjectGuidance } from "../src/core/projects/intel-guidance.ts";
+import { discoverProjectGuidanceAtRevision, selectProjectGuidance } from "../src/core/projects/intel-guidance.ts";
 import { formatSelectedGuidance } from "../src/daemon/processor.ts";
+
+const execFileAsync = promisify(execFile);
 
 describe("gatherProjectIntel", () => {
   let root: string;
@@ -137,6 +141,30 @@ describe("gatherProjectIntel", () => {
     expect(prompt).toContain("src/AGENTS.md");
     expect(prompt).toContain("directory: src");
     expect(prompt).not.toContain("Source-only instructions");
+  });
+
+  it("defers sibling nested guidance when the target is their ancestor directory", async () => {
+    await mkdir(path.join(root, "src/ui"), { recursive: true });
+    await mkdir(path.join(root, "src/server"), { recursive: true });
+    await writeFile(path.join(root, "src/ui/AGENTS.md"), "UI-only instructions", "utf8");
+    await writeFile(path.join(root, "src/server/AGENTS.md"), "Server-only instructions", "utf8");
+    const sources = (await gatherProjectIntel(root)).guidance;
+    const prompt = formatSelectedGuidance(sources, { title: "Update source", description: "" }, ["src"]);
+    expect(prompt).toContain("src/ui/AGENTS.md");
+    expect(prompt).toContain("src/server/AGENTS.md");
+    expect(prompt).not.toContain("UI-only instructions");
+    expect(prompt).not.toContain("Server-only instructions");
+  });
+
+  it("loads reviewer guidance from the committed revision instead of worktree edits", async () => {
+    await writeFile(path.join(root, "AGENTS.md"), "Trusted instructions", "utf8");
+    await execFileAsync("git", ["init", "-q"], { cwd: root });
+    await execFileAsync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "add", "AGENTS.md"], { cwd: root });
+    await execFileAsync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "base"], { cwd: root });
+    await writeFile(path.join(root, "AGENTS.md"), "Proposed instructions", "utf8");
+    const sources = await discoverProjectGuidanceAtRevision(root, "HEAD");
+    expect(sources.find((source) => source.path === "AGENTS.md")?.content).toContain("Trusted instructions");
+    expect(sources.find((source) => source.path === "AGENTS.md")?.content).not.toContain("Proposed instructions");
   });
 
   it("rejects Claude rule frontmatter that is not a mapping", async () => {

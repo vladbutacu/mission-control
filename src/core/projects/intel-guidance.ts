@@ -1,6 +1,10 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseDocument } from "yaml";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
 
 export type GuidanceType = "instructions" | "contribution" | "rule" | "skill";
 export interface ProjectGuidanceSource {
@@ -95,6 +99,34 @@ export async function discoverProjectGuidance(root: string): Promise<ProjectGuid
   return result.sort((a, b) => a.path.localeCompare(b.path));
 }
 
+/** Read recognized guidance from a committed revision, independent of worktree edits. */
+export async function discoverProjectGuidanceAtRevision(root: string, revision: string): Promise<ProjectGuidanceSource[]> {
+  const { stdout } = await execFileAsync("git", ["ls-tree", "-r", "--name-only", revision], { cwd: root });
+  const files = stdout.split(/\r?\n/).filter(Boolean);
+  const { mkdtemp, rm, mkdir, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const snapshot = await mkdtemp(path.join(tmpdir(), "mission-control-review-guidance-"));
+  try {
+    for (const file of files) {
+      const base = path.posix.basename(file);
+      const recognized = ROOT_FILES.some(([rootFile]) => rootFile === file) ||
+        ["AGENTS.md", "CLAUDE.md", "GEMINI.md"].includes(base) ||
+        (file.startsWith(".github/instructions/") && base.endsWith(".instructions.md")) ||
+        (file.startsWith(".claude/rules/") && base.endsWith(".md")) ||
+        ((file.startsWith(".claude/skills/") || file.startsWith(".agents/skills/")) && base === "SKILL.md") ||
+        /^CONTRIBUTING(?:\.[^/]+)?$/i.test(base);
+      if (!recognized) continue;
+      const { stdout: content } = await execFileAsync("git", ["show", `${revision}:${file}`], { cwd: root, encoding: "utf8", maxBuffer: 1024 * 1024 });
+      const target = path.join(snapshot, file);
+      await mkdir(path.dirname(target), { recursive: true });
+      await writeFile(target, content, "utf8");
+    }
+    return await discoverProjectGuidance(snapshot);
+  } finally {
+    await rm(snapshot, { recursive: true, force: true });
+  }
+}
+
 function globToRegExp(pattern: string): RegExp {
   let source = "^";
   for (let index = 0; index < pattern.length; index += 1) {
@@ -137,7 +169,7 @@ export function selectProjectGuidance(sources: ProjectGuidanceSource[], workPath
     if (source.scope === "directory") {
       const sourceDirectory = path.posix.dirname(source.path);
       return concretePaths.some((target) =>
-        target === sourceDirectory || target.startsWith(`${sourceDirectory}/`) || sourceDirectory.startsWith(`${target}/`)
+        target === sourceDirectory || target.startsWith(`${sourceDirectory}/`)
       );
     }
     if (source.scope === "path-pattern") return !source.diagnostic && concretePaths.length > 0 && (source.patterns ?? []).some((pattern) => {
