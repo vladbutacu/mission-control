@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { execFile } from "node:child_process";
@@ -11,6 +11,8 @@ import {
   gatherReviewContext,
   parseReviewerVerdict
 } from "../src/core/review/code-review.ts";
+import { selectProjectGuidance } from "../src/core/projects/intel-guidance.ts";
+import { reviewerGuidanceFromBase } from "../src/daemon/processor.ts";
 import type { HarnessTask } from "../src/core/types.ts";
 
 const exec = promisify(execFile);
@@ -104,6 +106,36 @@ describe("code review", () => {
     expect(context.changedFiles).toHaveLength(40);
     expect(context.allChangedFiles).toHaveLength(46);
     expect(context.allChangedFiles).toContain("file-44.ts");
+  });
+
+  it("compares against a remote-only base and selects its scoped rule for changed files", async () => {
+    await exec("git", ["checkout", "main"], { cwd: repoDir });
+    await mkdir(path.join(repoDir, ".github/instructions"), { recursive: true });
+    await writeFile(path.join(repoDir, ".github/instructions/ui.instructions.md"), "---\napplyTo: src/ui/**\n---\nUse accessible controls.", "utf8");
+    await exec("git", ["add", ".github/instructions/ui.instructions.md"], { cwd: repoDir });
+    await exec("git", ["commit", "-m", "Add UI guidance"], { cwd: repoDir });
+    const baseRevision = (await exec("git", ["rev-parse", "HEAD"], { cwd: repoDir })).stdout.trim();
+    await exec("git", ["checkout", "harness/9b4de099a5ff"], { cwd: repoDir });
+    await exec("git", ["branch", "-D", "main"], { cwd: repoDir });
+    await exec("git", ["update-ref", "refs/remotes/origin/develop", baseRevision], { cwd: repoDir });
+    await exec("git", ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop"], { cwd: repoDir });
+    await exec("git", ["reset", "--hard", baseRevision], { cwd: repoDir });
+    await mkdir(path.join(repoDir, "src/ui"), { recursive: true });
+    await writeFile(path.join(repoDir, "src/ui/button.tsx"), "export const Button = () => null;\n", "utf8");
+    await exec("git", ["add", "src/ui/button.tsx"], { cwd: repoDir });
+    await exec("git", ["commit", "-m", "Add button"], { cwd: repoDir });
+
+    const context = await gatherReviewContext({
+      task: baseTask(),
+      workspace: { cwd: repoDir, repoPath: repoDir, isRepo: true, created: false },
+      gitState: null,
+      authorReply: ""
+    });
+    expect(context.workspace.baseBranch).toBe("origin/develop");
+    expect(context.allChangedFiles).toContain("src/ui/button.tsx");
+    const sources = await reviewerGuidanceFromBase(repoDir, context.workspace.baseBranch);
+    expect(selectProjectGuidance(sources, context.allChangedFiles!).map((source) => source.path))
+      .toContain(".github/instructions/ui.instructions.md");
   });
 
   it("reports only the check record for the reviewed revision when that workflow setting is enabled", async () => {

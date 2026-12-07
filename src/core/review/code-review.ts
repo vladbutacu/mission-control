@@ -6,6 +6,7 @@ import { gitChangedFiles, gitCommitSubjects, gitDiffStat } from "../infra/git.ts
 import type { ToolId } from "../types.ts";
 import { walkDir } from "../infra/walk-dir.ts";
 import type { HarnessTask, ReviewState } from "../types.ts";
+import { originBaseRef } from "../worktrees/base.ts";
 import { resolveComparisonBaseBranch, type PostTurnGitState, type PreparedWorkspace } from "../worktrees/worktrees.ts";
 import {
   getReviewProfileDefinition,
@@ -188,12 +189,13 @@ export async function gatherReviewContext(options: {
   }
 
   const baseBranch = workspace.repoPath ? await resolveComparisonBaseBranch(workspace.repoPath) : "main";
-  base.workspace.baseBranch = baseBranch;
+  const comparisonRef = workspace.repoPath ? await originBaseRef(workspace.repoPath, baseBranch) : baseBranch;
+  base.workspace.baseBranch = comparisonRef;
 
-  base.commitSubjects = await gitCommitSubjects(workspace.cwd, baseBranch);
-  base.allChangedFiles = await gitChangedFiles(workspace.cwd, baseBranch);
+  base.commitSubjects = await gitCommitSubjects(workspace.cwd, comparisonRef);
+  base.allChangedFiles = await gitChangedFiles(workspace.cwd, comparisonRef);
   base.changedFiles = base.allChangedFiles.slice(0, MAX_CHANGED_FILES);
-  base.diffStat = await gitDiffStat(workspace.cwd, baseBranch, 2000);
+  base.diffStat = await gitDiffStat(workspace.cwd, comparisonRef, 2000);
 
   base.prefetchedFiles = await prefetchChangedFiles(workspace.cwd, base.changedFiles);
   return base;

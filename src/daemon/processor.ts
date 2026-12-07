@@ -85,20 +85,22 @@ export {
 const openingMergeRequests = new Set<string>();
 const execFileAsync = promisify(execFile);
 
-export async function reviewerGuidanceFromBase(cwd: string): Promise<Awaited<ReturnType<typeof discoverProjectGuidanceAtRevision>>> {
-  const baseBranch = await resolveComparisonBaseBranch(cwd);
-  const { stdout: currentBranch } = await execFileAsync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd });
-  if (baseBranch === "HEAD" || baseBranch === currentBranch.trim()) return [];
-  let baseRef: string | undefined;
-  for (const candidate of [`refs/remotes/origin/${baseBranch}`, `refs/heads/${baseBranch}`]) {
-    try {
-      await execFileAsync("git", ["rev-parse", "--verify", `${candidate}^{commit}`], { cwd });
-      baseRef = candidate;
-      break;
-    } catch { /* try the next trusted ref */ }
+export async function reviewerGuidanceFromBase(cwd: string, comparisonRef?: string): Promise<Awaited<ReturnType<typeof discoverProjectGuidanceAtRevision>>> {
+  let baseRef = comparisonRef;
+  if (!baseRef) {
+    const baseBranch = await resolveComparisonBaseBranch(cwd);
+    const { stdout: currentBranch } = await execFileAsync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd });
+    if (baseBranch === "HEAD" || baseBranch === currentBranch.trim()) return [];
+    for (const candidate of [`refs/remotes/origin/${baseBranch}`, `refs/heads/${baseBranch}`]) {
+      try {
+        await execFileAsync("git", ["rev-parse", "--verify", `${candidate}^{commit}`], { cwd });
+        baseRef = candidate;
+        break;
+      } catch { /* try the next trusted ref */ }
+    }
   }
   if (!baseRef) {
-    console.warn(`Reviewer guidance unavailable: no trusted base ref for ${baseBranch}`);
+    console.warn("Reviewer guidance unavailable: no trusted base ref");
     return [];
   }
   try {
@@ -152,7 +154,7 @@ async function executionRoutingContext(
 }
 export { looksLikeFinalAnswer } from "./final-answer.ts";
 
-export function formatSelectedGuidance(sources: Awaited<ReturnType<typeof discoverProjectGuidance>>, task: Pick<HarnessTask, "title" | "description">, workPaths: string[]): string {
+export function formatSelectedGuidance(sources: Awaited<ReturnType<typeof discoverProjectGuidance>>, task: Pick<HarnessTask, "title" | "description">, workPaths: string[], includeDeferredContent = false): string {
   const selected = selectProjectGuidance(sources, workPaths, `${task.title} ${task.description}`);
   const selectedPaths = new Set(selected.map((source) => source.path));
   const scopedReferences = sources.filter((source) =>
@@ -160,10 +162,20 @@ export function formatSelectedGuidance(sources: Awaited<ReturnType<typeof discov
   );
   const diagnostics = sources.filter((source) => source.diagnostic);
   if (!selected.length && !diagnostics.length && !scopedReferences.length) return "";
+  const overlap = selected.length > 1 && selected.some((source) => source.scope === "directory" || source.scope === "path-pattern")
+    ? `\n\n### Guidance precedence and overlap\n\nFor instructions in nested directories, the more deeply nested directory guidance takes precedence over its parent when they conflict. Apply path-pattern rules only when their patterns match the file. Follow compatible guidance together. If applicable sources conflict and no directory precedence resolves it, identify the unresolved conflict by source path.\n\nPotential overlap: ${selected.map((source) => source.path).join(", ")}.`
+    : "";
+  const hasKnownPaths = workPaths.some((workPath) => workPath !== ".");
+  const deferredRules = scopedReferences.filter((source) =>
+    source.scope === "path-pattern" && (!hasKnownPaths || !source.patterns?.length)
+  );
+  const deferredContent = includeDeferredContent && deferredRules.length
+    ? `\n\n### Deferred scoped guidance\n\nAs implementation discovers files, apply the matching scoped guidance below before editing those files. Match path-pattern guidance against its declared patterns. For directory guidance, read the matching guidance file from this checkout before editing files beneath its directory.\n\n${deferredRules.map((source) => `#### ${source.path} (${source.scope}${source.patterns?.length ? `: ${source.patterns.join(", ")}` : ""})\n\n${source.content ?? ""}`).join("\n\n")}`
+    : "";
   return `\n\n## Repository guidance\n\n${selected.map((source) => {
     const scope = source.patterns?.length ? `${source.scope}: ${source.patterns.join(", ")}` : source.scope;
     return `### ${source.path} (${source.type}, ${scope})\n\n${source.content ?? ""}`;
-  }).join("\n\n")}${scopedReferences.length ? `\n\n### Scoped guidance references\n\nInformational only. Do not open these paths during review. Applicable rules are provided inline from the trusted base revision.\n\n${scopedReferences.map((source) => `- ${source.path} (${source.patterns?.join(", ") ?? (source.scope === "directory" ? `directory: ${path.posix.dirname(source.path)}` : "declared path scope")})`).join("\n")}` : ""}${diagnostics.length ? `\n\n### Guidance diagnostics\n\n${diagnostics.map((source) => `- ${source.path}: ${source.diagnostic}`).join("\n")}` : ""}`;
+  }).join("\n\n")}${overlap}${scopedReferences.length ? `\n\n### Scoped guidance references\n\n${includeDeferredContent ? "When implementation discovers a file, check these path patterns and directory scopes. Read any matching source from this checkout before editing the file." : "Informational only. Do not open these paths during review. Applicable rules are provided inline from the trusted base revision."}\n\n${scopedReferences.map((source) => `- ${source.path} (${source.patterns?.join(", ") ?? (source.scope === "directory" ? `directory: ${path.posix.dirname(source.path)}` : "declared path scope")})`).join("\n")}` : ""}${deferredContent}${diagnostics.length ? `\n\n### Guidance diagnostics\n\n${diagnostics.map((source) => `- ${source.path}: ${source.diagnostic}`).join("\n")}` : ""}`;
 }
 
 function taskWorkPaths(task: HarnessTask, cwd: string): string[] {
@@ -388,7 +400,7 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
       checkEvidence: step.reviewCheckEvidence,
       authorReply
     });
-    const reviewerGuidance = workspace.isRepo ? await reviewerGuidanceFromBase(workspace.cwd) : [];
+    const reviewerGuidance = workspace.isRepo ? await reviewerGuidanceFromBase(workspace.cwd, reviewContext.workspace.baseBranch) : [];
     prompt = buildReviewerPrompt({
       task: refreshed,
       authorAgent,
@@ -502,7 +514,7 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
   }
 
   const guidanceSources = await discoverProjectGuidance(workspace.cwd);
-  prompt += formatSelectedGuidance(guidanceSources, refreshed, taskWorkPaths(refreshed, workspace.cwd));
+  prompt += formatSelectedGuidance(guidanceSources, refreshed, taskWorkPaths(refreshed, workspace.cwd), true);
 
   await markTaskRunning(root, refreshed.id, { startedAt: refreshed.startedAt ?? now() });
   const resolvedRunner =

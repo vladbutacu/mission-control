@@ -143,6 +143,29 @@ describe("gatherProjectIntel", () => {
     expect(prompt).not.toContain("Source-only instructions");
   });
 
+  it("includes deferred scoped guidance for files discovered during implementation", async () => {
+    await mkdir(path.join(root, ".github/instructions"), { recursive: true });
+    await writeFile(path.join(root, ".github/instructions/ui.instructions.md"), "---\napplyTo: src/ui/**\n---\nUse accessible controls.", "utf8");
+    const sources = (await gatherProjectIntel(root)).guidance;
+    const prompt = formatSelectedGuidance(sources, { title: "Update repository", description: "" }, ["."], true);
+    expect(prompt).toContain("As implementation discovers files, apply the matching scoped guidance below before editing those files.");
+    expect(prompt).toContain("### .github/instructions/ui.instructions.md");
+    expect(prompt).toContain("Use accessible controls.");
+  });
+
+  it("explains nested instruction precedence and reports overlapping scoped sources", async () => {
+    await mkdir(path.join(root, "src/ui"), { recursive: true });
+    await mkdir(path.join(root, ".claude/rules"), { recursive: true });
+    await writeFile(path.join(root, "AGENTS.md"), "Use npm.", "utf8");
+    await writeFile(path.join(root, "src/AGENTS.md"), "Use pnpm.", "utf8");
+    await writeFile(path.join(root, ".claude/rules/ui.md"), "---\npaths: src/**\n---\nKeep UI accessible.", "utf8");
+    const sources = (await gatherProjectIntel(root)).guidance;
+    const prompt = formatSelectedGuidance(sources, { title: "Update UI", description: "" }, ["src/ui/button.tsx"]);
+    expect(prompt).toContain("more deeply nested directory guidance takes precedence");
+    expect(prompt).toContain("Potential overlap: .claude/rules/ui.md, AGENTS.md, src/AGENTS.md");
+    expect(prompt).toContain("Keep UI accessible.");
+  });
+
   it("defers sibling nested guidance when the target is their ancestor directory", async () => {
     await mkdir(path.join(root, "src/ui"), { recursive: true });
     await mkdir(path.join(root, "src/server"), { recursive: true });
