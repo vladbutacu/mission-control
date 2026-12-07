@@ -1,0 +1,69 @@
+id: bugfix-v2
+supersedes: bugfix
+name: Bugfix
+initial: investigate
+plan_review:
+  planning_step: investigate
+  gate_step: plan_gate
+  implementation_step: fix
+
+defaults:
+  agents:
+    author: auto
+    reviewer: auto
+  effort: medium
+
+steps:
+  investigate:
+    kind: agent_turn
+    agent: author
+    effort: high
+    skill: technical-investigation
+    modifies_repo: false
+    approval: none
+    next: plan_gate
+
+  plan_gate:
+    kind: agent_turn
+    agent: none
+    approval: discretionary
+    next: fix
+
+  fix:
+    kind: agent_turn
+    agent: author
+    effort: high
+    skill: pr-driven-execution
+    approval: discretionary
+    next: resolve_conflicts
+
+  resolve_conflicts:
+    kind: resolve_conflicts
+    agent: none
+    approval: none
+    next: review
+    branch:
+      conflicts: fix
+
+  review:
+    kind: review
+    agent: reviewer
+    effort: high
+    skill: code-review
+    review_profile: code
+    approval: none
+    branch:
+      approved: create_merge_request
+      changes_requested: fix
+
+  create_merge_request:
+    kind: create_merge_request
+    agent: none
+    approval: none
+    next: handoff
+
+  handoff:
+    kind: terminal
+    agent: none
+    skill: operator-handoff
+    approval: none

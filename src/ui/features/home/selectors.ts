@@ -1,7 +1,7 @@
 import { hasActiveReviewWork } from "../../../core/tasks/review-identity.ts";
 import { forgeReviewIsInactive } from "../../../core/merge-request/review-lifecycle.ts";
 import { liveness } from "@ui/app/state.js";
-import { isMergePending, uiLegacyStatus } from "@ui/app/task-status.js";
+import { isMergePending, taskIsProcessing, uiLegacyStatus } from "@ui/app/task-status.js";
 import type { AttentionKind } from "@ui/shared/attention.js";
 import type { HarnessTask } from "@ui/app/types.js";
 
@@ -94,7 +94,7 @@ export function attentionSections(allTasks: HarnessTask[]): AttentionSection[] {
   );
   const claimed = new Set(artifactReview.map((task) => task.id));
 
-  const tasks = allTasks.filter(hasActiveReviewWork);
+  const tasks = allTasks.filter((task) => hasActiveReviewWork(task) && !taskIsProcessing(task));
   const planReview = tasks.filter((task) => task.workflowRun?.planDecision?.status === "pending");
   for (const task of planReview) claimed.add(task.id);
 
@@ -147,6 +147,6 @@ export function needsYouCount(tasks: HarnessTask[], openToolWarnings: number): n
 export function attentionFor(task: HarnessTask): { title: string; kind: AttentionKind; icon: string } | null {
   const section = attentionSections([task])[0];
   if (section) return attentionGroup(section.id);
-  if (uiLegacyStatus(task) === "running") return { title: "Running", kind: "running", icon: "spinner" };
+  if (uiLegacyStatus(task) === "running") return { title: taskIsProcessing(task) ? "Processing" : "Running", kind: "running", icon: "spinner" };
   return null;
 }

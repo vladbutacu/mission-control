@@ -109,8 +109,33 @@ const RELEASED_SKILL_CONTENT_HASHES: Record<string, string> = {
   "technical-investigation": "3b3015ad0a2c3b699d62fa30a8ce556c19812ac704f993938b491e205498d031"
 };
 
+const RETIRED_SKILL_HASHES: Record<string, readonly string[]> = {
+  "code-review": [
+    "fe469d71d95cff6cac3202fc6e1fa40a4085055d980ce242d10c0ae23fb0b05c",
+    "1d46bcc0bca1c62df9abcb748f60825a02a9c3f2c099fc619c14154e74434936"
+  ],
+  "debug-prior-runs": [
+    "4586d5be5391042d53d3b95292e2f2ccb53e4e6f607b1b0ac5e9cf8ed5ebd68a",
+    "b2bb48b648df69da89105eeb3f5d1bd8b41ceafe43e750402762333d6763eafc"
+  ],
+  "harness-quality": [
+    "f73fe16caf8ab28aadb9219626c5538247c56414809dc70bfb821e0546a819a1"
+  ],
+  "harness-skill-author": [
+    "5460cd035715ded6845fe9dbbeb3ec810dab1771f982e8994ec4a0c29512f70c",
+    "7911b7aa23054e183606026f41a3f729e18993af2c0428da604027b32e247f1b"
+  ],
+  "pr-driven-execution": [
+    "3431b508bffc17b90697c7d97b55854624006e084c84a6532841c4fcc7dfa4f4",
+    "26f041e8fa477cd245ec2fefe32ac2bf9fdd2facdea42462c49ffb10aa83e517"
+  ],
+  "technical-investigation": [
+    "fe7a7a0068f5d6e69929ff20b288ebc45e9ec61d3b8f83634e55788085f0c262"
+  ]
+};
+
 export function matchesReleasedSkillHash(id: string, hash: string): boolean {
-  return RELEASED_SKILL_CONTENT_HASHES[id] === hash;
+  return RELEASED_SKILL_CONTENT_HASHES[id] === hash || RETIRED_SKILL_HASHES[id]?.includes(hash) === true;
 }
 
 function historyBucket(

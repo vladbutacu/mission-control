@@ -94,9 +94,11 @@ describe("workflow types", () => {
       const workflow = workflows.get(id)!;
       const validated = validateWorkflow(parseYaml(serializeWorkflow(workflow)));
       const policy = resolveReviewPolicy(validated, { version: 1, reviewPreference: "auto" });
+      expect(validated.supersedes).toBe(workflow.supersedes);
+      const needsPlanApproval = !discretionary.has(workflow.supersedes ?? id);
       expect(policy, id).toMatchObject({
-        mandatory: !discretionary.has(id),
-        mode: discretionary.has(id) ? "investigate" : "plan_and_final"
+        mandatory: needsPlanApproval,
+        mode: needsPlanApproval ? "plan_and_final" : "investigate"
       });
     }
   });

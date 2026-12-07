@@ -8,6 +8,7 @@ import {
   describeChecksOutcome,
   planChecks,
   resolveCheckMaxRounds,
+  summarizeFailures,
   runCheckPlan
 } from "../src/core/review/checks.ts";
 import { runShell } from "../src/core/worktrees/worktrees.ts";
@@ -345,6 +346,28 @@ describe("runCheckPlan working directory", () => {
 
   afterEach(async () => {
     await rm(workspace, { recursive: true, force: true });
+  });
+
+  it("keeps failure evidence after noisy output in bounded retry diagnostics", async () => {
+    await writeFile(path.join(workspace, "check.cjs"), [
+      "console.log('hint: git init warning\\n'.repeat(3000));",
+      "console.log(' FAIL  tests/example.test.ts > compares reviews\\nError: expected 200, got 400');",
+      "console.log('trailing noise\\n'.repeat(500));",
+      "process.exitCode = 1;"
+    ].join("\n"));
+    const summary = await runCheckPlan({
+      source: "checks.yml", maxRounds: 2,
+      checks: [
+        { name: "Tests", command: "node check.cjs", available: true },
+        { name: "Build", command: "node missing.cjs", available: true }
+      ]
+    }, workspace);
+    const excerpt = summarizeFailures(summary, 4000);
+    expect(excerpt.length).toBeLessThanOrEqual(4000);
+    expect(excerpt).toContain("FAIL  tests/example.test.ts");
+    expect(excerpt).toContain("expected 200, got 400");
+    expect(excerpt).toContain("Command: node missing.cjs");
+    expect(excerpt).not.toContain("git init warning");
   });
 
   it("runs a check in its declared cwd, resolved against the workspace root", async () => {

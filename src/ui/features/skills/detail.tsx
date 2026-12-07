@@ -120,7 +120,6 @@ export function SkillDetail({
             <span class="catalog-badge">{selection.kind === "kernel" ? "Kernel section · read-only" : pluginSkill ? `AgentKit ${skill.version} · read-only` : skill?.source === "mission-control" ? `Mission Control${skill.version ? " " + skill.version : ""} · read-only` : "Operator skill"}</span>
             {skill ? <span class="catalog-badge">{CATEGORY_LABELS[skill.category]}</span> : null}
           </div>
-          {skill?.practice ? <p class="catalog-id-account">AgentKit {skill.practiceVersion} · <code>{skill.practice}</code></p> : null}
           {pluginSkill && skill.sourceId !== skill.name ? <p class="catalog-id-account"><code>{skill.sourceId}</code></p> : null}
           {skill?.description ? <p class="catalog-id-account">{skill.description}</p> : null}
         </div>

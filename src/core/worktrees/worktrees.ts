@@ -379,12 +379,13 @@ export function runShell(
   args: string[],
   cwd: string,
   onChunk?: (chunk: string) => void,
-  timeoutMs?: number
+  timeoutMs?: number,
+  env: NodeJS.ProcessEnv = process.env
 ): Promise<{ exitCode: number; output: string; timedOut?: boolean }> {
   return new Promise((resolve) => {
     const child = spawn(command, args, {
       cwd,
-      env: process.env,
+      env,
       shell: false,
       ...(timeoutMs && timeoutMs > 0 ? { detached: true } : {})
     });

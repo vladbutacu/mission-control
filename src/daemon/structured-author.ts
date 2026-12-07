@@ -7,8 +7,11 @@ import { stepModifiesRepo, type WorkflowDefinition } from "../core/workflows/ind
 import { advanceWorkflowStep, currentStepNeedsApproval } from "../core/workflows/run.ts";
 import { applySteeringReceipts } from "../runtime/steering.ts";
 import { artifactHandoffForRun } from "../core/tasks/final-artifacts.ts";
+import { submitTicketChanges, TicketChecksFailed } from "../runners/ticket-handoff.ts";
 import type { AgentTurnResult } from "../runners/types.ts";
 import { advanceAuthorTurnWorkflow } from "./agent-turn.ts";
+import { verifiedLocalSubmission } from "./local-review.ts";
+import { reviewBeforePushForWorkflow } from "../core/workflows/local-review.ts";
 import { verifyAuthorAttempt, verifyNoChangeAttempt } from "./author-attempt.ts";
 import { repairStructuredAttempt } from "./steering-completion.ts";
 import { matchesPreparedPlan } from "./steering-result.ts";
@@ -38,11 +41,16 @@ export async function completeStructuredAuthor(context: AuthorOutcomeContext): P
   const explicit = outcome.stepOutcome;
   const noChange = explicit?.kind === "no_change";
   const repoAuthor = workspace.isRepo && stepModifiesRepo(step);
+  const localReview = repoAuthor && reviewBeforePushForWorkflow(workflow)?.authorStepId === step.id;
   if (explicit?.kind === "interrupted") {
     await patchTaskExecution(root, task.id, { interruptedAt: completedAt, blockedReason: explicit.text }, baseUpdates);
     return { runId: run.id, execution: "blocked" };
   }
-  if (explicit && explicit.kind !== "artifact" && !noChange) {
+  const submission = explicit?.kind === "submit" ? explicit : undefined;
+  if (submission && (!repoAuthor || internal.resolvedRunner.agent === "mission-control")) {
+    return repairStructuredAttempt(context, "This step cannot submit workspace files.");
+  }
+  if (explicit && explicit.kind !== "artifact" && explicit.kind !== "submit" && !noChange) {
     await markTaskBlocked(root, task.id, explicit.text, { ...baseUpdates, completedAt });
     return { runId: run.id, execution: "blocked" };
   }
@@ -58,26 +66,49 @@ export async function completeStructuredAuthor(context: AuthorOutcomeContext): P
   if (repoAuthor) {
     if (!run.authorBaseline) return repairStructuredAttempt(context, "The author attempt did not record its starting revision.");
     try {
-      if (noChange) await verifyNoChangeAttempt(workspace, run.authorBaseline);
-      const first = noChange ? undefined : await verifyAuthorAttempt(workspace, run.authorBaseline);
-      const checks = await runProjectChecks(root, task.projectId, workspace.cwd, onOutput);
-      const checksMessage = describeChecksOutcome(checks);
-      await addTaskMessage(root, task.id, { author: "system", body: checksMessage, stepId: step.id });
-      if (noChange) {
-        if (checks.outcome !== "validated" || checks.results.some(({ status }) => status !== "passed")) {
-          return repairStructuredAttempt(context, "The no-change result requires all configured checks to run and pass.");
+      if (localReview && !noChange) {
+        if (submission) {
+          await submitTicketChanges({
+            task: internal.task, cwd: workspace.cwd, harnessRoot: root, runId: run.id,
+            turnNumber: internal.turnNumber, prompt: internal.prompt, onOutput
+          }, run.authorBaseline.branch, submission.files, AbortSignal.timeout(30 * 60_000));
         }
-        await verifyNoChangeAttempt(workspace, run.authorBaseline);
+        authorResult = await verifiedLocalSubmission(workspace, await getTask(root, task.id), run.id, step.id);
+        await addTaskMessage(root, task.id, { author: "system", body: authorResult.checks, stepId: step.id });
+      } else if (submission) {
+        const { checks } = await submitTicketChanges({
+          task: internal.task, cwd: workspace.cwd, harnessRoot: root, runId: run.id,
+          turnNumber: internal.turnNumber, prompt: internal.prompt, onOutput
+        }, run.authorBaseline.branch, submission.files, AbortSignal.timeout(30 * 60_000));
+        const published = await verifyAuthorAttempt(workspace, run.authorBaseline);
+        authorResult = { branch: published.branch, revision: published.revision, checks };
+        await addTaskMessage(root, task.id, { author: "system", body: checks, stepId: step.id });
       } else {
-        if (!checks.pass) return repairStructuredAttempt(context, checksMessage);
-        const afterChecks = await verifyAuthorAttempt(workspace, run.authorBaseline);
-        if (first?.revision !== afterChecks.revision) {
-          return repairStructuredAttempt(context, "The published revision changed while the checks were running.");
+        if (noChange) await verifyNoChangeAttempt(workspace, run.authorBaseline);
+        const first = noChange ? undefined : await verifyAuthorAttempt(workspace, run.authorBaseline);
+        const checks = await runProjectChecks(root, task.projectId, workspace.cwd, onOutput);
+        const checksMessage = describeChecksOutcome(checks);
+        await addTaskMessage(root, task.id, { author: "system", body: checksMessage, stepId: step.id });
+        if (noChange) {
+          if (checks.outcome !== "validated" || checks.results.some(({ status }) => status !== "passed")) {
+            return repairStructuredAttempt(context, "The no-change result requires all configured checks to run and pass.");
+          }
+          await verifyNoChangeAttempt(workspace, run.authorBaseline);
+        } else {
+          if (!checks.pass) return repairStructuredAttempt(context, checksMessage);
+          const afterChecks = await verifyAuthorAttempt(workspace, run.authorBaseline);
+          if (first?.revision !== afterChecks.revision) {
+            return repairStructuredAttempt(context, "The published revision changed while the checks were running.");
+          }
+          authorResult = { branch: afterChecks.branch, revision: afterChecks.revision, checks: checksMessage };
         }
-        authorResult = { branch: afterChecks.branch, revision: afterChecks.revision, checks: checksMessage };
       }
     } catch (error) {
-      return repairStructuredAttempt(context, error instanceof Error ? error.message : String(error));
+      const reason = error instanceof Error ? error.message : String(error);
+      if (!submission || error instanceof TicketChecksFailed) return repairStructuredAttempt(context, reason);
+      await updateRun(root, run.id, { status: "blocked", blockedReason: reason });
+      await markTaskBlocked(root, task.id, reason, { ...baseUpdates, completedAt });
+      return { runId: run.id, execution: "blocked" };
     }
   } else if (!outcome.validForSteering) {
     return repairStructuredAttempt(context, "This step did not produce its deliverable or a blocking question.");
@@ -103,13 +134,22 @@ export async function completeStructuredAuthor(context: AuthorOutcomeContext): P
       ? artifactHandoffForRun(latest, completedRun, step.id, completedAt)
       : undefined;
     const { currentActivity: _activity, blockedReason: _block, completedAt: _completed, ...rest } = accepted;
+    if (localReview && authorResult) {
+      delete rest.pendingNativeHandoff;
+      delete rest.pendingLocalMerge;
+      delete rest.automatedReviewRevision;
+      delete rest.pushedAt;
+    }
     advanced = true;
     return {
       ...rest,
       ...baseUpdates,
       workflowRun: advanceWorkflowStep(workflow, latest.workflowRun, noChange ? "no_change" : undefined, step.id).run,
       ...(artifactHandoff ? { artifactHandoff } : {}),
-      ...(authorResult ? { pushedAt: completedAt, validatedAuthorRevision: { ...authorResult, runId: run.id } } : {})
+      ...(authorResult ? {
+        ...(localReview ? {} : { pushedAt: completedAt }),
+        validatedAuthorRevision: { ...authorResult, runId: run.id }
+      } : {})
     };
   });
   if (!advanced) return { runId: run.id, execution: "idle" };

@@ -790,7 +790,8 @@
   white-space: nowrap;
 }
 
-.tk-pm i {
+.tk-pm i,
+.tk-board i {
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -804,11 +805,13 @@
   font-weight: var(--w-semi);
 }
 
-.tk-pm.is-done i {
+.tk-pm.is-done i,
+.tk-board.is-done i {
   background: var(--status-completed);
 }
 
-.tk-pm.is-in_review i {
+.tk-pm.is-in_review i,
+.tk-board.is-in_review i {
   background: var(--status-await-review);
 }
 
@@ -1077,7 +1080,7 @@
     display: contents;
   }
 
-  .tk-ctx > .tk-plan {
+  .tk-ctx > .tk-properties {
     grid-area: plan;
     border-bottom: 1px solid var(--hairline);
   }
@@ -1097,7 +1100,7 @@
     border-top: 1px solid var(--hairline);
   }
 
-  .tk-ctx > .tk-plan,
+  .tk-ctx > .tk-properties,
   .tk-ctx > .tk-agent,
   .tk-rail > .tk-live {
     padding: var(--tk-g);
@@ -1351,6 +1354,7 @@
 
 .tk-thread-in {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--s-4);
   min-height: 100%;
@@ -1360,6 +1364,7 @@
 
 .tk-thread .thread {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-5);
 }
 
@@ -1527,6 +1532,79 @@
 .tk-ro {
   font-size: var(--t-md);
   color: var(--ink-muted);
+}
+
+.tk-properties {
+  display: grid;
+  min-width: 0;
+  gap: var(--tk-g);
+}
+
+.tk-properties .tk-dl {
+  align-items: center;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--s-1) var(--s-5);
+}
+
+.tk-property {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: 28px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--ink);
+  text-decoration: none;
+  vertical-align: middle;
+}
+
+.tk-property .icon-slot {
+  flex: none;
+  color: var(--ink-muted);
+}
+
+.tk-property :is(.mono, span:not(.icon-slot)) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tk-property .mono {
+  font: var(--t-sm) var(--font-mono, monospace);
+}
+
+.tk-board i {
+  margin-inline: 3px;
+}
+
+:is(a, button).tk-property {
+  cursor: pointer;
+}
+
+:is(a, button).tk-property:hover,
+:is(a, button).tk-property:hover .icon-slot {
+  color: var(--accent);
+}
+
+.tk-request-state {
+  font-size: var(--t-sm);
+  color: var(--ink-muted);
+}
+
+.tk-request-state[data-state="open"] {
+  color: var(--status-completed);
+}
+
+.tk-request-state[data-state="merged"] {
+  color: var(--status-await-review);
+}
+
+.edit-dialog-body .tk-plan-md {
+  max-height: none;
+  overflow: visible;
 }
 
 /* ---- context rail ---- */

@@ -115,19 +115,21 @@ export function isWorkflowPlanningStep(
     run?.reviewPolicy?.planningStepId === step.id;
 }
 
-export function isVersionedPlanStep(run: WorkflowRun, stepId: string): boolean {
+export function isVersionedPlanStep(run: Pick<WorkflowRun, "reviewPolicy">, stepId: string): boolean {
   return run.reviewPolicy?.gateStepId === stepId || run.reviewPolicy?.implementationStepId === stepId;
 }
 
-export function reviewPlanArtifact(run?: WorkflowRun): PlanArtifact | undefined {
+export function reviewPlanArtifact(run?: Pick<WorkflowRun, "reviewPolicy" | "planArtifacts">): PlanArtifact | undefined {
   const planningStepId = run?.reviewPolicy?.planningStepId;
   return planningStepId === undefined
     ? undefined : run?.planArtifacts?.filter((artifact) => artifact.stepId === planningStepId).at(-1);
 }
 
 export function effectiveStepNeedsApproval(
-  step: Pick<WorkflowStep, "id" | "approval" | "approvalFallback">,
-  run: WorkflowRun
+  step: { id: string; approval: string; approvalFallback?: "none" | "required" },
+  run: Pick<WorkflowRun, "reviewPolicy" | "planArtifacts" | "planDecision"> & {
+    stepApprovals: Record<string, { status: string }>;
+  }
 ): boolean {
   if (run.stepApprovals[step.id]?.status === "pending") return true;
   const policy = run.reviewPolicy;

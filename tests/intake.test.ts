@@ -195,7 +195,7 @@ describe("intake", () => {
     await addIntakeMessage(root, { author: "operator", body: "Build chat intake on the home page." });
     const result = await runIntakeTurn(root, { runner });
     expect(result.task?.title).toBe("Add workflow intake");
-    expect(result.task?.workflowRun?.workflowId).toBe("code-feature");
+    expect(result.task?.workflowRun?.workflowId).toBe("code-feature-v2");
     expect(result.task?.source).toBe("intake");
     expect(result.task?.projectId).toBeUndefined();
 

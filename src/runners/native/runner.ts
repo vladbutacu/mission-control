@@ -1,7 +1,7 @@
 import { ChatGptPlan, planResource } from "../../core/native-agent/chatgpt.ts";
 import type { AgentRunner, AgentTurnRequest, AgentTurnResult } from "../types.ts";
 import { checkedResponse } from "./responses.ts";
-import { ticketBranch } from "./handoff.ts";
+import { ticketBranch } from "../ticket-handoff.ts";
 import { runNativeContext } from "./turn.ts";
 
 export class NativeAgentRunner implements AgentRunner {

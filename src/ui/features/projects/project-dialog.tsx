@@ -1,5 +1,5 @@
 import { render } from "preact";
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import type { ProjectSummary } from "@ui/app/types.js";
 import { api } from "@ui/data/api.js";
 import { toast } from "@ui/overlays/toast.js";
@@ -33,14 +33,29 @@ function ProjectDialog({ project }: { project: ProjectSummary | undefined }) {
   const [repoPath, setRepoPath] = useState(initialPath);
   const [repositoryUrl, setRepositoryUrl] = useState(initialUrl);
   const [status, setStatus] = useState(initialStatus);
+  const [initialSignoff, setInitialSignoff] = useState<boolean>();
+  const [dcoSignoff, setDcoSignoff] = useState(false);
+  const [signoffLoadFailed, setSignoffLoadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const nameChanged = name.trim() !== initialName;
   const pathChanged = repoPath.trim() !== initialPath;
   const urlChanged = repositoryUrl.trim() !== initialUrl;
   const statusChanged = status !== initialStatus;
-  const dirty = nameChanged || pathChanged || urlChanged || statusChanged;
+  const signoffChanged = !pathChanged && initialSignoff !== undefined && dcoSignoff !== initialSignoff;
+  const dirty = nameChanged || pathChanged || urlChanged || statusChanged || signoffChanged;
   const endpoint = project ? `/api/projects/${encodeURIComponent(project.id)}` : "/api/projects";
+
+  useEffect(() => {
+    if (!project || !open) return;
+    let active = true;
+    void api<{ dcoSignoff: boolean }>(`${endpoint}/git-options`).then((options) => {
+      if (!active || !options) return;
+      setInitialSignoff(options.dcoSignoff);
+      setDcoSignoff(options.dcoSignoff);
+    }).catch(() => { if (active) setSignoffLoadFailed(true); });
+    return () => { active = false; };
+  }, [endpoint, open]);
 
   function finish(message: string): void {
     setOpen(false);
@@ -67,7 +82,8 @@ function ProjectDialog({ project }: { project: ProjectSummary | undefined }) {
       ...(nameChanged ? { name } : {}),
       ...(pathChanged ? { repoPath } : {}),
       ...(urlChanged ? { repositoryUrl } : {}),
-      ...(statusChanged ? { status } : {})
+      ...(statusChanged ? { status } : {}),
+      ...(signoffChanged ? { dcoSignoff, repoPath: initialPath } : {})
     } : { name, repoPath, repositoryUrl };
     try {
       const saved = await api<ProjectSummary>(endpoint, {
@@ -128,6 +144,20 @@ function ProjectDialog({ project }: { project: ProjectSummary | undefined }) {
         <input id="project-dialog-url" class="input" type="url" value={repositoryUrl}
           placeholder="https://github.com/owner/repository" onInput={(e) => setRepositoryUrl(e.currentTarget.value)} />
       </EditField>
+      {project ? (
+        <div class="edit-field">
+          <label class="settings-check">
+            <input type="checkbox" checked={!pathChanged && dcoSignoff}
+              disabled={busy || pathChanged || initialSignoff === undefined}
+              aria-describedby="project-dco-hint" onChange={(e) => setDcoSignoff(e.currentTarget.checked)} />
+            <span>Add DCO sign-off to commits</span>
+          </label>
+          <p id="project-dco-hint" class="edit-field-hint">
+            {pathChanged ? "Save the new path before changing sign-off." : signoffLoadFailed
+              ? "Could not read the Git setting." : "Use this repository’s configured Git identity to certify contributions."}
+          </p>
+        </div>
+      ) : null}
       {project ? (
         <EditField label="Status" htmlFor="project-dialog-status">
           <select id="project-dialog-status" class="select" value={status}

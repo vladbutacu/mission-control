@@ -13,8 +13,5 @@ export async function readDefaultSkill(root: string, name: string) {
   const [document, metadata] = await Promise.all([
     readFile(path.join(packageRoot(), "skills", name, "SKILL.md"), "utf8"), readPackageMeta(packageRoot())
   ]);
-  const id = operations[name];
-  const practice = id ? await readAgentKitSkill(root, id) : undefined;
-  const content = practice ? `${document}\n## AgentKit practice: ${practice.name}\n\n${practice.content}` : document;
-  return { name, source: "mission-control" as const, document, content, practice, ...(metadata.version ? { version: metadata.version } : {}) };
+  return { name, source: "mission-control" as const, document, content: document, ...(metadata.version ? { version: metadata.version } : {}) };
 }

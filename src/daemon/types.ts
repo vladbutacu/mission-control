@@ -10,6 +10,8 @@ import type { WorkflowDefinition } from "../core/workflows/index.ts";
 import type { ToolExtension } from "../core/agents/extensions/types.ts";
 
 export interface ProcessOptions {
+  retryToken?: string;
+  retryFrom?: { runId: string; stepId: string; reason: string; attempts: number };
   runner?: AgentRunner;
   reviewerRunner?: AgentRunner;
   wait?: boolean;
@@ -43,7 +45,7 @@ export interface RunTurnInternal {
   step: WorkflowStep;
   enabledExtensionIds?: string[];
   extensionEntries?: ToolExtension[];
-  reviewer?: { round: number; revision?: string };
+  reviewer?: { round: number; revision?: string; baseRevision?: string };
   checksRemediation?: { round: number };
   conversation?: boolean;
   routingContext?: {

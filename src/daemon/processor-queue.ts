@@ -1,3 +1,5 @@
+import { reviewReworkIsPaused, REVIEW_REWORK_PAUSED } from "../core/review/rework.ts";
+import { checkRetry } from "./retry-edits.ts";
 import { isProviderStillRunning } from "../core/bootstrap/steering-recovery.ts";
 import { usesStructuredExecution } from "../core/workflows/review-policy.ts";
 import {
@@ -103,7 +105,24 @@ export async function processAllApprovedTasks(
   return results;
 }
 
+const resuming = new Set<string>();
+
 export async function resumeTask(
+  root: string,
+  taskId: string,
+  options?: ProcessOptions
+): Promise<TurnSummary | null> {
+  const key = root + "\0" + taskId;
+  if (resuming.has(key)) return null;
+  resuming.add(key);
+  try {
+    return await dispatchResume(root, taskId, options);
+  } finally {
+    resuming.delete(key);
+  }
+}
+
+async function dispatchResume(
   root: string,
   taskId: string,
   options?: ProcessOptions
@@ -131,6 +150,14 @@ export async function resumeTask(
     if (isTaskTerminal(task, workflow)) return null;
   }
 
+  if (reviewReworkIsPaused(task) && task.runId) {
+    const next = await routeTaskToImplementationStep(root, task.id, "changes_requested", {
+      runId: task.runId, blockedReason: REVIEW_REWORK_PAUSED
+    });
+    if (next.blockedReason || next.workflowRun?.currentStepId !== next.reviewRemediation?.authorStepId) return null;
+    return runTaskTurn(root, task.id, options);
+  }
+
   const currentStepId = task.workflowRun?.currentStepId;
   const hasCurrentStepAgentOverride =
     currentStepId !== undefined && task.stageAgentOverrides?.[currentStepId] !== undefined;
@@ -151,6 +178,7 @@ export async function resumeTask(
     );
     return null;
   }
+  await checkRetry(root, task, options?.retryToken);
   const attemptUpdates =
     currentStepId !== undefined
       ? { resumeAttempts: attempts, resumeAttemptsStepId: currentStepId }
@@ -181,12 +209,19 @@ export async function resumeTask(
     }
   }
 
+  const active = task.activeSteeringAttempt;
+  if (active?.phase === "finished" && active.runId === task.runId && active.stepId === currentStepId &&
+      task.blockedReason && (options?.retryToken || task.blockedReason.startsWith("Mechanical checks failed ("))) {
+    return runTaskTurn(root, taskId, {
+      ...options, retryFrom: { runId: active.runId, stepId: active.stepId, reason: task.blockedReason, attempts }
+    });
+  }
+
   await patchTaskExecution(
     root,
     taskId,
     { pausedAt: null, interruptedAt: null, blockedReason: null, completedAt: null },
     { ...attemptUpdates, ...resumeSteering }
   );
-
   return runTaskTurn(root, taskId, options);
 }

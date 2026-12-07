@@ -1,0 +1,229 @@
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import * as forge from "../src/core/merge-request/index.ts";
+import { createTask, getTask, updateTask } from "../src/core/tasks/tasks.ts";
+import { getCurrentStep, advanceWorkflowStep } from "../src/core/workflows/run.ts";
+import { loadWorkflow } from "../src/core/workflows/index.ts";
+import { resumeTask, runTaskTurn } from "../src/daemon/processor.ts";
+import { DeterministicAgentRunner } from "./helpers/deterministic-runner.ts";
+import { createWorkflowDaemonRoot, execFileAsync } from "./helpers/workflow-daemon-helpers.ts";
+import { rmRoot } from "./helpers/rm-root.ts";
+
+let root: string;
+beforeEach(async () => { root = await createWorkflowDaemonRoot(); });
+afterEach(async () => { await rmRoot(root); });
+
+it.each(["code-feature", "bugfix", "frontend-ui-change", "infrastructure-change", "technical-debt"])(
+  "orders local review before publication for new %s runs and retains the previous ordering for existing runs",
+  async workflowId => {
+    const task = await createTask(root, { title: "Test", description: "Test", source: "manual", workflowId });
+    expect(task.workflowRun?.workflowId).toBe(workflowId + "-v2");
+    const workflow = await loadWorkflow(root, task.workflowRun!.workflowId);
+    const implement = workflow.planReview!.implementationStepId;
+    expect(workflow.steps[implement]?.next).toBe("resolve_conflicts");
+    expect(workflow.steps["review"]?.branch?.["approved"]).toBe("create_merge_request");
+    const run = { ...task.workflowRun!, currentStepId: implement };
+    const resolved = advanceWorkflowStep(workflow, run).run;
+    expect(getCurrentStep(workflow, resolved).kind).toBe("resolve_conflicts");
+    const reviewing = advanceWorkflowStep(workflow, resolved).run;
+    expect(getCurrentStep(workflow, reviewing).kind).toBe("review");
+    expect(getCurrentStep(workflow, advanceWorkflowStep(workflow, reviewing, "approved").run).kind)
+      .toBe("create_merge_request");
+    const legacy = await loadWorkflow(root, workflowId);
+    const previous = { ...run, workflowId };
+    expect(getCurrentStep(legacy, advanceWorkflowStep(legacy, previous).run).kind)
+      .toBe("create_merge_request");
+  }
+);
+
+async function fixture() {
+  const repo = path.join(root, "fixture");
+  const origin = path.join(root, "origin.git");
+  await mkdir(repo);
+  const git = (...args: string[]) => execFileAsync("git", args, { cwd: repo });
+  await git("init", "--bare", origin);
+  await git("init", "-b", "main");
+  await git("config", "user.name", "Fixture");
+  await git("config", "user.email", "fixture@example.invalid");
+  await git("config", "--local", "missioncontrol.signoff", "true");
+  await writeFile(path.join(repo, "index.js"), "export const test = false;\n");
+  await writeFile(path.join(repo, "package.json"), '{"scripts":{"test":"node --check index.js"}}\n');
+  await git("add", ".");
+  await git("commit", "-m", "Seed fixture");
+  await git("remote", "add", "origin", origin);
+  await git("push", "origin", "main");
+  const task = await createTask(root, {
+    title: "Change the fixture", description: "Update index.js.", workflowId: "code-feature", source: "manual",
+    targets: [{ raw: repo, kind: "directory", path: repo }]
+  });
+  const timestamp = new Date().toISOString();
+  await updateTask(root, task.id, current => ({
+    ...current,
+    approvedAt: timestamp,
+    workflowRun: {
+      ...current.workflowRun!, currentStepId: "implement", completedSteps: ["plan", "plan_gate"],
+      planArtifacts: [{ version: 1, stepId: "plan", runId: "fixture-plan", content: "Update index.js.",
+        createdAt: timestamp, references: [] }],
+      planDecision: { version: 1, policyRevision: current.workflowRun!.reviewPolicy!.revision,
+        status: "approved", reason: "Approved fixture plan.", openDecision: null, createdAt: timestamp },
+      stepApprovals: { implement: { stepId: "implement", status: "approved", approvedAt: timestamp } }
+    }
+  }));
+  const base = (await git("rev-parse", "HEAD")).stdout.trim();
+  return { task, git, repo, origin, base };
+}
+
+it.each(["approve", "request_changes", "incomplete", "paused", "rework", "base_changed", "conflict", "push_failed", "pr_failed", "base_changed_after_push", "base_changed_during_push"] as const)(
+  "enforces local review before publication in the %s scenario",
+  async scenario => {
+    const { task, git, repo, origin, base } = await fixture();
+    const createPr = vi.spyOn(forge, "createMergeRequestForRepo").mockResolvedValue({
+      provider: "github", number: 12, url: "https://example.invalid/pr/12", created: true
+    });
+    vi.spyOn(forge, "markMergeRequestReadyForRepo").mockRejectedValue(new Error("Fixture forge unavailable"));
+    const runner = new DeterministicAgentRunner("codex");
+    const author = vi.spyOn(runner, "runTurn").mockImplementation(async ({ cwd }) => {
+      await writeFile(path.join(cwd, "index.js"), "export const test = " + author.mock.calls.length + ";\n");
+      return {
+        reply: '{"outcome":"submit","files":["index.js"],"content":"Updated the fixture."}',
+        exitCode: 0, command: "fixture", rawLog: ""
+      };
+    });
+    const reviewerRunner = new DeterministicAgentRunner("claude");
+    const approve = '{"decision":"approve","summary":"Approved.","comments":[]}';
+    const reject = '{"decision":"request_changes","summary":"Needs work.","comments":["Keep the default."]}';
+    const incomplete = '{"decision":"incomplete","summary":"Incomplete.","coverage_gaps":["Could not inspect the caller."]}';
+    reviewerRunner.setReplies([
+      scenario === "request_changes" || scenario === "rework" ? reject : scenario === "incomplete" ? incomplete : approve, approve
+    ]);
+    const review = vi.spyOn(reviewerRunner, "runTurn");
+    if (scenario === "paused") review.mockResolvedValueOnce({
+      reply: "", exitCode: 1, command: "fixture", rawLog: "", blockedReason: "Stopped by operator"
+    });
+    const options = { runner, reviewerRunner, installedToolIds: new Set(["codex", "claude"] as const), wait: true };
+    if (scenario === "request_changes") await updateTask(root, task.id, current => ({
+      ...current,
+      reviewRemediation: { authorStepId: "implement", reviewStepId: "review", findings: "Check the caller.", automaticReworks: 2 }
+    }));
+    await runTaskTurn(root, task.id, options);
+    const checked = (await getTask(root, task.id))!;
+    expect(checked.validatedAuthorRevision, checked.blockedReason).toBeDefined();
+    const candidate = checked.validatedAuthorRevision!.revision;
+    expect(candidate).not.toBe(base);
+    const remoteTip = async () => (await git("--git-dir", origin, "for-each-ref", "--format=%(objectname)",
+      "refs/heads/" + checked.branch)).stdout.trim();
+    expect(await remoteTip()).toBe("");
+    expect((await git("show", "-s", "--format=%B", candidate)).stdout).toContain("Signed-off-by: Fixture");
+    expect(createPr).not.toHaveBeenCalled();
+
+    await runTaskTurn(root, task.id, options);
+    let reviewed = (await getTask(root, task.id))!;
+    expect(review).toHaveBeenCalledTimes(1);
+    expect(review.mock.calls[0]?.[0].prompt).toContain(base);
+    expect(await remoteTip()).toBe("");
+    expect(createPr).not.toHaveBeenCalled();
+    if (scenario === "request_changes" || scenario === "incomplete" || scenario === "paused") {
+      expect(reviewed.blockedReason).toBeTruthy();
+      expect(reviewed.workflowRun?.currentStepId).toBe("review");
+      expect(await runTaskTurn(root, task.id, options)).toBeNull();
+      expect(await remoteTip()).toBe("");
+      return;
+    }
+    if (scenario === "rework") {
+      expect(author).toHaveBeenCalledTimes(2);
+      expect(reviewed.workflowRun?.currentStepId).toBe("resolve_conflicts");
+      await runTaskTurn(root, task.id, options);
+      reviewed = (await getTask(root, task.id))!;
+      expect(review).toHaveBeenCalledTimes(2);
+      expect(await remoteTip()).toBe("");
+    }
+
+    expect(reviewed.automatedReviewRevision).toMatchObject({
+      revision: reviewed.validatedAuthorRevision!.revision, decision: "approved"
+    });
+    expect(reviewed.workflowRun?.currentStepId).toBe("create_merge_request");
+
+    if (scenario === "base_changed" || scenario === "conflict") {
+      const file = scenario === "conflict" ? "index.js" : "base.txt";
+      await writeFile(path.join(repo, file), scenario === "conflict" ? "export const test = 0;\n" : "Base advanced.\n");
+      await git("add", file);
+      await git("commit", "-m", "Advance the base");
+      await git("push", "origin", "main");
+      await runTaskTurn(root, task.id, options);
+      const rewound = await getTask(root, task.id);
+      expect(["resolve_conflicts", "create_merge_request"], rewound?.blockedReason).toContain(rewound?.workflowRun?.currentStepId);
+      expect(rewound?.automatedReviewRevision?.revision).not.toBe(candidate);
+      expect(await remoteTip()).toBe("");
+      expect(createPr).not.toHaveBeenCalled();
+      if (rewound?.workflowRun?.currentStepId === "resolve_conflicts") await runTaskTurn(root, task.id, options);
+      if (scenario === "conflict") {
+        expect(author).toHaveBeenCalledTimes(2);
+        const fixed = await getTask(root, task.id);
+        expect(["resolve_conflicts", "create_merge_request"], fixed?.blockedReason).toContain(fixed?.workflowRun?.currentStepId);
+        expect(await remoteTip()).toBe("");
+        if (fixed?.workflowRun?.currentStepId === "resolve_conflicts") await runTaskTurn(root, task.id, options);
+      }
+      reviewed = (await getTask(root, task.id))!;
+      expect(review).toHaveBeenCalledTimes(2);
+      expect(reviewed.automatedReviewRevision?.revision).not.toBe(candidate);
+      expect(reviewed.automatedReviewRevision?.baseRevision).toBe((await git("rev-parse", "HEAD")).stdout.trim());
+      expect(await remoteTip()).toBe("");
+    }
+
+    let approvedRevision = reviewed.automatedReviewRevision!.revision;
+    const rejectPush = path.join(origin, "hooks", "pre-receive");
+    if (scenario === "push_failed") await writeFile(rejectPush, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    const prFailed = scenario === "pr_failed" || scenario === "base_changed_after_push";
+    if (prFailed) createPr.mockRejectedValueOnce(new Error("Fixture create failed"));
+    if (scenario === "base_changed_during_push") {
+      await writeFile(path.join(repo, "late-base.txt"), "Base advanced during publication.\n");
+      await git("add", "late-base.txt");
+      await git("commit", "-m", "Prepare a concurrent base update");
+      const baseTip = (await git("rev-parse", "HEAD")).stdout.trim();
+      await git("push", "origin", baseTip + ":refs/heads/next-base");
+      await writeFile(path.join(origin, "hooks", "post-receive"),
+        "#!/bin/sh\nread previous next ref\ncase \"$ref\" in refs/heads/harness/*) git update-ref refs/heads/main " +
+        baseTip + ";; esac\n", { mode: 0o755 });
+    }
+    await runTaskTurn(root, task.id, options);
+    if (scenario === "base_changed_during_push") {
+      expect(createPr).not.toHaveBeenCalled();
+      expect(await remoteTip()).toBe(approvedRevision);
+      const renewed = (await getTask(root, task.id))!;
+      expect(renewed.automatedReviewRevision?.revision).not.toBe(approvedRevision);
+      approvedRevision = renewed.automatedReviewRevision!.revision;
+      expect(review).toHaveBeenCalledTimes(2);
+      await runTaskTurn(root, task.id, options);
+    }
+    if (scenario === "push_failed" || prFailed) {
+      const failed = await getTask(root, task.id);
+      expect(failed?.blockedReason).toBeTruthy();
+      expect(failed?.workflowRun?.currentStepId).toBe("create_merge_request");
+      expect(await remoteTip()).toBe(prFailed ? approvedRevision : "");
+      if (scenario === "push_failed") await rm(rejectPush);
+      if (scenario === "base_changed_after_push") {
+        await writeFile(path.join(repo, "late-base.txt"), "Base advanced after the first push.\n");
+        await git("add", "late-base.txt");
+        await git("commit", "-m", "Advance the base after push");
+        await git("push", "origin", "main");
+      }
+      await resumeTask(root, task.id, options);
+      if (scenario === "base_changed_after_push") {
+        expect(createPr).toHaveBeenCalledOnce();
+        expect(await remoteTip()).toBe(approvedRevision);
+        const renewed = (await getTask(root, task.id))!;
+        expect(renewed.automatedReviewRevision?.revision).not.toBe(approvedRevision);
+        approvedRevision = renewed.automatedReviewRevision!.revision;
+        expect(review).toHaveBeenCalledTimes(2);
+        await runTaskTurn(root, task.id, options);
+      } else {
+        expect(review).toHaveBeenCalledTimes(1);
+      }
+    }
+    expect(await remoteTip()).toBe(approvedRevision);
+    expect(createPr, (await getTask(root, task.id))?.blockedReason).toHaveBeenCalledTimes(prFailed ? 2 : 1);
+    expect(await getTask(root, task.id)).toMatchObject({
+      mergeRequest: { number: 12 }, workflowRun: { currentStepId: "handoff" }
+    });
+  }, 45_000
+);

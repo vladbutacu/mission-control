@@ -75,6 +75,23 @@ export async function loadWorkflow(root: string, workflowId: string): Promise<Wo
   return workflow;
 }
 
+export async function loadWorkflowForNewTask(root: string, workflowId: string): Promise<WorkflowDefinition> {
+  const workflows = await loadAllWorkflows(root);
+  const initial = workflows.get(workflowId);
+  if (!initial) throw new Error(`Unknown workflow: ${workflowId}`);
+  let workflow: WorkflowDefinition = initial;
+  const seen = new Set([workflow.id]);
+  for (;;) {
+    const id = workflow.id;
+    const replacements = [...workflows.values()].filter(candidate => candidate.supersedes === id);
+    if (!replacements.length) return workflow;
+    const next = replacements[0]!;
+    if (replacements.length > 1 || seen.has(next.id)) throw new Error(`Ambiguous workflow successor for "${id}".`);
+    seen.add(next.id);
+    workflow = next;
+  }
+}
+
 export function resetWorkflowCache(root?: string): void {
   if (root) cachedWorkflowsByRoot.delete(root);
   else cachedWorkflowsByRoot.clear();

@@ -179,10 +179,6 @@ describe("task stage model pools", () => {
   });
 
   it("revalidates and persists a one-stage lower reasoning exception", async () => {
-    const workflow = await loadWorkflow(root, "code-feature");
-    workflow.steps["plan"]!.minimumReasoningClass = "advanced";
-    await writeFile(workflowFilePath(root, "code-feature"), serializeWorkflow(workflow), "utf8");
-    resetWorkflowCache();
     const task = await createTask(root, {
       title: "Accept lower reasoning",
       description: "Allow a standard model for this plan stage.",
@@ -190,6 +186,10 @@ describe("task stage model pools", () => {
       workflowId: "code-feature",
       links: []
     });
+    const workflow = await loadWorkflow(root, task.workflowRun!.workflowId);
+    workflow.steps["plan"]!.minimumReasoningClass = "advanced";
+    await writeFile(workflowFilePath(root, workflow.id), serializeWorkflow(workflow), "utf8");
+    resetWorkflowCache();
     const config = await loadAgentConfig(root);
     await saveAgentConfig(root, {
       ...config,
@@ -210,7 +210,7 @@ describe("task stage model pools", () => {
     const accepted = response.body as typeof task;
     expect(accepted.stageReasoningExceptions?.["plan"]).toMatchObject({ modelPoolId: "codex-standard" });
     const routing = await resolveStepRouting(
-      root, "code-feature", "plan", { plan: "codex" }, undefined, undefined, undefined,
+      root, workflow.id, "plan", { plan: "codex" }, undefined, undefined, undefined,
       accepted.stageReasoningExceptions
     );
     expect(routing).toMatchObject({

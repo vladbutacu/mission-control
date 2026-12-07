@@ -1,3 +1,4 @@
+import { CheckContext } from "./check-context.js";
 import { type ComponentChild } from "preact";
 import { icon } from "@ui/shell/icons.js";
 import { renderMarkdown } from "@ui/shared/lib/markdown.js";
@@ -172,6 +173,7 @@ function MessageArticle({
     >
       {header}
       {body}
+      <CheckContext task={task} message={message} />
       {message.attachments?.length ? (
         <div class="message-attachments">
           <AttachmentChips attachments={message.attachments} />

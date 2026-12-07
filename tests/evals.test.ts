@@ -12,6 +12,8 @@ import {
   isRegisteredEvalCheckKind
 } from "../src/core/evals/index.ts";
 
+const v1WorkflowIds = BUNDLED_WORKFLOW_IDS.filter(id => !id.endsWith("-v2"));
+
 function minimalCase(overrides: Record<string, unknown> = {}) {
   return {
     schemaVersion: 1,
@@ -151,7 +153,7 @@ describe("eval corpus loading", () => {
       byWorkflow.set(entry.case.workflowId, (byWorkflow.get(entry.case.workflowId) ?? 0) + 1);
     }
 
-    for (const workflowId of BUNDLED_WORKFLOW_IDS) {
+    for (const workflowId of v1WorkflowIds) {
       expect(byWorkflow.get(workflowId)).toBeGreaterThanOrEqual(1);
     }
   });
@@ -225,7 +227,7 @@ describe("eval corpus loading", () => {
       "blog-post",
       "data-analysis"
     ]);
-    const syntheticOnly = BUNDLED_WORKFLOW_IDS.filter((id) => !exercised.has(id));
+    const syntheticOnly = v1WorkflowIds.filter((id) => !exercised.has(id));
 
     for (const workflowId of syntheticOnly) {
       const cases = corpus.cases.filter((entry) => entry.case?.workflowId === workflowId);

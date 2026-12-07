@@ -1,0 +1,77 @@
+id: infrastructure-change-v2
+supersedes: infrastructure-change
+name: Infrastructure Change
+initial: risk_assessment
+plan_review:
+  planning_step: implementation_plan
+  gate_step: plan_gate
+  implementation_step: apply_change
+
+defaults:
+  agents:
+    author: auto
+    reviewer: auto
+  effort: medium
+
+steps:
+  risk_assessment:
+    kind: conversation
+    agent: author
+    effort: high
+    skill: infrastructure-change
+    approval: none
+    next: implementation_plan
+
+  implementation_plan:
+    kind: agent_turn
+    agent: author
+    effort: high
+    skill: technical-investigation
+    modifies_repo: false
+    approval: none
+    next: plan_gate
+
+  plan_gate:
+    kind: agent_turn
+    agent: none
+    approval: required
+    next: apply_change
+
+  apply_change:
+    kind: agent_turn
+    agent: author
+    effort: high
+    skill: pr-driven-execution
+    approval: required
+    next: resolve_conflicts
+
+  resolve_conflicts:
+    kind: resolve_conflicts
+    agent: none
+    approval: none
+    next: review
+    branch:
+      conflicts: apply_change
+
+  review:
+    kind: review
+    agent: reviewer
+    effort: high
+    skill: code-review
+    review_profile: code
+    approval: none
+    branch:
+      approved: create_merge_request
+      changes_requested: apply_change
+
+  create_merge_request:
+    kind: create_merge_request
+    agent: none
+    approval: none
+    next: handoff
+
+  handoff:
+    kind: terminal
+    agent: none
+    skill: operator-handoff
+    approval: none

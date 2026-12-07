@@ -3,7 +3,7 @@ import { readSkillForRun, SkillSizeLimitError } from "../../core/catalog/run-ski
 import { planResource } from "../../core/native-agent/chatgpt.ts";
 import type { AgentTurnRequest } from "../types.ts";
 import { readCompleted } from "./responses.ts";
-import { authorizeWrite, submitTicketChanges } from "./handoff.ts";
+import { authorizeWrite, submitTicketChanges } from "../ticket-handoff.ts";
 import { workspaceCall, workspaceTools } from "./workspace.ts";
 
 interface Turn {
@@ -24,7 +24,7 @@ const submit = {
   type: "function",
   name: "submit_ticket_changes",
   description:
-    "Run the configured project checks, commit your edits, and push only this ticket branch to its configured origin. Use only for an approved repository handoff.",
+    "Run the configured project checks and commit your edits. Mission Control handles publication according to the ticket workflow.",
   strict: true,
   parameters: { type: "object", properties: {}, required: [], additionalProperties: false }
 };
@@ -153,7 +153,8 @@ export async function runNativeContext(turn: Turn, writable: boolean, question?:
         question === undefined &&
         turn.branch
       ) {
-        result = await submitTicketChanges(request, turn.branch, turn.saved, signal);
+        const { checks, local } = await submitTicketChanges(request, turn.branch, turn.saved, signal);
+        result = checks + (local ? "\nCommitted the ticket branch locally for review " : "\nSubmitted the ticket branch ") + turn.branch + ".";
       } else if (call.namespace === "workspace") {
         if (!writable && name === "write_file") throw new Error("Writes are unavailable in a read-only turn.");
         try {

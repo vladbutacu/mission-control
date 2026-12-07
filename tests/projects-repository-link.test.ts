@@ -30,6 +30,26 @@ describe("project repository links", () => {
     return repoPath;
   }
 
+  it("reads and saves DCO sign-off for the registered checkout only", async () => {
+    const api = request(createServer({ root, testMode: true }));
+    const repoPath = checkout("app");
+    const other = checkout("other");
+    const { body: project } = await api.post("/api/projects").send({ repoPath }).expect(200);
+    const url = `/api/projects/${project.id}`;
+    await api.get(url + "/git-options").expect(200, { dcoSignoff: false });
+    await api.patch(url).send({ dcoSignoff: "true" }).expect(400);
+    await api.patch(url).send({ repoPath: other, dcoSignoff: true }).expect(400);
+    await api.patch(url).send({ dcoSignoff: true }).expect(200);
+    expect(execFileSync("git", ["config", "--local", "--get", "missioncontrol.signoff"],
+      { cwd: repoPath, encoding: "utf8" }).trim()).toBe("true");
+    await api.get(url + "/git-options").expect(200, { dcoSignoff: true });
+    execFileSync("git", ["config", "--local", "missioncontrol.signoff", "false"], { cwd: repoPath });
+    await api.get(url + "/git-options").expect(200, { dcoSignoff: false });
+    await api.patch(url).send({ dcoSignoff: true }).expect(200);
+    await api.patch(url).send({ dcoSignoff: false }).expect(200);
+    await api.get(url + "/git-options").expect(200, { dcoSignoff: false });
+  });
+
   it("normalizes links, clears them, and keeps the project ID on rename", async () => {
     const api = request(createServer({ root, testMode: true }));
     const { body: created } = await api.post("/api/projects").send({

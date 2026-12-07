@@ -1,77 +1,54 @@
-import { describe, expect, it } from "vitest";
-
-import type { ResolvedRouting } from "../src/core/agents/stage-agents.ts";
-import { reviewerIndependenceViolation } from "../src/core/review/independence.ts";
-
-function routing(toolId: string, modelPoolId: string): ResolvedRouting {
-  return {
-    toolId,
-    modelPoolId,
-    preferred: toolId,
-    source: "preferred",
-    supportsEffort: false,
-
-    extensions: [],
-    extensionEntries: []
-  };
-}
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createTask, getTask, updateTask } from "../src/core/tasks/tasks.ts";
+import { resumeTask } from "../src/daemon/processor.ts";
+import { DeterministicAgentRunner } from "./helpers/deterministic-runner.ts";
+import { createWorkflowDaemonRoot, persistPublishBeforeReview } from "./helpers/workflow-daemon-helpers.ts";
+import { rmRoot } from "./helpers/rm-root.ts";
 
 describe("reviewer independence", () => {
-  it("allows distinct author and reviewer agents when independence is required", () => {
-    expect(
-      reviewerIndependenceViolation({
-        required: true,
-        author: routing("claude", "claude-default"),
-        reviewer: routing("codex", "codex-default"),
-        authorStepId: "draft",
-        reviewerStepId: "review",
-        workflowId: "blog-post"
-      })
-    ).toBeNull();
-  });
+  let root: string;
+  beforeEach(async () => { root = await createWorkflowDaemonRoot(); });
+  afterEach(async () => { await rmRoot(root); });
 
-  it("blocks review turns when author and reviewer resolve to the same agent", () => {
-    const reason = reviewerIndependenceViolation({
-      required: true,
-      author: routing("claude", "claude-default"),
-      reviewer: routing("claude", "claude-default"),
-      authorStepId: "draft_response",
-      reviewerStepId: "review",
-      workflowId: "customer-support"
+  it.each(["fresh", "reused", "streamed reuse", "different agent"])("reviews in a separate session: %s", async scenario => {
+    const task = await createTask(root, {
+      title: "Review implementation", description: "Check changes", source: "manual",
+      workflowId: "code-feature", links: [], agent: "codex"
     });
-
-    expect(reason).toMatch(/different agent/i);
-    expect(reason).toContain("draft_response");
-    expect(reason).toContain("review");
-  });
-
-  it("blocks when both steps pin the same model pool", () => {
-    const reason = reviewerIndependenceViolation({
-      required: true,
-      author: routing("claude", "claude-default"),
-      reviewer: routing("codex", "claude-default"),
-      authorStepId: "implement",
-      reviewerStepId: "review",
-      workflowId: "code-feature",
-      taskModelPoolOverrides: {
-        implement: "claude-default",
-        review: "claude-default"
-      }
+    await persistPublishBeforeReview(root, task.id);
+    const reviewer = scenario === "different agent" ? "claude" : "codex";
+    await updateTask(root, task.id, current => ({
+      ...current, workflowRun: { ...current.workflowRun!, currentStepId: "review" },
+      stageAgentOverrides: { implement: "codex", review: reviewer },
+      stageModelPoolOverrides: { implement: "codex-default", review: reviewer + "-default" },
+      turnCount: 2, blockedReason: "Reviewer independence requires a different agent",
+      agentSessionAgent: "codex", agentSessionModelPool: "codex-default",
+      agentSessionConversation: false, agentSessionId: "author-session"
+    }));
+    const runner = new DeterministicAgentRunner(reviewer);
+    const review = vi.spyOn(runner, "runTurn").mockImplementation(async request => {
+      request.onSessionId?.(scenario === "streamed reuse" ? "author-session" : "review-session");
+      return {
+        exitCode: 0, command: "review", rawLog: "",
+        sessionId: scenario === "reused" ? "author-session" : "review-session",
+        reply: JSON.stringify({ decision: "approve", summary: "Verified.", comments: [] })
+      };
     });
-
-    expect(reason).toMatch(/distinct model pools/i);
-  });
-
-  it("skips enforcement when independence is disabled", () => {
-    expect(
-      reviewerIndependenceViolation({
-        required: false,
-        author: routing("claude", "claude-default"),
-        reviewer: routing("claude", "claude-default"),
-        authorStepId: "draft",
-        reviewerStepId: "editorial_review",
-        workflowId: "blog-post"
-      })
-    ).toBeNull();
+    await resumeTask(root, task.id, { reviewerRunner: runner, installedToolIds: new Set([reviewer]), wait: true });
+    const updated = (await getTask(root, task.id))!;
+    expect(review, updated.blockedReason).toHaveBeenCalledOnce();
+    const request = review.mock.calls[0]![0];
+    expect(request.sessionId).toBeUndefined();
+    expect(request.task.agentSessionId).toBeUndefined();
+    expect(request.live).toBeFalsy();
+    expect(updated.agentSessionId).toBe("author-session");
+    if (scenario === "reused" || scenario === "streamed reuse") {
+      expect(updated.blockedReason).toMatch(/session/i);
+      expect(updated.workflowRun?.currentStepId).toBe("review");
+      expect(updated.reviewState).not.toBe("approved");
+    } else {
+      expect(updated.workflowRun?.currentStepId, updated.blockedReason).toBe("handoff");
+      expect(updated.reviewState).toBe("approved");
+    }
   });
 });

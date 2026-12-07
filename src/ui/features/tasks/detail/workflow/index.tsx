@@ -18,7 +18,7 @@ import { LiveRunPanel } from "./panel/activity.js";
 import { DetailsSheet } from "./panel/details-sheet.js";
 import { AgentModelRow } from "./panel/agent-dialog.js";
 import { FinalArtifactPanel } from "./panel/final-artifact.js";
-import { PlanReviewPanel } from "./panel/plan-review.js";
+import { TicketProperties } from "./panel/ticket-properties.js";
 import { useRoutingView } from "./panel/routing.js";
 import { canShowStructuredSteeringChat, StepChat } from "./panel/step-chat.js";
 import { WorkflowSplitPane } from "./split-pane.js";
@@ -153,7 +153,7 @@ export function WorkflowPane({
       </div>
       <aside class="tk-rail" aria-label="Ticket context">
         <div class="tk-ctx">
-          <PlanReviewPanel task={task} />
+          <TicketProperties task={task} key={task.id} />
           <FinalArtifactPanel task={task} />
           {step ? (
             <section class="tk-agent" aria-labelledby={`tk-agent-h-${stepId}`}>

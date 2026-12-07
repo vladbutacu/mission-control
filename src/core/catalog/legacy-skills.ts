@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { runtimeAssetBackupDir } from "../bootstrap/runtime-assets/actions.ts";
 import { matchesReleasedSkillHash } from "../bootstrap/runtime-assets/hash-history.ts";
@@ -8,16 +8,33 @@ import { withRuntimeAssetMutationLock } from "../bootstrap/runtime-assets/mutati
 import type { RuntimeAssetsManifest } from "../bootstrap/runtime-assets/types.ts";
 import { hashBody } from "../inventory/hash.ts";
 import { containedPath } from "../paths/contained.ts";
-import { defaultSkillNames } from "./default-skills.ts";
+import { agentKitBinding, defaultSkillNames, readDefaultSkill } from "./default-skills.ts";
 
 export function isLegacyDefault(manifest: RuntimeAssetsManifest, name: string, content: string): boolean {
   const entry = Object.hasOwn(manifest.skills, name) ? manifest.skills[name] : undefined;
+  const released = matchesReleasedSkillHash(name, createHash("sha256").update(content).digest("hex"));
   if (entry) {
-    if (entry.kept || entry.pendingReview || entry.bundledHash !== hashBody(content)) return false;
+    if (entry.kept || entry.bundledHash !== hashBody(content)) return false;
+    if (entry.pendingReview) return Boolean(agentKitBinding(name) && released);
     const body = entry.bundledBody ?? entry.bundledBodyHistory?.[entry.bundledHash];
     if (body !== undefined) return body === content;
   }
-  return matchesReleasedSkillHash(name, createHash("sha256").update(content).digest("hex"));
+  return released;
+}
+
+/** Runs under the runtime asset mutation lock. Preserve the exact bytes for recovery. */
+export async function archiveSupersededSkill(root: string, name: string, manifest: RuntimeAssetsManifest): Promise<boolean> {
+  if (!agentKitBinding(name)) return false;
+  const file = containedPath(root, path.join("skills", name, "SKILL.md"));
+  if (!file || !(await lstat(file)).isFile() || !containedPath(await realpath(root), await realpath(file))) return false;
+  const content = await readFile(file, "utf8");
+  if (!isLegacyDefault(manifest, name, content)) return false;
+  await readDefaultSkill(root, name);
+  const dir = containedPath(runtimeAssetBackupDir(root), path.join("skill", name));
+  if (!dir) throw new Error("Invalid skill backup path.");
+  await mkdir(dir, { recursive: true });
+  await rename(file, path.join(dir, `${Date.now()}-${randomUUID()}.bak`));
+  return true;
 }
 
 async function replaceLocalFile(file: string, content: string, existing: boolean) {

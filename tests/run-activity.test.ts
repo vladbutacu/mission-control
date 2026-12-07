@@ -53,7 +53,7 @@ describe("run activity presentation", () => {
       {
         id: "status-5",
         kind: "status",
-        title: "Turn complete",
+        title: "Agent turn complete",
         defaultExpanded: true,
         eventSeq: 5,
         at: new Date(5).toISOString()

@@ -3,6 +3,7 @@ import path from "node:path";
 import { execSync } from "node:child_process";
 import { rm } from "node:fs/promises";
 
+import { setGitSignoff } from "../infra/git.ts";
 import { readJsonFile, writeJsonFile, ensureDir, withFileLock } from "../infra/fs.ts";
 import { ensureHarnessRepository } from "../bootstrap/repository.ts";
 import { containedPath } from "../paths/contained.ts";
@@ -27,6 +28,7 @@ export interface OnboardProjectInput {
 }
 
 export interface UpdateProjectInput {
+  dcoSignoff?: boolean;
   name?: string;
   status?: "active" | "paused";
   repoPath?: string;
@@ -188,6 +190,11 @@ export async function updateProject(root: string, projectId: string, input: Upda
       const repositoryUrl = validateRepositoryLink(input.repositoryUrl, projects, projectId);
       if (repositoryUrl) record.repositoryUrl = repositoryUrl;
       else delete record.repositoryUrl;
+    }
+    if (input.dcoSignoff !== undefined) {
+      if (record.repoPath !== current.repoPath) throw new Error("Save the new project path before changing DCO sign-off.");
+      if (resolveGitTopLevel(record.repoPath) !== record.repoPath) throw new Error("The registered Git checkout is unavailable.");
+      await setGitSignoff(record.repoPath, input.dcoSignoff);
     }
     await writeJsonFile(root, projectsPath(root), projects);
     if (record.repoPath !== current.repoPath) {

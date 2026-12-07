@@ -14,7 +14,7 @@ export const SCREENSHOTS_DIR_SEGMENT = "screenshots";
  * Workflows whose completed changes are UI-involved. Embedding is gated on this set so
  * backend/infra/docs workflows are never affected. Extend here to opt more workflows in.
  */
-export const UI_SCREENSHOT_WORKFLOW_IDS = new Set<string>(["frontend-ui-change"]);
+export const UI_SCREENSHOT_WORKFLOW_IDS = new Set<string>(["frontend-ui-change", "frontend-ui-change-v2"]);
 
 /** Maximum screenshots embedded in a single merge-request description. */
 const MAX_SCREENSHOTS = 4;

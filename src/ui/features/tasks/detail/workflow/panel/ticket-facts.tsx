@@ -1,4 +1,5 @@
 import { effectiveTaskEffort, relativeTime, workflowForTask } from "@ui/app/state.js";
+import { RequestProperty } from "./ticket-properties.js";
 import { AttachmentChips } from "@ui/shared/components/attachments.js";
 import type { HarnessTask } from "@ui/app/types.js";
 
@@ -26,6 +27,7 @@ export function TicketFacts({ task }: { task: HarnessTask }) {
             <dd>{repoName(task.repoPath)}<span class="tk-sub mono">{task.repoPath}</span></dd>
           </>
         ) : null}
+        <RequestProperty task={task} />
         {task.branch ? (
           <>
             <dt>Branch</dt>

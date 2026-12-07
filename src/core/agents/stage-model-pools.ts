@@ -5,6 +5,7 @@ import { ensureHarnessRepository } from "../bootstrap/repository.ts";
 import type { ModelPoolId } from "../types.ts";
 import { assertValidWorkflowStep, loadWorkflow } from "../workflows/index.ts";
 import { loadAllWorkflows } from "../workflows/index.ts";
+import { legacyStageOwners } from "../workflows/preferences.ts";
 import { loadAgentConfig } from "./config/store.ts";
 import { explicitToolForStep, loadStageAgentOverrides, stageOverrideKey } from "./stage-agents.ts";
 
@@ -28,20 +29,14 @@ export function lookupStageModelPoolOverride(
 export async function loadStageModelPoolOverrides(root: string): Promise<StageModelPoolOverrides> {
   await ensureHarnessRepository(root);
   const raw = await readJsonFile<StageModelPoolOverrides>(root, stageModelPoolsPath(root), { overrides: {} });
-  const workflows = await loadAllWorkflows(root);
-  const owners = new Map<string, string[]>();
-  for (const [workflowId, workflow] of workflows) {
-    for (const stepId of Object.keys(workflow.steps)) {
-      owners.set(stepId, [...(owners.get(stepId) ?? []), workflowId]);
-    }
-  }
+  const owners = legacyStageOwners(await loadAllWorkflows(root));
   let changed = false;
   const overrides = { ...raw.overrides };
   const ambiguousLegacy = { ...raw.ambiguousLegacy };
   for (const [stepId, poolId] of Object.entries(raw.overrides)) {
     if (stepId.includes(":")) continue;
     delete overrides[stepId];
-    const workflowIds = owners.get(stepId) ?? [];
+    const workflowIds = [...(owners.get(stepId) ?? [])];
     if (workflowIds.length === 1) overrides[stageOverrideKey(workflowIds[0]!, stepId)] = poolId;
     else ambiguousLegacy[stepId] = poolId;
     changed = true;

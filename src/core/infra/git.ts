@@ -23,6 +23,15 @@ export async function safeGit(cwd: string, args: string[]): Promise<string> {
   }
 }
 
+export async function gitSignoffEnabled(cwd: string): Promise<boolean> {
+  return await safeGit(cwd, ["config", "--local", "--type=bool", "--get", "missioncontrol.signoff"]) === "true";
+}
+
+export async function setGitSignoff(cwd: string, enabled: boolean): Promise<void> {
+  await execFileAsync("git", ["config", "--local", "--replace-all", "missioncontrol.signoff", String(enabled)],
+    { cwd, env: gitEnv(), timeout: 5000 });
+}
+
 /** Best-effort subprocess invocation; returns raw stdout or an empty string on failure. */
 export async function safeExec(cwd: string, cmd: string, args: string[]): Promise<string> {
   try {

@@ -1,4 +1,5 @@
 import type { StageAgentOverrides } from "../agents/stage-agents.ts";
+import { reviewBeforePushForWorkflow } from "./local-review.ts";
 import { loadAllWorkflows } from "./cache.ts";
 import { collectPostPushStepIds, findRepoRemediationStepId, isGitWorkflow } from "./git-pipeline.ts";
 import { orderedStepIds } from "./graph.ts";
@@ -6,12 +7,20 @@ import type { WorkflowDefinition, WorkflowMetadata, WorkflowSummary } from "./ty
 
 export async function listWorkflowSummaries(root: string): Promise<WorkflowSummary[]> {
   const workflows = await loadAllWorkflows(root);
+  const successors = new Map([...workflows.values()].flatMap(workflow =>
+    workflow.supersedes ? [[workflow.supersedes, workflow.id] as const] : []
+  ));
   return [...workflows.values()]
     .map((workflow) => {
       const remediationStepId = isGitWorkflow(workflow) ? findRepoRemediationStepId(workflow) : null;
+      const reviewBeforePush = reviewBeforePushForWorkflow(workflow);
+      const supersededBy = successors.get(workflow.id);
       return {
         id: workflow.id,
         name: workflow.name,
+        ...(workflow.supersedes ? { supersedes: workflow.supersedes } : {}),
+        ...(supersededBy ? { supersededBy } : {}),
+        ...(reviewBeforePush ? { reviewBeforePush } : {}),
         initial: workflow.initial,
         ...(workflow.planReview ? { planReview: workflow.planReview } : {}),
         stepIds: orderedStepIds(workflow),

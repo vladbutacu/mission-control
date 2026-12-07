@@ -172,6 +172,7 @@ describe("stage agents", () => {
     expect(config.overrides).toEqual({ [stageOverrideKey("bugfix", "fix")]: "grok" });
     expect(config.ambiguousLegacy).toBeUndefined();
     expect(await resolveAgentForStep(root, "bugfix", "fix")).toBe("grok");
+    expect(await resolveAgentForStep(root, "bugfix-v2", "fix")).toBe("grok");
   });
 
   it("preserves orphan legacy overrides in ambiguousLegacy", async () => {

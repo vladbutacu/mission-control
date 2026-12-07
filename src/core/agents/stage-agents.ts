@@ -6,6 +6,7 @@ import { ensureHarnessRepository } from "../bootstrap/repository.ts";
 import { loadHarnessSettings } from "../settings.ts";
 import { loadAgentConfig } from "./config/store.ts";
 import { loadUsageSnapshots } from "./config/usage-store.ts";
+import { legacyStageOwners, workflowPreference } from "../workflows/preferences.ts";
 import {
   formatNoRouteMessage,
   formatPinRouteFailure,
@@ -91,15 +92,7 @@ async function migrateLegacyStageOverrides(
   root: string,
   config: StageAgentOverrides
 ): Promise<{ config: StageAgentOverrides; migrated: boolean }> {
-  const workflows = await loadAllWorkflows(root);
-  const stepToWorkflows = new Map<string, string[]>();
-  for (const [workflowId, workflow] of workflows) {
-    for (const stepId of Object.keys(workflow.steps)) {
-      const owners = stepToWorkflows.get(stepId) ?? [];
-      owners.push(workflowId);
-      stepToWorkflows.set(stepId, owners);
-    }
-  }
+  const stepToWorkflows = legacyStageOwners(await loadAllWorkflows(root));
 
   let migrated = false;
   const nextOverrides = { ...config.overrides };
@@ -108,7 +101,7 @@ async function migrateLegacyStageOverrides(
   for (const [key, agent] of Object.entries(config.overrides)) {
     if (isScopedOverrideKey(key)) continue;
 
-    const owners = stepToWorkflows.get(key) ?? [];
+    const owners = [...(stepToWorkflows.get(key) ?? [])];
     delete nextOverrides[key];
     migrated = true;
 
@@ -276,7 +269,7 @@ export function explicitToolForStep(
 ): ToolId | undefined {
   const taskOverride = taskOverrides?.[stepId];
   if (taskOverride) return taskOverride;
-  const stageOverride = lookupStageAgentOverride(overrides, workflow.id, stepId);
+  const stageOverride = workflowPreference(workflow, id => lookupStageAgentOverride(overrides, id, stepId));
   if (stageOverride) return stageOverride;
   const step = workflow.steps[stepId];
   if (!step) return undefined;
@@ -356,7 +349,7 @@ export async function resolveStepRouting(
   const routeRequest = await enrichRouteRequest(
     root,
     bundle,
-    buildRouteRequest(capability, workflowId, step, preferred, desiredEffort),
+    buildRouteRequest(capability, workflow.supersedes ?? workflowId, step, preferred, desiredEffort),
     cwd,
     runtimeEligibility
   );
@@ -419,7 +412,7 @@ export async function resolveStepRouting(
     );
   }
 
-  const workflowPoolId = lookupStageModelPoolOverride(modelPoolOverrides, workflowId, stepId);
+  const workflowPoolId = workflowPreference(workflow, id => lookupStageModelPoolOverride(modelPoolOverrides, id, stepId));
   if (workflowPoolId && !taskModelPoolOverrides?.[stepId]) {
     const pool = bundle.pools.find((entry) => entry.id === workflowPoolId);
     if (pool && (!explicitlySelectedTool || pool.toolId === explicitlySelectedTool)) {
@@ -439,7 +432,7 @@ export async function resolveStepRouting(
     return pinRouting(appPoolId, "preferred", `app default → ${preferred}/${appPoolId}`);
   }
 
-  if (sessionPoolHint && (!explicitlySelectedTool || sessionPoolHint.agent === explicitlySelectedTool)) {
+  if (step?.kind !== "review" && sessionPoolHint && (!explicitlySelectedTool || sessionPoolHint.agent === explicitlySelectedTool)) {
     const resumed = await pinRouting(
       sessionPoolHint.modelPoolId,
       "preferred",
@@ -492,11 +485,11 @@ export async function formatStepNoRouteMessage(
   const routeRequest = await enrichRouteRequest(
     root,
     bundle,
-    buildRouteRequest(capability, workflowId, step, preferred, desiredEffort),
+    buildRouteRequest(capability, workflow.supersedes ?? workflowId, step, preferred, desiredEffort),
     undefined,
     runtimeEligibility
   );
-  const workflowPoolId = lookupStageModelPoolOverride(modelPoolOverrides, workflowId, stepId);
+  const workflowPoolId = workflowPreference(workflow, id => lookupStageModelPoolOverride(modelPoolOverrides, id, stepId));
   const workflowPool = bundle.pools.find((entry) => entry.id === workflowPoolId);
   const overridePoolId = taskModelPoolOverrides?.[stepId] ?? workflowPool?.id ??
     appModelPoolForTool(settings, bundle, preferred);
@@ -517,7 +510,7 @@ export function buildResolvedStageAgents(
   defaultAgent: ToolId
 ): ResolvedStageAgent[] {
   return Object.entries(workflow.steps).map(([stage, step]) => {
-    const override = lookupStageAgentOverride(overrides, workflow.id, stage);
+    const override = workflowPreference(workflow, id => lookupStageAgentOverride(overrides, id, stage));
     const agent = resolveStepAgent(workflow, overrides, stage, defaultAgent);
     const source: ResolvedStageAgent["source"] =
       step.agent === "none"

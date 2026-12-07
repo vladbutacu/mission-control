@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { liveness, relativeTime, ui } from "@ui/app/state.js";
-import { taskIsRunning } from "@ui/app/task-status.js";
+import { taskIsProcessing, taskIsRunning } from "@ui/app/task-status.js";
 import { subscribeRunEventStream } from "@ui/data/run-events.js";
 import { icon } from "@ui/shell/icons.js";
 import { appendRunActivityEntry, summarizeReadCalls, type RunActivityEntry } from "@harness/core/runs/activity.ts";
@@ -200,13 +200,15 @@ export function timelineEntries(task: HarnessTask): Array<{ title: string; at?: 
 export function LiveRunPanel({ task }: { task: HarnessTask }) {
   const runId = task.runId;
   const running = taskIsRunning(task) && Boolean(runId);
-  const live = running ? liveness(task) : null;
+  const processing = taskIsProcessing(task);
+  const live = running && !processing ? liveness(task) : null;
   return (
     <section class="wf-live-tail tk-live" aria-labelledby={`tk-live-h-${task.id}`}>
       <div class="wf-live-title">
         <h3 class="tk-h" id={`tk-live-h-${task.id}`}>{task.resolution === "completed" ? "Run activity" : "Live run"}</h3>
         {running ? <CapabilityBadge task={task} /> : null}
       </div>
+      {processing ? <p class="wf-live-meta">Host verification in progress</p> : null}
       {live ? (
         <p class={`wf-live-meta${live.warn ? " warn" : ""}`}>
           <span dangerouslySetInnerHTML={{ __html: icon("activity", 12) }} />

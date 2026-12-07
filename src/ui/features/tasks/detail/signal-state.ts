@@ -1,5 +1,6 @@
-import { liveness, stepRunForStep, ui } from "@ui/app/state.js";
-import { planWasRevised, taskIsRunning, uiLegacyStatus } from "@ui/app/task-status.js";
+import { reviewReworkIsPaused } from "../../../../core/review/rework.ts";
+import { liveness, stepRunForStep, ui, workflowForTask } from "@ui/app/state.js";
+import { planWasRevised, taskIsProcessing, taskIsRunning, uiLegacyStatus } from "@ui/app/task-status.js";
 import { getPrimaryAction, type PrimaryActionSpec } from "@ui/shared/components/task-actions.js";
 import type { AttentionKind } from "@ui/shared/attention.js";
 import type { HarnessTask } from "@ui/app/types.js";
@@ -16,6 +17,7 @@ export type SignalTone = "run" | "need" | "bad" | "ok" | "idle";
 /** Which action set the band shows. Each mode has exactly one primary (or none). */
 export type SignalMode =
   | "plan"
+  | "review-rework"
   | "quota"
   | "failed"
   | "interactive"
@@ -109,12 +111,38 @@ export function ticketSignal(task: HarnessTask, routing?: RoutingDecisionView | 
     };
   }
 
+  if (reviewReworkIsPaused(task)) {
+    return {
+      ...base, tone: "need", attn: "review", word: "Needs you", mode: "review-rework",
+      headline: "Review needs a decision",
+      detail: "The reviewer still has blockers after two automatic rework passes.",
+      action: spec, actionIsPrimary: true
+    };
+  }
+
   if (task.blockedReason) {
     const formatted = formatBlockedReason(task.blockedReason);
     return {
       ...base, tone: "bad", attn: "blocked", word: "Failed", mode: "failed",
       headline: `${step} stopped: ${formatted.message}`,
       detail: formatted.hint ?? "Retry the step, or retry with a different agent."
+    };
+  }
+
+  if (taskIsProcessing(task)) {
+    const workflow = workflowForTask(task);
+    const current = stepId ? workflow?.steps[stepId] : undefined;
+    const submission = task.branch && task.repoPath && current?.kind === "agent_turn" &&
+      (current.modifiesRepo ?? current.skill === "pr-driven-execution");
+    const localReview = Boolean(stepId && workflow?.reviewBeforePush?.authorStepId === stepId);
+    return {
+      ...base, tone: "run", attn: "running", word: "Processing", mode: "none",
+      headline: submission ? "Mission Control is checking the submission" : "Mission Control is processing the result",
+      detail: submission
+        ? localReview
+          ? "The agent finished. Mission Control runs project checks before creating a local commit for review."
+          : "The agent finished. Mission Control runs project checks before committing and pushing."
+        : "The agent finished. Mission Control is validating the result."
     };
   }
 
@@ -127,7 +155,10 @@ export function ticketSignal(task: HarnessTask, routing?: RoutingDecisionView | 
       tone: "run",
       attn: "running",
       word: started ? "Running" : "Starting",
-      headline: interactive ? "Mark the turn done when you are finished" : "Nothing needed from you",
+      headline: interactive ? "Mark the turn done when you are finished"
+        : stepId && task.reviewRemediation?.authorStepId === stepId ? "Addressing review feedback"
+        : stepId && task.reviewRemediation?.reviewStepId === stepId ? "Reviewing the revised implementation"
+        : "Nothing needed from you",
       detail: started
         ? `${step}${retryCount(task, stepId)}: ${live?.text ?? task.currentActivity ?? "working"}.`
         : `${step} is starting. The agent has not reported anything yet.`,

@@ -65,6 +65,13 @@ export async function createWorkflowDaemonRoot(): Promise<string> {
 export async function persistLegacyWorkflowRun(root: string, taskId: string): Promise<void> {
   await updateTask(root, taskId, (task) => {
     const { executionPolicy: _execution, reviewPolicy: _review, ...workflowRun } = task.workflowRun!;
-    return { ...task, workflowRun };
+    return { ...task, workflowRun: { ...workflowRun, workflowId: workflowRun.workflowId.replace(/-v2$/, "") } };
+  });
+}
+
+export async function persistPublishBeforeReview(root: string, taskId: string): Promise<void> {
+  await updateTask(root, taskId, (task) => {
+    const workflowRun = task.workflowRun!;
+    return { ...task, workflowRun: { ...workflowRun, workflowId: workflowRun.workflowId.replace(/-v2$/, "") } };
   });
 }

@@ -149,7 +149,8 @@ Every route below is served under `/api`, except the browser devtools probe in t
 | GET | `/api/projects` | none | Array of projects | 400 |
 | POST | `/api/projects/pick-folder` | none | `{ path }`, or `{ canceled: true }` | 501 when no native picker exists |
 | POST | `/api/projects` | body `repoPath` string, required; `name` string, optional | Created project. Quick starts and the quality gate are generated in the background | 400 missing repoPath |
-| PATCH | `/api/projects/:id` | path `id`; body: any of `name`, `status` (`active` or `paused`), `repoPath` | Updated project. A changed repo path also repoints the project's tasks | 400; 404 not found |
+| GET | `/api/projects/:id/git-options` | path `id` | `{ dcoSignoff }` from the checkout's local Git configuration | 404 not found |
+| PATCH | `/api/projects/:id` | path `id`; body: any of `name`, `status` (`active` or `paused`), `repoPath`, `repositoryUrl`, `dcoSignoff` (boolean) | Updated project. A changed repo path also repoints the project's tasks. Save a path change before setting DCO sign-off | 400; 404 not found |
 | DELETE | `/api/projects/:id` | path `id` | `{ deleted: true }` | 400 |
 | GET | `/api/projects/:id/intake/session` | path `id` | Intake session | 400 project not found |
 | POST | `/api/projects/:id/intake/reset` | path `id` | Intake session | 400 project not found |

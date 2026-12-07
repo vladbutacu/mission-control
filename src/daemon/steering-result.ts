@@ -22,6 +22,7 @@ function text(value: unknown): string | undefined {
 }
 
 type StepOutcome =
+  | { kind: "submit"; files: string[]; content: string }
   | { kind: "artifact"; content: string }
   | { kind: "no_change"; reason: string; evidence: string[] }
   | { kind: "scope_change" | "question" | "failure" | "interrupted"; text: string };
@@ -70,6 +71,14 @@ export function parseSteeringResult(reply: string): {
       receipts, outcome: { kind, reason, evidence: lines }
     };
   }
+  if (kind === "submit") {
+    const files = response?.["files"];
+    if (!content || !Array.isArray(files) || !files.every((file) => typeof file === "string" && file.length)) {
+      const message = "Submission requires a summary and a list of changed files.";
+      return { replyBody: message, receipts, outcome: { kind: "failure", text: message } };
+    }
+    return { replyBody: content, receipts, outcome: { kind, files, content } };
+  }
   if (kind === "artifact" && content) return { replyBody: content, receipts, outcome: { kind, content } };
   if ((kind === "scope_change" || kind === "question" || kind === "failure" || kind === "interrupted") && detail) {
     return { replyBody, receipts, outcome: { kind, text: detail } };
@@ -77,19 +86,17 @@ export function parseSteeringResult(reply: string): {
   return { replyBody, receipts };
 }
 
-export async function buildSteeringPrompt(root: string, internal: RunTurnInternal): Promise<string> {
+export async function buildSteeringPrompt(root: string, internal: RunTurnInternal, localReview: boolean): Promise<string> {
   const { task, step } = internal;
   const corrections = steeringCommandsForStep(task, step.id, { includeAcknowledged: !internal.reviewer });
   const textWithAttachments = (id: string, text: string) =>
     withAttachmentReferences(text, root, task.messages.find((message) => message.id === id)?.attachments);
   const sections = internal.prompt ? [internal.prompt] : [];
   const remediation = task.reviewRemediation;
-  if (remediation && step.id === (internal.reviewer ? remediation.reviewStepId : remediation.authorStepId)) {
-    const instruction = internal.reviewer
-      ? "Verify each outstanding finding before approving. Inspect the current revision or artifact and request changes for any unresolved finding."
-      : internal.workspace.isRepo && stepModifiesRepo(step)
-        ? "Resolve the findings within the authorized scope, then commit and push the revised task branch."
-        : "Resolve the findings within the authorized scope.";
+  if (!internal.reviewer && remediation?.authorStepId === step.id) {
+    const instruction = internal.workspace.isRepo && stepModifiesRepo(step)
+      ? "Address the complete batch within the authorized scope. Report what changed and the evidence for each finding before submitting the revised task branch."
+      : "Resolve the findings within the authorized scope.";
     sections.push(["## Outstanding review findings", remediation.findings, instruction].join("\n\n"));
   }
   const attempt = task.activeSteeringAttempt;
@@ -114,7 +121,17 @@ export async function buildSteeringPrompt(root: string, internal: RunTurnInterna
     sections.push('Report the native deliverable as {"outcome":"artifact","content":"<deliverable or verified artifact summary>"}. For a blocker, emit {"outcome":"question","text":"<decision needed>"} or {"outcome":"failure","text":"<failure details>"}.');
   }
   if (internal.workspace.isRepo && step.kind === "agent_turn" && stepModifiesRepo(step)) {
-    sections.push('If Git is blocked by a lock or permission error you cannot resolve, return {"outcome":"failure","text":"<exact Git error>"} so the operator can fix the worktree.');
+    if (internal.resolvedRunner.agent === "mission-control") {
+      sections.push(localReview
+        ? "Use submit_ticket_changes to check and commit your edits locally."
+        : "Use submit_ticket_changes to check, commit and push your edits.");
+    } else if (task.pendingNativeHandoff?.stepId === step.id) {
+      sections.push('A checked commit awaits submission. Leave files untouched and return {"outcome":"submit","files":[],"content":"Retry the checked commit."}.');
+    } else {
+      const operations = localReview ? "staging, checks and the local commit" : "staging, checks, commit and push";
+      sections.push(`Mission Control handles ${operations} for this step. Leave your edits unstaged. Return {"outcome":"submit","files":["path/to/file"],"content":"<summary and checks>"} with every intended changed file relative to the worktree, including deletions. Use literal paths only. If sandbox restrictions prevent dependency setup or testing, describe that in the summary. Report an incomplete implementation as {"outcome":"failure","text":"<blocker>"}.`);
+    }
+    if (localReview) sections.push("The ticket branch stays local until a reviewer approves it. Mission Control handles the first push after review. Do not stage, commit, push, or open a pull request.");
   }
   if (task.workflowRun?.reviewPolicy?.implementationStepId === step.id) {
     sections.push('If the work needs a change to the authorized scope, stop further writes and return {"outcome":"scope_change","text":"<decision needed>"} so the operator can review a revised plan.');

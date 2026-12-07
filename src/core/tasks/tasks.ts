@@ -266,15 +266,19 @@ export async function advanceTaskWorkflowStep(
 export async function routeTaskToImplementationStep(
   root: string,
   taskId: string,
-  branch?: "changes_requested"
+  branch?: "changes_requested",
+  expectedReview?: { runId: string; blockedReason: string }
 ): Promise<HarnessTask> {
   const task = await getTask(root, taskId);
   if (!task?.workflowRun) throw new EntityNotFoundError("task", taskId);
 
   const workflow = await loadWorkflow(root, task.workflowRun.workflowId);
-  const nextRun = routeWorkflowToImplementation(workflow, task.workflowRun, branch);
-
   return updateTask(root, taskId, (current) => {
+    if (!current.workflowRun || current.workflowRun.workflowId !== workflow.id ||
+        (expectedReview && (current.resolution ||
+        current.runId !== expectedReview.runId || current.blockedReason !== expectedReview.blockedReason ||
+        current.workflowRun.currentStepId !== current.reviewRemediation?.reviewStepId))) return current;
+    const nextRun = routeWorkflowToImplementation(workflow, current.workflowRun, branch);
     const {
       completedAt: _completedAt,
       blockedReason: _blockedReason,

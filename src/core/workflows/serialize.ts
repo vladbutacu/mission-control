@@ -52,6 +52,7 @@ export function serializeWorkflow(def: WorkflowDefinition): string {
   const doc = {
     id: def.id,
     name: def.name,
+    ...(def.supersedes ? { supersedes: def.supersedes } : {}),
     initial: def.initial,
     defaults: {
       agents: { author: def.defaults.author, reviewer: def.defaults.reviewer },

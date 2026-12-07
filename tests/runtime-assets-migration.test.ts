@@ -389,7 +389,7 @@ steps:
     await expect(assertWorkflowSkillReferences(root, bugfix)).resolves.toBeUndefined();
     const skill = await readSkill(root, "technical-investigation");
     expect(skill.name).toBe("technical-investigation");
-    expect(skill.content).toContain("technical-investigation");
+    expect(skill).toMatchObject({ source: "agentkit", sourceId: "agentkit:design/references/codebase-design.md" });
   });
 
   it("auto-upgrades a real v0.8 install without a manifest", async () => {

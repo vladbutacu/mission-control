@@ -9,6 +9,8 @@ import type { PrimaryActionSpec } from "@ui/shared/components/task-actions.js";
 import type { HarnessTask } from "@ui/app/types.js";
 import type { RoutingDecisionView } from "../../../../core/runs/routing-decision.ts";
 
+import { EditDialog, EditField } from "@ui/shared/components/edit-dialog.js";
+import { CheckDetails } from "./check-details.js";
 import { BlockedRecovery, canRetryWithAnotherAgent } from "./blocked-recovery.js";
 import { RepoBindingRecovery } from "./repo-binding-recovery.js";
 import type { TicketSignal } from "./signal-state.js";
@@ -86,6 +88,41 @@ function PlanActions({ task }: { task: HarnessTask }) {
   );
 }
 
+function ReviewReworkActions({ task, action }: { task: HarnessTask; action: PrimaryActionSpec }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const version = task.workflowRun?.planDecision?.version;
+  const fieldId = `revise-plan-${task.id}`;
+
+  return (
+    <>
+      <span class="tk-sig-acts">
+        {version !== undefined && task.workflowRun?.reviewPolicy ? (
+          <button class="btn" type="button" onClick={() => setOpen(true)}>Revise plan…</button>
+        ) : null}
+        <ActionButton spec={action} primary />
+      </span>
+      {open && version !== undefined ? (
+        <EditDialog open title="Revise plan" primaryLabel="Request revised plan"
+          dirty={Boolean(feedback.trim())} busy={busy} onClose={() => setOpen(false)}
+          onSubmit={async () => {
+            if (busy || !feedback.trim()) return;
+            setBusy(true);
+            try {
+              if (await requestPlanChanges(task.id, version, feedback.trim())) setOpen(false);
+            } finally { setBusy(false); }
+          }}>
+          <EditField label="What should change?" htmlFor={fieldId}>
+            <textarea id={fieldId} class="input" value={feedback} required rows={3}
+              onInput={(event) => setFeedback(event.currentTarget.value)} />
+          </EditField>
+        </EditDialog>
+      ) : null}
+    </>
+  );
+}
+
 function QuotaActions({ task, blocked }: { task: HarnessTask; blocked: NonNullable<RoutingDecisionView["blocked"]> }) {
   const [choice, setChoice] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -140,6 +177,9 @@ function FailedActions({ task }: { task: HarnessTask }) {
         ) : null}
         <button class="btn btn-primary" type="button" data-detail-action="resume">Retry step</button>
       </span>
+      {task.blockedReason?.startsWith("Mechanical checks failed (") && (
+        <CheckDetails key={task.runId} reason={task.blockedReason} runId={task.runId} />
+      )}
       {other ? <BlockedRecovery task={task} onCancel={() => setOther(false)} /> : null}
       {needsRepo ? <div class="tk-sig-more"><RepoBindingRecovery task={task} /></div> : null}
     </>
@@ -191,6 +231,7 @@ export function TicketSignalBand({
         ) : null}
         {signal.mode === "interactive" ? <InteractiveActions task={task} stop={signal.action} /> : null}
       </div>
+      {signal.mode === "review-rework" && signal.action ? <ReviewReworkActions task={task} action={signal.action} /> : null}
       {signal.mode === "plan" ? <PlanActions task={task} /> : null}
       {signal.mode === "quota" && routing?.blocked ? <QuotaActions task={task} blocked={routing.blocked} /> : null}
       {signal.mode === "failed" ? <FailedActions task={task} /> : null}

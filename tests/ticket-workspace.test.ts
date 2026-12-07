@@ -125,6 +125,100 @@ describe("ticket workspace", () => {
     }));
   }
 
+  it("shows review feedback and keeps an approved plan valid unless approval is explicitly pending", async () => {
+    setData([]);
+    const { ui } = await import("../src/ui/app/state.ts");
+    ui.data!.workflows = [{ ...workflow, steps: { ...workflow.steps, implement: { kind: "agent_turn", agent: "author", approval: "required" } } }];
+    const t = withPlan(task({ reviewRemediation: { authorStepId: "implement", reviewStepId: "review", findings: "Keep paths scoped." } }), "approved", "implement");
+    expect(await render(t)).toContain("Keep paths scoped.");
+    expect(await render(t, "plan")).not.toContain("Keep paths scoped.");
+    expect((await signal(t)).action?.action).not.toBe("approve");
+    t.workflowRun!.stepApprovals["implement"] = { stepId: "implement", status: "pending" };
+    expect((await signal(t)).action?.action).toBe("approve");
+    setData([t.id]);
+    expect((await signal(t)).headline).toBe("Addressing review feedback");
+  });
+
+  it("keeps noisy host failures out of the headline and exposes diagnostics on demand", async () => {
+    setData([]);
+    const blockedReason = "Mechanical checks failed (1 of 6).\n### Tests\nExit code: 1\nCommand: npm test\n\n" +
+      "hint: network timeout warning\n".repeat(180) + " FAIL  tests/example.test.ts > compares reviews";
+    const t = task({ blockedReason });
+    const s = await signal(t);
+    expect(s.headline).toBe("Implement stopped: 1 of 6 host checks failed");
+    expect(s.detail).toContain("npm test");
+    const html = await render(t);
+    expect(html).toContain("Check details");
+    expect(html).toContain("tests/example.test.ts");
+    expect(html).not.toContain("hint: network timeout warning");
+  });
+
+  it("shows review rework as a decision with the outstanding findings", async () => {
+    setData([]);
+    const current = withPlan(task({
+      blockedReason: "Review needs a decision after two automatic rework passes.",
+      reviewRemediation: { authorStepId: "implement", reviewStepId: "plan_review", findings: "Preserve the caller’s default." }
+    }), "approved", "plan_review");
+    expect(await signal(current)).toMatchObject({ attn: "review", word: "Needs you" });
+    const html = await render(current);
+    expect(html).toContain("Continue implementation");
+    expect(html).toContain("Revise plan");
+    expect(html).toContain("Preserve the caller’s default.");
+    expect(html).not.toContain("Retry step");
+  });
+
+  it("shows host processing as active work after a retry's agent turn ends", async () => {
+    setData([]);
+    const { ui } = await import("../src/ui/app/state.ts");
+    ui.data!.workflows = [{ ...workflow, steps: { ...workflow.steps, implement: { kind: "agent_turn", agent: "author", approval: "none", modifiesRepo: true } } }];
+    const { runningTasks, needsYouCount } = await import("../src/ui/features/home/selectors.ts");
+    const t = task({
+      runId: "run-1", branch: "harness/task", repoPath: "/tmp/example",
+      mergeRequest: { provider: "github", url: "https://example.com/pull/1", number: 1, state: "open" },
+      activeSteeringAttempt: { runId: "run-1", stepId: "implement", phase: "settling", followups: 1 }
+    });
+    expect(runningTasks([t])).toEqual([t]);
+    expect(needsYouCount([t], 0)).toBe(0);
+    const html = await render(t);
+    expect(html).toContain("Mission Control is checking the submission");
+    expect(html).toContain("Host verification in progress");
+    expect(html).not.toContain("Retry 1 of 2");
+    expect(html).not.toContain('data-detail-action="stop"');
+    t.runId = "other";
+    t.workflowRun!.currentStepId = "merge";
+    expect(runningTasks([t])).toEqual([]);
+    expect(await render(t, "implement")).not.toContain("Retry 1 of 2");
+  });
+
+  it("pairs a localhost denial only with the same attempt's host checks", async () => {
+    setData([]);
+    const { ui } = await import("../src/ui/app/state.ts");
+    const t = task({ messages: [{ id: "m", author: "agent", body: "listen EPERM: operation not permitted 127.0.0.1", createdAt: "2026-12-07T13:20:15Z", stepId: "implement" }] });
+    const run = { id: "a", stepId: "implement", agent: "codex", taskTitle: t.title, taskId: t.id, artifacts: [], status: "completed", startedAt: "2026-12-07T13:11:00Z" };
+    ui.data!.runs = [run];
+    expect(await render(t)).toContain("Agent sandbox blocked localhost");
+    expect(await render(t)).toContain("No host result recorded");
+    t.messages[0]!.body = "Sandbox restrictions blocked loopback and Keychain access. Tests failed with listen EPERM.";
+    t.activeSteeringAttempt = { stepId: "implement", runId: "a", phase: "settling", followups: 0 };
+    t.runId = "a";
+    expect(await render(t)).toContain("Agent sandbox blocked localhost and Keychain access");
+    expect((await signal(t)).headline).toBe("Mission Control is processing the result");
+    expect(await render(t)).toContain("Host verification in progress");
+    t.activeSteeringAttempt.phase = "finished";
+    t.validatedAuthorRevision = { runId: "a", branch: "task", revision: "b4f3f2e291", checks: "Mechanical checks passed (Tests)." };
+    expect(await render(t)).toContain("Host checks passed · b4f3f2e");
+    t.validatedAuthorRevision.checks = "Mechanical checks failed (1 of 3).";
+    expect(await render(t)).toContain("Host checks failed");
+    t.validatedAuthorRevision.checks = "Mechanical checks passed (Lint). Skipped (tooling unavailable): Tests.";
+    expect(await render(t)).toContain("Some host checks skipped");
+    ui.data!.runs.push({ ...run, id: "b", startedAt: "2026-12-07T14:00:00Z" });
+    t.messages.push({ ...t.messages[0]!, id: "later", createdAt: "2026-12-07T14:01:00Z", body: "Tests failed." });
+    const history = await render(t);
+    expect(history.indexOf("Some host checks skipped")).toBeGreaterThan(-1);
+    expect(history.indexOf("Some host checks skipped")).toBeLessThan(history.indexOf("Tests failed."));
+    expect(history.slice(history.indexOf("Tests failed."))).not.toContain("b4f3f2e");
+  });
+
   describe("one signal says whether the operator must act", () => {
     it("starting: running tone, no action needed, Stop only", async () => {
       setData(["task-1"]);
@@ -197,15 +291,23 @@ describe("ticket workspace", () => {
       expect(html).not.toMatch(/version \d/);
     });
 
-    it("an approved plan reads as history: a short numbered list, no decision text", async () => {
+    it.each(["github", "gitlab"] as const)("shows %s links and an approved plan dialog trigger in Properties", async provider => {
       setData([]);
-      const html = await render(withPlan(task(), "approved", "implement"));
-      expect(html).toContain("Approved plan");
-      expect(html).toMatch(/<li><span[^>]*>Reuse the helper<\/span><\/li>/);
-      expect(html).toMatch(/<li><span[^>]*>Cover the empty state<\/span><\/li>/);
-      expect(html).toContain("<ol");
-      expect(html).not.toContain("Open question:");
-      expect(html).toContain("Show full plan");
+      const html = await render(withPlan(task({
+        branch: "harness/feature", repoPath: "/projects/calculator",
+        mergeRequest: { provider, number: 85, url: "https://example.com/requests/85", state: "open" }
+      }), "approved", "implement"));
+      const rail = html.slice(html.indexOf("<aside"), html.indexOf("Agent and model</h3>"));
+      expect(rail).toContain("Properties");
+      expect(rail).toContain("calculator");
+      expect(rail).toContain("harness/feature");
+      expect(rail).toContain("https://example.com/requests/85");
+      expect(rail).toContain(provider === "github" ? "PR #85" : "MR #85");
+      expect(rail).toContain("Open");
+      expect(rail).toContain('aria-haspopup="dialog"');
+      expect(rail).toContain("Approved plan");
+      expect(rail).not.toContain("Reuse the helper");
+      expect(rail).not.toContain("Show full plan");
     });
 
     it("without a plan the rail has no plan section", async () => {
@@ -265,15 +367,16 @@ describe("ticket workspace", () => {
     expect(source).not.toContain("<dialog");
   });
 
-  it("shows the short plan or the full plan, never both", async () => {
+  it("opens the approved version in full with plan history", async () => {
     const { h } = await import("preact");
     const { renderToString } = await import("preact-render-to-string");
     const { PlanReviewPanel } = await import("../src/ui/features/tasks/detail/workflow/panel/plan-review.tsx");
     setData([]);
-    const html = renderToString(h(PlanReviewPanel, { task: withPlan(task(), "approved", "implement") }));
-    expect(html).toContain("tk-plan-list");
-    expect(html).not.toContain("tk-plan-md");
-    expect(html).toContain("Show full plan");
+    const html = renderToString(h(PlanReviewPanel, { task: withPlan(task(), "approved", "implement"), inDialog: true }));
+    expect(html).not.toContain("tk-plan-list");
+    expect(html).toContain("tk-plan-md");
+    expect(html).toContain("Show plan history");
+    expect(html).toContain("Reuse the helper");
   });
 
   it("the header chip says Failed for a stopped step and keeps the board status otherwise", async () => {
@@ -302,6 +405,7 @@ describe("ticket workspace", () => {
   it("labels a retry that ended without a commit, in the state line and the chat", async () => {
     setData(["task-1"]);
     const retrying = task({
+      runId: "run-1",
       currentActivity: "thinking",
       activeSteeringAttempt: {
         runId: "run-1", stepId: "implement", phase: "open", followups: 1,

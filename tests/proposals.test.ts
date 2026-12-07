@@ -6,7 +6,6 @@ import { createProposal, listProposals } from "../src/core/proposals/proposals.t
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 import { taskLegacyStatus } from "./helpers/task-status.ts";
 import { approveTask, cancelTask, createTask, listTasks } from "../src/core/tasks/tasks.ts";
-import { DEFAULT_WORKFLOW_ID } from "../src/core/workflows/index.ts";
 import { createServer } from "../src/server/app.ts";
 import { DeterministicAgentRunner } from "./helpers/deterministic-runner.ts";
 import request from "supertest";
@@ -73,8 +72,8 @@ describe("harness proposals", () => {
     expect(task.label).toBeUndefined();
     expect(task.proposalChange).toBeUndefined();
     expect(task.source).toBe("manual");
-    expect(task.workflowRun?.workflowId).toBe(DEFAULT_WORKFLOW_ID);
-    expect(manual.workflowRun?.workflowId).toBe(DEFAULT_WORKFLOW_ID);
+    expect(task.workflowRun?.workflowId).toBe("code-feature-v2");
+    expect(manual.workflowRun?.workflowId).toBe(task.workflowRun?.workflowId);
     expect(task.description).toContain("## Proposal");
     expect(task.targets?.[0]?.path).toBe("kernel/operating-principles.md");
   });

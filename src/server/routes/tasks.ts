@@ -4,7 +4,6 @@ import { createTaskTurnsRouter } from "./task-turns.ts";
 import { createTaskUsageRouter } from "./task-usage.ts";
 
 import {
-  resumeTask,
   runTaskTurn
 } from "../../daemon/processor.ts";
 import { bindTaskRepoTarget } from "../../core/tasks/repo-binding.ts";
@@ -218,18 +217,6 @@ export function createTasksRouter(options: ServerOptions): Router {
         task: (await getTask(options.root, id)) ?? task,
         suggestedPath: options.root
       });
-    })
-  );
-
-  router.post(
-    "/tasks/:id/resume",
-    asyncRoute(async (req, res) => {
-      const result = await resumeTask(options.root, param(req.params["id"], "id"), runTurnOptions);
-      if (!result) {
-        res.status(409).json({ error: "Task cannot be resumed (wrong status or attempt cap exceeded)." });
-        return;
-      }
-      res.json(result);
     })
   );
 

@@ -1,4 +1,9 @@
 import request from "supertest";
+import * as skillHashHistory from "../src/core/bootstrap/runtime-assets/hash-history.ts";
+import { hashBody } from "../src/core/inventory/hash.ts";
+import { migrateRuntimeAssets } from "../src/core/bootstrap/runtime-assets/migrate.ts";
+import { runtimeAssetBackupDir } from "../src/core/bootstrap/runtime-assets/actions.ts";
+import { emptyRuntimeAssetsManifest, writeRuntimeAssetsManifest } from "../src/core/bootstrap/runtime-assets/manifest.ts";
 import { loadRequiredSkillSection } from "../src/core/workflows/required-skill.ts";
 import { createServer } from "../src/server/app.ts";
 import { createRun, listRuns } from "../src/core/tasks/runs.ts";
@@ -6,7 +11,7 @@ import { buildEvolutionReviewContext } from "../src/autonomy/evolution-review.ts
 import { readSkillForRun } from "../src/core/catalog/run-skills.ts";
 import { skillTools } from "../src/mcp/tools/skills.ts";
 import { writeAgentKitFixture } from "./helpers/agentkit-release.ts";
-import { mkdtemp, mkdir, writeFile, rm, readFile, rename, symlink } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, rm, readFile, readdir, rename, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
@@ -28,14 +33,43 @@ it("distinguishes Mission Control operations, portable AgentKit practice and a m
       source: "agentkit", sourceId: "agentkit:writing/references/prose.md"
     });
     expect(await readSkill(root, "code-review")).toMatchObject({
-      source: "mission-control", practice: { name: "agentkit:engineering/references/code-review.md" }
-    });
-    const mixed = await readSkill(root, "pr-driven-execution");
-    expect(mixed).toMatchObject({
-      source: "mission-control", practice: { name: "agentkit:engineering/references/verification.md", source: "agentkit" }
+      source: "agentkit", sourceId: "agentkit:engineering/references/code-review.md"
     });
     const planned = await loadRequiredSkillSection(root, { id: "work", agent: "author", approval: "none", kind: "agent_turn", skill: "pr-driven-execution" });
-    expect(planned?.revision.references).toEqual([expect.objectContaining({ name: "agentkit:engineering/references/verification.md", bodySha256: expect.stringMatching(/^[a-f0-9]{64}$/) })]);
+    expect(planned?.revision).toMatchObject({ name: "agentkit:engineering/references/verification.md", source: "agentkit" });
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it("uses the AgentKit-backed review practice when an unchanged legacy copy is pending review", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "mc-review-skill-"));
+  try {
+    await ensureHarnessRepository(root);
+    const file = path.join(root, "skills", "code-review", "SKILL.md");
+    const content = "# Code review\n\nOld bundled review instructions.";
+    vi.spyOn(skillHashHistory, "matchesReleasedSkillHash").mockImplementation(
+      (name, hash) => name === "code-review" && hash === hashBody(content)
+    );
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, content);
+    const manifest = emptyRuntimeAssetsManifest();
+    manifest.skills["code-review"] = { bundledHash: hashBody(content), bundledBody: content, pendingReview: true, updatedAt: new Date().toISOString() };
+    await writeRuntimeAssetsManifest(root, manifest);
+    const step = { id: "review", kind: "review", agent: "reviewer", approval: "none", skill: "code-review" } as const;
+    expect((await loadRequiredSkillSection(root, step))?.revision)
+      .toMatchObject({ source: "agentkit", name: "agentkit:engineering/references/code-review.md" });
+    expect(await readFile(file, "utf8")).toBe(content);
+    manifest.skills["code-review"].kept = true;
+    await writeRuntimeAssetsManifest(root, manifest);
+    expect(await readSkill(root, "code-review")).toMatchObject({ source: "harness", content });
+    await migrateRuntimeAssets(root);
+    expect(await readFile(file, "utf8")).toBe(content);
+    delete manifest.skills["code-review"].kept;
+    await writeRuntimeAssetsManifest(root, manifest);
+    expect((await migrateRuntimeAssets(root)).upgraded.skills).toContain("code-review");
+    await expect(readFile(file, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+    const backups = path.join(runtimeAssetBackupDir(root), "skill", "code-review");
+    expect(await readFile(path.join(backups, (await readdir(backups))[0]!), "utf8")).toBe(content);
+    expect((await migrateRuntimeAssets(root)).upgraded.skills).not.toContain("code-review");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -239,12 +273,12 @@ describe("release catalog and replay agreement", () => {
     await rm(box, { recursive: true, force: true });
   });
 
-  it("freezes both the bare host contract and the explicitly readable shared skill with the same ID", async () => {
+  it("freezes a default AgentKit reference and a separately named AgentKit skill", async () => {
     const shared = path.join(plugin, "skills/code-review");
     await mkdir(shared);
     await writeFile(path.join(shared, "SKILL.md"), "Shared review.");
     const snapshot = await readReviewSnapshot(root);
-    expect(snapshot.skills.find(skill => skill.name === "code-review")?.content).toContain("verdict");
+    expect(snapshot.skills.find(skill => skill.name === "code-review")).toMatchObject({ source: "agentkit", sourceId: "agentkit:engineering/references/code-review.md" });
     expect(snapshot.skills.find(skill => skill.name === "agentkit:code-review")?.content).toBe("Shared review.");
     await writeFile(path.join(shared, "SKILL.md"), "Changed shared review.");
     await expect(assertReviewSnapshot(root, snapshot.fingerprint)).rejects.toThrow(/changed/);

@@ -62,6 +62,30 @@ describe("agent output normalization", () => {
     });
   });
 
+  it.each(["codex", "kiro", "cursor", "claude", "opencode", "grok"])("keeps the final %s submission separate from progress", agent => {
+    const content = "Verified.\n\n1. Tests passed.\n2. Ready.";
+    const submit = JSON.stringify({ outcome: "submit", files: ["a.ts"], content });
+    const messages = ["Inspecting", "Running checks", submit];
+    const stdout = agent === "grok" ? [
+      { type: "text", data: "Running checks" }, { type: "thought", data: "Finished" },
+      { type: "text", data: submit.slice(0, 10) }, { type: "text", data: submit.slice(10) }
+    ].map(event => JSON.stringify(event)).join("\n") : messages.map(text => JSON.stringify(
+      ["claude", "opencode"].includes(agent) ? { type: "assistant", message: { content: [{ type: "text", text }] } } :
+      { type: "item.completed", item: { type: "agent_message", text } }
+    )).join("\n");
+    expect(parseSteeringResult(parseAgentOutput(stdout, agent).reply).outcome)
+      .toEqual({ kind: "submit", files: ["a.ts"], content });
+  });
+
+  it("never submits from earlier messages, tool output or examples inside prose", () => {
+    const submit = JSON.stringify({ outcome: "submit", files: ["a.ts"], content: "Ready" });
+    const message = (text: string) => JSON.stringify({ type: "item.completed", item: { type: "agent_message", text } });
+    const tool = JSON.stringify({ type: "item.completed", item: { type: "command_execution", aggregated_output: submit } });
+    for (const stdout of [[message(submit), message("Wait")], [message("Waiting"), tool], [message("Example:\n\n" + submit)]]) {
+      expect(parseSteeringResult(parseAgentOutput(stdout.join("\n"), "codex").reply).outcome).toBeUndefined();
+    }
+  });
+
   it("preserves escaped newlines inside structured JSON replies", () => {
     const outcome = {
       outcome: "artifact",

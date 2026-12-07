@@ -1,5 +1,6 @@
 import type { ToolId, EffortLevel } from "../types.ts";
 import type { ReasoningClass } from "../agents/config/types.ts";
+import type { ReviewBeforePush } from "./local-review.ts";
 
 export type ReviewProfileId =
   | "code"
@@ -90,6 +91,7 @@ export interface WorkflowStep {
 export interface WorkflowDefinition {
   id: string;
   name: string;
+  supersedes?: string;
   initial: string;
   defaults: WorkflowAgentDefaults;
   steps: Record<string, WorkflowStep>;
@@ -103,6 +105,9 @@ export interface WorkflowDefinition {
 export interface WorkflowSummary {
   id: string;
   name: string;
+  supersedes?: string;
+  supersededBy?: string;
+  reviewBeforePush?: ReviewBeforePush;
   initial: string;
   planReview?: WorkflowDefinition["planReview"];
   stepIds: string[];
@@ -176,9 +181,13 @@ export const VALID_REVIEW_PROFILE_IDS = new Set<ReviewProfileId>(REVIEW_PROFILE_
 
 export const BUNDLED_WORKFLOW_IDS = [
   "code-feature",
+  "code-feature-v2",
   "bugfix",
+  "bugfix-v2",
   "frontend-ui-change",
+  "frontend-ui-change-v2",
   "technical-debt",
+  "technical-debt-v2",
   "product-spec",
   "ux-research",
   "write-document",
@@ -189,5 +198,6 @@ export const BUNDLED_WORKFLOW_IDS = [
   "customer-support",
   "incident-response",
   "infrastructure-change",
+  "infrastructure-change-v2",
   "data-analysis"
 ] as const;

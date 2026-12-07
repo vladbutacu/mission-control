@@ -16,7 +16,9 @@ export function poolSupportsFeature(
   if (pool.features?.includes(feature)) return true;
   switch (feature) {
     case "tool-use":
-      return toolStreamsTools(tool);
+      // Grok Build can edit and run commands without streaming individual tool events.
+      return (tool.adapter === "grok" && tool.builtin && pool.builtin && !pool.modelArgs.length) ||
+        toolStreamsTools(tool);
     case "large-context":
       // ponytail: no-arg default pools inherit the tool's own context window.
       return pool.modelArgs.length === 0;

@@ -9,7 +9,8 @@ import {
   markTaskBlocked,
   updateTask
 } from "../../core/tasks/tasks.ts";
-import { loadWorkflow, type WorkflowStep } from "../../core/workflows/index.ts";
+import type { WorkflowDefinition, WorkflowStep } from "../../core/workflows/index.ts";
+import { reviewBeforePushForWorkflow } from "../../core/workflows/local-review.ts";
 import { loadHarnessSettings } from "../../core/settings.ts";
 import { usesStructuredExecution } from "../../core/workflows/review-policy.ts";
 import {
@@ -21,21 +22,42 @@ import type { HarnessTask } from "../../core/types.ts";
 import { createOperationRunner } from "../../runners/operation-runner.ts";
 import { now, type ProcessOptions, type TurnSummary } from "../types.ts";
 import { assertPublishedRevision } from "../author-attempt.ts";
+import { publishReviewedRevision } from "../local-publication.ts";
+import { markMergeRequestReadyAtHandoff } from "../forge-handoff.ts";
+
+async function advanceAfterPublication(root: string, task: HarnessTask, local: boolean): Promise<void> {
+  const advanced = await advanceTaskWorkflowStep(root, task.id);
+  const run = advanced.workflowRun;
+  if (local && run?.completedSteps.includes(run.currentStepId)) {
+    await markMergeRequestReadyAtHandoff(root, advanced, advanced.repoPath, run.currentStepId);
+  }
+}
 
 export async function executeCreateMergeRequestStep(
   root: string,
   task: HarnessTask,
   workspace: PreparedWorkspace,
+  workflow: WorkflowDefinition,
   step: WorkflowStep,
   options?: ProcessOptions
 ): Promise<TurnSummary> {
   const runId = task.runId ?? task.id;
+  const flow = reviewBeforePushForWorkflow(workflow);
+  const local = flow?.publishStepId === step.id;
+  let publishedBase: string | undefined;
 
   if (usesStructuredExecution(task.workflowRun)) {
     try {
       if (!workspace.isRepo || !workspace.repoPath) throw new Error(REPO_BINDING_BLOCKED_REASON);
       if (!task.validatedAuthorRevision) throw new Error("Merge request creation requires a validated author revision.");
-      await assertPublishedRevision(workspace, task.validatedAuthorRevision);
+      if (local) {
+        const published = await publishReviewedRevision(root, task, workspace, flow);
+        if (!published) return { runId, execution: "idle" };
+        publishedBase = published.targetBranch;
+        task = { ...task, pushedAt: now() };
+      } else {
+        await assertPublishedRevision(workspace, task.validatedAuthorRevision);
+      }
     } catch (error) {
       await markTaskBlocked(root, task.id, (error as Error).message, { completedAt: now() });
       return { runId, execution: "blocked" };
@@ -43,7 +65,12 @@ export async function executeCreateMergeRequestStep(
   }
 
   if (task.mergeRequest) {
-    await advanceTaskWorkflowStep(root, task.id);
+    if (local && task.automatedReviewRevision) {
+      await updateTask(root, task.id, current => ({
+        ...current, pendingForgeHandoffRunId: task.automatedReviewRevision!.runId
+      }));
+    }
+    await advanceAfterPublication(root, task, local);
     return { runId, execution: "idle" };
   }
 
@@ -65,16 +92,15 @@ export async function executeCreateMergeRequestStep(
   }
 
   try {
-    const workflow = await loadWorkflow(root, task.workflowRun!.workflowId);
     const defaultToolId = workflow.defaults.author === "auto"
       ? (await loadHarnessSettings(root)).defaultAgent
       : workflow.defaults.author;
-    const composer = step.mergeRequestTitle?.trim() ? undefined : await createOperationRunner(root, "merge-request", {
+    const composer = local || step.mergeRequestTitle?.trim() ? undefined : await createOperationRunner(root, "merge-request", {
       ...(options?.runner ? { runner: options.runner } : {}),
       legacy: { toolId: defaultToolId, effort: "low" },
       cwd: workspace.repoPath
     });
-    const targetBranch = await defaultBaseBranch(workspace.repoPath);
+    const targetBranch = publishedBase ?? await defaultBaseBranch(workspace.repoPath);
     const composed = await composeMergeRequestContent(
       {
         task,
@@ -115,10 +141,11 @@ export async function executeCreateMergeRequestStep(
     await updateTask(root, task.id, (current) => ({
       ...current,
       mergeRequest,
+      ...(local && task.automatedReviewRevision ? { pendingForgeHandoffRunId: task.automatedReviewRevision.runId } : {}),
       updatedAt: now()
     }));
 
-    await advanceTaskWorkflowStep(root, task.id);
+    await advanceAfterPublication(root, task, local);
     return { runId, execution: "idle" };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

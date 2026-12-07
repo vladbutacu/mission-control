@@ -16,7 +16,7 @@ import type { RoutingDecisionView } from "../../../../core/runs/routing-decision
 import { TicketSignalBand } from "./signal.js";
 import type { TicketSignal } from "./signal-state.js";
 
-function pmStatusLabel(status: PmStatus): string {
+export function pmStatusLabel(status: PmStatus): string {
   switch (status) {
     case "backlog":
       return "Backlog";

@@ -169,7 +169,7 @@ steps:
     expect(inventory.drift.missingSkillPackaging).not.toContain("product-discovery");
   });
 
-  it("surfaces contradictory pr-driven-execution bodies across release and operator sources", async () => {
+  it("surfaces an override of the AgentKit implementation skill", async () => {
     await mkdir(path.join(root, "skills/pr-driven-execution"), { recursive: true });
     await writeFile(path.join(root, "skills/pr-driven-execution/SKILL.md"), "Operator customization.");
     const inventory = await collectRuntimeInventory(root);
@@ -177,7 +177,7 @@ steps:
       (entry) => entry.skill === "pr-driven-execution"
     );
     expect(contradiction).toBeDefined();
-    expect(contradiction?.sources.map(({ source }) => source).sort()).toEqual(["packaged", "runtime"]);
+    expect(contradiction?.sources.map(({ source }) => source).sort()).toEqual(["agentkit", "runtime"]);
     expect(new Set(contradiction?.sources.map((source) => source.bodyHash)).size).toBeGreaterThan(1);
   });
 
