@@ -108,15 +108,25 @@ function globToRegExp(pattern: string): RegExp {
 }
 
 /** Return repository instructions plus instructions/rules whose declared pattern matches a work path. */
-export function selectProjectGuidance(sources: ProjectGuidanceSource[], workPaths: string[]): ProjectGuidanceSource[] {
-  const normalized = workPaths.map((value) => value.replaceAll("\\", "/").replace(/^\.\//, ""));
+export function selectProjectGuidance(sources: ProjectGuidanceSource[], workPaths: string[], taskContext = ""): ProjectGuidanceSource[] {
+  const normalized = workPaths.map((value) => value.replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/$/, ""));
+  const wholeRepository = normalized.some((target) => target === ".");
+  const taskTerms = new Set(taskContext.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
   return sources.filter((source) => {
-    if (source.type === "skill") return true;
+    if (source.type === "skill") {
+      const skillName = path.posix.basename(path.posix.dirname(source.path)).toLowerCase();
+      return taskTerms.has(skillName);
+    }
     if (source.scope === "repository") return true;
-    if (source.scope === "directory") return normalized.some((target) => target.startsWith(`${path.posix.dirname(source.path)}/`));
-    if (source.scope === "path-pattern") return normalized.length > 0 && (source.patterns ?? []).some((pattern) => {
+    if (source.scope === "directory") {
+      const sourceDirectory = path.posix.dirname(source.path);
+      return wholeRepository || normalized.some((target) =>
+        target === sourceDirectory || target.startsWith(`${sourceDirectory}/`) || sourceDirectory.startsWith(`${target}/`)
+      );
+    }
+    if (source.scope === "path-pattern") return wholeRepository || normalized.length > 0 && (source.patterns ?? []).some((pattern) => {
       const matcher = globToRegExp(pattern);
-      return normalized.some((target) => matcher.test(target));
+      return normalized.some((target) => matcher.test(target) || matcher.test(`${target}/__scope__`));
     });
     return false;
   });

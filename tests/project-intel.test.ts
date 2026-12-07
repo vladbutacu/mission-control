@@ -102,6 +102,21 @@ describe("gatherProjectIntel", () => {
     expect(selectProjectGuidance([broken], []).map((source) => source.path)).toEqual([]);
   });
 
+  it("selects skills by task terms and applies directory guidance to directory targets", async () => {
+    await mkdir(path.join(root, "src/ui"), { recursive: true });
+    await mkdir(path.join(root, ".agents/skills/ui"), { recursive: true });
+    await mkdir(path.join(root, ".agents/skills/release"), { recursive: true });
+    await writeFile(path.join(root, "src/AGENTS.md"), "Source instructions", "utf8");
+    await writeFile(path.join(root, ".agents/skills/ui/SKILL.md"), "UI skill", "utf8");
+    await writeFile(path.join(root, ".agents/skills/release/SKILL.md"), "Release skill", "utf8");
+    const sources = await gatherProjectIntel(root);
+    const selected = selectProjectGuidance(sources.guidance, ["src/"], "Update UI components");
+    expect(selected.map((source) => source.path)).toContain("src/AGENTS.md");
+    expect(selected.map((source) => source.path)).toContain(".agents/skills/ui/SKILL.md");
+    expect(selected.map((source) => source.path)).not.toContain(".agents/skills/release/SKILL.md");
+    expect(selectProjectGuidance(sources.guidance, ["."], "Update UI components").map((source) => source.path)).toContain("src/AGENTS.md");
+  });
+
   it("refreshes guidance inventory after a source is removed", async () => {
     const file = path.join(root, "GEMINI.md");
     await writeFile(file, "first", "utf8");

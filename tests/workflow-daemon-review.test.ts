@@ -233,6 +233,7 @@ describe("workflow-driven daemon", () => {
 \`\`\``;
     const reviewerRunner = new DeterministicAgentRunner("claude");
     reviewerRunner.setReplies([reviewerReply]);
+    const reviewerTurn = vi.spyOn(reviewerRunner, "runTurn");
     const composeRunner = new DeterministicAgentRunner("codex");
     composeRunner.setReplies(["Title\n\nDescription body"]);
 
@@ -247,6 +248,9 @@ describe("workflow-driven daemon", () => {
       await exec("git", ["commit", "--allow-empty", "-m", "Initial"], { cwd: repoDir });
       await exec("git", ["remote", "add", "origin", "https://github.com/octocat/hello-world.git"], { cwd: repoDir });
       await exec("git", ["commit", "--allow-empty", "-m", "Mission Control change"], { cwd: repoDir });
+      await writeFile(path.join(repoDir, "AGENTS.md"), "Reviewer must follow repository guidance.", "utf8");
+      await exec("git", ["add", "AGENTS.md"], { cwd: repoDir });
+      await exec("git", ["commit", "-m", "Add review guidance"], { cwd: repoDir });
 
       const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
         if (url.includes("/pulls?") && (!init || init.method === undefined)) {
@@ -293,6 +297,7 @@ describe("workflow-driven daemon", () => {
       const updated = await getTask(root, task.id);
 
       expect(summary?.execution).toBe("idle");
+      expect(reviewerTurn.mock.calls[0]?.[0].prompt).toContain("Reviewer must follow repository guidance.");
       // The MR is open (not merged), so reviewer approval must not mark the task
       // completed; it stays unresolved and awaiting merge until the sweep confirms it.
       expect(updated?.resolution).toBeUndefined();

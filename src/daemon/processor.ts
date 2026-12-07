@@ -110,6 +110,28 @@ async function executionRoutingContext(
 }
 export { looksLikeFinalAnswer } from "./final-answer.ts";
 
+function formatSelectedGuidance(sources: Awaited<ReturnType<typeof discoverProjectGuidance>>, task: HarnessTask, workPaths: string[]): string {
+  const selected = selectProjectGuidance(sources, workPaths, `${task.title} ${task.description}`);
+  if (!selected.length) return "";
+  return `\n\n## Repository guidance\n\n${selected.map((source) => {
+    const scope = source.patterns?.length ? `${source.scope}: ${source.patterns.join(", ")}` : source.scope;
+    return `### ${source.path} (${source.type}, ${scope})\n\n${source.diagnostic ? `Diagnostic: ${source.diagnostic}\n\n` : ""}${source.content ?? ""}`;
+  }).join("\n\n")}`;
+}
+
+function taskWorkPaths(task: HarnessTask, cwd: string): string[] {
+  return task.targets.map((target) => {
+    if (!path.isAbsolute(target.path)) return target.path;
+    const relative = path.relative(cwd, target.path);
+    if (!relative.startsWith("..")) return relative;
+    if (task.repoPath) {
+      const repoRelative = path.relative(task.repoPath, target.path);
+      if (!repoRelative.startsWith("..")) return repoRelative;
+    }
+    return target.raw && !path.isAbsolute(target.raw) ? target.raw : "";
+  }).filter(Boolean);
+}
+
 function reviewRequiresMergeRequest(task: HarnessTask): boolean {
   return Boolean(
     task.repoPath &&
@@ -317,6 +339,7 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
       checkEvidence: step.reviewCheckEvidence,
       authorReply
     });
+    const reviewerGuidance = await discoverProjectGuidance(workspace.cwd);
     prompt = buildReviewerPrompt({
       task: refreshed,
       authorAgent,
@@ -331,6 +354,7 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
         excludeAuthorReply: authorReply
       })
     });
+    prompt += formatSelectedGuidance(reviewerGuidance, refreshed, reviewContext.changedFiles);
     await markTaskRunning(root, refreshed.id, { startedAt: refreshed.startedAt ?? now() });
     const reviewerRunner =
       options?.reviewerRunner ??
@@ -428,23 +452,7 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
   }
 
   const guidanceSources = await discoverProjectGuidance(workspace.cwd);
-  const workPaths = refreshed.targets.map((target) => {
-    if (!path.isAbsolute(target.path)) return target.path;
-    const relative = path.relative(workspace.cwd, target.path);
-    if (!relative.startsWith("..")) return relative;
-    if (refreshed.repoPath) {
-      const repoRelative = path.relative(refreshed.repoPath, target.path);
-      if (!repoRelative.startsWith("..")) return repoRelative;
-    }
-    return target.raw && !path.isAbsolute(target.raw) ? target.raw : "";
-  }).filter(Boolean);
-  const selectedGuidance = selectProjectGuidance(guidanceSources, workPaths);
-  if (selectedGuidance.length) {
-    prompt += `\n\n## Repository guidance\n\n${selectedGuidance.map((source) => {
-      const scope = source.patterns?.length ? `${source.scope}: ${source.patterns.join(", ")}` : source.scope;
-      return `### ${source.path} (${source.type}, ${scope})\n\n${source.diagnostic ? `Diagnostic: ${source.diagnostic}\n\n` : ""}${source.content ?? ""}`;
-    }).join("\n\n")}`;
-  }
+  prompt += formatSelectedGuidance(guidanceSources, refreshed, taskWorkPaths(refreshed, workspace.cwd));
 
   await markTaskRunning(root, refreshed.id, { startedAt: refreshed.startedAt ?? now() });
   const resolvedRunner =
