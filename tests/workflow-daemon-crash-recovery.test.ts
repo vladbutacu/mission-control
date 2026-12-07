@@ -14,7 +14,7 @@ import { listAllRuns } from "../src/core/tasks/runs.ts";
 import { createTask, getTask } from "../src/core/tasks/tasks.ts";
 import { workflowFilePath } from "../src/core/workflows/index.ts";
 import { rmRoot } from "./helpers/rm-root.ts";
-import { createWorkflowDaemonRoot, execFileAsync } from "./helpers/workflow-daemon-helpers.ts";
+import { createWorkflowDaemonRoot, execFileAsync, persistPublishBeforeReview } from "./helpers/workflow-daemon-helpers.ts";
 
 type CrashBoundary = "plan" | "approval" | "push" | "pr" | "handoff" | "ready";
 type Pull = {
@@ -215,6 +215,7 @@ describe.skipIf(process.platform === "win32")("daemon crash recovery through for
         targets: [{ raw: "@" + repo, path: repo, kind: "directory" as const }]
       };
       const reviewed = await createTask(root, { ...bugfix, title: "Reviewed bugfix", reviewPreference: "plan_and_final" });
+      await persistPublishBeforeReview(root, reviewed.id);
       const planDaemon = start("plan", reviewed.id);
       await expectCrash(planDaemon);
       const gated = (await getTask(root, reviewed.id))!;
@@ -252,6 +253,7 @@ describe.skipIf(process.platform === "win32")("daemon crash recovery through for
           mode: "final_only", reason: "The behavior is bounded by the regression check.", openDecision: null, uncertainty: null
         }
       });
+      await persistPublishBeforeReview(root, quick.id);
       await expectCrash(start("push", quick.id));
       const pushed = (await getTask(root, quick.id))!;
       expect(pushed.workflowRun?.currentStepId).toBe("fix");

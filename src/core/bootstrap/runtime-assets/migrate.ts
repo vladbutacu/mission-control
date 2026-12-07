@@ -1,6 +1,7 @@
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { archiveSupersededSkill } from "../../catalog/legacy-skills.ts";
 import { ensureDir } from "../../infra/fs.ts";
 import { resetWorkflowCache } from "../../workflows/cache.ts";
 import { workflowsDir } from "../../workflows/paths.ts";
@@ -302,7 +303,14 @@ async function migrateRuntimeAssetsUnlocked(root: string): Promise<RuntimeAssetM
       result.untouched.workflows.push(workflowId);
     }
   }
-  result.untouched.skills = await listRuntimeSkillIds(root);
+  for (const id of await listRuntimeSkillIds(root)) {
+    try {
+      if (await archiveSupersededSkill(root, id, manifest)) result.upgraded.skills.push(id);
+      else result.untouched.skills.push(id);
+    } catch (error) {
+      result.errors.push({ kind: "skill", id, message: error instanceof Error ? error.message : String(error) });
+    }
+  }
 
   if (manifestChanged) {
     await writeRuntimeAssetsManifest(root, manifest);

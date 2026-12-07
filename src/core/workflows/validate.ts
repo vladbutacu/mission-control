@@ -58,6 +58,11 @@ export function validateWorkflow(raw: unknown): WorkflowDefinition {
   const initial = typeof doc["initial"] === "string" ? doc["initial"].trim() : "";
   if (!id) throw new Error("Workflow id is required.");
   validateWorkflowId(id);
+  const supersedes = doc["supersedes"];
+  if (supersedes !== undefined) {
+    if (typeof supersedes !== "string" || supersedes === id) throw new Error("supersedes must identify a previous workflow.");
+    validateWorkflowId(supersedes);
+  }
   if (!initial) throw new Error("Workflow initial step is required.");
 
   const stepsRaw = asRecord(doc["steps"], "Workflow steps")!;
@@ -290,6 +295,7 @@ export function validateWorkflow(raw: unknown): WorkflowDefinition {
   return {
     id,
     name,
+    ...(typeof supersedes === "string" ? { supersedes } : {}),
     initial,
     defaults: {
       author: authorDefault as ToolId,

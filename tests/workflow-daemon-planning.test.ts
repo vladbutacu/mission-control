@@ -66,7 +66,7 @@ describe("workflow-driven daemon", () => {
       links: []
     });
 
-    expect(task.workflowRun?.workflowId).toBe("code-feature");
+    expect(task.workflowRun?.workflowId).toBe("code-feature-v2");
     expect(task.workflowRun?.currentStepId).toBe("plan");
     expect(await taskLegacyStatus(root, task)).toBe("approved");
   });

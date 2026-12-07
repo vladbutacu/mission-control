@@ -1,0 +1,70 @@
+# Harness workflow definition. Managed by the Workflows tab; edits round-trip to YAML.
+id: frontend-ui-change-v2
+supersedes: frontend-ui-change
+name: Frontend UI Change
+initial: ux_scope
+plan_review:
+  planning_step: implementation_plan
+  gate_step: implement_ui
+  implementation_step: implement_ui
+defaults:
+  agents:
+    author: auto
+    reviewer: auto
+  effort: medium
+steps:
+  ux_scope:
+    kind: conversation
+    agent: author
+    effort: medium
+    skill: product-discovery
+    approval: none
+    next: implementation_plan
+
+  implementation_plan:
+    kind: agent_turn
+    agent: author
+    effort: high
+    skill: technical-investigation
+    modifies_repo: false
+    approval: none
+    next: implement_ui
+
+  implement_ui:
+    kind: agent_turn
+    agent: author
+    effort: high
+    skill: pr-driven-execution
+    approval: required
+    next: resolve_conflicts
+
+  resolve_conflicts:
+    kind: resolve_conflicts
+    agent: none
+    approval: none
+    next: review
+    branch:
+      conflicts: implement_ui
+
+  review:
+    kind: review
+    agent: reviewer
+    effort: medium
+    skill: code-review
+    review_profile: frontend
+    approval: none
+    branch:
+      approved: create_merge_request
+      changes_requested: implement_ui
+
+  create_merge_request:
+    kind: create_merge_request
+    agent: none
+    approval: none
+    next: handoff
+
+  handoff:
+    kind: terminal
+    agent: none
+    skill: operator-handoff
+    approval: none

@@ -31,10 +31,18 @@ export interface AuthorAttemptBaseline {
   branch: string;
   revision: string;
   remoteRevision: string | null;
+  dirty?: boolean;
+  reviewedEdits?: { path: string; hash: string | null }[];
+  destinationHash?: string;
 }
 
 export interface AuthorAttemptResult {
   branch: string;
   revision: string;
   checks: string;
+  localReview?: {
+    destinationHash: string;
+    remoteRevision: string | null;
+    base?: { branch: string; revision: string };
+  };
 }

@@ -5,7 +5,8 @@ import { addTaskMessage, getTask, preparePlanRefinementTurn } from "../../core/t
 import type { HarnessTask } from "../../core/types.ts";
 import { loadWorkflow } from "../../core/workflows/index.ts";
 import { usesStructuredExecution } from "../../core/workflows/review-policy.ts";
-import { processNextApprovedTask, runOperatorFollowupTurn, runTaskTurn } from "../../daemon/processor.ts";
+import { retryPreview } from "../../daemon/retry-edits.ts";
+import { resumeTask, processNextApprovedTask, runOperatorFollowupTurn, runTaskTurn } from "../../daemon/processor.ts";
 import { deliverOperatorMessageToLiveTurn } from "../../runtime/sessions.ts";
 import { SteeringConflictError, submitSteeringCommand } from "../../runtime/steering.ts";
 import { asyncRoute, asStringArray, param, turnOptions, type ServerOptions } from "./helpers.ts";
@@ -18,6 +19,21 @@ function acceptsExplicitSteering(task: HarnessTask | undefined): boolean {
 export function createTaskTurnsRouter(options: ServerOptions): Router {
   const router = Router();
   const runTurnOptions = turnOptions(options);
+  router.get("/tasks/:id/retry-preview", asyncRoute(async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    res.json(await retryPreview(options.root, param(req.params["id"], "id")));
+  }));
+  router.post("/tasks/:id/resume", asyncRoute(async (req, res) => {
+    const token = req.body?.retryToken;
+    const result = await resumeTask(options.root, param(req.params["id"], "id"), {
+      ...runTurnOptions, ...(typeof token === "string" ? { retryToken: token } : {})
+    });
+    if (!result) {
+      res.status(409).json({ error: "Task cannot be resumed (wrong status or attempt cap exceeded)." });
+      return;
+    }
+    res.json(result);
+  }));
   router.post(
     "/tasks/:id/messages",
     asyncRoute(async (req, res) => {

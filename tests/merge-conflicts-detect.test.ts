@@ -58,7 +58,8 @@ describe("attemptBaseMerge", () => {
     expect(result.conflictedFiles).toEqual([]);
   });
 
-  it("merges cleanly when the base advanced with non-overlapping changes", async () => {
+  it.each([false, true])("merges cleanly when the base advanced (sign-off enabled: %s)", async (signoff) => {
+    await git(repoDir, ["config", "--local", "missioncontrol.signoff", String(signoff)]);
     await commitFile(repoDir, "feature.txt", "feature\n", "feature work");
     await git(repoDir, ["checkout", "main"]);
     await commitFile(repoDir, "main-only.txt", "main\n", "main advance");
@@ -68,6 +69,8 @@ describe("attemptBaseMerge", () => {
 
     expect(result.status).toBe("merged_clean");
     expect(await hasMergeInProgress(repoDir)).toBe(false);
+    const { stdout } = await exec("git", ["log", "-1", "--format=%(trailers:key=Signed-off-by)"], { cwd: repoDir });
+    expect(stdout.trim()).toBe(signoff ? "Signed-off-by: Harness Test <test@example.com>" : "");
   });
 
   it("reports conflicts and leaves the merge in progress when changes overlap", async () => {

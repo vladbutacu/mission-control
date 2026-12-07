@@ -6,7 +6,7 @@
 import { repairStreamedTables } from "../infra/markdown-tables.ts";
 import { extractPlanBody, hasPlanMarker } from "../prompts/plan-markers.ts";
 import { inferAgentFailureReason } from "./provider-failure.ts";
-import { firstString, normalizeAgentReply, normalizeEscapedNewlines, tryJson, unwrapErrorMessage } from "./output-utils.ts";
+import { firstString, normalizeAgentReply, normalizeEscapedNewlines, structuredReply, tryJson, unwrapErrorMessage } from "./output-utils.ts";
 export { normalizeEscapedNewlines } from "./output-utils.ts";
 
 function textFromContent(content: unknown): string | undefined {
@@ -35,13 +35,9 @@ function extractClaudeStyleMessage(event: unknown): string | undefined {
     return firstString(record, ["result", "response", "text", "content"]);
   }
   if (record["type"] === "assistant" || record["role"] === "assistant") {
-    return (
-      firstString(record, ["text", "content", "message"]) ?? textFromContent(record["content"])
-    );
-  }
-  const message = record["message"];
-  if (message && typeof message === "object") {
-    return textFromContent((message as Record<string, unknown>)["content"]);
+    const message = record["message"] as Record<string, unknown> | undefined;
+    return firstString(record, ["text", "content", "message"]) ??
+      textFromContent(record["content"]) ?? textFromContent(message?.["content"]);
   }
   return undefined;
 }
@@ -251,12 +247,14 @@ export function healStreamedMarkdown(text: string): string {
 /** Parse grok CLI streaming-json output (thought/text/end chunks) into readable text. */
 export function parseGrokStreamingOutput(stdout: string): ParsedAgentOutput {
   const textParts: string[] = [];
+  let startOfMessage = 0;
   const errors: string[] = [];
   let sessionId: string | undefined;
 
   for (const event of iterGrokStreamEvents(stdout)) {
     const sid = extractSessionIdFromStreamEvent(event);
     if (sid) sessionId = sid;
+    if (event["type"] === "thought" || event["type"] === "tool_use") startOfMessage = textParts.length;
     const chunk = extractGrokStreamingChunk(event);
     if (!chunk) continue;
     if (chunk.text) textParts.push(chunk.text);
@@ -264,7 +262,7 @@ export function parseGrokStreamingOutput(stdout: string): ParsedAgentOutput {
     if (chunk.sessionId) sessionId = chunk.sessionId;
   }
 
-  const reply = healStreamedMarkdown(
+  const reply = structuredReply(textParts.slice(startOfMessage).join("")) ?? healStreamedMarkdown(
     normalizeEscapedNewlines((textParts.join("") || errors.join("\n\n") || "").trim())
   );
   // Errors ride the same stream as text; surface them separately so a failed
@@ -383,6 +381,8 @@ export function extractSessionIdFromStreamEvent(event: unknown): string | undefi
 
 /** Parse full agent stdout (all supported CLI formats). */
 export function parseAgentOutput(stdout: string, agent: string): ParsedAgentOutput {
+  const direct = structuredReply(stdout);
+  if (direct) return { reply: direct };
   const lines = stdout
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -417,7 +417,7 @@ export function parseAgentOutput(stdout: string, agent: string): ParsedAgentOutp
     const assistantReply = assistantTexts.join("\n\n");
     const fallbackReply = sawStructuredEvent ? "" : stdout.trim();
     const replyText = resultReply ?? (assistantReply || fallbackReply);
-    const reply = normalizeAgentReply(replyText);
+    const reply = structuredReply(resultReply ?? assistantTexts.at(-1)) ?? normalizeAgentReply(replyText);
     const errorReason = inferAgentFailureReason(stdout, "", agent);
     return {
       reply,
@@ -459,7 +459,7 @@ export function parseAgentOutput(stdout: string, agent: string): ParsedAgentOutp
   const errorReason = terminalError ?? topLevelError;
   const reply = codexTexts.join("\n\n") || (sawStructuredEvent ? "" : stdout.trim());
   return {
-    reply: normalizeAgentReply(reply),
+    reply: structuredReply(codexTexts.at(-1)) ?? normalizeAgentReply(reply),
     ...(sessionId !== undefined ? { sessionId } : {}),
     ...(errorReason !== undefined ? { errorReason: unwrapErrorMessage(errorReason) } : {})
   };

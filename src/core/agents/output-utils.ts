@@ -45,6 +45,16 @@ export function normalizeEscapedNewlines(text: string): string {
   return text.replace(/\\n/g, "\n").replace(/\\t/g, "\t");
 }
 
+/** Only an entire assistant message can authorize a workflow outcome. */
+export function structuredReply(message: string | undefined): string | undefined {
+  const raw = message?.trim();
+  if (!raw) return;
+  const json = raw.match(/^```json\s*([\s\S]*?)```$/i)?.[1] ?? raw;
+  if (!json.startsWith("{")) return;
+  const value = tryJson(json) as Record<string, unknown> | null;
+  return typeof value?.["outcome"] === "string" ? json : undefined;
+}
+
 export function normalizeAgentReply(reply: string): string {
   const trimmed = reply.trim();
   try {

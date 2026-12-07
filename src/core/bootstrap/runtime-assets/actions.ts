@@ -1,6 +1,7 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { agentKitBinding } from "../../catalog/skill-bindings.ts";
 import { ensureDir } from "../../infra/fs.ts";
 import { containedPath } from "../../paths/contained.ts";
 import { resetWorkflowCache } from "../../workflows/cache.ts";
@@ -196,8 +197,12 @@ async function resetRuntimeAssetUnlocked(
   } else {
     const skillPath = containedPath(path.join(root, "skills"), path.join(id, "SKILL.md"));
     if (!skillPath) throw new Error(`Invalid skill id: ${id}`);
-    await ensureDir(root, path.dirname(skillPath));
-    await writeFile(skillPath, diff.bundledBody, "utf8");
+    if (agentKitBinding(id)) {
+      await unlink(skillPath);
+    } else {
+      await ensureDir(root, path.dirname(skillPath));
+      await writeFile(skillPath, diff.bundledBody, "utf8");
+    }
     const manifest = await readRuntimeAssetsManifest(root);
     manifest.skills[id] = {
       bundledHash: (await readBundledSkillHash(root, id))!,

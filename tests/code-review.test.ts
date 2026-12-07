@@ -146,6 +146,44 @@ describe("code review", () => {
     expect(prompt).not.toContain("Load the `code-review` skill with `read_skill`");
   });
 
+  it("keeps advisories separate from blockers and treats a coverage gap as incomplete", () => {
+    const advisory = { title: "Optional cleanup", severity: "LOW", evidence: "const count = 0" };
+    expect(parseReviewerVerdict(JSON.stringify({
+      decision: "approve", summary: "Ready", comments: [], advisories: [advisory]
+    }))).toMatchObject({ decision: "approved", comments: [], advisories: [advisory] });
+    expect(parseReviewerVerdict(JSON.stringify({
+      decision: "approve", summary: "Insufficient evidence", comments: [], coverage_gaps: ["Could not read the diff."]
+    }))).toMatchObject({ decision: "none", coverageGaps: ["Could not read the diff."] });
+  });
+
+  it("supplies the reviewed delta and keeps the full changed-file inventory", async () => {
+    const cwd = repoDir;
+    const { stdout } = await exec("git", ["rev-parse", "HEAD"], { cwd });
+    const previous = stdout.trim();
+    await Promise.all(Array.from({ length: 42 }, (_, i) => writeFile(path.join(cwd, `fixture-${String(i).padStart(2, "0")}.ts`), "export const repaired = true;\n")));
+    await exec("git", ["add", "."], { cwd });
+    await exec("git", ["commit", "-m", "Repair findings"], { cwd });
+    const head = (await exec("git", ["rev-parse", "HEAD"], { cwd })).stdout.trim();
+    const options = {
+      task: baseTask({ validatedAuthorRevision: { runId: "author", revision: head, branch: "harness/9b4de099a5ff", checks: "Verified fixture." } }),
+      workspace: { cwd, repoPath: cwd, isRepo: true, created: false }, authorReply: "Fixed findings.",
+      previousReviewRevision: previous, reviewedRevision: head
+    };
+    const context = await gatherReviewContext({ ...options, gitState: null });
+    expect(context.changedFiles).toHaveLength(43);
+    expect(context.checksNote).toBe("Verified fixture.");
+    expect(context.workspace.baseRevision).toMatch(/^[a-f0-9]{40}$/);
+    if (!context.followup?.available) throw new Error("Missing review delta");
+    expect(context.followup.from).toBe(previous);
+    expect(context.followup?.stat).toContain("fixture-41.ts");
+    expect(context.followup?.stat).not.toContain("src.ts");
+    const prompt = buildReviewerPrompt({ task: options.task, authorAgent: "codex", context });
+    expect(prompt).toContain("Changes since the previous review");
+    expect(prompt).toContain("release blocker");
+    const missing = await gatherReviewContext({ ...options, previousReviewRevision: "f".repeat(40), gitState: null });
+    expect(buildReviewerPrompt({ task: options.task, authorAgent: "codex", context: missing })).toContain("Previous review diff is unavailable");
+  });
+
   it("parses legacy string comments", () => {
     const verdict = parseReviewerVerdict(
       '```json\n{"decision":"request_changes","summary":"Fix branch naming.","comments":["src/core/worktrees/worktrees.ts:18 — use shortId(task.id)"]}\n```'
@@ -328,6 +366,8 @@ describe("code review", () => {
     const verdict = parseReviewerVerdict('```json\n{not valid json\n```');
     expect(verdict.decision).toBe("none");
     expect(verdict.parseFailed).toBe(true);
+    expect(parseReviewerVerdict('{"decision":"approve","coverage_gaps":["missing diff"],broken}'))
+      .toMatchObject({ decision: "none", parseFailed: true });
   });
 
   it("marks valid non-object JSON as parse failures", () => {

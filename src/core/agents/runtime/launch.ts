@@ -1,3 +1,4 @@
+import { dependencyEnvironment } from "../../worktrees/dependency-runtime.ts";
 import path from "node:path";
 
 import type { AgentToolConfig, ModelPoolConfig } from "../config/types.ts";
@@ -33,7 +34,7 @@ export async function resolveAgentLaunchPlan(
     available: resolved.command !== null,
     command,
     args: input.args,
-    env: buildLaunchEnv(command, { ...pool.modelEnv, ...input.env }),
+    env: dependencyEnvironment(input.cwd, buildLaunchEnv(command, { ...pool.modelEnv, ...input.env })),
     diagnostics: resolved.command
       ? []
       : [{ code: "AGENT_COMMAND_NOT_FOUND", message: resolved.message ?? `Command not found: ${tool.command}` }]

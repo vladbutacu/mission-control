@@ -1,5 +1,6 @@
 import { useState } from "preact/hooks";
 
+import { taskIsProcessing } from "@ui/app/task-status.js";
 import type { HarnessTask, WorkflowSummary } from "@ui/app/types.js";
 import { stepLabel, type SignalTone } from "../signal-state.js";
 import { nodeVisualState } from "./state.js";
@@ -37,7 +38,10 @@ export function WorkflowStepper({
   const [open, setOpen] = useState(false);
   const currentId = task.workflowRun?.currentStepId ?? null;
   const index = currentId ? workflow.stepIds.indexOf(currentId) : -1;
-  const currentWord = currentTone === "need" ? "Needs you" : (currentId ? STATE_WORD[nodeVisualState(currentId, task, workflow)] : "") ?? "";
+  const flow = workflow.reviewBeforePush;
+  const label = (id: string | null) => flow && id === flow.reviewStepId ? "Local review"
+    : flow && id === flow.publishStepId ? "Push and create PR" : stepLabel(id);
+  const currentWord = currentTone === "need" ? "Needs you" : taskIsProcessing(task) ? "Processing" : (currentId ? STATE_WORD[nodeVisualState(currentId, task, workflow)] : "") ?? "";
   const listId = `tk-steps-${task.id}`;
 
   return (
@@ -45,8 +49,8 @@ export function WorkflowStepper({
       <button class="tk-steps-summary" type="button" aria-expanded={open} aria-controls={listId} onClick={() => setOpen((v) => !v)}>
         <span>
           {index >= 0 ? `Step ${index + 1} of ${workflow.stepIds.length}: ` : ""}
-          <b>{stepLabel(currentId)}</b>
-          {currentWord && currentWord !== stepLabel(currentId) ? ` · ${currentWord}` : ""}
+          <b>{label(currentId)}</b>
+          {currentWord && currentWord !== label(currentId) ? ` · ${currentWord}` : ""}
         </span>
         <span aria-hidden="true">▾</span>
       </button>
@@ -69,8 +73,8 @@ export function WorkflowStepper({
                 }}
               >
                 <span class="tk-step-g" aria-hidden="true">{state === "done" ? "✓" : ""}</span>
-                <span>{stepLabel(id)}</span>
-                {isCurrent && word !== stepLabel(id) ? <small>{word}</small> : <small class="sr-only">{word}</small>}
+                <span>{label(id)}</span>
+                {isCurrent && word !== label(id) ? <small>{word}</small> : <small class="sr-only">{word}</small>}
               </button>
             </li>
           );

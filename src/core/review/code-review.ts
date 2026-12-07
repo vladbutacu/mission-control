@@ -1,8 +1,10 @@
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
+import { readReviewDelta, reviewPassInstructions, type ReviewDelta } from "./review-followup.ts";
+import { reviewPlanArtifact } from "../workflows/review-policy.ts";
 import { repairJsonStringLiterals } from "../intake/schema.ts";
-import { gitChangedFiles, gitCommitSubjects, gitDiffStat } from "../infra/git.ts";
+import { gitChangedFiles, gitCommitSubjects, gitDiffStat, safeExec, safeGit } from "../infra/git.ts";
 import type { ToolId } from "../types.ts";
 import { walkDir } from "../infra/walk-dir.ts";
 import type { HarnessTask, ReviewState } from "../types.ts";
@@ -36,6 +38,8 @@ export interface ReviewVerdict {
   comments: ReviewFinding[];
   /** True when fenced JSON could not be parsed even after legacy string-literal repair. */
   parseFailed?: boolean;
+  advisories?: ReviewFinding[];
+  coverageGaps?: string[];
 }
 
 export interface ReviewContext {
@@ -45,6 +49,8 @@ export interface ReviewContext {
     repoPath?: string;
     branch?: string;
     baseBranch?: string;
+    baseRevision?: string;
+    localReview?: boolean;
     headSha?: string;
   };
   commitSubjects: string[];
@@ -52,6 +58,7 @@ export interface ReviewContext {
   diffStat: string;
   diff: string;
   diffTruncated: boolean;
+  followup?: ReviewDelta;
   prefetchedFiles: string;
   authorReply: string;
   checksNote: string;
@@ -69,7 +76,6 @@ export interface ReviewPromptInput {
   supportingEvidence?: string;
 }
 
-const MAX_CHANGED_FILES = 40;
 const MAX_PREFETCH_FILES = 10;
 const MAX_BYTES_PER_FILE = 8_000;
 const MAX_PREFETCH_TOTAL = 32_000;
@@ -158,15 +164,19 @@ export async function gatherReviewContext(options: {
   gitState: PostTurnGitState | null;
   checkEvidence?: WorkflowStep["reviewCheckEvidence"];
   authorReply: string;
+  previousReviewRevision?: string;
+  reviewedRevision?: string;
+  localBase?: { branch: string; revision: string };
 }): Promise<ReviewContext> {
   const { task, workspace, gitState, authorReply } = options;
+  const reviewedRevision = options.reviewedRevision ?? gitState?.headSha;
   const base: ReviewContext = {
     workspace: {
       cwd: workspace.cwd,
       isRepo: workspace.isRepo,
       ...(workspace.repoPath !== undefined ? { repoPath: workspace.repoPath } : {}),
       ...(workspace.branch !== undefined ? { branch: workspace.branch } : {}),
-      ...(gitState?.headSha !== undefined ? { headSha: gitState.headSha } : {})
+      ...(reviewedRevision !== undefined ? { headSha: reviewedRevision } : {})
     },
     commitSubjects: [],
     changedFiles: [],
@@ -175,7 +185,7 @@ export async function gatherReviewContext(options: {
     diffTruncated: Boolean(gitState?.diff?.includes("[diff truncated]")),
     prefetchedFiles: "",
     authorReply,
-    checksNote: checksNoteFor(task, gitState?.headSha, options.checkEvidence),
+    checksNote: checksNoteFor(task, reviewedRevision, options.reviewedRevision ? "recorded" : options.checkEvidence),
     mergeRequestNote: mergeRequestNoteFor(task)
   };
 
@@ -186,12 +196,25 @@ export async function gatherReviewContext(options: {
     return base;
   }
 
-  const baseBranch = workspace.repoPath ? await resolveComparisonBaseBranch(workspace.repoPath) : "main";
+  const { localBase } = options;
+  const baseBranch = localBase?.branch ?? (workspace.repoPath ? await resolveComparisonBaseBranch(workspace.repoPath) : "main");
   base.workspace.baseBranch = baseBranch;
+  const baseRevision = localBase?.revision ?? await safeGit(workspace.cwd, ["merge-base", baseBranch, reviewedRevision ?? "HEAD"]);
+  if (baseRevision) base.workspace.baseRevision = baseRevision;
+  const comparison = localBase?.revision ?? baseBranch;
+  if (localBase) {
+    base.workspace.localReview = true;
+    const patch = await safeExec(workspace.cwd, "git", ["diff", "--no-ext-diff", "--no-textconv", comparison, reviewedRevision ?? "HEAD"]);
+    base.diff = patch.slice(0, 24_000);
+    base.diffTruncated = patch.length > base.diff.length;
+  }
 
-  base.commitSubjects = await gitCommitSubjects(workspace.cwd, baseBranch);
-  base.changedFiles = await gitChangedFiles(workspace.cwd, baseBranch, MAX_CHANGED_FILES);
-  base.diffStat = await gitDiffStat(workspace.cwd, baseBranch, 2000);
+  base.commitSubjects = await gitCommitSubjects(workspace.cwd, comparison);
+  base.changedFiles = await gitChangedFiles(workspace.cwd, comparison);
+  if (options.previousReviewRevision) {
+    base.followup = await readReviewDelta(workspace.cwd, options.previousReviewRevision, reviewedRevision);
+  }
+  base.diffStat = await gitDiffStat(workspace.cwd, comparison, 2000);
 
   base.prefetchedFiles = await prefetchChangedFiles(workspace.cwd, base.changedFiles);
   return base;
@@ -210,14 +233,15 @@ The harness prepared the author's working directory for this review. You run ins
 Read files in cwd when the excerpts below are not enough. Do not modify files.`;
   }
 
+  const checkedOut = workspace.localReview ? "checked local revision" : "pushed branch";
   return `## Workspace (author branch checked out)
 
-The harness reused the author's isolated git worktree on their pushed branch. You run inside it with read-only intent.
+The harness reused the author's isolated git worktree at the ${checkedOut}. You run inside it with read-only intent.
 
 - Workspace cwd: ${workspace.cwd}
 - Destination repo: ${workspace.repoPath ?? "(unknown)"}
 - Branch: ${workspace.branch ?? "(unknown)"}
-- Base branch: ${workspace.baseBranch ?? "main"}
+- Base branch: ${workspace.baseBranch ?? "main"}${workspace.baseRevision ? ` (merge base: ${workspace.baseRevision})` : ""}
 - HEAD: ${workspace.headSha ?? "(unknown)"}
 ${context.mergeRequestNote ? `- Merge request: ${context.mergeRequestNote}` : ""}
 
@@ -228,6 +252,16 @@ export function buildReviewerPrompt(input: ReviewPromptInput): string {
   const { task, authorAgent, context, memorySection = "", supportingEvidence } = input;
   const profile = input.profile ?? (input.step ? resolveReviewProfile(input.step) : "code");
   const profileDefinition = getReviewProfileDefinition(profile);
+  const remediation = task.reviewRemediation;
+  const reviewStepId = input.step?.id ?? task.workflowRun?.currentStepId;
+  const previousFindings = remediation?.reviewStepId === reviewStepId ? remediation?.findings : undefined;
+  const priorReviewSection = previousFindings
+    ? `## Findings from the previous review\n\nVerify each outstanding finding against the current revision before approving. Include the evidence that resolved it and carry unresolved blockers into the verdict.\n\n${previousFindings}\n\n` : "";
+  const approvedPlan = reviewPlanArtifact(task.workflowRun);
+  const decision = task.workflowRun?.planDecision;
+  const planContext = approvedPlan && decision?.status === "approved" && approvedPlan.version === decision.version &&
+    decision.policyRevision === task.workflowRun?.reviewPolicy?.revision
+    ? `## Approved plan\n\n${approvedPlan.content}\n\n` : "";
   const reviewerIndependence =
     input.reviewerIndependence ??
     (input.step ? resolveReviewerIndependence(input.step, profile) : true);
@@ -270,7 +304,7 @@ ${task.title}
 ## Task description
 ${task.description}
 
-## Author's final message
+${planContext}${priorReviewSection}## Author's final message
 ${context.authorReply || "(no final message provided)"}
 
 ## Checks
@@ -282,6 +316,8 @@ ${context.prefetchedFiles}
 ${formatSupportingEvidenceSection(supportingEvidence)}
 
 ${profileDefinition.standards}
+
+${profileDefinition.includeDiffSections ? reviewPassInstructions(context.followup ?? (previousFindings ? { available: false } : undefined)) : ""}
 
 ${profileDefinition.outputGuidance}`;
 }
@@ -356,37 +392,41 @@ function parseReviewerVerdictJson(candidate: string): { json: unknown } | { erro
   }
 }
 
-function isParsedReviewerVerdictObject(
-  value: unknown
-): value is {
+interface ReviewerVerdictOutput {
   decision?: unknown;
   summary?: unknown;
   comments?: unknown;
-} {
+  advisories?: unknown;
+  coverage_gaps?: unknown;
+}
+
+function isParsedReviewerVerdictObject(value: unknown): value is ReviewerVerdictOutput {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function verdictFromParsedJson(json: {
-  decision?: unknown;
-  summary?: unknown;
-  comments?: unknown;
-}): ReviewVerdict {
+function parseFindings(entries: unknown): ReviewFinding[] {
+  return Array.isArray(entries)
+    ? entries.map(parseStructuredComment).filter((entry) => entry !== null)
+    : [];
+}
+
+function verdictFromParsedJson(json: ReviewerVerdictOutput): ReviewVerdict {
   const decisionRaw = String(json.decision ?? "comment").toLowerCase();
-  const comments = Array.isArray(json.comments)
-    ? json.comments
-        .map((entry) => parseStructuredComment(entry))
-        .filter((entry): entry is ReviewFinding => entry !== null)
+  const comments = parseFindings(json.comments);
+  const advisories = parseFindings(json.advisories);
+  const coverageGaps = Array.isArray(json.coverage_gaps)
+    ? json.coverage_gaps.filter((entry): entry is string => typeof entry === "string" && Boolean(entry.trim()))
     : [];
   const decision: ReviewState =
     comments.length > 0
       ? "changes_requested"
       : decisionRaw === "request_changes" || decisionRaw === "comment"
         ? "changes_requested"
-        : decisionRaw === "approve" || decisionRaw === "approved"
+        : (decisionRaw === "approve" || decisionRaw === "approved") && !coverageGaps.length
           ? "approved"
           : "none";
   const summary = typeof json.summary === "string" ? json.summary : "";
-  return { decision, summary, comments };
+  return { decision, summary, comments, ...(advisories.length ? { advisories } : {}), ...(coverageGaps.length ? { coverageGaps } : {}) };
 }
 
 function extractReviewerStringField(candidate: string, field: "decision" | "summary"): string {
@@ -403,17 +443,9 @@ function fallbackVerdictFromMalformedJson(candidate: string): ReviewVerdict | nu
   const decisionRaw = extractReviewerStringField(candidate, "decision").toLowerCase();
   if (!decisionRaw) return null;
   const hasComments = /"comments"\s*:\s*\[\s*\{/i.test(candidate);
-  const decision: ReviewState =
-    hasComments
-      ? "changes_requested"
-      : decisionRaw === "request_changes" || decisionRaw === "comment"
-        ? "changes_requested"
-        : decisionRaw === "approve" || decisionRaw === "approved"
-          ? "approved"
-          : "none";
-  if (decision === "none") return null;
+  if (!hasComments && decisionRaw !== "request_changes" && decisionRaw !== "comment") return null;
   return {
-    decision,
+    decision: "changes_requested",
     summary: extractReviewerStringField(candidate, "summary"),
     comments: []
   };

@@ -54,7 +54,7 @@ function useFullPlanOpen(openByDefault: boolean): [boolean, () => void] {
  * shows its title, a one-line summary and a short Changes list. The full plan
  * replaces that short view and never sits beside it.
  */
-export function PlanReviewPanel({ task }: { task: HarnessTask }) {
+export function PlanReviewPanel({ task, inDialog = false }: { task: HarnessTask; inDialog?: boolean }) {
   const pendingNow = isPlanDecisionPending(task, task.workflowRun?.currentStepId ?? "");
   const [showFull, toggleFull] = useFullPlanOpen(pendingNow);
   const [showHistory, setShowHistory] = useState(false);
@@ -70,7 +70,7 @@ export function PlanReviewPanel({ task }: { task: HarnessTask }) {
   const fullId = `tk-plan-full-${task.id}`;
   const parts = artifact ? planParts(artifact.content) : null;
   // Without a summary or a list the full text is the only view worth showing.
-  const shortView = Boolean(parts && (parts.summary || parts.changes.length) && !pending);
+  const shortView = !inDialog && Boolean(parts && (parts.summary || parts.changes.length) && !pending);
   const historyId = `tk-plan-history-${task.id}`;
 
   const heading = pending
@@ -97,8 +97,8 @@ export function PlanReviewPanel({ task }: { task: HarnessTask }) {
   );
 
   return (
-    <section class={`tk-plan${pending ? " is-open-decision" : " is-history"}`} aria-labelledby={`tk-plan-h-${task.id}`}>
-      <h3 class="tk-h" id={`tk-plan-h-${task.id}`}>{heading}</h3>
+    <section class={`tk-plan${pending ? " is-open-decision" : " is-history"}`} aria-labelledby={inDialog ? undefined : `tk-plan-h-${task.id}`}>
+      {inDialog ? null : <h3 class="tk-h" id={`tk-plan-h-${task.id}`}>{heading}</h3>}
       <p class="tk-plan-meta">{meta}</p>
       {pending && policy.openDecision ? (
         <p class="tk-plan-q"><b>Open question:</b> {policy.openDecision}</p>

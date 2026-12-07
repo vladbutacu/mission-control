@@ -1,12 +1,14 @@
+import { reviewReworkIsPaused } from "../../../core/review/rework.ts";
+import { resumeWithReview } from "../resume-with-review.js";
 import { api } from "@ui/data/api.js";
 import { canApprovePlan } from "../../../core/prompts/plan-approval.ts";
 import { canRefinePlan, isPreImplementationReview } from "../../../core/prompts/plan-refinement.ts";
 import { icon } from "@ui/shell/icons.js";
 import { workflowForTask } from "@ui/app/state.js";
-import { uiLegacyStatus } from "@ui/app/task-status.js";
+import { currentStepNeedsApproval, taskIsProcessing, uiLegacyStatus } from "@ui/app/task-status.js";
 import { toast, errorToast } from "@ui/overlays/toast.js";
 import { requestRefresh } from "@ui/data/refresh.js";
-import type { HarnessTask, WorkflowSummary } from "@ui/app/types.js";
+import type { HarnessTask } from "@ui/app/types.js";
 export type TaskActionKind =
   | "stop"
   | "resume"
@@ -26,23 +28,6 @@ export interface PrimaryActionSpec {
   title?: string;
 }
 
-function stepNeedsApproval(
-  workflow: WorkflowSummary,
-  run: NonNullable<HarnessTask["workflowRun"]>
-): boolean {
-  const step = workflow.steps[run.currentStepId];
-  if (!step) return false;
-  const status = run.stepApprovals?.[run.currentStepId]?.status;
-  return status === "pending" || (step.approval === "required" && status !== "approved");
-}
-
-function currentStepNeedsApproval(task: HarnessTask): boolean {
-  const run = task.workflowRun;
-  const workflow = workflowForTask(task);
-  if (!run || !workflow) return uiLegacyStatus(task) === "queued";
-  return stepNeedsApproval(workflow, run);
-}
-
 export function planReadyForApproval(task: HarnessTask): boolean {
   const workflow = workflowForTask(task);
   if (!workflow) return false;
@@ -56,12 +41,16 @@ export function planRefinementReady(task: HarnessTask): boolean {
 }
 
 export function getPrimaryAction(task: HarnessTask): PrimaryActionSpec | null {
+  if (taskIsProcessing(task)) return null;
   const status = uiLegacyStatus(task);
   if (status === "running") {
     return { action: "stop", label: "Stop", icon: "square", tone: "danger", title: "Stop" };
   }
   if (status === "paused" || status === "interrupted") {
     return { action: "resume", label: "Resume", icon: "play", tone: "primary", title: "Resume" };
+  }
+  if (reviewReworkIsPaused(task)) {
+    return { action: "resume", label: "Continue implementation", icon: "play", tone: "primary" };
   }
   if (status === "blocked") {
     return { action: "resume", label: "Resume step", icon: "play", tone: "primary", title: "Resume step" };
@@ -77,8 +66,8 @@ export function getPrimaryAction(task: HarnessTask): PrimaryActionSpec | null {
       tone: "primary"
     };
   }
-  if (currentStepNeedsApproval(task)) {
-    const workflow = workflowForTask(task);
+  const workflow = workflowForTask(task);
+  if (workflow && task.workflowRun ? currentStepNeedsApproval(task, workflow) : status === "queued") {
     const label =
       workflow && isPreImplementationReview(task, workflow)
         ? "Start implementation"
@@ -218,7 +207,7 @@ export async function executeTaskAction(
       return;
     }
     if (action === "resume") {
-      await api(`/api/tasks/${id}/resume`, { method: "POST" });
+      if (!await resumeWithReview(task)) return;
       if (options?.resumeMessage) toast(options.resumeMessage);
       options?.onNavigate?.(id);
       if (refresh) requestRefresh();

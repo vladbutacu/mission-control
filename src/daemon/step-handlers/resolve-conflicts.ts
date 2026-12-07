@@ -15,6 +15,7 @@ import {
 import { deriveExecution } from "../../core/tasks/status.ts";
 import { runProjectChecks } from "../../core/projects/project-checks.ts";
 import { describeChecksOutcome } from "../../core/review/checks.ts";
+import { REPO_BINDING_BLOCKED_REASON } from "../../core/tasks/repo-binding.ts";
 import { usesStructuredExecution } from "../../core/workflows/review-policy.ts";
 import {
   findImplementationStepId,
@@ -31,7 +32,9 @@ import {
   shouldStopRemediation
 } from "../remediation.ts";
 import { now, type ProcessOptions, type TurnSummary } from "../types.ts";
-import { assertPublishedRevision, verifyAuthorAttempt } from "../author-attempt.ts";
+import { assertPublishedRevision, inspectGit, remoteRevision, verifyAuthorAttempt } from "../author-attempt.ts";
+import { assertLocalCandidate, mergeIndexHash, recordLocalReviewBase } from "../local-review.ts";
+import { reviewBeforePushForWorkflow } from "../../core/workflows/local-review.ts";
 
 const PUSH_ERROR_MAX = 500;
 
@@ -49,8 +52,13 @@ export async function executeResolveConflictsStep(
   options?: ProcessOptions
 ): Promise<TurnSummary> {
   const runId = task.runId ?? task.id;
+  const local = reviewBeforePushForWorkflow(workflow)?.resolveStepId === step.id;
 
   if (!workspace.isRepo || !workspace.repoPath) {
+    if (local) {
+      await markTaskBlocked(root, task.id, REPO_BINDING_BLOCKED_REASON);
+      return { runId, execution: "blocked" };
+    }
     const advanced = await advanceTaskWorkflowStep(root, task.id);
     return { runId, execution: deriveExecution(advanced) };
   }
@@ -59,7 +67,14 @@ export async function executeResolveConflictsStep(
   if (usesStructuredExecution(task.workflowRun)) {
     try {
       if (!expected) throw new Error("Conflict resolution requires a validated author revision.");
-      await assertPublishedRevision(workspace, expected);
+      if (local) {
+        const actual = await assertLocalCandidate(workspace, expected);
+        if (actual.remoteRevision !== expected.localReview?.remoteRevision) {
+          throw new Error("The remote branch changed before local review.");
+        }
+      } else {
+        await assertPublishedRevision(workspace, expected);
+      }
     } catch (error) {
       await markTaskBlocked(root, task.id, (error as Error).message, { completedAt: now() });
       return { runId, execution: "blocked" };
@@ -73,7 +88,16 @@ export async function executeResolveConflictsStep(
     stepId: step.id
   });
 
-  if (result.status === "merged_clean" && workspace.branch) {
+  if (local && result.status !== "conflicted") {
+    try {
+      await recordLocalReviewBase(root, task, workspace, result);
+    } catch (error) {
+      await markTaskBlocked(root, task.id, (error as Error).message, { completedAt: now() });
+      return { runId, execution: "blocked" };
+    }
+  }
+
+  if (!local && result.status === "merged_clean" && workspace.branch) {
     const checks = expected && await runProjectChecks(root, task.projectId, workspace.cwd);
     if (checks && !checks.pass) {
       await markTaskBlocked(root, task.id, describeChecksOutcome(checks), { completedAt: now() });
@@ -131,8 +155,26 @@ export async function executeResolveConflictsStep(
     return { runId, execution: "blocked" };
   }
 
+  let pendingLocalMerge: HarnessTask["pendingLocalMerge"];
+  if (local) {
+    try {
+      const cwd = workspace.cwd;
+      const revision = await inspectGit(cwd, ["rev-parse", "--verify", "MERGE_HEAD"]);
+      if (revision !== await remoteRevision(cwd, result.baseBranch)) {
+        await abortMerge(cwd);
+        throw new Error("Origin changed during the local merge. Retry conflict resolution.");
+      }
+      const files = (await inspectGit(cwd, ["diff", "--name-only", "--diff-filter=U", "-z"])).split("\0").filter(Boolean);
+      if (!files.length) throw new Error("The local merge could not be completed.");
+      pendingLocalMerge = { revision, files, indexHash: await mergeIndexHash(cwd) };
+    } catch (error) {
+      await markTaskBlocked(root, task.id, (error as Error).message);
+      return { runId, execution: "blocked" };
+    }
+  }
   await updateTask(root, task.id, (current) => ({
     ...current,
+    ...(pendingLocalMerge ? { pendingLocalMerge } : {}),
     conflictRound: round,
     remediationStreak: streak,
     lastRemediationFingerprint: fingerprint,
@@ -150,7 +192,10 @@ export async function executeResolveConflictsStep(
   return scheduleAuthorRerun(
     root,
     task.id,
-    buildConflictRemediationPrompt(result, round),
+    pendingLocalMerge
+      ? "Resolve the merge conflicts in the task worktree. Only edit these files: " + JSON.stringify(pendingLocalMerge.files) +
+        ". Leave the resolutions unstaged and submit every listed path. Mission Control will check and commit the merge locally."
+      : buildConflictRemediationPrompt(result, round),
     options,
     remediationStepId
   );

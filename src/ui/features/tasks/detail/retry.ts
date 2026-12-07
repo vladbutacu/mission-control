@@ -1,4 +1,5 @@
 import { MAX_STEERING_FOLLOWUPS } from "@harness/core/tasks/steering-types.ts";
+import { taskIsProcessing } from "@ui/app/task-status.js";
 import type { HarnessTask } from "@ui/app/types.js";
 
 export interface RetryInfo {
@@ -11,7 +12,9 @@ export interface RetryInfo {
 /** The follow-up the step is on, from the active steering attempt. Null on a first run. */
 export function retryInfo(task: HarnessTask, stepId: string | null | undefined): RetryInfo | null {
   const attempt = task.activeSteeringAttempt;
-  if (!stepId || attempt?.stepId !== stepId || attempt.followups < 1) return null;
+  if (!stepId || task.workflowRun?.currentStepId !== stepId || attempt?.stepId !== stepId ||
+      attempt.runId !== task.runId || attempt.followups < 1 || taskIsProcessing(task)) return null;
+  if (attempt.phase === "finished" && !task.blockedReason) return null;
   return {
     count: attempt.followups,
     max: MAX_STEERING_FOLLOWUPS,

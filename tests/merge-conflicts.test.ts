@@ -5,6 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
+import { persistPublishBeforeReview } from "./helpers/workflow-daemon-helpers.ts";
 import { executeResolveConflictsStep } from "../src/daemon/step-handlers/resolve-conflicts.ts";
 import { createTask, getTask, updateTask } from "../src/core/tasks/tasks.ts";
 import { loadWorkflow } from "../src/core/workflows/index.ts";
@@ -112,6 +113,7 @@ describe("executeResolveConflictsStep", () => {
       source: "manual",
       targets: [{ raw: `@${repoDir}`, path: repoDir, kind: "directory" }]
     });
+    await persistPublishBeforeReview(root, task.id);
     await updateTask(root, task.id, (current) => ({
       ...current,
       workflowRun: { ...current.workflowRun!, currentStepId: "resolve_conflicts" },

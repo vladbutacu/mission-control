@@ -61,6 +61,7 @@ function work(ctx: DemoContext, task: HarnessTask, reply: string, stepId?: strin
 
 export function handleTask(ctx: DemoContext, req: DemoRequest): DemoResponse | null {
   const { method, path } = req;
+  if (method === "GET" && /^\/api\/tasks\/[^/]+\/retry-preview$/.test(path)) return ok(null);
 
   let m = /^\/api\/tasks\/([^/]+)\/(approve-plan|request-plan-changes|acknowledge-artifact|messages|cancel|resume|requeue|approve)$/.exec(path);
   if (m && method === "POST") {

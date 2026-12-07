@@ -4,6 +4,13 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+it("keeps long conversation summaries within the ticket column", () => {
+  const css = readFileSync("src/ui/styles/task-detail.css", "utf8");
+  for (const selector of [".tk-thread-in", ".tk-thread .thread"]) {
+    expect(css.split(selector + " {")[1]?.split("}")[0]).toContain("grid-template-columns: minmax(0, 1fr)");
+  }
+});
+
 vi.stubGlobal("localStorage", {
   getItem: vi.fn(() => null),
   setItem: vi.fn(),
@@ -218,6 +225,12 @@ describe("ui task filters", () => {
 });
 
 describe("ui blocked reason formatting", () => {
+  it("explains how to resume a review blocked by the old harness constraint", () => {
+    const reason = formatBlockedReason("Reviewer independence requires a different agent than the author");
+    expect(reason.hint).toContain("fresh session");
+    expect(reason.message).not.toContain("different agent");
+    expect(reason.recoverable).toBe(false);
+  });
   it("maps internal harness config errors to recoverable guidance", () => {
     const formatted = formatBlockedReason(
       "Agent definitions are not loaded. Call loadAgentDefinitions() first."
@@ -1151,7 +1164,12 @@ describe("ui task actions", () => {
     );
 
     expect(source).toContain("/api/tasks/${task.id}/stage-agents/${encodeURIComponent(stepId)}");
-    expect(source).toContain("/api/tasks/${task.id}/resume");
+    expect(source).toContain("resumeWithReview(task,");
+    const resume = readFileSync(path.join(process.cwd(), "src/ui/shared/resume-with-review.ts"), "utf8");
+    expect(resume).toContain("/retry-preview");
+    expect(resume).toContain("listItems: preview.files");
+    expect(resume).toContain("retryToken: preview.token");
+    expect(resume).toContain("/api/tasks/${task.id}/resume");
     expect(source).not.toContain("/api/settings/stage-agents/${encodeURIComponent(stepId)}");
     expect(source).not.toContain("/api/tasks/${task.id}/requeue");
   });

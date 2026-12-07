@@ -1,3 +1,4 @@
+import { resumeWithReview } from "@ui/shared/resume-with-review.js";
 import { AgentOption } from "@ui/shared/components/agent-option.js";
 import { missionControlFirst } from "@ui/shared/agent-options.js";
 import { useState } from "preact/hooks";
@@ -34,11 +35,10 @@ export function BlockedRecovery({ task, onCancel }: { task: HarnessTask; onCance
   async function handleRetry(): Promise<void> {
     if (!retryAgent || !stepId) return;
     try {
-      await api(`/api/tasks/${task.id}/stage-agents/${encodeURIComponent(stepId)}`, {
+      if (!await resumeWithReview(task, () => api(`/api/tasks/${task.id}/stage-agents/${encodeURIComponent(stepId)}`, {
         method: "POST",
         body: JSON.stringify({ agent: retryAgent })
-      });
-      await api(`/api/tasks/${task.id}/resume`, { method: "POST" });
+      }))) return;
       toast(`Resumed ${stepId} with ${retryAgent}.`, { tone: "success" });
       requestRefresh();
     } catch (err) {

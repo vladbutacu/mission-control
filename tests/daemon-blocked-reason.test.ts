@@ -182,4 +182,53 @@ describe("daemon blockedReason cleanup", () => {
     expect(updated?.workflowRun?.currentStepId).not.toBe("implement");
     expect(updated?.workflowRun?.currentStepId).not.toBe("create_merge_request");
   });
+
+  it("preserves the review pause after an author turn chains through an existing pull request", async () => {
+    const task = await createTask(root, {
+      title: "Review rework limit",
+      description: "Deliver the approved change.",
+      workflowId: "code-feature",
+      source: "manual",
+      links: []
+    });
+    const completedAt = new Date().toISOString();
+    const run = await createRun(root, {
+      taskId: task.id, taskTitle: task.title, agent: "codex",
+      stepId: "implement", status: "completed", startedAt: completedAt, artifacts: []
+    });
+    const seeded = await updateTask(root, task.id, (current) => ({
+      ...current,
+      runId: run.id,
+      mergeRequest: { provider: "github", url: "https://example.com/pr/1", number: 1 },
+      workflowRun: {
+        workflowId: "code-feature", currentStepId: "implement",
+        completedSteps: ["plan", "plan_gate"], stepApprovals: {}
+      },
+      reviewRemediation: {
+        authorStepId: "implement", reviewStepId: "review", findings: "Fix the caller.",
+        automaticReworks: 2
+      }
+    }));
+    const reviewerRunner = new DeterministicAgentRunner("claude");
+    const verdict = '{"decision":"request_changes","summary":"The caller still fails.","comments":["Preserve the caller default."]}';
+    reviewerRunner.setReplies([verdict, verdict]);
+    const review = vi.spyOn(reviewerRunner, "runTurn");
+
+    await advanceAuthorTurnWorkflow(root, {
+      task: seeded,
+      workflow: await loadWorkflow(root, "code-feature"),
+      run, runId: run.id, completedAt, baseUpdates: { runId: run.id },
+      replyBody: "Submitted the branch.",
+      workspace: { cwd: root, isRepo: false, created: false },
+      options: { reviewerRunner, installedToolIds: new Set(["codex", "claude"]), wait: true }
+    });
+
+    expect(review).toHaveBeenCalledTimes(1);
+    expect(await getTask(root, task.id)).toMatchObject({
+      workflowRun: { currentStepId: "review" },
+      blockedReason: "Review needs a decision after two automatic rework passes.",
+      reviewRounds: 1,
+      reviewRemediation: { automaticReworks: 2, findings: expect.stringContaining("Preserve the caller default.") }
+    });
+  });
 });

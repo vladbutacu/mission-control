@@ -40,7 +40,7 @@ it.each(["clean", "operator edit", "ignored file", "unrelated edit", "unrelated 
         let output;
         if (round === 0) output = call("mission_control", "read_skill", { name: "pr-driven-execution" });
         else if (round === 1) {
-          expect(body.input.at(-1).output).toContain("pr-driven-execution");
+          expect(body.input.at(-1).output).toContain("# verification");
           if (guarded) await writeFile(file, "// operator edit\n");
           output = call("workspace", "read_file", { path: fileName });
         } else if (round === 2)
@@ -127,7 +127,7 @@ it.each(["clean", "operator edit", "ignored file", "unrelated edit", "unrelated 
         (await promisify(execFile)("git", ["--git-dir", origin, "show", revision.branch + ":sum.js"])).stdout
       ).toContain("a + b");
       if (scenario === "clean") {
-        expect(runs[0]?.preparedSkill).toMatchObject({name:"pr-driven-execution",source:"mission-control",references:[expect.objectContaining({name:"agentkit:engineering/references/verification.md", source:"agentkit"})]});
+        expect(runs[0]?.preparedSkill).toMatchObject({name:"agentkit:engineering/references/verification.md",source:"agentkit"});
         expect(runs[0]?.readSkills).toContainEqual(runs[0]!.preparedSkill);
         expect(
           (await readRunEvents(root, runs[0]!.id)).filter((e) => e.usage?.cachedInputTokens === 512)

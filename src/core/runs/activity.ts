@@ -131,7 +131,7 @@ function entryFromEvent(event: RunEvent): RunActivityEntry | null {
       return {
         id: `status-${event.seq}`,
         kind: "status",
-        title: "Turn complete",
+        title: "Agent turn complete",
         defaultExpanded: true,
         eventSeq: event.seq,
         at: event.at

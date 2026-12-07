@@ -1,3 +1,4 @@
+import { reviewReworkIsPaused } from "../../../../../../core/review/rework.ts";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api } from "@ui/data/api.js";
 import { onEnterSubmit } from "@ui/shell/dom.js";
@@ -90,6 +91,7 @@ export function StepChat({
   const planChange = canPlanChange && requiresPlanReview;
   const atGate = isPlanDecisionPending(task, stepId);
   const retry = retryInfo(task, stepId);
+  const feedback = task.reviewRemediation;
   const canSend = (isActive || steerable) && !atGate && !task.resolution;
 
   // Open on the newest message, then follow new ones only while already at the bottom.
@@ -174,6 +176,15 @@ export function StepChat({
             emptyMessage="No conversation for this step yet."
             showRunning={false}
           />
+          {feedback && (feedback.authorStepId === stepId ||
+            (feedback.reviewStepId === stepId && reviewReworkIsPaused(task))) && (
+            <details class="tk-retry" key={stepId}>
+              <summary><b>Reviewer requested changes</b></summary>
+              <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+                {feedback.findings.replace(/^Reviewer requested changes:\s*/, "")}
+              </div>
+            </details>
+          )}
           {retry ? (
             <div class={`tk-retry${retry.count >= retry.max ? " is-last" : ""}`} role="note">
               <b>{retryLabel(retry)}</b>

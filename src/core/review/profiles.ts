@@ -28,7 +28,7 @@ Reply with a fenced JSON block first, then a brief prose explanation.
 
 \`\`\`json
 {
-  "decision": "approve" | "request_changes" | "comment",
+  "decision": "approve" | "request_changes" | "incomplete",
   "summary": "<one sentence overall assessment>",
   "comments": [
     {
@@ -40,14 +40,17 @@ Reply with a fenced JSON block first, then a brief prose explanation.
       "evidence": "verbatim snippet from the artifact or supporting evidence",
       "fix_hint": "optional concrete fix"
     }
-  ]
+  ],
+  "advisories": [],
+  "coverage_gaps": []
 }
 \`\`\`
 
 Decision rules:
 - \`approve\`: no actionable issues and an empty \`comments\` array
 - \`request_changes\`: any finding the author should address before advancing
-- \`comment\`: avoid this for review loops; comments send the task back to the author
+- \`incomplete\`: required evidence could not be inspected. List what is missing in \`coverage_gaps\` and do not approve.
+- Put optional improvements in \`advisories\`. Only include blockers in \`comments\`.
 
 Every finding must include actionable rationale and verbatim evidence from the artifact or bounded supporting evidence supplied below.
 Escape newlines inside JSON string values as \\n.
@@ -56,7 +59,7 @@ Do not modify files, commit, or push. Reviewers never change the workspace.`;
 
 const CODE_STANDARDS = `## Review standards (code)
 
-You are a senior engineer reviewing the author's work. The harness has already checked out their branch in the workspace above and attached diff summaries plus changed-file excerpts. Use that material first; read additional files in cwd only when you need surrounding context.
+You are a senior engineer reviewing the author's work. The harness has already checked out their branch in the workspace above and attached diff summaries plus changed-file excerpts. Use the attached material as a starting point. Read the rest of the changed files and enough surrounding code to verify their behavior.
 
 Focus findings on **changed lines** in the diff. Use the worktree to validate integration impact, test claims, and caller/callee relationships.
 

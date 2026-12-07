@@ -1,3 +1,4 @@
+import { gitSignoffEnabled } from "../../core/infra/git.ts";
 import { Router } from "express";
 
 import {
@@ -113,12 +114,29 @@ export function createProjectsRouter(options: ServerOptions): Router {
     })
   );
 
+  router.get("/projects/:id/git-options", asyncRoute(async (req, res) => {
+    const project = await getProject(options.root, param(req.params["id"], "id"));
+    if (!project) {
+      res.status(404).json({ error: "Project not found." });
+      return;
+    }
+    res.set("Cache-Control", "no-store");
+    res.json({ dcoSignoff: await gitSignoffEnabled(project.repoPath) });
+  }));
+
   router.patch(
     "/projects/:id",
     asyncRoute(async (req, res) => {
       const projectId = param(req.params["id"], "id");
       const body = req.body as UpdateProjectInput;
       const input: UpdateProjectInput = {};
+      if (body.dcoSignoff !== undefined) {
+        if (typeof body.dcoSignoff !== "boolean") {
+          res.status(400).json({ error: "DCO sign-off must be on or off." });
+          return;
+        }
+        input.dcoSignoff = body.dcoSignoff;
+      }
       if (body.name?.trim()) {
         input.name = body.name.trim();
       }

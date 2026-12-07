@@ -12,9 +12,6 @@ import {
   gatherReviewContext
 } from "../core/review/code-review.ts";
 import { gatherReviewSupportingEvidence } from "../core/review/supporting-evidence.ts";
-import { reviewerIndependenceViolation } from "../core/review/independence.ts";
-import { resolveReviewerIndependence, resolveReviewProfile } from "../core/review/profiles.ts";
-import { loadStageModelPoolOverrides } from "../core/agents/stage-model-pools.ts";
 import {
   inspectPostTurnGit,
   prepareStepWorkspace
@@ -53,6 +50,8 @@ import {
 import type { HarnessTask, ToolId } from "../core/types.ts";
 import { isWorkflowPlanningStep, usesStructuredExecution } from "../core/workflows/review-policy.ts";
 import { assertPublishedRevision } from "./author-attempt.ts";
+import { assertLocalReviewTarget } from "./local-review.ts";
+import { reviewBeforePushForWorkflow } from "../core/workflows/local-review.ts";
 import { withTaskExecution } from "../runtime/task-execution.ts";
 import { listInflightTaskIds } from "../runtime/sessions.ts";
 import { createRunnerForRouting } from "../runners/index.ts";
@@ -66,6 +65,7 @@ import { buildInitialPrompt, buildStableAgentPrefix } from "./prompts.ts";
 import { executeCreateMergeRequestStep } from "./step-handlers/merge-request.ts";
 import { executeResolveConflictsStep } from "./step-handlers/resolve-conflicts.ts";
 import { now, type ProcessOptions, type TurnSummary } from "./types.ts";
+import { retryTask } from "./retry-edits.ts";
 import { prepareTurnWorkspace } from "./workspace-preparation.ts";
 
 export type { ProcessOptions, TurnSummary } from "./types.ts";
@@ -77,7 +77,7 @@ export {
   shouldAutoRunAuthorForOperatorFollowup
 } from "./processor-queue.ts";
 
-const openingMergeRequests = new Set<string>();
+const gitWorkflowSteps = new Set<string>();
 
 async function executionRoutingContext(
   root: string,
@@ -118,24 +118,6 @@ function reviewRequiresMergeRequest(task: HarnessTask): boolean {
   );
 }
 
-async function persistedAuthorRouting(
-  root: string,
-  taskId: string,
-  stepId: string,
-  fallback: ResolvedRouting
-): Promise<ResolvedRouting> {
-  const runs = (await listAllRuns(root))
-    .filter((run) => run.taskId === taskId && run.stepId === stepId && run.modelPoolId)
-    .sort((left, right) => right.startedAt.localeCompare(left.startedAt));
-  const run = runs[0];
-  if (!run?.modelPoolId) return fallback;
-  return {
-    ...fallback,
-    toolId: run.agent,
-    modelPoolId: run.modelPoolId
-  };
-}
-
 async function hasPersistedRunningRun(root: string, taskId: string): Promise<boolean> {
   const runs = await listAllRuns(root);
   return runs.some((run) => run.taskId === taskId && run.status === "running");
@@ -150,7 +132,8 @@ export async function runTaskTurn(
 }
 
 async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessOptions): Promise<TurnSummary | null> {
-  const task = await getTask(root, taskId);
+  const stored = await getTask(root, taskId);
+  const task = stored && options?.retryFrom ? retryTask(stored, options.retryFrom) : stored;
   if (!task || !task.workflowRun) return null;
   if (isTaskRunning(task, listInflightTaskIds())) return null;
   if (task.activeSteeringAttempt?.phase === "settling" &&
@@ -158,6 +141,7 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
   if (await hasPersistedRunningRun(root, task.id)) return null;
 
   const workflow = await loadWorkflow(root, task.workflowRun.workflowId);
+  const localReview = reviewBeforePushForWorkflow(workflow);
   const step = getCurrentStep(workflow, task.workflowRun);
   const structured = usesStructuredExecution(task.workflowRun);
   if (structured && task.workflowRun.planQuestion && !hasOperatorReplySinceLastAgentTurn(task)) return null;
@@ -261,7 +245,7 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
       ? buildConversationFollowupPrompt(refreshed, step, workspace.cwd, root, stablePrefix, memorySection)
       : buildConversationPrompt(refreshed, step, workspace.cwd, root, stablePrefix, memorySection);
   } else if (step.kind === "review") {
-    if (reviewRequiresMergeRequest(refreshed)) {
+    if (!localReview && reviewRequiresMergeRequest(refreshed)) {
       // The create_merge_request step is marked complete but no merge request was
       // ever persisted (e.g. it was advanced via an operator rollback/skip rather
       // than executed). Resuming review can never satisfy this precondition, so
@@ -272,10 +256,15 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
     }
 
     const expected = structured && workspace.isRepo ? refreshed.validatedAuthorRevision : undefined;
-    if (structured && workspace.isRepo && refreshed.mergeRequest) {
+    const reviewLocally = localReview?.reviewStepId === step.id && workspace.isRepo;
+    let localBase;
+    if (reviewLocally || (structured && workspace.isRepo && refreshed.mergeRequest)) {
       try {
         if (!expected) throw new Error("No validated author revision is available for review.");
-        await assertPublishedRevision(workspace, expected);
+        if (reviewLocally) {
+          if (!expected.checks) throw new Error("Local review requires a checked revision.");
+          localBase = await assertLocalReviewTarget(workspace, expected);
+        } else await assertPublishedRevision(workspace, expected);
       } catch (error) {
         const blocked = await markTaskBlocked(root, refreshed.id, (error as Error).message);
         return { runId: blocked.runId ?? blocked.id, execution: "blocked" };
@@ -283,36 +272,24 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
     }
 
     const authorStepId = findArtifactProducingStepId(workflow, step.id) ?? step.id;
-    const reviewerResult = await resolveTurnAgent(root, refreshed, step.id, options?.reviewerRunner ?? options?.runner, options?.installedToolIds);
-    if ("execution" in reviewerResult) return reviewerResult;
-    const reviewerRouting = reviewerResult;
-    const authorResult = await resolveTurnAgent(root, refreshed, authorStepId, options?.runner, options?.installedToolIds);
-    if ("execution" in authorResult) return authorResult;
-    const authorRouting = await persistedAuthorRouting(root, refreshed.id, authorStepId, authorResult);
-    const authorAgent = authorRouting.toolId;
-    const independenceViolation = reviewerIndependenceViolation({
-      required: resolveReviewerIndependence(step, resolveReviewProfile(step)),
-      author: authorRouting,
-      reviewer: reviewerRouting,
-      authorStepId,
-      reviewerStepId: step.id,
-      workflowId,
-      ...(refreshed.stageModelPoolOverrides
-        ? { taskModelPoolOverrides: refreshed.stageModelPoolOverrides }
-        : {}),
-      workflowModelPoolOverrides: await loadStageModelPoolOverrides(root)
-    });
-    if (independenceViolation) {
-      await markTaskBlocked(root, refreshed.id, independenceViolation);
-      return { runId: refreshed.runId ?? refreshed.id, execution: "blocked" };
-    }
+    const reviewerRouting = await resolveTurnAgent(root, refreshed, step.id,
+      options?.reviewerRunner ?? options?.runner, options?.installedToolIds);
+    if ("execution" in reviewerRouting) return reviewerRouting;
+    const authorAgent = (await listAllRuns(root))
+      .filter(run => run.taskId === refreshed.id && run.stepId === authorStepId)
+      .sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0]?.agent ?? refreshed.agent;
     const gitState = await inspectPostTurnGit(workspace);
     const authorReply = (refreshed.messages ?? []).filter((m) => m.author === "agent").at(-1)?.body ?? "";
+    const previousReview = refreshed.reviewRemediation?.reviewStepId === step.id
+      ? refreshed.reviewRemediation.reviewedRevision : undefined;
     const reviewContext = await gatherReviewContext({
       task: refreshed,
       workspace,
       gitState,
       checkEvidence: step.reviewCheckEvidence,
+      ...(expected ? { reviewedRevision: expected.revision } : {}),
+      ...(localBase ? { localBase } : {}),
+      ...(previousReview ? { previousReviewRevision: previousReview } : {}),
       authorReply
     });
     prompt = buildReviewerPrompt({
@@ -352,22 +329,23 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
       turnNumber: refreshed.turnCount ?? 0,
       isFirstTurn: false,
       step,
-      reviewer: { round: (refreshed.reviewRounds ?? 0) + 1, ...(expected ? { revision: expected.revision } : {}) },
+      reviewer: { round: (refreshed.reviewRounds ?? 0) + 1, ...(expected ? { revision: expected.revision } : {}),
+        ...(localBase ? { baseRevision: localBase.revision } : {}) },
       enabledExtensionIds: reviewerRouting.extensions,
       extensionEntries: reviewerRouting.extensionEntries,
       ...(reviewerRoutingContext ? { routingContext: reviewerRoutingContext } : {})
     });
   } else if (step.kind === "create_merge_request") {
     const key = root + "\0" + taskId;
-    if (openingMergeRequests.has(key)) return null;
-    openingMergeRequests.add(key);
+    if (gitWorkflowSteps.has(key)) return null;
+    gitWorkflowSteps.add(key);
     let mrSummary: TurnSummary;
     try {
       const current = await getTask(root, taskId);
       if (!current || current.workflowRun?.currentStepId !== step.id || !isTaskRunnable(current, workflow)) return null;
-      mrSummary = await executeCreateMergeRequestStep(root, current, workspace, step, options);
+      mrSummary = await executeCreateMergeRequestStep(root, current, workspace, workflow, step, options);
     } finally {
-      openingMergeRequests.delete(key);
+      gitWorkflowSteps.delete(key);
     }
     const afterMr = (await getTask(root, taskId))!;
     if (afterMr.workflowRun) {
@@ -386,12 +364,21 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
     }
     return mrSummary;
   } else if (step.kind === "resolve_conflicts") {
-    const resolveSummary = await executeResolveConflictsStep(root, refreshed, workspace, workflow, step, options);
+    const key = root + "\0" + taskId;
+    if (gitWorkflowSteps.has(key)) return null;
+    gitWorkflowSteps.add(key);
+    let resolveSummary: TurnSummary;
+    try {
+      const current = await getTask(root, taskId);
+      if (!current || current.workflowRun?.currentStepId !== step.id || !isTaskRunnable(current, workflow)) return null;
+      resolveSummary = await executeResolveConflictsStep(root, current, workspace, workflow, step, options);
+    } finally {
+      gitWorkflowSteps.delete(key);
+    }
     const afterResolve = (await getTask(root, taskId))!;
     if (afterResolve.workflowRun) {
       const afterStep = getCurrentStep(workflow, afterResolve.workflowRun);
-      if (afterStep.kind === "review" && Boolean(afterResolve.mergeRequest)) {
-        await patchTaskExecution(root, taskId, { blockedReason: null });
+      if (afterStep.kind === "review" && (afterResolve.mergeRequest || localReview)) {
         return scheduleReviewerTurn(root, taskId, options);
       }
     }
@@ -425,7 +412,7 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
     }
   }
 
-  await markTaskRunning(root, refreshed.id, { startedAt: refreshed.startedAt ?? now() });
+  if (!options?.retryFrom) await markTaskRunning(root, refreshed.id, { startedAt: refreshed.startedAt ?? now() });
   const resolvedRunner =
     options?.runner ??
     (await createRunnerForRouting(root, routing!, {

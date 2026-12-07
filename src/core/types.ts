@@ -1,3 +1,4 @@
+import type { ReviewRemediation } from "./review/rework.ts";
 import type { ResolvedModelIdentity } from "./agents/identity-types.ts";
 import type { RoutingDecisionRecord } from "./runs/routing-decision.ts";
 import type { AuthorAttemptBaseline, AuthorAttemptResult, SteeringAttempt, SteeringCommand } from "./tasks/steering-types.ts";
@@ -141,9 +142,10 @@ export interface HarnessTask {
   messages: HarnessMessage[];
   activeSteeringAttempt?: SteeringAttempt;
   steeringCommands?: SteeringCommand[];
-  pendingNativeHandoff?: { stepId: string; revision: string; baseline: AuthorAttemptBaseline };
+  pendingNativeHandoff?: { stepId: string; revision: string; baseline: AuthorAttemptBaseline; checks?: string };
+  pendingLocalMerge?: { revision: string; indexHash: string; files: string[] };
   validatedAuthorRevision?: AuthorAttemptResult & { runId: string };
-  automatedReviewRevision?: { revision: string; runId: string; decision: "approved" | "changes_requested" };
+  automatedReviewRevision?: { revision: string; runId: string; decision: "approved" | "changes_requested"; baseRevision?: string };
   pendingForgeHandoffRunId?: string;
   forgeReview?: ForgeReviewRecord;
   artifactHandoff?: {
@@ -210,7 +212,7 @@ export interface HarnessTask {
   reviewRounds?: number;
   /** Latest reviewer verdict. */
   reviewState?: ReviewState;
-  reviewRemediation?: { authorStepId: string; reviewStepId: string; findings: string };
+  reviewRemediation?: ReviewRemediation;
   /** Open merge request / pull request created by the harness after push. */
   mergeRequest?: {
     provider: "github" | "gitlab";

@@ -75,6 +75,23 @@ const INTERNAL_PATTERNS: Array<{
 
 export function formatBlockedReason(reason: string): FormattedBlockedReason {
   const trimmed = reason.trim();
+  const checks = /^Mechanical checks failed \((\d+) of (\d+)\)\./.exec(trimmed);
+  if (checks) {
+    const command = /^Command: (.+)$/m.exec(trimmed)?.[1]?.slice(0, 100);
+    const exit = /^Exit code: (-?\d+)$/m.exec(trimmed)?.[1];
+    return {
+      message: `${checks[1]} of ${checks[2]} host checks failed`,
+      hint: command ? `${command}${exit ? " exited with code " + exit : " failed"}.` : "See check details for the failing output.",
+      recoverable: false
+    };
+  }
+  if (/^Reviewer independence requires (a different agent|distinct model pools)/i.test(trimmed)) {
+    return {
+      message: "previous routing conflict",
+      hint: "Retry this step to start the reviewer in a fresh session with the current settings.",
+      recoverable: false
+    };
+  }
   for (const pattern of INTERNAL_PATTERNS) {
     if (pattern.test.test(trimmed)) {
       return {

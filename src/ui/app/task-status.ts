@@ -1,3 +1,4 @@
+import { effectiveStepNeedsApproval } from "../../core/workflows/review-policy.ts";
 import { mergeWasConfirmed } from "../../core/merge-request/review-lifecycle.ts";
 import { ui, workflowForTask } from "./state.js";
 import type { HarnessTask, WorkflowSummary } from "./types.js";
@@ -30,12 +31,11 @@ function stepKind(workflow: WorkflowSummary, stepId: string): string {
   return workflow.steps[stepId]?.kind ?? "";
 }
 
-function currentStepNeedsApproval(task: HarnessTask, workflow: WorkflowSummary): boolean {
+export function currentStepNeedsApproval(task: HarnessTask, workflow: WorkflowSummary): boolean {
   const run = task.workflowRun;
   if (!run) return false;
   const step = workflow.steps[run.currentStepId];
-  if (!step || step.approval !== "required") return false;
-  return run.stepApprovals[run.currentStepId]?.status !== "approved";
+  return Boolean(step && effectiveStepNeedsApproval({ ...step, id: run.currentStepId }, run));
 }
 
 function derivePmStatus(task: HarnessTask, workflow: WorkflowSummary): PmStatus {
@@ -61,6 +61,14 @@ export function isMergePending(task: HarnessTask): boolean {
 
 export function taskInflight(task: HarnessTask): boolean {
   return ui.data?.inflightTaskIds?.includes(task.id) ?? false;
+}
+
+export function taskIsProcessing(task: HarnessTask): boolean {
+  const attempt = task.activeSteeringAttempt;
+  const run = task.workflowRun;
+  return Boolean(!task.resolution && !task.blockedReason && !task.pausedAt && !task.interruptedAt &&
+    run && run.planDecision?.status !== "pending" && run.stepApprovals[run.currentStepId]?.status !== "pending" &&
+    attempt?.phase === "settling" && attempt.runId === task.runId && attempt.stepId === run.currentStepId);
 }
 
 export function taskExecution(task: HarnessTask): ExecutionState {
@@ -135,7 +143,7 @@ export function uiLegacyStatus(task: HarnessTask): string {
   const workflow = workflowForTask(task);
   if (!workflow) return "queued";
 
-  if (taskIsRunning(task)) return "running";
+  if (taskIsRunning(task) || taskIsProcessing(task)) return "running";
   if (isAwaitingOperator(task, workflow)) return "awaiting_operator";
   if (isAwaitingReview(task, workflow)) return "awaiting_review";
   if (isTaskTerminal(task, workflow)) {

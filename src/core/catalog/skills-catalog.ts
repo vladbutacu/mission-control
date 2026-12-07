@@ -34,8 +34,6 @@ export interface SkillSummary {
   name: string;
   description: string;
   source: SkillRevision["source"];
-  practice?: string;
-  practiceVersion?: string;
   sourceId?: string;
   version?: string;
 }
@@ -67,9 +65,7 @@ export async function listSkillsWithCategories(root: string): Promise<SkillSumma
       return {
         name, description, category, source: resolved.source,
         ...(resolved.source !== "harness" && resolved.version ? { version: resolved.version } : {}),
-        ...(resolved.source === "agentkit" ? { sourceId: resolved.sourceId } : {}),
-        ...(resolved.source === "mission-control" && resolved.practice
-          ? { practice: resolved.practice.name, practiceVersion: resolved.practice.version } : {})
+        ...(resolved.source === "agentkit" ? { sourceId: resolved.sourceId } : {})
       };
     } catch { return null; }
   });
@@ -111,8 +107,7 @@ export function skillRevision(skill: Awaited<ReturnType<typeof readSkill>>): Ski
     name: skill.source === "agentkit" ? skill.sourceId : skill.name,
     source: skill.source,
     ...(skill.source !== "harness" && skill.version ? { version: skill.version } : {}),
-    bodySha256: createHash("sha256").update(skill.source === "mission-control" ? skill.document : skill.content).digest("hex"),
-    ...(skill.source === "mission-control" && skill.practice ? { references: [skillRevision(skill.practice)] } : {})
+    bodySha256: createHash("sha256").update(skill.content).digest("hex")
   };
 }
 

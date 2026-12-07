@@ -7,8 +7,6 @@ export interface SkillSummary {
   description: string;
   category: SkillCategoryId;
   source?: "harness" | "agentkit" | "mission-control";
-  practice?: string;
-  practiceVersion?: string;
   sourceId?: string;
   version?: string;
 }

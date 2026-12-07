@@ -1,3 +1,4 @@
+import { reviewReworkIsPaused } from "../review/rework.ts";
 import crypto from "node:crypto";
 import { clearAgentSession } from "../agents/session.ts";
 import { taskMessagesScope, taskScopes } from "../infra/state-bus.ts";
@@ -68,7 +69,7 @@ function reopenPlan(
   feedback: string,
   author: "operator" | "system"
 ): HarnessTask {
-  const { currentActivity: _activity, completedAt: _completed, blockedReason: _blocked, ...rest } = task;
+  const { currentActivity: _activity, completedAt: _completed, blockedReason: _blocked, reviewRemediation: _review, ...rest } = task;
   const { planQuestion: _question, planRepairAttempts: _repairs, activeStepIds: _active, ...history } = run;
   const timestamp = new Date().toISOString();
   const planningIndex = run.completedSteps.indexOf(planningStepId);
@@ -114,6 +115,11 @@ export function requestVersionedPlanChanges(
   const text = feedback.trim();
   if (!text) throw new Error("Plan change feedback is required.");
   return updateTask(root, taskId, (task) => {
+    const currentRun = task.workflowRun;
+    if (reviewReworkIsPaused(task) && currentRun?.reviewPolicy && version !== undefined &&
+        reviewPlanArtifact(currentRun)?.version === version) {
+      return reopenForScopeChange(task, currentRun, text, "operator");
+    }
     const { run, decision, planningStepId } = assertPendingPlan(task, version);
     return reopenPlan(task, {
       ...run,

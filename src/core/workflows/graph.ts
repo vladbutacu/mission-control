@@ -1,5 +1,6 @@
 import type { ToolId, EffortLevel } from "../types.ts";
 import type { StageAgentOverrides } from "../agents/stage-agents.ts";
+import { workflowPreference } from "./preferences.ts";
 import {
   type WorkflowDefinition,
   type WorkflowStep,
@@ -173,7 +174,7 @@ export function resolveStepAgent(
   const taskOverride = taskOverrides?.[stepId];
   if (taskOverride) return taskOverride;
 
-  const override = overrides.overrides[`${workflow.id}:${stepId}`];
+  const override = workflowPreference(workflow, id => overrides.overrides[`${id}:${stepId}`]);
   if (override) return override;
 
   if (isWorkflowAgentTool(step.agent)) {

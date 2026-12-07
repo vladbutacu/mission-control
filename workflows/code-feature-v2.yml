@@ -1,0 +1,68 @@
+# Harness workflow definition. Managed by the Workflows tab; edits round-trip to YAML.
+id: code-feature-v2
+supersedes: code-feature
+name: Code Feature
+initial: plan
+plan_review:
+  planning_step: plan
+  gate_step: plan_gate
+  implementation_step: implement
+defaults:
+  agents:
+    author: auto
+    reviewer: auto
+  effort: medium
+steps:
+  plan:
+    kind: conversation
+    agent: author
+    effort: medium
+    skill: product-discovery
+    approval: none
+    next: plan_gate
+
+  plan_gate:
+    kind: agent_turn
+    agent: none
+    effort: medium
+    approval: required
+    next: implement
+
+  implement:
+    kind: agent_turn
+    agent: author
+    effort: high
+    skill: pr-driven-execution
+    approval: required
+    next: resolve_conflicts
+
+  resolve_conflicts:
+    kind: resolve_conflicts
+    agent: none
+    approval: none
+    next: review
+    branch:
+      conflicts: implement
+
+  review:
+    kind: review
+    agent: reviewer
+    effort: medium
+    skill: code-review
+    review_profile: code
+    approval: none
+    branch:
+      approved: create_merge_request
+      changes_requested: implement
+
+  create_merge_request:
+    kind: create_merge_request
+    agent: none
+    approval: none
+    next: handoff
+
+  handoff:
+    kind: terminal
+    agent: none
+    skill: operator-handoff
+    approval: none

@@ -18,7 +18,7 @@ import { clearInflightTurn } from "../src/runtime/sessions.ts";
 import { createServer } from "../src/server/app.ts";
 import type { AgentRunner, AgentTurnRequest, AgentTurnResult, LiveAgentRunner } from "../src/runners/types.ts";
 import { DeterministicAgentRunner } from "./helpers/deterministic-runner.ts";
-import { createWorkflowDaemonRoot, execFileAsync, waitForTask } from "./helpers/workflow-daemon-helpers.ts";
+import { createWorkflowDaemonRoot, execFileAsync, persistPublishBeforeReview, waitForTask } from "./helpers/workflow-daemon-helpers.ts";
 import { rmRoot } from "./helpers/rm-root.ts";
 
 class ControlledRunner implements LiveAgentRunner {
@@ -290,7 +290,7 @@ describe("workflow attempt steering", () => {
         wait: true
       });
       expect(review.mock.calls.at(-1)?.[0].prompt).toContain("The revised draft preserves the CSV option.");
-      expect(review.mock.calls.at(-1)?.[0].prompt).toContain("Verify each outstanding finding before approving.");
+      expect(review.mock.calls.at(-1)?.[0].prompt).toContain("Verify each outstanding finding against the current revision before approving.");
       expect(review.mock.calls.at(-1)?.[0].prompt).toContain("Add accessibility steps.");
       const approved = await getTask(root, task.id);
       expect(approved?.reviewState).toBe("approved");
@@ -498,6 +498,7 @@ describe("workflow attempt steering", () => {
         mode: "final_only", reason: "Known null path.", openDecision: null, uncertainty: null
       }
     });
+    await persistPublishBeforeReview(root, task.id);
     await setTaskStageAgentOverride(root, task.id, "fix", "claude");
     await setTaskStageModelPoolOverride(root, task.id, "fix", "claude-default");
     const planner = new DeterministicAgentRunner("codex");

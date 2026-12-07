@@ -8,13 +8,15 @@ import type { CreateTaskInput, HarnessTask } from "../types.ts";
 import { DEFAULT_WORKFLOW_ID, loadWorkflow } from "../workflows/index.ts";
 import { isWorkflowPlanningStep, parseReviewPreference, parseReviewRecommendation, resolveReviewPolicy } from "../workflows/review-policy.ts";
 import { createWorkflowRun, getCurrentStep, markStepApproved } from "../workflows/run.ts";
+import { loadWorkflowForNewTask } from "../workflows/cache.ts";
 import { resolveTargetsForGitWorkflow } from "./repo-binding.ts";
 import { insertTask } from "./store.ts";
 
-export async function createTask(root: string, input: CreateTaskInput): Promise<HarnessTask> {
+export async function createTask(root: string, input: CreateTaskInput, options?: { exactWorkflow?: boolean }): Promise<HarnessTask> {
   const timestamp = new Date().toISOString();
   const workflowId = input.workflowId?.trim() || DEFAULT_WORKFLOW_ID;
-  const [workflow, settings] = await Promise.all([loadWorkflow(root, workflowId), loadHarnessSettings(root)]);
+  const load = options?.exactWorkflow ? loadWorkflow : loadWorkflowForNewTask;
+  const [workflow, settings] = await Promise.all([load(root, workflowId), loadHarnessSettings(root)]);
   const recommendation = parseReviewRecommendation(input.reviewRecommendation);
   const homeRoot = homeRootForHarness(root);
   const extractedTargets = await extractTargets(`${input.title}\n${input.description}`, {

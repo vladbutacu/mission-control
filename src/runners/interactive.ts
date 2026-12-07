@@ -1,3 +1,4 @@
+import { dependencyEnvironment } from "../core/worktrees/dependency-runtime.ts";
 import { appendFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -127,7 +128,7 @@ export class InteractiveAgentRunner implements AgentRunner {
 
     let session;
     try {
-      const env = buildPtyEnvironment({ ...launch.env, ...extraEnv });
+      const env = buildPtyEnvironment({ ...launch.env, ...extraEnv }, dependencyEnvironment(request.cwd, process.env));
       session = manager.create({
         command: launch.command,
         args: spawnArgs,

@@ -1,3 +1,5 @@
+import type { ReviewRemediation } from "../../core/review/rework.ts";
+import type { ReviewBeforePush } from "../../core/workflows/local-review.ts";
 import type { HarnessSettings } from "../../core/settings.ts";
 import type {
   ConnectorsState,
@@ -97,6 +99,7 @@ export interface HarnessTask {
   };
   worktreeCleanedAt?: string;
   reviewState?: string;
+  reviewRemediation?: ReviewRemediation;
   reviewRounds?: number;
   lastProgressAt?: string;
   currentActivity?: string;
@@ -119,6 +122,7 @@ export interface HarnessMessage {
 }
 
 export interface HarnessRun {
+  authorResult?: AuthorAttemptResult;
   id: string;
   taskId: string;
   taskTitle: string;
@@ -147,6 +151,9 @@ export interface HarnessRun {
 export interface WorkflowSummary {
   id: string;
   name: string;
+  supersedes?: string;
+  supersededBy?: string;
+  reviewBeforePush?: ReviewBeforePush;
   initial: string;
   stepIds: string[];
   steps: Record<
@@ -155,6 +162,7 @@ export interface WorkflowSummary {
       kind: string;
       agent: string;
       approval: string;
+      approvalFallback?: "required" | "none";
       skill?: string;
       effort?: string;
       next?: string;

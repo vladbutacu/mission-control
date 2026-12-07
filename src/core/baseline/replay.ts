@@ -153,7 +153,7 @@ async function runtimeReplay(
       source: "manual",
       links: [],
       targets: [{ raw: "@replay-workspace", path: workspace, kind: "directory" }]
-    });
+    }, { exactWorkflow: true });
     for (const stepId of reviewStepIds) {
       await setTaskStageAgentOverride(replayRoot, task.id, stepId, "claude");
     }

@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
-import { safeGit } from "../infra/git.ts";
+import { gitSignoffEnabled, safeGit } from "../infra/git.ts";
 import { defaultBaseBranch, runShell } from "../worktrees/worktrees.ts";
 
 const execFileAsync = promisify(execFile);
@@ -85,7 +85,8 @@ export async function attemptBaseMerge(
     return { status: "up_to_date", baseBranch, baseRef, conflictedFiles: [], output: "" };
   }
 
-  const merge = await runShell("git", ["merge", "--no-edit", baseRef], cwd);
+  const signoff = await gitSignoffEnabled(cwd) ? ["--signoff"] : [];
+  const merge = await runShell("git", ["merge", "--no-edit", ...signoff, baseRef], cwd);
   if (merge.exitCode === 0) {
     return { status: "merged_clean", baseBranch, baseRef, conflictedFiles: [], output: merge.output };
   }

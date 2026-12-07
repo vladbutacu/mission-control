@@ -192,7 +192,7 @@ function WorkflowsView() {
                   <span class="catalog-item-meta">
                     <span class="catalog-item-name">{w.name}</span>
                     <span class="catalog-item-sub">
-                      {w.id} · {w.stepIds.length} steps
+                      {w.id} · {w.supersededBy ? "Previous version" : `${w.stepIds.length} steps`}
                     </span>
                   </span>
                 </button>

@@ -38,6 +38,7 @@ export async function runValidatedIntakeAgentTurn(
   });
   const agent = runner.agent;
   const workflows = await listWorkflowSummaries(root);
+  const currentWorkflows = workflows.filter(workflow => !workflow.supersededBy);
   const workflowIds = new Set(workflows.map((workflow) => workflow.id));
   const timestamp = intakeTimestamp();
   const stubTask: HarnessTask = {
@@ -62,7 +63,7 @@ export async function runValidatedIntakeAgentTurn(
     const agentTurns = session.messages.filter((message) => message.author === "agent").length + attempt - 1;
     const prompt =
       attempt === 1
-        ? buildIntakePrompt(session, workflows, {
+        ? buildIntakePrompt(session, currentWorkflows, {
           scope: session.scope,
           cwd: workspace.cwd,
           ...(project ? { project } : {})

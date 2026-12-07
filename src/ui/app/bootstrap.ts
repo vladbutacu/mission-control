@@ -34,7 +34,7 @@ function applyState(data: AppState): void {
   ui.data = data;
   void browserNotificationController.sync(data.tasks);
   document.dispatchEvent(new Event("harness:state-applied"));
-  setWorkflowChoices((data.workflows ?? []).map((w) => ({ id: w.id, name: w.name })));
+  setWorkflowChoices((data.workflows ?? []).filter(w => !w.supersededBy).map((w) => ({ id: w.id, name: w.name })));
   const theme = data.settings?.theme;
   if (theme === "dark" || theme === "light") {
     setTheme(theme);

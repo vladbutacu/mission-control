@@ -22,7 +22,7 @@ export function confirm(opts: ConfirmOptions): Promise<boolean> {
   const cancelLabel = opts.cancelLabel ?? "Cancel";
   const confirmClass = opts.tone === "danger" ? "btn btn-danger" : "btn btn-primary";
   const items = opts.listItems?.length
-    ? `<ul id="confirmItems" class="confirm-items" aria-label="Affected workflows">${opts.listItems
+    ? `<ul id="confirmItems" class="confirm-items" aria-label="Affected items">${opts.listItems
         .map((item) => `<li>${escapeHtml(item)}</li>`)
         .join("")}</ul>`
     : "";

@@ -76,7 +76,7 @@ describe("harness repository", () => {
     const tasks = await listTasks(root);
 
     expect(await taskLegacyStatus(root, task)).toBe("approved");
-    expect(task.workflowRun?.workflowId).toBe("code-feature");
+    expect(task.workflowRun?.workflowId).toBe("code-feature-v2");
     expect(tasks).toHaveLength(1);
     expect(tasks[0]?.links[0]?.label).toBe("draft");
   });
