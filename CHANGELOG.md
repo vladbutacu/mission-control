@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.18.1
+
+### Patch Changes
+
+- 6da0f12: Allow projects to be renamed and linked to GitHub or GitLab repositories. Imported issues now attach to matching local projects.
+
 ## 0.18.0
 
 ### Minor Changes
