@@ -100,6 +100,17 @@ describe("gatherProjectIntel", () => {
     expect(broken.scope).toBe("path-pattern");
     expect(broken.diagnostic).toContain("paths");
     expect(selectProjectGuidance([broken], []).map((source) => source.path)).toEqual([]);
+    expect(selectProjectGuidance([broken], ["."]).map((source) => source.path)).toEqual([]);
+  });
+
+  it("matches complete hyphenated skill invocations", async () => {
+    await mkdir(path.join(root, ".agents/skills/isolated-test-gate"), { recursive: true });
+    await writeFile(path.join(root, ".agents/skills/isolated-test-gate/SKILL.md"), "Gate", "utf8");
+    const sources = await gatherProjectIntel(root);
+    expect(selectProjectGuidance(sources.guidance, [], "Use isolated-test-gate").map((source) => source.path))
+      .toContain(".agents/skills/isolated-test-gate/SKILL.md");
+    expect(selectProjectGuidance(sources.guidance, [], "Use my-isolated-test-gate2").map((source) => source.path))
+      .not.toContain(".agents/skills/isolated-test-gate/SKILL.md");
   });
 
   it("selects skills by task terms and applies directory guidance to directory targets", async () => {
@@ -114,7 +125,7 @@ describe("gatherProjectIntel", () => {
     expect(selected.map((source) => source.path)).toContain("src/AGENTS.md");
     expect(selected.map((source) => source.path)).toContain(".agents/skills/ui/SKILL.md");
     expect(selected.map((source) => source.path)).not.toContain(".agents/skills/release/SKILL.md");
-    expect(selectProjectGuidance(sources.guidance, ["."], "Update UI components").map((source) => source.path)).toContain("src/AGENTS.md");
+    expect(selectProjectGuidance(sources.guidance, ["."], "Update UI components").map((source) => source.path)).not.toContain("src/AGENTS.md");
   });
 
   it("refreshes guidance inventory after a source is removed", async () => {

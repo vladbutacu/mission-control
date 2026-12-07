@@ -107,26 +107,32 @@ function globToRegExp(pattern: string): RegExp {
   return new RegExp(`${source}$`);
 }
 
+function includesSkillIdentifier(taskText: string, skillName: string): boolean {
+  const escaped = skillName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`).test(taskText);
+}
+
 /** Return repository instructions plus instructions/rules whose declared pattern matches a work path. */
 export function selectProjectGuidance(sources: ProjectGuidanceSource[], workPaths: string[], taskContext = ""): ProjectGuidanceSource[] {
   const normalized = workPaths.map((value) => value.replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/$/, ""));
-  const wholeRepository = normalized.some((target) => target === ".");
-  const taskTerms = new Set(taskContext.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
+  const concretePaths = normalized.filter((target) => target !== ".");
+  const taskText = taskContext.toLowerCase();
+  const taskTerms = new Set(taskText.split(/[^a-z0-9]+/).filter(Boolean));
   return sources.filter((source) => {
     if (source.type === "skill") {
       const skillName = path.posix.basename(path.posix.dirname(source.path)).toLowerCase();
-      return taskTerms.has(skillName);
+      return includesSkillIdentifier(taskText, skillName) || taskTerms.has(skillName);
     }
     if (source.scope === "repository") return true;
     if (source.scope === "directory") {
       const sourceDirectory = path.posix.dirname(source.path);
-      return wholeRepository || normalized.some((target) =>
+      return concretePaths.some((target) =>
         target === sourceDirectory || target.startsWith(`${sourceDirectory}/`) || sourceDirectory.startsWith(`${target}/`)
       );
     }
-    if (source.scope === "path-pattern") return wholeRepository || normalized.length > 0 && (source.patterns ?? []).some((pattern) => {
+    if (source.scope === "path-pattern") return !source.diagnostic && concretePaths.length > 0 && (source.patterns ?? []).some((pattern) => {
       const matcher = globToRegExp(pattern);
-      return normalized.some((target) => matcher.test(target) || matcher.test(`${target}/__scope__`));
+      return concretePaths.some((target) => matcher.test(target) || matcher.test(`${target}/__scope__`));
     });
     return false;
   });

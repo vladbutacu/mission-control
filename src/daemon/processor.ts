@@ -112,21 +112,24 @@ export { looksLikeFinalAnswer } from "./final-answer.ts";
 
 function formatSelectedGuidance(sources: Awaited<ReturnType<typeof discoverProjectGuidance>>, task: HarnessTask, workPaths: string[]): string {
   const selected = selectProjectGuidance(sources, workPaths, `${task.title} ${task.description}`);
-  if (!selected.length) return "";
+  const diagnostics = sources.filter((source) => source.diagnostic);
+  if (!selected.length && !diagnostics.length) return "";
   return `\n\n## Repository guidance\n\n${selected.map((source) => {
     const scope = source.patterns?.length ? `${source.scope}: ${source.patterns.join(", ")}` : source.scope;
-    return `### ${source.path} (${source.type}, ${scope})\n\n${source.diagnostic ? `Diagnostic: ${source.diagnostic}\n\n` : ""}${source.content ?? ""}`;
-  }).join("\n\n")}`;
+    return `### ${source.path} (${source.type}, ${scope})\n\n${source.content ?? ""}`;
+  }).join("\n\n")}${diagnostics.length ? `\n\n### Guidance diagnostics\n\n${diagnostics.map((source) => `- ${source.path}: ${source.diagnostic}`).join("\n")}` : ""}`;
 }
 
 function taskWorkPaths(task: HarnessTask, cwd: string): string[] {
   return task.targets.map((target) => {
     if (!path.isAbsolute(target.path)) return target.path;
     const relative = path.relative(cwd, target.path);
-    if (!relative.startsWith("..")) return relative;
+    if (relative === "") return ".";
+    if (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)) return relative;
     if (task.repoPath) {
       const repoRelative = path.relative(task.repoPath, target.path);
-      if (!repoRelative.startsWith("..")) return repoRelative;
+      if (repoRelative === "") return ".";
+      if (repoRelative !== ".." && !repoRelative.startsWith(`..${path.sep}`) && !path.isAbsolute(repoRelative)) return repoRelative;
     }
     return target.raw && !path.isAbsolute(target.raw) ? target.raw : "";
   }).filter(Boolean);
@@ -354,7 +357,7 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
         excludeAuthorReply: authorReply
       })
     });
-    prompt += formatSelectedGuidance(reviewerGuidance, refreshed, reviewContext.changedFiles);
+    prompt += formatSelectedGuidance(reviewerGuidance, refreshed, reviewContext.allChangedFiles ?? reviewContext.changedFiles);
     await markTaskRunning(root, refreshed.id, { startedAt: refreshed.startedAt ?? now() });
     const reviewerRunner =
       options?.reviewerRunner ??

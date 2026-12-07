@@ -49,6 +49,7 @@ export interface ReviewContext {
   };
   commitSubjects: string[];
   changedFiles: string[];
+  allChangedFiles?: string[];
   diffStat: string;
   diff: string;
   diffTruncated: boolean;
@@ -190,7 +191,8 @@ export async function gatherReviewContext(options: {
   base.workspace.baseBranch = baseBranch;
 
   base.commitSubjects = await gitCommitSubjects(workspace.cwd, baseBranch);
-  base.changedFiles = await gitChangedFiles(workspace.cwd, baseBranch, MAX_CHANGED_FILES);
+  base.allChangedFiles = await gitChangedFiles(workspace.cwd, baseBranch);
+  base.changedFiles = base.allChangedFiles.slice(0, MAX_CHANGED_FILES);
   base.diffStat = await gitDiffStat(workspace.cwd, baseBranch, 2000);
 
   base.prefetchedFiles = await prefetchChangedFiles(workspace.cwd, base.changedFiles);

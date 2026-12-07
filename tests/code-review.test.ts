@@ -89,6 +89,23 @@ describe("code review", () => {
     expect(context.checksNote).toContain("Mechanical checks passed");
   });
 
+  it("retains every changed path for guidance selection beyond the display limit", async () => {
+    for (let index = 0; index < 45; index += 1) {
+      await writeFile(path.join(repoDir, `file-${String(index).padStart(2, "0")}.ts`), "export {};\n", "utf8");
+    }
+    await exec("git", ["add", "."], { cwd: repoDir });
+    await exec("git", ["commit", "-m", "Add many files"], { cwd: repoDir });
+    const context = await gatherReviewContext({
+      task: baseTask(),
+      workspace: { cwd: repoDir, repoPath: repoDir, isRepo: true, created: false },
+      gitState: null,
+      authorReply: ""
+    });
+    expect(context.changedFiles).toHaveLength(40);
+    expect(context.allChangedFiles).toHaveLength(46);
+    expect(context.allChangedFiles).toContain("file-44.ts");
+  });
+
   it("reports only the check record for the reviewed revision when that workflow setting is enabled", async () => {
     const task = baseTask({
       lastCheckFailure: "Failure on a prior attempt",
