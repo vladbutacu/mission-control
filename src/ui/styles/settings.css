@@ -1303,6 +1303,11 @@
   min-width: 0;
 }
 
+.settings-input-row .btn {
+  flex: none;
+  white-space: nowrap;
+}
+
 .settings-levels {
   display: flex;
   flex-direction: row;

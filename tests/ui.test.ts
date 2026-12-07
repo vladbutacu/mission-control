@@ -1498,19 +1498,16 @@ describe("ui slice 1 safety and theme", () => {
 });
 
 describe("ui project surfaces", () => {
-  it("adds projects from the sidebar via a native folder picker, not a settings form", async () => {
+  it("opens project creation and quick editing from the sidebar", async () => {
     const tree = await readClientTree();
-    // The add flow lives in the rail + a server-side native picker.
     expect(tree).toContain("harness:new-project");
     expect(tree).toContain("data-new-project");
-    expect(tree).toContain("addProjectViaPicker");
+    expect(tree).toContain("harness:edit-project");
+    expect(tree).toContain("data-edit-project-id");
+    expect(tree).toContain("GitHub or GitLab repository URL");
     expect(tree).toContain("/api/projects/pick-folder");
-    // Settings manages repositories as clickable rows that open an edit dialog, with no add form.
     expect(tree).toContain("RepositoriesSection");
-    expect(tree).toContain("/api/projects");
     expect(tree).toContain("Remove project…");
-    expect(tree).not.toContain("projects-form");
-    expect(tree).not.toContain("handleAddProject");
   });
 
   it("lays out the workflow editor as graph-on-top and uses the full Settings canvas", async () => {

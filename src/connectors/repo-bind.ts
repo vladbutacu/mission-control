@@ -46,11 +46,33 @@ function normalizeHost(hostname: string): RepoHost | null {
   return null;
 }
 
+export function normalizeRepositoryUrl(value: unknown): string | undefined {
+  const url = typeof value === "string" ? value.trim() : null;
+  if (url === "") return undefined;
+  const match = url?.match(/^https:\/\/(github\.com|gitlab\.com)\/([\w.-]+(?:\/[\w.-]+)+)\/?$/i);
+  const host = match?.[1]?.toLowerCase();
+  const parts = match?.[2]?.replace(/\.git$/i, "").split("/");
+  if (!host || !parts || (host === "github.com" && parts.length !== 2)
+    || parts.some(part => part === "" || part === "." || part === ".." || part === "-")) {
+    throw new Error("Enter a GitHub or GitLab repository URL starting with https://.");
+  }
+  return `https://${host}/${parts.join("/")}`;
+}
+
+export function parseGitIssueUrl(provider: "github" | "gitlab", url: string) {
+  const pattern = provider === "github"
+    ? /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/([1-9]\d*)\/?$/
+    : /^https:\/\/gitlab\.com\/([\w.-]+(?:\/[\w.-]+)+)\/-\/issues\/([1-9]\d*)\/?$/;
+  const match = pattern.exec(url);
+  if (!match?.[1] || !match[2]) return;
+  return { slug: match[1], id: match[2], host: `${provider}.com` as RepoHost };
+}
+
 function repoKey(ref: RemoteRepoRef): string {
   return `${ref.host}/${ref.slug}`;
 }
 
-async function readOriginRemote(repoDir: string): Promise<string | null> {
+export async function readOriginRemote(repoDir: string): Promise<string | null> {
   try {
     const { stdout } = await execFileAsync("git", ["remote", "get-url", "origin"], { cwd: repoDir });
     return stdout.trim() || null;
@@ -120,11 +142,16 @@ function resolveBoundRepoPath(
   return index.get(`${host}/${slug}`);
 }
 
-function buildDirectoryTarget(repoPath: string): HarnessTarget {
+export function bindIssueToLocalRepo(
+  source: "github" | "gitlab", issueUrl: string, repoPath: string
+): { description: string; targets: HarnessTarget[] } {
   return {
-    raw: `@${repoPath}`,
-    path: repoPath,
-    kind: "directory"
+    description: [
+      `Imported from ${source === "github" ? "GitHub" : "GitLab"} issue ${issueUrl}`,
+      "",
+      `Bound to local repo: ${repoPath}`
+    ].join("\n"),
+    targets: [{ raw: `@${repoPath}`, path: repoPath, kind: "directory" }]
   };
 }
 
@@ -150,13 +177,5 @@ export function bindIssueTask(input: {
     };
   }
 
-  const target = buildDirectoryTarget(localPath);
-  return {
-    description: [
-      `Imported from ${input.source === "github" ? "GitHub" : "GitLab"} issue ${input.issueUrl}`,
-      "",
-      `Bound to local repo: ${localPath}`
-    ].join("\n"),
-    targets: [target]
-  };
+  return bindIssueToLocalRepo(input.source, input.issueUrl, localPath);
 }

@@ -10,7 +10,8 @@ import {
 type FetchLike = typeof fetch;
 
 export type { MergeRequestResult } from "./types.ts";
-export { hostToProviderId, readOriginRemote } from "./resolve.ts";
+export { hostToProviderId } from "./resolve.ts";
+export { readOriginRemote } from "../../connectors/repo-bind.ts";
 export { composeMergeRequestContent } from "./compose.ts";
 
 export async function createMergeRequestForRepo(options: {
