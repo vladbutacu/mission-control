@@ -110,18 +110,18 @@ async function executionRoutingContext(
 }
 export { looksLikeFinalAnswer } from "./final-answer.ts";
 
-function formatSelectedGuidance(sources: Awaited<ReturnType<typeof discoverProjectGuidance>>, task: HarnessTask, workPaths: string[]): string {
+export function formatSelectedGuidance(sources: Awaited<ReturnType<typeof discoverProjectGuidance>>, task: Pick<HarnessTask, "title" | "description">, workPaths: string[]): string {
   const selected = selectProjectGuidance(sources, workPaths, `${task.title} ${task.description}`);
   const selectedPaths = new Set(selected.map((source) => source.path));
   const scopedReferences = sources.filter((source) =>
-    source.scope === "path-pattern" && !source.diagnostic && !selectedPaths.has(source.path)
+    (source.scope === "path-pattern" || source.scope === "directory") && !source.diagnostic && !selectedPaths.has(source.path)
   );
   const diagnostics = sources.filter((source) => source.diagnostic);
   if (!selected.length && !diagnostics.length && !scopedReferences.length) return "";
   return `\n\n## Repository guidance\n\n${selected.map((source) => {
     const scope = source.patterns?.length ? `${source.scope}: ${source.patterns.join(", ")}` : source.scope;
     return `### ${source.path} (${source.type}, ${scope})\n\n${source.content ?? ""}`;
-  }).join("\n\n")}${scopedReferences.length ? `\n\n### Scoped guidance references\n\nThese rules apply only when work touches a matching path. Read the referenced file before working in those paths.\n\n${scopedReferences.map((source) => `- ${source.path} (${source.patterns?.join(", ") ?? "declared path scope"})`).join("\n")}` : ""}${diagnostics.length ? `\n\n### Guidance diagnostics\n\n${diagnostics.map((source) => `- ${source.path}: ${source.diagnostic}`).join("\n")}` : ""}`;
+  }).join("\n\n")}${scopedReferences.length ? `\n\n### Scoped guidance references\n\nThese rules apply only when work touches a matching path. Read the referenced file before working in those paths.\n\n${scopedReferences.map((source) => `- ${source.path} (${source.patterns?.join(", ") ?? (source.scope === "directory" ? `directory: ${path.posix.dirname(source.path)}` : "declared path scope")})`).join("\n")}` : ""}${diagnostics.length ? `\n\n### Guidance diagnostics\n\n${diagnostics.map((source) => `- ${source.path}: ${source.diagnostic}`).join("\n")}` : ""}`;
 }
 
 function taskWorkPaths(task: HarnessTask, cwd: string): string[] {

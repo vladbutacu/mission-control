@@ -5,6 +5,7 @@ import path from "node:path";
 
 import { gatherProjectIntel } from "../src/core/projects/intel.ts";
 import { selectProjectGuidance } from "../src/core/projects/intel-guidance.ts";
+import { formatSelectedGuidance } from "../src/daemon/processor.ts";
 
 describe("gatherProjectIntel", () => {
   let root: string;
@@ -71,6 +72,20 @@ describe("gatherProjectIntel", () => {
     expect(selectProjectGuidance(intel.guidance, []).map((source) => source.path)).not.toContain(".github/instructions/frontend.instructions.md");
   });
 
+  it("splits Copilot applyTo comma-separated globs and matches each independently", async () => {
+    await mkdir(path.join(root, ".github/instructions"), { recursive: true });
+    await writeFile(
+      path.join(root, ".github/instructions/typescript.instructions.md"),
+      '---\napplyTo: "**/*.ts,**/*.tsx"\n---\nTypeScript guidance',
+      "utf8"
+    );
+    const source = (await gatherProjectIntel(root)).guidance[0]!;
+    expect(source.patterns).toEqual(["**/*.ts", "**/*.tsx"]);
+    expect(selectProjectGuidance([source], ["src/app.ts"]).map((item) => item.path)).toEqual([source.path]);
+    expect(selectProjectGuidance([source], ["src/app.tsx"]).map((item) => item.path)).toEqual([source.path]);
+    expect(selectProjectGuidance([source], ["src/app.vue"])).toEqual([]);
+  });
+
   it("reports malformed scoped guidance and refreshes edited content", async () => {
     await mkdir(path.join(root, ".github/instructions"), { recursive: true });
     const file = path.join(root, ".github/instructions/broken.instructions.md");
@@ -112,6 +127,16 @@ describe("gatherProjectIntel", () => {
     expect(selected.map((source) => source.path)).not.toContain(".claude/rules/root.md");
     expect(selected.map((source) => source.path)).not.toContain(".claude/rules/broken.md");
     expect(sources.find((source) => source.path.endsWith("broken.md"))?.diagnostic).toContain("paths");
+  });
+
+  it("lists nested directory guidance as a deferred reference for repository-root tasks", async () => {
+    await mkdir(path.join(root, "src"), { recursive: true });
+    await writeFile(path.join(root, "src/AGENTS.md"), "Source-only instructions", "utf8");
+    const sources = (await gatherProjectIntel(root)).guidance;
+    const prompt = formatSelectedGuidance(sources, { title: "Update repository", description: "" }, ["."]);
+    expect(prompt).toContain("src/AGENTS.md");
+    expect(prompt).toContain("directory: src");
+    expect(prompt).not.toContain("Source-only instructions");
   });
 
   it("rejects Claude rule frontmatter that is not a mapping", async () => {

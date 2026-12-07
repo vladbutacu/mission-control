@@ -48,7 +48,7 @@ function patternsFrom(content: string): { declared: boolean; patterns: string[];
   const key = Object.hasOwn(metadata, "paths") ? "paths" : Object.hasOwn(metadata, "applyTo") ? "applyTo" : undefined;
   if (!key) return { declared: false, patterns: [], invalid: false };
   const raw = metadata[key];
-  const patterns = typeof raw === "string" ? [raw] : Array.isArray(raw) ? raw : [];
+  const patterns = typeof raw === "string" ? raw.split(",") : Array.isArray(raw) ? raw : [];
   const valid = patterns.length > 0 && patterns.every((item) => typeof item === "string" && item.trim().length > 0);
   return { declared: true, patterns: valid ? patterns.map((item) => (item as string).trim()) : [], invalid: !valid };
 }
