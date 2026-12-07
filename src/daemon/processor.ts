@@ -162,20 +162,13 @@ export function formatSelectedGuidance(sources: Awaited<ReturnType<typeof discov
   );
   const diagnostics = sources.filter((source) => source.diagnostic);
   if (!selected.length && !diagnostics.length && !scopedReferences.length) return "";
-  const overlap = selected.length > 1 && selected.some((source) => source.scope === "directory" || source.scope === "path-pattern")
+  const overlap = selected.length > 1
     ? `\n\n### Guidance precedence and overlap\n\nFor instructions in nested directories, the more deeply nested directory guidance takes precedence over its parent when they conflict. Apply path-pattern rules only when their patterns match the file. Follow compatible guidance together. If applicable sources conflict and no directory precedence resolves it, identify the unresolved conflict by source path.\n\nPotential overlap: ${selected.map((source) => source.path).join(", ")}.`
-    : "";
-  const hasKnownPaths = workPaths.some((workPath) => workPath !== ".");
-  const deferredRules = scopedReferences.filter((source) =>
-    source.scope === "path-pattern" && (!hasKnownPaths || !source.patterns?.length)
-  );
-  const deferredContent = includeDeferredContent && deferredRules.length
-    ? `\n\n### Deferred scoped guidance\n\nAs implementation discovers files, apply the matching scoped guidance below before editing those files. Match path-pattern guidance against its declared patterns. For directory guidance, read the matching guidance file from this checkout before editing files beneath its directory.\n\n${deferredRules.map((source) => `#### ${source.path} (${source.scope}${source.patterns?.length ? `: ${source.patterns.join(", ")}` : ""})\n\n${source.content ?? ""}`).join("\n\n")}`
     : "";
   return `\n\n## Repository guidance\n\n${selected.map((source) => {
     const scope = source.patterns?.length ? `${source.scope}: ${source.patterns.join(", ")}` : source.scope;
     return `### ${source.path} (${source.type}, ${scope})\n\n${source.content ?? ""}`;
-  }).join("\n\n")}${overlap}${scopedReferences.length ? `\n\n### Scoped guidance references\n\n${includeDeferredContent ? "When implementation discovers a file, check these path patterns and directory scopes. Read any matching source from this checkout before editing the file." : "Informational only. Do not open these paths during review. Applicable rules are provided inline from the trusted base revision."}\n\n${scopedReferences.map((source) => `- ${source.path} (${source.patterns?.join(", ") ?? (source.scope === "directory" ? `directory: ${path.posix.dirname(source.path)}` : "declared path scope")})`).join("\n")}` : ""}${deferredContent}${diagnostics.length ? `\n\n### Guidance diagnostics\n\n${diagnostics.map((source) => `- ${source.path}: ${source.diagnostic}`).join("\n")}` : ""}`;
+  }).join("\n\n")}${overlap}${scopedReferences.length ? `\n\n### Scoped guidance references\n\n${includeDeferredContent ? "When implementation discovers a file, check these path patterns and directory scopes. Read any matching source from this checkout before editing the file." : "Informational only. Do not open these paths during review. Applicable rules are provided inline from the trusted base revision."}\n\n${scopedReferences.map((source) => `- ${source.path} (${source.patterns?.join(", ") ?? (source.scope === "directory" ? `directory: ${path.posix.dirname(source.path)}` : "declared path scope")})`).join("\n")}` : ""}${diagnostics.length ? `\n\n### Guidance diagnostics\n\n${diagnostics.map((source) => `- ${source.path}: ${source.diagnostic}`).join("\n")}` : ""}`;
 }
 
 function taskWorkPaths(task: HarnessTask, cwd: string): string[] {

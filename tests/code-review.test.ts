@@ -133,6 +133,8 @@ describe("code review", () => {
     });
     expect(context.workspace.baseBranch).toBe("origin/develop");
     expect(context.allChangedFiles).toContain("src/ui/button.tsx");
+    expect(context.diff).toContain("diff --git a/src/ui/button.tsx b/src/ui/button.tsx");
+    expect(buildReviewerPrompt({ task: baseTask(), authorAgent: "grok", context })).toContain("diff --git a/src/ui/button.tsx b/src/ui/button.tsx");
     const sources = await reviewerGuidanceFromBase(repoDir, context.workspace.baseBranch);
     expect(selectProjectGuidance(sources, context.allChangedFiles!).map((source) => source.path))
       .toContain(".github/instructions/ui.instructions.md");

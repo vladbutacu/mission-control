@@ -164,6 +164,24 @@ function includesSkillIdentifier(taskText: string, skillName: string): boolean {
   return new RegExp(`(?:^|[^a-z0-9_-])${escaped}(?:$|[^a-z0-9_-])`).test(taskText);
 }
 
+function skillDescription(content: string): string {
+  const frontmatter = content.match(/^---\s*\n([\s\S]*?)\n---(?:\s*\n|$)/)?.[1];
+  if (!frontmatter) return "";
+  const document = parseDocument(frontmatter);
+  if (document.errors.length) return "";
+  const value = document.toJS() as unknown;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return "";
+  const description = (value as Record<string, unknown>)["description"];
+  return typeof description === "string" ? description.toLowerCase() : "";
+}
+
+function descriptionMatchesTask(description: string, taskText: string): boolean {
+  const ignored = new Set(["about", "after", "also", "and", "before", "for", "from", "into", "that", "the", "this", "when", "with", "you"]);
+  const terms = new Set(description.match(/[a-z0-9]+(?:-[a-z0-9]+)*/g)?.filter((term) => term.length > 2 && !ignored.has(term)) ?? []);
+  const matches = [...terms].filter((term) => includesSkillIdentifier(taskText, term));
+  return matches.length >= Math.min(2, terms.size) && matches.length > 0;
+}
+
 /** Return repository instructions plus instructions/rules whose declared pattern matches a work path. */
 export function selectProjectGuidance(sources: ProjectGuidanceSource[], workPaths: string[], taskContext = ""): ProjectGuidanceSource[] {
   const normalized = workPaths.map((value) => value.replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/$/, ""));
@@ -172,7 +190,7 @@ export function selectProjectGuidance(sources: ProjectGuidanceSource[], workPath
   return sources.filter((source) => {
     if (source.type === "skill") {
       const skillName = path.posix.basename(path.posix.dirname(source.path)).toLowerCase();
-      return includesSkillIdentifier(taskText, skillName);
+      return includesSkillIdentifier(taskText, skillName) || descriptionMatchesTask(skillDescription(source.content ?? ""), taskText);
     }
     if (source.scope === "repository") return true;
     if (source.scope === "directory") {

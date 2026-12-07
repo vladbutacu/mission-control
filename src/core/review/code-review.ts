@@ -1,5 +1,7 @@
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 
 import { repairJsonStringLiterals } from "../intake/schema.ts";
 import { gitChangedFiles, gitCommitSubjects, gitDiffStat } from "../infra/git.ts";
@@ -72,6 +74,19 @@ export interface ReviewPromptInput {
 }
 
 const MAX_CHANGED_FILES = 40;
+const MAX_DIFF_BYTES = 64 * 1024;
+const execFileAsync = promisify(execFile);
+
+async function gitDiff(cwd: string, baseRef: string): Promise<string> {
+  try {
+    const { stdout } = await execFileAsync("git", ["diff", "--no-color", `${baseRef}...HEAD`], {
+      cwd, encoding: "utf8", maxBuffer: 8 * 1024 * 1024
+    });
+    return stdout.length > MAX_DIFF_BYTES ? `${stdout.slice(0, MAX_DIFF_BYTES)}\n[diff truncated]` : stdout;
+  } catch {
+    return "";
+  }
+}
 const MAX_PREFETCH_FILES = 10;
 const MAX_BYTES_PER_FILE = 8_000;
 const MAX_PREFETCH_TOTAL = 32_000;
@@ -191,6 +206,8 @@ export async function gatherReviewContext(options: {
   const baseBranch = workspace.repoPath ? await resolveComparisonBaseBranch(workspace.repoPath) : "main";
   const comparisonRef = workspace.repoPath ? await originBaseRef(workspace.repoPath, baseBranch) : baseBranch;
   base.workspace.baseBranch = comparisonRef;
+  base.diff = await gitDiff(workspace.cwd, comparisonRef);
+  base.diffTruncated = base.diff.includes("[diff truncated]");
 
   base.commitSubjects = await gitCommitSubjects(workspace.cwd, comparisonRef);
   base.allChangedFiles = await gitChangedFiles(workspace.cwd, comparisonRef);

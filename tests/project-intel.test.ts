@@ -143,14 +143,31 @@ describe("gatherProjectIntel", () => {
     expect(prompt).not.toContain("Source-only instructions");
   });
 
-  it("includes deferred scoped guidance for files discovered during implementation", async () => {
+  it("references scoped guidance for files discovered during implementation", async () => {
     await mkdir(path.join(root, ".github/instructions"), { recursive: true });
     await writeFile(path.join(root, ".github/instructions/ui.instructions.md"), "---\napplyTo: src/ui/**\n---\nUse accessible controls.", "utf8");
     const sources = (await gatherProjectIntel(root)).guidance;
-    const prompt = formatSelectedGuidance(sources, { title: "Update repository", description: "" }, ["."], true);
-    expect(prompt).toContain("As implementation discovers files, apply the matching scoped guidance below before editing those files.");
-    expect(prompt).toContain("### .github/instructions/ui.instructions.md");
-    expect(prompt).toContain("Use accessible controls.");
+    const prompt = formatSelectedGuidance(sources, { title: "Update repository", description: "" }, [], true);
+    expect(prompt).toContain("When implementation discovers a file, check these path patterns and directory scopes.");
+    expect(prompt).toContain(".github/instructions/ui.instructions.md");
+    expect(prompt).not.toContain("Use accessible controls.");
+  });
+
+  it("keeps path-pattern bodies out of repository-level implementation prompts", async () => {
+    await mkdir(path.join(root, ".github/instructions"), { recursive: true });
+    await writeFile(path.join(root, ".github/instructions/ui.instructions.md"), "---\napplyTo: src/ui/**\n---\nFrontend-only rule.", "utf8");
+    const sources = (await gatherProjectIntel(root)).guidance;
+    const prompt = formatSelectedGuidance(sources, { title: "Update repository", description: "Backend cleanup" }, [], true);
+    expect(prompt).toContain(".github/instructions/ui.instructions.md");
+    expect(prompt).not.toContain("Frontend-only rule.");
+  });
+
+  it("reports overlaps among repository-wide guidance sources", async () => {
+    await writeFile(path.join(root, "AGENTS.md"), "Use npm.", "utf8");
+    await writeFile(path.join(root, "CLAUDE.md"), "Use pnpm.", "utf8");
+    const sources = (await gatherProjectIntel(root)).guidance;
+    const prompt = formatSelectedGuidance(sources, { title: "Update repository", description: "" }, ["."]);
+    expect(prompt).toContain("Potential overlap: AGENTS.md, CLAUDE.md");
   });
 
   it("explains nested instruction precedence and reports overlapping scoped sources", async () => {
@@ -287,6 +304,14 @@ describe("gatherProjectIntel", () => {
       .not.toContain(".agents/skills/isolated-test-gate/SKILL.md");
     expect(selectProjectGuidance(sources.guidance, [], "Use my-isolated-test-gate-extra").map((source) => source.path))
       .not.toContain(".agents/skills/isolated-test-gate/SKILL.md");
+  });
+
+  it("selects a skill from its declared relevance description", async () => {
+    await mkdir(path.join(root, ".agents/skills/isolated-test-gate"), { recursive: true });
+    await writeFile(path.join(root, ".agents/skills/isolated-test-gate/SKILL.md"), "---\nname: isolated-test-gate\ndescription: Use for checks with a clean disposable harness root.\n---\nRun isolated.", "utf8");
+    const sources = await gatherProjectIntel(root);
+    expect(selectProjectGuidance(sources.guidance, [], "Verify changes with a clean disposable harness root.").map((source) => source.path))
+      .toContain(".agents/skills/isolated-test-gate/SKILL.md");
   });
 
   it("selects skills by task terms and applies directory guidance to directory targets", async () => {
