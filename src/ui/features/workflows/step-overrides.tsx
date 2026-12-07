@@ -269,10 +269,7 @@ export function WorkflowStepOverrides({ config, workflow }: { config: AgentConfi
 
   return (
     <>
-      <EditRowList
-        title="Per-step agents & models"
-        description={`Overrides for ${workflow.name} only. Click a step to change it.`}
-      >
+      <EditRowList title="Per-step agents & models">
         {steps.length ? (
           steps.map(([id, step]) => {
             const saved = currentState(workflow, id);
@@ -295,7 +292,7 @@ export function WorkflowStepOverrides({ config, workflow }: { config: AgentConfi
         )}
       </EditRowList>
       {legacyEntries.length ? (
-        <EditRowList title="Old step settings" description="Saved before overrides were per workflow. Each needs a workflow.">
+        <EditRowList title="Step settings missing a workflow">
           {legacyEntries.map((entry) => (
             <EditRow
               key={`${entry.kind}:${entry.step}`}

@@ -99,12 +99,6 @@
   box-shadow: var(--elev-2);
 }
 
-.home-setup-subtitle {
-  margin-top: 3px;
-  color: var(--ink-muted);
-  font-size: var(--t-sm);
-}
-
 .home-setup-head-actions {
   display: inline-flex;
   align-items: center;

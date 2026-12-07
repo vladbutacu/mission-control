@@ -25,12 +25,12 @@ function updatePath(id: string): string {
 function UpdateComparison({ changes, diff }: Comparison) {
   return (
     <>
-      <section class="wf-update-summary">
-        <h3>What replacement changes</h3>
-        {changes.length ? <ul>{changes.map((change) => <li key={change}>{change}</li>)}</ul> : (
-          <p>Review the file changes below.</p>
-        )}
-      </section>
+      {changes.length ? (
+        <section class="wf-update-summary">
+          <h3>What replacement changes</h3>
+          <ul>{changes.map((change) => <li key={change}>{change}</li>)}</ul>
+        </section>
+      ) : null}
       <section class="wf-update-diff">
         <h3 id="wf-update-diff-title">File changes</h3>
         <p><del>− Your workflow</del> <ins>+ Shipped version</ins></p>

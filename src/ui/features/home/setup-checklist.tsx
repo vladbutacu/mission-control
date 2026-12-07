@@ -124,10 +124,7 @@ export function SetupChecklist({ hasProjects }: { hasProjects: boolean }) {
     <>
       <section class="home-setup-checklist" aria-labelledby="homeSetupTitle">
         <div class="project-section-head">
-          <div>
-            <h2 id="homeSetupTitle">First run setup</h2>
-            <p class="home-setup-subtitle">Recommended order before the first real ticket.</p>
-          </div>
+          <h2 id="homeSetupTitle">First run setup</h2>
           <div class="home-setup-head-actions">
             <span class="badge">{items.filter((item) => item.done).length}/{items.length}</span>
             <button

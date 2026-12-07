@@ -165,10 +165,8 @@ export function MemoryPanel({ projectId }: { projectId: string }) {
     <section class="project-panel project-panel-memory">
       <div class="project-section-head">
         <div>
-          <h2>Memory</h2>
-          <span class="muted">
-            Durable wiki for this project (gitignored, local only). Search is scoped to this project.
-          </span>
+          <h2>Project memory</h2>
+          <span class="muted">Local only</span>
         </div>
         <div class="view-actions">
           <button

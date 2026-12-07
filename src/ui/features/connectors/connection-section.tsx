@@ -94,8 +94,7 @@ export function ConnectionSection({
   return (
     <EditRowList title="Connection">
       <EditRow
-        label="Connection"
-        hint="Change how it signs in, or disconnect."
+        label="Sign-in method"
         value={authMethodLabel(connection.authMethod)}
         onOpen={() => setOpen(true)}
       />

@@ -67,7 +67,6 @@ function ProjectRow({ project }: { project: ProjectSummary }): VNode {
       <EditDialog
         open={open}
         title={project.name}
-        description="Pause it, point it at a new folder, or remove it."
         busy={saving}
         error={error}
         dirty={repoPath !== project.repoPath || status !== project.status}
@@ -107,7 +106,7 @@ function ProjectRow({ project }: { project: ProjectSummary }): VNode {
 export function RepositoriesSection(): VNode {
   const projects = ui.data?.projects ?? [];
   return (
-    <EditRowList title="Repositories" description="Onboarded repositories. Click one to pause, repoint or remove it.">
+    <EditRowList title="Repositories">
       {projects.length ? projects.map((project) => <ProjectRow key={project.id} project={project} />) : (
         <p class="settings-muted">No projects onboarded yet. Use the + next to Projects in the sidebar to select a folder.</p>
       )}
@@ -122,10 +121,9 @@ export function DirectorySection({ settings, applyPatch }: {
 }): VNode {
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState(settings.projectsRoot);
-  const hint = "Scanned when you type @ paths or rebuild the memory index.";
   return (
-    <EditRowList title="Projects directory" description="The folder where your projects live. It does not change which repositories are onboarded.">
-      <EditRow label="Projects directory" hint={hint} mono value={settings.projectsRoot || "Not set"}
+    <EditRowList title="Projects directory">
+      <EditRow label="Search folder" mono value={settings.projectsRoot || "Not set"}
         onOpen={() => { setValue(settings.projectsRoot); setOpen(true); }} />
       <EditDialog
         open={open}

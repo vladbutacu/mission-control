@@ -192,7 +192,6 @@ function ProjectIntake({ project }: { project: ProjectSummary }) {
     <section class="project-intake">
       <div class="project-section-head">
         <h2>New conversation</h2>
-        <span class="muted">Tickets created here are scoped to {project.name}.</span>
       </div>
       {active.length ? (
         <div class="project-intake-queue">

@@ -158,7 +158,7 @@ function WorkflowsView() {
           <WorkflowUpdates names={names} onReplaced={(id) => {
             if (selectedId === id) setUpdateRevision((revision) => revision + 1);
           }} />
-          <CatalogSearch label="Search workflows" placeholder="Search workflows" value={query} onInput={setQuery} scope="Searches workflow names and ids." />
+          <CatalogSearch label="Search workflows" placeholder="Search workflows" value={query} onInput={setQuery} />
           <CatalogStatus
             message={
               q
