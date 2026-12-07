@@ -109,9 +109,29 @@ describe("gatherProjectIntel", () => {
     await writeFile(path.join(root, ".claude/rules/broken.md"), "---\npaths: src/**\nBroken frontmatter", "utf8");
     const sources = (await gatherProjectIntel(root)).guidance;
     const selected = selectProjectGuidance(sources, ["."]);
-    expect(selected.map((source) => source.path)).toContain(".claude/rules/root.md");
+    expect(selected.map((source) => source.path)).not.toContain(".claude/rules/root.md");
     expect(selected.map((source) => source.path)).not.toContain(".claude/rules/broken.md");
     expect(sources.find((source) => source.path.endsWith("broken.md"))?.diagnostic).toContain("paths");
+  });
+
+  it("rejects Claude rule frontmatter that is not a mapping", async () => {
+    await mkdir(path.join(root, ".claude/rules"), { recursive: true });
+    await writeFile(path.join(root, ".claude/rules/list.md"), "---\n- paths: src/**\n---\nBad", "utf8");
+    const source = (await gatherProjectIntel(root)).guidance.find((item) => item.path.endsWith("list.md"))!;
+    expect(source.scope).toBe("path-pattern");
+    expect(source.diagnostic).toContain("paths");
+    expect(selectProjectGuidance([source], ["src/index.ts"]).map((item) => item.path)).toEqual([]);
+  });
+
+  it("treats conventional nested contribution guides as repository-wide", async () => {
+    await mkdir(path.join(root, ".github"), { recursive: true });
+    await mkdir(path.join(root, "docs"), { recursive: true });
+    await writeFile(path.join(root, ".github/CONTRIBUTING.md"), "GitHub contribution guidance", "utf8");
+    await writeFile(path.join(root, "docs/CONTRIBUTING.md"), "Docs contribution guidance", "utf8");
+    const sources = (await gatherProjectIntel(root)).guidance;
+    expect(selectProjectGuidance(sources, ["src/main.ts"]).map((item) => item.path)).toEqual([
+      ".github/CONTRIBUTING.md", "docs/CONTRIBUTING.md"
+    ]);
   });
 
   it("matches complete hyphenated skill invocations", async () => {

@@ -40,10 +40,14 @@ function patternsFrom(content: string): { declared: boolean; patterns: string[];
   const frontmatter = frontmatterMatch[1]!;
   const document = parseDocument(frontmatter);
   if (document.errors.length) return { declared: true, patterns: [], invalid: true };
-  const value = document.toJS() as Record<string, unknown> | null;
-  const key = value && Object.hasOwn(value, "paths") ? "paths" : value && Object.hasOwn(value, "applyTo") ? "applyTo" : undefined;
+  const value = document.toJS() as unknown;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return { declared: true, patterns: [], invalid: true };
+  }
+  const metadata = value as Record<string, unknown>;
+  const key = Object.hasOwn(metadata, "paths") ? "paths" : Object.hasOwn(metadata, "applyTo") ? "applyTo" : undefined;
   if (!key) return { declared: false, patterns: [], invalid: false };
-  const raw = value![key];
+  const raw = metadata[key];
   const patterns = typeof raw === "string" ? [raw] : Array.isArray(raw) ? raw : [];
   const valid = patterns.length > 0 && patterns.every((item) => typeof item === "string" && item.trim().length > 0);
   return { declared: true, patterns: valid ? patterns.map((item) => (item as string).trim()) : [], invalid: !valid };
@@ -60,7 +64,10 @@ export async function discoverProjectGuidance(root: string): Promise<ProjectGuid
     if (file.startsWith(".github/instructions/") && base.endsWith(".instructions.md")) candidates.set(file, { type: "instructions", scope: "path-pattern" });
     if (file.startsWith(".claude/rules/") && base.endsWith(".md")) candidates.set(file, { type: "rule", scope: "path-pattern" });
     if ((file.startsWith(".claude/skills/") || file.startsWith(".agents/skills/")) && base === "SKILL.md") candidates.set(file, { type: "skill", scope: "skill" });
-    if (/^CONTRIBUTING(?:\.[^/]+)?$/i.test(base)) candidates.set(file, { type: "contribution", scope: file.includes("/") ? "directory" : "repository" });
+    if (/^CONTRIBUTING(?:\.[^/]+)?$/i.test(base)) {
+      const repositoryGuide = !file.includes("/") || /^\.github\/CONTRIBUTING(?:\.[^/]+)?$/i.test(file) || /^docs\/CONTRIBUTING(?:\.[^/]+)?$/i.test(file);
+      candidates.set(file, { type: "contribution", scope: repositoryGuide ? "repository" : "directory" });
+    }
   }
   const result: ProjectGuidanceSource[] = [];
   for (const [file, metadata] of candidates) {
@@ -69,7 +76,7 @@ export async function discoverProjectGuidance(root: string): Promise<ProjectGuid
       const parsed = metadata.scope === "path-pattern" ? patternsFrom(content) : { declared: false, patterns: [], invalid: false };
       const patterns = parsed.patterns;
       const isClaudeRule = file.startsWith(".claude/rules/");
-      const scope = metadata.scope === "path-pattern" && !parsed.declared && isClaudeRule
+      const scope = metadata.scope === "path-pattern" && !parsed.declared && !parsed.invalid && isClaudeRule
         ? "repository"
         : metadata.scope;
       const malformed = metadata.scope === "path-pattern" && (parsed.invalid || (patterns.length === 0 && !isClaudeRule));
@@ -120,14 +127,12 @@ function includesSkillIdentifier(taskText: string, skillName: string): boolean {
 export function selectProjectGuidance(sources: ProjectGuidanceSource[], workPaths: string[], taskContext = ""): ProjectGuidanceSource[] {
   const normalized = workPaths.map((value) => value.replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/$/, ""));
   const concretePaths = normalized.filter((target) => target !== ".");
-  const repositoryRootTask = normalized.includes(".");
   const taskText = taskContext.toLowerCase();
   return sources.filter((source) => {
     if (source.type === "skill") {
       const skillName = path.posix.basename(path.posix.dirname(source.path)).toLowerCase();
       return includesSkillIdentifier(taskText, skillName);
     }
-    if (repositoryRootTask && source.scope === "path-pattern") return !source.diagnostic;
     if (source.scope === "repository") return true;
     if (source.scope === "directory") {
       const sourceDirectory = path.posix.dirname(source.path);
