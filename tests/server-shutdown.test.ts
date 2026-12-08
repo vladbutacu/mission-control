@@ -19,6 +19,7 @@ import {
 import {
   isMissionControlCommand,
   isPidAlive,
+  readRunningServerInfo,
   readServerInfo,
   serverInfoPath,
   stopRunningServer,
@@ -215,6 +216,19 @@ describe("mission-control stop (server info + SIGTERM)", () => {
     const info = await readServerInfo(root);
     expect(info).toEqual({ pid: 12345, port: 4827, host: "127.0.0.1", startedAt: "2026-06-29T00:00:00.000Z" });
     expect(serverInfoPath(root).endsWith(path.join("data", "state", "server.json"))).toBe(true);
+  });
+
+  it("distinguishes a live server for this root from a stale or unrelated PID", async () => {
+    const { child, pid } = await spawnFakeServer(root);
+    try {
+      const info = { port: 4827, host: "127.0.0.1", startedAt: "" };
+      await writeServerInfo(root, { ...info, pid: process.pid });
+      expect(await readRunningServerInfo(root)).toBeNull();
+      await writeServerInfo(root, { ...info, pid });
+      expect(await readRunningServerInfo(root)).toEqual({ ...info, pid });
+    } finally {
+      child.kill();
+    }
   });
 
   it("reports not running when no server info exists", async () => {

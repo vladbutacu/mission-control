@@ -3,8 +3,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createServer } from "./app.ts";
-import { removeServerInfo, resolveHarnessRoot, stopRunningServer, writeServerInfo } from "./control.ts";
+import { readRunningServerInfo, removeServerInfo, resolveHarnessRoot, stopRunningServer, writeServerInfo } from "./control.ts";
 import { gracefulShutdown, requestWebShutdown, setShutdownTarget } from "./lifecycle.ts";
+import { runMacApp } from "./macos-app.ts";
 import { startListening } from "./listen.ts";
 import { DEFAULT_HARNESS_ROOT, ensureHarnessRepository } from "../core/bootstrap/repository.ts";
 import { ensureLoginShellEnvironment } from "../core/agents/resolver.ts";
@@ -47,6 +48,18 @@ if (command === "backup") {
 const packageRoot =
   process.env["HARNESS_PACKAGE_ROOT"] ??
   path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+if (command === "app") {
+  try {
+    if (process.platform !== "darwin") throw new Error("The Mission Control desktop app is available on macOS.");
+    const result = await runMacApp(process.argv[3], { root: path.resolve(resolveHarnessRoot()), packageRoot });
+    if (result) console.log(result);
+    process.exit(0);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
+  }
+}
+
 const staticDir = path.join(packageRoot, "dist", "ui");
 const host = "127.0.0.1";
 const port = Number(process.env["PORT"] ?? 4827);
@@ -56,6 +69,10 @@ const autonomy = process.env["HARNESS_AUTONOMY"] !== "0";
 const releaseStartupLease = await acquireStateWriteLease(root, "server startup");
 try {
 await runInStateWriteContext(root, releaseStartupLease, async () => {
+const running = await readRunningServerInfo(root);
+if (running) {
+  throw new Error(`Mission Control is already running on port ${running.port} for this state directory.`);
+}
 ensureLoginShellEnvironment(root);
 await ensureHarnessRepository(root);
 // Materialize the connector vault with the resolved root so a file backend
