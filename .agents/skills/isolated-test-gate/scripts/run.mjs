@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const projectRoot = fileURLToPath(new URL("../../../../", import.meta.url));
 const systemPath = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
-const agentCommands = ["claude", "codex", "cursor-agent", "grok", "kiro-cli", "opencode", "vibe"];
+const agentCommands = ["claude", "codex", "cursor-agent", "freehand", "grok", "kiro-cli", "opencode", "vibe"];
 const gates = new Map([["check", "check"], ["integration", "test:integration"]]);
 const shell = `#!/bin/sh
 if [ "$1" = "-lc" ]; then

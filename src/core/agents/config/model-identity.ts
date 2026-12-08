@@ -59,7 +59,6 @@ export function inferProviderFromModel(modelId: string): ModelProviderId | null 
 
 export function nativeProviderForTool(tool: AgentToolConfig): ModelProviderId {
   switch (tool.adapter) {
-    case "native":
     case "codex":
       return "openai";
     case "claude":

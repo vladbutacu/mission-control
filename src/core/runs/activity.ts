@@ -21,7 +21,7 @@ export interface RunActivityCall {
 }
 
 const READ_ONLY_TOOLS = new Set([
-  "delegate_readonly", "gbrain_index_search", "gbrain_list", "gbrain_read", "gbrain_search",
+  "gbrain_index_search", "gbrain_list", "gbrain_read", "gbrain_search",
   "glob", "grep", "kernel_read", "list_files", "list_hooks", "list_runs", "list_skills",
   "list_tasks", "read_file", "read_run", "read_skill", "read_task"
 ]);
@@ -31,13 +31,12 @@ function shortToolName(tool?: string) {
 }
 
 export function summarizeReadCalls(calls: RunActivityCall[]): string {
-  const counts = { "skill read": 0, "file read": 0, "directory listing": 0, "delegation": 0, "other read-only call": 0 };
+  const counts = { "skill read": 0, "file read": 0, "directory listing": 0, "other read-only call": 0 };
   for (const call of calls) {
     switch (shortToolName(call.tool)) {
       case "read_skill": counts["skill read"]++; break;
       case "read_file": counts["file read"]++; break;
       case "list_files": counts["directory listing"]++; break;
-      case "delegate_readonly": counts.delegation++; break;
       default: counts["other read-only call"]++;
     }
   }

@@ -7,6 +7,7 @@ import type { AgentToolConfig, ModelPoolConfig } from "../../core/agents/config/
 import type { ToolId } from "../../core/types.ts";
 import { containedPath } from "../../core/paths/contained.ts";
 import type { AgentRunner, AgentTurnRequest, AgentTurnResult } from "../types.ts";
+import { launchModeFailure } from "../adapter.ts";
 import { signalProvider } from "../provider-process.ts";
 import { AcpConnection, AcpResponseError } from "./client.ts";
 import { runEventsFromAcpNotification, runEventsFromAcpUpdate } from "./events.ts";
@@ -54,10 +55,14 @@ export class AcpAgentRunner implements AgentRunner {
   async runTurn(request: AgentTurnRequest): Promise<AgentTurnResult> {
     this.aborted = false;
     this.sessionId = undefined;
+    const failure = launchModeFailure(this.tool, request.mode ?? "execute");
+    if (failure) {
+      return { reply: "", exitCode: 1, command: this.tool.command, blockedReason: failure, rawLog: failure };
+    }
     const processGroup = Boolean(request.onProcessSpawn) && process.platform !== "win32";
     this.trackedProcessGroup = processGroup;
     const planMode = request.mode === "plan" || request.mode === "classify";
-    const args = ["acp", ...this.pool.modelArgs];
+    const args = this.tool.id === "freehand" ? [...this.pool.modelArgs, "acp"] : ["acp", ...this.pool.modelArgs];
     const plan = await resolveAgentLaunchPlan(this.tool, this.pool, {
       cwd: request.cwd,
       args,
@@ -177,7 +182,7 @@ export class AcpAgentRunner implements AgentRunner {
       ? undefined
       : this.aborted
       ? "Stopped by operator"
-      : `Kiro stopped: ${stopReason ?? "unknown"}`;
+      : `${this.tool.displayName} stopped: ${stopReason ?? "unknown"}`;
     return {
       reply: reply.trim(),
       ...(this.sessionId !== undefined ? { sessionId: this.sessionId } : {}),

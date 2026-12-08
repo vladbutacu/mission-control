@@ -6,6 +6,13 @@ import { TerminalPane, type TerminalSessionInfo } from "@ui/shared/components/te
 import type { AgentToolConfig } from "../../../../core/agents/config/types.ts";
 import { setupShellCommand, type ToolSetupMode } from "./tool-setup.js";
 
+const FREEHAND_LOGINS = [
+  ["Continue with ChatGPT", "freehand login chatgpt --default"],
+  ["Sign in with GitHub Copilot", "freehand login copilot --default"],
+  ["Use an OpenAI API key", "freehand login openai --default"],
+  ["Use an Anthropic API key", "freehand login anthropic --default"]
+] as const;
+
 function refresh(): void {
   document.dispatchEvent(new CustomEvent("harness:refresh"));
 }
@@ -27,7 +34,9 @@ export function AgentCliSetupModal({
   const finishingRef = useRef(false);
   const [sessionId, setSessionId] = useState<string | undefined>();
   const [error, setError] = useState<string | null>(null);
-  const command = setupShellCommand(tool, mode);
+  const chooseProvider = mode === "login" && tool.id === "freehand";
+  const [providerCommand, setProviderCommand] = useState<string>();
+  const command = chooseProvider ? providerCommand : setupShellCommand(tool, mode);
 
   useEffect(() => {
     if (!open) {
@@ -36,6 +45,8 @@ export function AgentCliSetupModal({
       finishingRef.current = false;
       return;
     }
+
+    if (!command) return;
 
     let cancelled = false;
     void (async () => {
@@ -77,7 +88,7 @@ export function AgentCliSetupModal({
         void api(`/api/terminal/sessions/${id}`, { method: "DELETE" }).catch(() => undefined);
       }
     };
-  }, [open, tool.id, mode]);
+  }, [open, tool.id, mode, command]);
 
   async function finish(): Promise<void> {
     if (finishingRef.current) return;
@@ -101,15 +112,25 @@ export function AgentCliSetupModal({
 
   return (
     <EditDialog open={open} title={title} readOnly onClose={() => void finish()}>
-      {tool.setup?.docsUrl ? (
+      {mode === "install" && tool.setup?.docsUrl ? (
         <p class="cli-setup-docs">
           <a href={tool.setup.docsUrl} target="_blank" rel="noreferrer">Installation docs</a>
         </p>
       ) : null}
       {error ? <p class="cli-setup-error">{error}</p> : null}
-      <div class="cli-setup-term">
-        <TerminalPane sessionId={sessionId} active={open} bootstrapCommand={command} />
-      </div>
+      {chooseProvider && !command ? (
+        <div class="settings-inline-actions">
+          {FREEHAND_LOGINS.map(([label, login]) => (
+            <button type="button" class="btn" key={login} onClick={() => setProviderCommand(login)}>{label}</button>
+          ))}
+          <a href="https://github.com/microsoft/FreeHand/blob/main/docs/copilot.md#install-and-sign-in" target="_blank" rel="noreferrer">Copilot setup</a>
+          <a href="https://github.com/microsoft/FreeHand#models-and-providers" target="_blank" rel="noreferrer">More providers</a>
+        </div>
+      ) : (
+        <div class="cli-setup-term">
+          <TerminalPane sessionId={sessionId} active={open} bootstrapCommand={command} />
+        </div>
+      )}
     </EditDialog>
   );
 }

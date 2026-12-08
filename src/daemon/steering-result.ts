@@ -121,11 +121,7 @@ export async function buildSteeringPrompt(root: string, internal: RunTurnInterna
     sections.push('Report the native deliverable as {"outcome":"artifact","content":"<deliverable or verified artifact summary>"}. For a blocker, emit {"outcome":"question","text":"<decision needed>"} or {"outcome":"failure","text":"<failure details>"}.');
   }
   if (internal.workspace.isRepo && step.kind === "agent_turn" && stepModifiesRepo(step)) {
-    if (internal.resolvedRunner.agent === "mission-control") {
-      sections.push(localReview
-        ? "Use submit_ticket_changes to check and commit your edits locally."
-        : "Use submit_ticket_changes to check, commit and push your edits.");
-    } else if (task.pendingNativeHandoff?.stepId === step.id) {
+    if (task.pendingNativeHandoff?.stepId === step.id) {
       sections.push('A checked commit awaits submission. Leave files untouched and return {"outcome":"submit","files":[],"content":"Retry the checked commit."}.');
     } else {
       const operations = localReview ? "staging, checks and the local commit" : "staging, checks, commit and push";

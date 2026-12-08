@@ -93,7 +93,6 @@ export const ADAPTER_CAPABILITY_DEFAULTS: Record<RunnerAdapter, AgentCapabilitie
     nativeSandbox: true,
     rawTerminalFallback: false
   },
-  native: { ...GENERIC, streamOutput: true, streamTools: true },
   generic: GENERIC
 };
 

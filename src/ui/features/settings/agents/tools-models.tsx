@@ -132,9 +132,9 @@ export function ToolsAndModels(): VNode | null {
             const scanning = isScanning(tool.id);
             const savedCount = config.pools.filter((pool) => pool.toolId === tool.id).length;
             const lines = toolRowLines(det, savedCount, scanning);
-            const chip = tool.adapter === "native" ? null : toolChip(det, scanning);
+            const chip = toolChip(det, scanning);
             const active = selected?.id === tool.id;
-            const broken = tool.enabled && det !== undefined && det.status !== "ok" && det.status !== "needs-login";
+            const broken = tool.enabled && det !== undefined && !["ok", "needs-login", "no-detector"].includes(det.status);
             return (
               <li key={tool.id} class={`v4-tool${tool.enabled ? "" : " is-off"}`}>
                 <button

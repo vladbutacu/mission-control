@@ -160,17 +160,6 @@ button.v4-card:hover, .v4-row:hover, .v4-exc:hover { background: var(--surface-2
 .settings-split .settings-subhead { text-transform: none; letter-spacing: 0; font-size: var(--t-base); font-weight: 600; color: var(--ink-strong); }
 .v4-scan { display: inline-flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; justify-content: flex-end; }
 
-.agent-picker:has(option[value="mission-control"]:checked) {
-  background-image: url("/mission-control.svg");
-  background-position: left 12px center;
-  background-repeat: no-repeat;
-  background-size: 19px;
-  padding-inline-start: 39px;
-}
-
-.agent-option-mark {
-  display: none;
-}
 
 @supports (appearance: base-select) {
   .agent-picker,
@@ -198,8 +187,4 @@ button.v4-card:hover, .v4-row:hover, .v4-exc:hover { background: var(--surface-2
     background: var(--accent-soft);
   }
 
-  .agent-picker .agent-option-mark {
-    display: block;
-    flex: none;
-  }
 }

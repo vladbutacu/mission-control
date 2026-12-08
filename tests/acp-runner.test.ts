@@ -2,9 +2,10 @@ import { chmod, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promis
 import path from "node:path";
 import { tmpdir } from "node:os";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runEventsFromAcpUpdate } from "../src/runners/acp/events.ts";
+import { builtinAgentConfigBundle } from "../src/core/agents/config/templates.ts";
 import { AcpAgentRunner } from "../src/runners/acp/runner.ts";
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 import type { AgentToolConfig, ModelPoolConfig } from "../src/core/agents/config/types.ts";
@@ -207,6 +208,27 @@ describe("AcpAgentRunner (fake ACP server)", () => {
     const runner = new AcpAgentRunner("kiro", { tool: kiroTool(script), pool: kiroPool() });
     const result = await runner.runTurn(request({ sessionId: "fake-session" }));
     expect(result.reply.startsWith("resumed:")).toBe(true);
+  });
+
+  it("streams and resumes a FreeHand turn while refusing planning before launch", async () => {
+    const bundle = builtinAgentConfigBundle();
+    const tool = bundle.tools.find(({ id }) => id === "freehand")!;
+    const pool = bundle.pools.find(({ toolId }) => toolId === tool.id)!;
+    await writeFile(script, FAKE_ACP_SERVER.replace('let buf = "";',
+      'if (process.argv.slice(2).join(" ") !== "--model test-model acp") process.exit(2);\nlet buf = "";'));
+    const runner = new AcpAgentRunner(tool.id, {
+      tool: { ...tool, command: script }, pool: { ...pool, modelArgs: ["--model", "test-model"] }
+    });
+    const chunks: string[] = [];
+    const first = await runner.runTurn(request({ onOutput: (text) => chunks.push(text) }));
+    expect(first).toMatchObject({ exitCode: 0, sessionId: "fake-session" });
+    expect(chunks.join("")).toContain("Hello");
+    const resume = await runner.runTurn(request({ sessionId: "fake-session" }));
+    expect(resume.reply).toMatch(/^resumed:/);
+    const onProcessSpawn = vi.fn();
+    const plan = await runner.runTurn(request({ mode: "plan", onProcessSpawn }));
+    expect(plan.blockedReason).toMatch(/FreeHand cannot enforce read-only/);
+    expect(onProcessSpawn).not.toHaveBeenCalled();
   });
 
   it("cancels an in-flight turn on abort", async () => {

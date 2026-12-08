@@ -6,16 +6,16 @@ https://github.com/user-attachments/assets/efb8b8bd-3b10-4145-8d1c-4260a35c4e6a
 
 Mission Control is a local-first control panel for running AI coding agents against your own repositories. It turns a request into a scoped ticket, routes that ticket through a workflow, keeps local project memory, and can hand completed work to PR or MR creation when you connect a Git provider.
 
-For plan and authoring steps, you do not just watch a log: Mission Control opens the **real agent TUI** (Claude, Codex, and friends) inside the ticket. You see the same session the harness started, type into it when you need to, and mark the step **Done** when the work is finished. Automation steps (review, remediation, and similar) stay headless so the daemon can keep driving without a human at the keyboard.
+For plan and authoring steps, agents such as Claude Code and Codex can open their real terminal UI inside the ticket. Work with the agent and select **Done** when the step is finished. Review and remediation run without an interactive terminal. ACP agents stream their replies into the ticket.
 
-It is designed for agentic workflows you can inspect: source code stays on your machine, runtime state lives outside the checkout, and connectors are optional.
+It is designed for agentic workflows you can inspect: projects run from local checkouts, runtime state lives outside the checkout, and connectors are optional. Agents may send task context, including code, to their configured model provider.
 
 ## What You Can Do
 
 - Add local git repositories as projects and keep tasks scoped to a real repo.
 - Run workflows for bug fixes, features, docs, incident response, frontend changes, research, and more.
-- Use Claude, Codex, Grok, OpenCode, or ACP-compatible agents such as Kiro.
-- **Sit inside the live agent session** on plan and authoring steps: full interactive TUI in the ticket, with Done / Block to advance or stop the workflow.
+- Use Claude Code, Codex, Grok, OpenCode, Kiro, Cursor, or [FreeHand](./docs/getting-started/install.md#freehand).
+- Work in a supported live agent terminal on plan and authoring steps. Select **Done** to advance or **Block** to stop.
 - Watch workflow graph progress, handoff notes, checks, and review status for automated steps.
 - Keep durable local memory for each project.
 - Connect GitHub or GitLab when you want Mission Control to open PRs or MRs.
@@ -27,7 +27,8 @@ Human-facing steps and machine-facing steps use different runners on purpose.
 | Step kind | Mode | What you get |
 | --- | --- | --- |
 | Plan / conversation, implementation `agent_turn` | **Interactive** | Real PTY + agent TUI in the ticket (xterm in the UI). Harness prompt, model, effort, and plan/execute mode match what headless would use. Operator **Done** advances the step; **Block** stops it. Quitting the CLI alone does not finish the workflow. |
-| Review, checks remediation, ACP-only tools, classify | **Headless** | Non-interactive print/exec run. Output streams into the run log. The daemon advances when the process exits successfully. |
+| Review, checks remediation, classify | **Headless** | A non-interactive CLI invocation streams output into the run log. |
+| Eligible turns with ACP agents | **ACP** | Structured replies and activity stream into the ticket. |
 
 Why both exist:
 
@@ -59,12 +60,12 @@ npx @vladbutacu/mission-control
 
 The app opens with an inline setup checklist instead of a blocking wizard. A good first pass is:
 
-1. Connect an eligible ChatGPT plan under **Settings → Tools & models → Mission Control Agent**, or install a supported agent CLI on your `PATH`.
+1. Install a supported agent CLI on your `PATH`.
 2. Add a project with the `+` next to **Projects** in the sidebar.
 3. Open **Settings -> Agents** and choose the default agent you want workflow steps to use.
 4. Optional: open **Connectors** and add GitHub or GitLab only if you want PR or MR workflows.
 5. Open a project and run one of its quickstarts (for example a planning or feature workflow).
-6. On the plan step, open the **Step** panel: the agent TUI appears in-ticket. Work with the agent there, then press **Done** when the step is finished.
+6. On the plan step, open the **Step** panel. If an interactive terminal opens, work with the agent there and select **Done** when finished.
 
 ## AgentKit skills
 

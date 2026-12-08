@@ -31,6 +31,16 @@ export async function loadAgentConfig(root: string): Promise<AgentConfigBundle> 
     await writeJsonFile(root, configPath(root), seeded);
     return seeded;
   }
+  const retired = stored.tools.some((tool) => tool.id === "mission-control" && tool.adapter === ("native" as string));
+  if (retired) {
+    return updateJsonFile(root, configPath(root), builtinAgentConfigBundle(), (current) => {
+      const hasRetired = current.tools.some((tool) => tool.id === "mission-control" && tool.adapter === ("native" as string));
+      const tools = hasRetired ? current.tools.filter((tool) => tool.id !== "mission-control") : current.tools;
+      const savedPools = Array.isArray(current.pools) ? current.pools : [];
+      const pools = hasRetired ? savedPools.filter((pool) => pool.toolId !== "mission-control") : savedPools;
+      return mergeBuiltins(normalizeBundle({ ...current, tools, pools }));
+    });
+  }
   const bundle = normalizeBundle(stored);
   const merged = mergeBuiltins(bundle);
   if (merged !== bundle) {

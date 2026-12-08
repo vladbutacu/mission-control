@@ -13,7 +13,7 @@ import type { HarnessTask } from "../core/types.ts";
 import { reviewPlanArtifact, usesStructuredExecution } from "../core/workflows/review-policy.ts";
 import { worktreePathFor } from "../core/worktrees/worktrees.ts";
 import { destinationHash } from "./author-attempt.ts";
-import { smallText } from "../runners/native/workspace.ts";
+import { smallText } from "../runners/small-text.ts";
 
 const exec = promisify(execFile);
 const changed = "The ticket workspace changed. Review the edits again before retrying.";

@@ -174,9 +174,6 @@ Every route below is served under `/api`, except the browser devtools probe in t
 | GET | `/api/plugins/agentkit` | none | Installed version, owning installation, affected workflows and selection fingerprint |
 | POST | `/api/plugins/agentkit/check` | JSON object, same origin | Plugin status and latest verified release metadata |
 | POST | `/api/plugins/agentkit/apply` | `action`, `fingerprint`, selected `version` and `digest` for install or update | Updated plugin status | 409 changed selection or active run |
-| GET | `/api/native-agent/status` | none | Plan connection status and operator message |
-| POST | `/api/native-agent/sign-in` | optional `ticket` | Opens ChatGPT authorization in the system browser from agent settings |
-| GET | `/api/native-agent/callback` | OAuth callback | Verifies the sign-in and returns to the originating ticket or agent settings |
 | POST | `/api/proposals/compare-review-checks` | optional body `planningSkill` selects a catalog skill to compare against the current planning step | Paired replay evidence in a pending Code Feature workflow proposal | 409 comparison in progress, workflow changed, or active proposal |
 | POST | `/api/proposals/:id/approve` | path `id` | Proposal record | 404 not a proposal |
 | POST | `/api/proposals/:id/reject` | path `id` | Proposal record | 404 not a proposal |

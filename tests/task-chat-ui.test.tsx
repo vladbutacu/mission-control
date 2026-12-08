@@ -100,7 +100,7 @@ describe("ticket conversation", () => {
     }
   });
 
-  it("puts Mission Control first among actual agents in the ticket and settings pickers", () => {
+  it("lists external agents in the ticket and settings pickers", () => {
     const config = builtinAgentConfigBundle();
     const previousData = ui.data;
     const ticket = task([]);
@@ -115,9 +115,8 @@ describe("ticket conversation", () => {
       }));
       for (const html of [row, settings]) {
         const firstSelect = html.slice(html.indexOf("<select"), html.indexOf("</select>"));
-        expect(Array.from(firstSelect.matchAll(/<option[^>]*value="([^"]+)"/g), (match) => match[1]).slice(0, 3))
-          .toEqual(["mission-control", "codex", "claude"]);
-        expect(firstSelect).toMatch(/<option[^>]*value="mission-control"[^>]*><img[^>]*src="[^"]*mission-control\.svg"[^>]*>Mission Control Agent<\/option>/);
+        expect(Array.from(firstSelect.matchAll(/<option[^>]*value="([^"]+)"/g), (match) => match[1]).slice(0, 2))
+          .toEqual(["codex", "claude"]);
       }
     } finally {
       ui.data = previousData;

@@ -91,7 +91,6 @@ export function createDetector(deps: DetectDeps): Detector {
   async function scan(tool: AgentToolConfig, signature: string, projectDir: string | undefined, cacheKey: string): Promise<DetectedTool> {
     const scannedAt = new Date(deps.now()).toISOString();
     const base = { toolId: tool.id, scannedAt, sources: [], models: [], supersededPoolIds: [] };
-    if (tool.adapter === "native") return { ...base, status: "no-detector", provider: { id: "openai", label: "ChatGPT plan", isOverride: false } };
     const reader = READERS[tool.id];
     const command = deps.resolveCommand(tool);
 

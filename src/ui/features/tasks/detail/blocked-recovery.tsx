@@ -1,6 +1,5 @@
 import { resumeWithReview } from "@ui/shared/resume-with-review.js";
 import { AgentOption } from "@ui/shared/components/agent-option.js";
-import { missionControlFirst } from "@ui/shared/agent-options.js";
 import { useState } from "preact/hooks";
 import { api } from "@ui/data/api.js";
 import { defaultHarnessAgent, resolvedStepAgent, ui } from "@ui/app/state.js";
@@ -12,7 +11,7 @@ import type { AgentSummary, HarnessTask } from "@ui/app/types.js";
 
 function retryAlternatives(task: HarnessTask): AgentSummary[] {
   const currentAgent = resolvedStepAgent(task) ?? defaultHarnessAgent();
-  return missionControlFirst(ui.data?.agents ?? []).filter((agent) => agent.id !== currentAgent);
+  return (ui.data?.agents ?? []).filter((agent) => agent.id !== currentAgent);
 }
 
 /** True when a blocked step can be retried on a different agent. */

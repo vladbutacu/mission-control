@@ -1,5 +1,4 @@
 import { AgentOption } from "@ui/shared/components/agent-option.js";
-import { missionControlFirst } from "@ui/shared/agent-options.js";
 import { useEffect, useState } from "preact/hooks";
 import type { EffortLevel } from "../../../core/types.ts";
 import type { WorkflowDefinition } from "../../../core/workflows/types.ts";
@@ -34,7 +33,7 @@ export function WorkflowSettingsDialog({
   const [selection, setSelection] = useState<PlanReviewSelection>(def.planReview ?? EMPTY_SELECTION);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const agents = missionControlFirst(ui.data?.agents ?? []);
+  const agents = (ui.data?.agents ?? []);
   const stepIds = Object.keys(draft.steps);
 
   useEffect(() => {

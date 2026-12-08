@@ -35,6 +35,7 @@ export function launchModeFailure(
   mode: LaunchRequest["mode"]
 ): string | undefined {
   if (mode === "execute") return undefined;
+  if (tool.id === "freehand") return `FreeHand cannot enforce read-only ${mode} mode.`;
   switch (tool.adapter) {
     case "opencode":
       return tool.readOnlyCommandTemplate?.length
@@ -54,7 +55,6 @@ export function launchModeFailure(
         : `Codex planning mode is not read-only (configured sandbox: ${tool.cli.permissionModes?.plan}).`;
     case "claude":
       return undefined;
-    case "native":
     case "acp":
       // ACP requests are mediated by AcpAgentRunner's workspace permission handlers.
       return undefined;
@@ -227,8 +227,6 @@ export function buildLaunchArgs(
       return opencodeArgs(tool, pool, request);
     case "generic":
       return genericArgs(tool, pool, request);
-    case "native":
-      throw new Error("Mission Control Agent uses the native runner.");
     case "acp":
       throw new Error("ACP agents run via AcpAgentRunner, not buildLaunchArgs.");
   }

@@ -26,7 +26,7 @@ export interface AgentCliConfig {
 }
 
 /** Runner adapters. Built-ins keep bespoke launch behavior; `generic` uses command templates. */
-export type RunnerAdapter = "native" | "codex" | "claude" | "grok" | "opencode" | "acp" | "generic";
+export type RunnerAdapter = "codex" | "claude" | "grok" | "opencode" | "acp" | "generic";
 export type PromptTransport = "stdin" | "argv" | "file";
 export type PromptInputFormat = "text" | "stream-json";
 export type ExternalMcpInjection = "claude-mcp-json" | "acp-merge" | "opencode-env-content";

@@ -249,7 +249,7 @@ function gatherCandidates(
 ): Candidate[] {
   const candidates: Candidate[] = [];
   for (const pool of bundle.pools) {
-    if ((pool.toolId === "mission-control") !== (request.preferredToolId === "mission-control")) continue;
+    if (pool.toolId === "freehand" && request.preferredToolId !== pool.toolId) continue;
     const candidate = evaluatePool(bundle, usage, request, capability, pool, rejected);
     if (candidate) candidates.push(candidate);
   }

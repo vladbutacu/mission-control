@@ -1,10 +1,7 @@
-import { missionControlLogo } from "@ui/shared/brand.js";
-
-export type AgentLogoId = "mission-control" | "codex" | "claude" | "grok" | "opencode" | "kiro" | "cursor";
+export type AgentLogoId = "codex" | "claude" | "grok" | "opencode" | "kiro" | "cursor";
 
 export function isKnownAgentLogo(id: string | null | undefined): id is AgentLogoId {
   return (
-    id === "mission-control" ||
     id === "codex" ||
     id === "claude" ||
     id === "grok" ||
@@ -17,7 +14,6 @@ export function isKnownAgentLogo(id: string | null | undefined): id is AgentLogo
 export function AgentLogo({ id, title }: { id: AgentLogoId; title: string }) {
   return (
     <span class={`wf-agent-logo wf-agent-logo-${id}`} aria-label={`${title} logo`} title={title}>
-      {id === "mission-control" ? <img src={missionControlLogo} alt="" width="18" height="18" /> : null}
       {id === "codex" ? (
         <svg viewBox="0 0 24 24" role="img" focusable="false" aria-hidden="true">
           <path

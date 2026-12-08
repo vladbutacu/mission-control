@@ -372,23 +372,46 @@ const CURSOR_POOLS: PoolTemplate[] = CURSOR_MODELS.map(([displayName, modelId]) 
   builtin: true
 }));
 
-const NATIVE_AGENT: AgentToolConfig = {
-  id: "mission-control", displayName: "Mission Control Agent", adapter: "native", command: "mission-control",
-  enabled: true, builtin: true, supportsEffort: false, cli: {}, usage: { kind: "unavailable" }
+const FREEHAND_TOOL: AgentToolConfig = {
+  id: "freehand",
+  displayName: "FreeHand",
+  command: "freehand",
+  adapter: "acp",
+  enabled: false,
+  builtin: true,
+  supportsEffort: false,
+  cli: { nativeSandbox: false, permissionRequests: false },
+  versionArgs: ["--version"],
+  streamFormat: "acp-json-rpc",
+  eventParser: "acp",
+  externalMcpInjection: "acp-merge",
+  resumesSessionViaCli: true,
+  setup: {
+    installShell: "uv tool install --python 3.12 'freehand-ai[copilot]'",
+    loginShell: "freehand login chatgpt --default",
+    docsUrl: "https://github.com/microsoft/FreeHand#install"
+  },
+  usage: { kind: "unavailable" }
 };
 
-const CHATGPT_PLAN_POOL: PoolTemplate = {
-  id: "mission-control-chatgpt", toolId: "mission-control", displayName: "ChatGPT plan default",
-  modelArgs: [], modelEnv: {}, capabilities: ["author", "reviewer", "code", "plan", "review"],
-  features: ["tool-use", "large-context"], reasoningClass: "standard", tier: "paid", cost: "included",
-  usage: { kind: "unavailable" }, usageSource: "none", enabled: true, builtin: true
+const FREEHAND_POOL: PoolTemplate = {
+  id: "freehand-default",
+  toolId: "freehand",
+  displayName: "FreeHand (default)",
+  modelArgs: [],
+  modelEnv: {},
+  capabilities: ["author", "code"],
+  tier: "paid",
+  usage: { kind: "unavailable" },
+  usageSource: "none",
+  enabled: true,
+  builtin: true
 };
 
 export function builtinAgentConfigBundle(): AgentConfigBundle {
   return normalizeBundle({
-    tools: [CODEX_TOOL, CLAUDE_TOOL, GROK_TOOL, OPENCODE_TOOL, KIRO_TOOL, CURSOR_TOOL, NATIVE_AGENT],
+    tools: [CODEX_TOOL, CLAUDE_TOOL, GROK_TOOL, OPENCODE_TOOL, KIRO_TOOL, CURSOR_TOOL, FREEHAND_TOOL],
     pools: [
-      CHATGPT_PLAN_POOL,
       CODEX_POOL,
       CLAUDE_DEFAULT_POOL,
       ...CLAUDE_POOLS,
@@ -398,7 +421,8 @@ export function builtinAgentConfigBundle(): AgentConfigBundle {
       KIRO_DEFAULT_POOL,
       ...KIRO_POOLS,
       CURSOR_DEFAULT_POOL,
-      ...CURSOR_POOLS
+      ...CURSOR_POOLS,
+      FREEHAND_POOL
     ],
     profiles: DEFAULT_PROFILES
   });
