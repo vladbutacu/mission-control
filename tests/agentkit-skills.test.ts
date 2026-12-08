@@ -192,10 +192,11 @@ it("resolves versioned AgentKit references alongside operator skills without cop
     await request(app).put("/api/skills/agentkit%3Aaudit").send({ content: "do not write" }).expect(403);
     const workflow = path.join(root, "workflows/code-feature.yml");
     const original = await readFile(workflow, "utf8");
-    const { body: proposal } = await request(app)
+    const response = await request(app)
       .post("/api/proposals/compare-review-checks")
-      .send({ planningSkill: "agentkit:audit" })
-      .expect(200);
+      .send({ planningSkill: "agentkit:audit" });
+    expect(response.status, response.text).toBe(200);
+    const proposal = response.body;
     expect(proposal.status).toBe("pending");
     expect(proposal.rationale).toContain("agentkit:audit (agentkit 0.24.0)");
     expect(proposal.rationale).toContain("agentkit:design/references/product-discovery.md (agentkit 0.24.0)");
