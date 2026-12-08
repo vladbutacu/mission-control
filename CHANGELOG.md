@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.20.0
+
+### Minor Changes
+
+- 91ac470: Add opt-in FreeHand ACP support and remove the built-in Mission Control Agent.
+
 ## 0.19.0
 
 ### Minor Changes
