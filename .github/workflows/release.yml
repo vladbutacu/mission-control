@@ -1,6 +1,6 @@
 # Automated releases via Changesets.
 #
-# On every push to main this either:
+# After CI passes for the current main commit this either:
 #   (a) opens/updates a "Version Packages" PR that bumps the version and
 #       rewrites CHANGELOG.md from accumulated .changeset/*.md notes, or
 #   (b) if that PR was just merged, publishes to npm and tags a GitHub Release.
@@ -25,8 +25,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify-ci:
+    name: Require CI for this commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+    steps:
+      - name: Wait for push CI on the release commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          while true; do
+            result=$(gh run list --workflow ci.yml --branch main --event push --commit "$GITHUB_SHA" \
+              --limit 1 --json status,conclusion --jq '.[0] | select(.status == "completed") | .conclusion')
+            case "$result" in
+              success) break ;;
+              "") sleep 10 ;;
+              *) echo "CI for $GITHUB_SHA finished with $result." >&2; exit 1 ;;
+            esac
+          done
+
   release:
     name: Version or publish
+    needs: verify-ci
     runs-on: ubuntu-latest
     permissions:
       contents: write # tag commits and create GitHub Releases
