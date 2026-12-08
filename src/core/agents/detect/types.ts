@@ -56,7 +56,7 @@ export interface DetectContext {
   /** Resolved binary path of the tool being read. */
   command: string;
   /** Run an argv list without a shell; rejects on timeout or non-zero exit. */
-  run: (command: string, args: string[]) => Promise<string>;
+  run: (command: string, args: string[], timeoutMs?: number) => Promise<string>;
   /** Existing Codex `model/list` source, injected so tests never spawn Codex. */
   fetchCodexModels: (command: string) => Promise<unknown>;
 }

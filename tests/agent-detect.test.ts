@@ -20,7 +20,8 @@ const bundle = normalizeBundle({
     { id: "codex", command: "codex", adapter: "codex" },
     { id: "kiro", command: "kiro-cli", adapter: "acp" },
     { id: "cursor", command: "cursor-agent", adapter: "acp" },
-    { id: "grok", command: "grok", adapter: "grok" }
+    { id: "grok", command: "grok", adapter: "grok" },
+    { id: "freehand", command: "freehand", adapter: "acp" }
   ],
   pools: [],
   profiles: []
@@ -153,6 +154,21 @@ describe("agent tool detection", () => {
     const [result] = await createDetector(deps()).detect(tool("kiro"), []);
     expect(result!.models.map((m) => [m.id, m.role])).toEqual([["auto", "default"], ["claude-opus-5.5", undefined]]);
     expect(parseKiroModels("nothing")).toEqual([]);
+  });
+
+  it("lists FreeHand models from multiple providers even when another provider fails", async () => {
+    outputs["models --provider openai-responses"] = "gpt-5  (GPT-5)\ngpt-5  (GPT-5)\n";
+    outputs["models --provider copilot"] = "gpt-5\n";
+    outputs["models --provider anthropic"] = new Error("No Anthropic API key");
+    const [result] = await createDetector(deps()).detect(tool("freehand"), []);
+    expect(result).toMatchObject({
+      status: "ok",
+      provider: { label: "2 providers", isOverride: false },
+      models: [
+        { id: "gpt-5", displayName: "GPT-5", provider: "openai-responses", verification: "verified" },
+        { id: "gpt-5", provider: "copilot", verification: "verified" }
+      ]
+    });
   });
 
   it("returns no-detector for Grok, not-installed, and broken-install", async () => {
