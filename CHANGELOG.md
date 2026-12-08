@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.20.1
+
+### Patch Changes
+
+- e55bf73: Discover FreeHand models across signed-in providers and save provider-specific models to the pool.
+
 ## 0.20.0
 
 ### Minor Changes
