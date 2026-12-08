@@ -118,6 +118,12 @@ async function waitForExit(pid: number, timeoutMs: number): Promise<boolean> {
   return true;
 }
 
+export async function readRunningServerInfo(root: string): Promise<ServerInfo | null> {
+  const info = await readServerInfo(root);
+  if (!info || !Number.isSafeInteger(info.pid) || info.pid <= 0 || !isPidAlive(info.pid)) return null;
+  return isMissionControlCommand(await commandOf(info.pid)) ? info : null;
+}
+
 export interface StopOutcome {
   ok: boolean;
   message: string;

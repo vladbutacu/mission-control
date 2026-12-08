@@ -35,6 +35,23 @@ npx @vladbutacu/mission-control
 
 The published package runs compiled JavaScript.
 
+## Run as a macOS app
+
+Stop any running Mission Control server, then run this in Terminal.
+
+```sh
+npm install -g @vladbutacu/mission-control && mission-control app install
+```
+
+- `npm install -g @vladbutacu/mission-control` installs the package and its command.
+- `mission-control app install` creates a local shortcut with the Mission Control icon and starts the background service. Setup runs only if npm succeeds.
+
+The shortcut requires no Apple signing or notarization.
+
+Open **Mission Control** from your Applications folder or Spotlight. It opens the dashboard in your browser. Mission Control starts when you log in and keeps running when you close Terminal or the browser. After a shutdown, open the app again to restart it.
+
+Use `mission-control app status` for service status and `mission-control app logs` for recent server output. `mission-control app uninstall` removes the app and login service while keeping your Mission Control data.
+
 ## Run from source
 
 ```sh

@@ -56,6 +56,19 @@ Prefer not to install globally? Run it on demand:
 npx @vladbutacu/mission-control
 ```
 
+### Run in the background on macOS
+
+If Mission Control is running, shut it down first. Then run this in Terminal.
+
+```sh
+npm install -g @vladbutacu/mission-control && mission-control app install
+```
+
+- `npm install -g @vladbutacu/mission-control` installs the package and makes the `mission-control` command available.
+- `mission-control app install` creates a Finder shortcut with the Mission Control icon and sets up the background service. The service starts immediately and at login.
+
+The `&&` runs the second command only if npm finishes successfully. Open **Mission Control** from your Applications folder. Closing Terminal or your browser leaves it running. The locally generated shortcut requires no Apple signing, notarization, or developer account. [Manage the background service](./docs/getting-started/install.md#run-as-a-macos-app).
+
 ## First Run
 
 The app opens with an inline setup checklist instead of a blocking wizard. A good first pass is:
@@ -111,7 +124,7 @@ Stop the running server gracefully (it terminates all in-flight agent processes,
 mission-control stop
 ```
 
-You can also use `Ctrl+C` in the terminal running it or choose **Shut down Mission Control** in **Settings → About**. After a shutdown the UI stays offline until you start the app again with `mission-control`.
+You can also use `Ctrl+C` in the terminal running it or choose **Shut down Mission Control** in **Settings → About**. After a shutdown, reopen Mission Control.app or run `mission-control` for a terminal session.
 
 ## Runtime State
 

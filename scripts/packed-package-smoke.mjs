@@ -31,6 +31,10 @@ try {
   if (!files.includes("dist/server.js") || !files.includes("dist/server.js.map")) {
     throw new Error("The packed server or its source map is missing.");
   }
+  const icon = await readFile(path.join(packageRoot, "bin", "mission-control.icns"));
+  if (icon.subarray(0, 4).toString() !== "icns" || icon.readUInt32BE(4) !== icon.length) {
+    throw new Error("The packed macOS app icon is invalid.");
+  }
   for (const file of files.filter(file => file.startsWith("dist/") && file.endsWith(".js.map"))) {
     const map = JSON.parse(await readFile(path.join(packageRoot, file), "utf8"));
     if (map.sources.some(source => source.endsWith("/core/bootstrap/defaults/skills.ts"))) {

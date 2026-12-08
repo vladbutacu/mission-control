@@ -176,6 +176,19 @@ describe("apply-update.mjs detached updater", () => {
     expect((status?.message as string).length).toBeGreaterThan(0);
   });
 
+  it.skipIf(windows)("restarts a desktop update through launchd", async () => {
+    const launchctl = path.join(binDir, "launchctl");
+    const calls = path.join(workspace, "launchctl-calls");
+    await writeFile(launchctl, '#!/bin/sh\nprintf "%s\\n" "$@" > "$MC_TEST_LAUNCHCTL_CALLS"\n', { mode: 0o755 });
+    const target = "gui/501/io.github.vladbutacu.mission-control";
+    await runUpdater({
+      installExit: 0, withCandidate: true,
+      env: { MC_LAUNCHD_SERVICE: target, MC_TEST_LAUNCHCTL_CALLS: calls }
+    });
+    expect(await readFile(calls, "utf8")).toBe(`kickstart\n${target}\n`);
+    expect(await readStatus(statusFile)).toMatchObject({ result: "ok", to: "9.9.9" });
+  });
+
   it("records failed when the global install itself fails", async () => {
     await runUpdater({ installExit: 1 });
     const status = await readStatus(statusFile);
