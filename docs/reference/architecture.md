@@ -34,9 +34,9 @@ The routes and tools are listed in the [interface reference](./interfaces.md).
 ## Main loop
 
 1. A project-scoped ticket is created from intake or a quickstart.
-2. The daemon resolves the workflow step and agent, and whether it runs interactive or headless.
-3. For plan and authoring steps, the interactive runner opens a real agent TUI in a PTY, and the UI attaches over WebSocket. For review and automation, the headless runner runs print or exec and streams logs.
-4. **Done** or **Block** (interactive), or process exit (headless), completes the turn into durable run state.
+2. The daemon resolves the workflow step and agent, then selects the interactive, headless, or ACP runner.
+3. Supported terminal agents open a real TUI in a PTY for plan and authoring steps. The UI attaches over WebSocket. Headless runs stream logs, and ACP runs stream structured events.
+4. **Done** or **Block** ends an interactive step. Headless and ACP turns report their outcome to the daemon, which records it in run state.
 5. Checks, review, handoff and PR or MR creation advance through the workflow steps.
 
 ## Seeded policies

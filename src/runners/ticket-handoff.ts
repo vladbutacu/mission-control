@@ -15,7 +15,7 @@ import { destinationHash } from "../daemon/author-attempt.ts";
 import { mergeIndexHash } from "../daemon/local-review.ts";
 import { matchesPreparedPlan } from "../daemon/steering-result.ts";
 import type { AgentTurnRequest } from "./types.ts";
-import { smallText } from "./native/workspace.ts";
+import { smallText } from "./small-text.ts";
 
 const exec = promisify(execFile);
 
@@ -83,37 +83,6 @@ async function authorized(request: AgentTurnRequest, branch: string, signal: Abo
   )
     throw new Error("Ticket branch approval has changed.");
   return current;
-}
-
-export async function authorizeWrite(
-  request: AgentTurnRequest,
-  branch: string,
-  signal: AbortSignal,
-  file: string,
-  firstWrite: boolean
-) {
-  const current = await authorized(request, branch, signal);
-  if (current.pendingNativeHandoff) throw new Error("Submit the checked revision before editing further.");
-  if (current.pendingLocalMerge?.files.includes(file) &&
-      current.pendingLocalMerge.indexHash === await mergeIndexHash(request.cwd)) return;
-  if (
-    firstWrite &&
-    (await git(
-      request.cwd,
-      signal,
-      "status",
-      "--porcelain",
-      "--untracked-files=all",
-      "--ignored=matching",
-      "--",
-      file
-    ))
-  ) {
-    const run = (await listAllRuns(request.harnessRoot!)).find(r => r.id === request.runId && r.taskId === current.id);
-    const approved = run?.authorBaseline?.reviewedEdits?.find(edit => edit.path === file);
-    if (approved?.hash && (await smallText(path.join(request.cwd, file))).hash === approved.hash) return;
-    throw new Error("The file contains existing workspace edits. Leave them for operator review.");
-  }
 }
 
 async function snapshotEdits(cwd: string, signal: AbortSignal, paths: string[], mergeFiles?: string[]) {

@@ -138,26 +138,34 @@ describe.each(IMPLEMENTATIONS)("fs protocol crash conformance: $name", (impl: Fs
       await writeFile(lock, `${JSON.stringify({ pid: await deadPid(), acquiredAt: Date.now(), owner: "dead" })}\n`);
       const log = path.join(root, `${rel}.log`);
       const gate = path.join(root, `${rel}.gate`);
-      const aReady = path.join(root, `${rel}.a-ready`);
-      const bReady = path.join(root, `${rel}.b-ready`);
+      const ready = path.join(root, `${rel}.ready`);
       const release = path.join(root, `${rel}.release`);
+      const waiter = { root, file: rel, logFile: log, readyFile: ready, gateFile: release };
 
       // B reads the stale lock, decides to remove it, and stalls just before the removal.
-      const b = runDriver(impl, "withLock", { root, file: rel, logFile: log, readyFile: bReady, gateFile: release }, { FS_PROTOCOL_GATE_RM: gate });
-      await waitForFile(`${gate}.waiting`);
-      // A also wants the lock. B is mid-removal, so A must wait and not enter.
-      const a = runDriver(impl, "withLock", { root, file: rel, logFile: log, readyFile: aReady, gateFile: release });
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      await expect(stat(aReady)).rejects.toMatchObject({ code: "ENOENT" });
-      // B resumes and takes the lock. A still waits until B leaves.
-      await writeFile(gate, "go");
-      await waitForFile(bReady);
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      expect((await readLines(log)).map((line) => line.split(" ")[0])).toEqual(["enter"]);
-      await writeFile(release, "go");
-      expect((await b.result).ok).toBe(true);
-      expect((await a.result).ok).toBe(true);
-      expect((await readLines(log)).map((line) => line.split(" ")[0])).toEqual(["enter", "exit", "enter", "exit"]);
+      const b = runDriver(impl, "withLock", waiter, { FS_PROTOCOL_GATE_RM: gate });
+      let a: ReturnType<typeof runDriver> | undefined;
+      try {
+        await waitForFile(`${gate}.waiting`);
+        const probe = runDriver(impl, "withLock", { root, file: rel, lockOptions: { maxAttempts: 2 } });
+        expect(await probe.result).toMatchObject({ ok: false, code: "LOCK_TIMEOUT" });
+
+        a = runDriver(impl, "withLock", waiter);
+        // Once B removes the stale file, either waiter can win the next exclusive create.
+        await writeFile(gate, "go");
+        await waitForFile(ready);
+        const holder = (await readLines(log))[0]?.split(" ")[1];
+        const pids = [String(a.child.pid), String(b.child.pid)];
+        expect(pids).toContain(holder);
+        const other = pids.find((pid) => pid !== holder);
+        await writeFile(release, "go");
+        expect(await Promise.all([a.result, b.result])).toMatchObject([{ ok: true }, { ok: true }]);
+        expect(await readLines(log)).toEqual([`enter ${holder}`, `exit ${holder}`, `enter ${other}`, `exit ${other}`]);
+      } finally {
+        b.child.kill();
+        a?.child.kill();
+        await Promise.all([b.result, a?.result]);
+      }
     }
   );
 });

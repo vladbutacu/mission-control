@@ -46,6 +46,14 @@ Open `http://127.0.0.1:4827`. Press `Ctrl+C` to stop.
 
 On macOS and Linux, `./mc` is a shorthand for `npm start`. Running from source uses the Node version in `.nvmrc` and runs TypeScript in strip-only mode, so `src/` uses erasable syntax only: no parameter properties, enums or namespaces.
 
+## FreeHand
+
+Install a [FreeHand release with ACP support](https://github.com/microsoft/FreeHand#install) and verify that `freehand acp --help` works from your shell.
+
+In Mission Control, open **Settings → Agents → Tools & models → FreeHand**. Select **Sign in… → Continue with ChatGPT** to open FreeHand's browser sign-in. The same dialog offers GitHub Copilot and OpenAI or Anthropic API keys. Copilot needs the [optional SDK](https://github.com/microsoft/FreeHand/blob/main/docs/copilot.md#install-and-sign-in). FreeHand manages the credentials and uses its default provider and model for new sessions unless you select a model in Mission Control.
+
+Turn on **Enabled**, then select FreeHand for an execution step. FreeHand runs commands with your account's permissions. Choose another agent for steps that require read-only planning, classification, or review.
+
 ## Stop Mission Control
 
 Stop the running server gracefully. This ends all in-flight agent processes, stops the daemon and closes the UI:

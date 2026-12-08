@@ -1,5 +1,4 @@
 import { AgentOption } from "@ui/shared/components/agent-option.js";
-import { missionControlFirst } from "@ui/shared/agent-options.js";
 import { useState } from "preact/hooks";
 import { appModelPoolForTool, workflowEffortKey } from "../../../core/agents/config/preferences.ts";
 import { EFFORT_LEVELS } from "../../../core/types.ts";
@@ -138,7 +137,7 @@ function StepOverrideDialog({
                 onChange={(e) => setDraft({ ...draft, agent: e.currentTarget.value, pool: "" })}
               >
                 <option value="">Workflow default ({resolveStep(config, workflow, stepId ?? "", "").effectiveAgent})</option>
-                {missionControlFirst(config.tools).map((tool) => (
+                {config.tools.map((tool) => (
                   <AgentOption key={tool.id} value={tool.id} disabled={!tool.enabled}>
                     {tool.displayName} ({tool.id})
                   </AgentOption>

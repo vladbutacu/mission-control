@@ -81,8 +81,6 @@ describe("run activity presentation", () => {
       ev({ type: "tool_call", tool: "list_files", toolInput: { path: "src" } }, 2),
       ev({ type: "tool_call", tool: "mcp__agentkit__read_skill", toolInput: { name: "review" } }, 3),
       ev({ type: "tool_call", tool: "write_file", toolInput: { path: "src/one.ts", content: "secret" } }, 4),
-      ev({ type: "tool_call", tool: "delegate_readonly", toolInput: { question: "inspect code" } }, 5),
-      ev({ type: "tool_call", tool: "delegate_readonly" }, 6),
       ev({ type: "error", text: "Permission denied" }, 7)
     ]);
 
@@ -97,21 +95,12 @@ describe("run activity presentation", () => {
         ]
       },
       { kind: "action", title: "write_file", eventSeq: 4 },
-      {
-        kind: "action",
-        title: "2 read-only calls",
-        calls: [
-          { eventSeq: 5, tool: "delegate_readonly" },
-          { eventSeq: 6, tool: "delegate_readonly" }
-        ]
-      },
       { kind: "error", title: "Turn failed", text: "Permission denied" }
     ]);
     expect(JSON.stringify(entries)).not.toContain("secret");
     expect(JSON.stringify(entries)).not.toContain("inspect code");
     expect(entries[0]).not.toHaveProperty("skills");
     expect(summarizeReadCalls(entries[0]!.calls!)).toBe("1 skill read · 1 file read · 1 directory listing");
-    expect(summarizeReadCalls(entries[2]!.calls!)).toBe("2 delegations");
   });
 
   it("counts a replayed event once when EventSource reconnects", () => {

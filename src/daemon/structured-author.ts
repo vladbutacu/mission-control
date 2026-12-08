@@ -47,7 +47,7 @@ export async function completeStructuredAuthor(context: AuthorOutcomeContext): P
     return { runId: run.id, execution: "blocked" };
   }
   const submission = explicit?.kind === "submit" ? explicit : undefined;
-  if (submission && (!repoAuthor || internal.resolvedRunner.agent === "mission-control")) {
+  if (submission && !repoAuthor) {
     return repairStructuredAttempt(context, "This step cannot submit workspace files.");
   }
   if (explicit && explicit.kind !== "artifact" && explicit.kind !== "submit" && !noChange) {

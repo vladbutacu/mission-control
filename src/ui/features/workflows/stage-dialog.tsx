@@ -1,5 +1,4 @@
 import { AgentOption } from "@ui/shared/components/agent-option.js";
-import { missionControlFirst } from "@ui/shared/agent-options.js";
 import { useEffect, useState } from "preact/hooks";
 import type { EffortLevel } from "../../../core/types.ts";
 import type { WorkflowDefinition, WorkflowStepAgent, WorkflowStepApproval, WorkflowStepKind } from "../../../core/workflows/types.ts";
@@ -39,7 +38,7 @@ export function StageDialog({
   const [draft, setDraft] = useState(def);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const agents = missionControlFirst(ui.data?.agents ?? []);
+  const agents = (ui.data?.agents ?? []);
   const extensions: ToolExtension[] = ui.data?.agentExtensions?.extensions ?? [];
 
   useEffect(() => {

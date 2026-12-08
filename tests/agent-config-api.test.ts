@@ -27,9 +27,9 @@ describe("agent config API", () => {
       "claude",
       "codex",
       "cursor",
+      "freehand",
       "grok",
       "kiro",
-      "mission-control",
       "opencode"
     ]);
     expect(response.body.agentUsageSnapshots.snapshots).toEqual([]);

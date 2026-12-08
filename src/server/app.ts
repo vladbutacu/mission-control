@@ -26,7 +26,6 @@ import { createProviderConditionsRouter } from "./routes/provider-conditions.ts"
 import { createBackupScheduleRouter } from "./routes/backup-schedule.ts";
 import type { ServerOptions } from "./routes/helpers.ts";
 import { createAgentKitPluginRouter } from "./routes/agentkit-plugin.ts";
-import { createNativeAgentRouter } from "./routes/native-agent.ts";
 import { ComparisonConflict } from "../core/baseline/review-source.ts";
 import { PlanDecisionConflict } from "../core/tasks/plan-decisions.ts";
 import { acquireStateWriteLease, runInStateWriteContext } from "../core/backup/archive.ts";
@@ -95,7 +94,6 @@ export function createServer(options: ServerOptions): express.Express {
     subscribeStateEvents(res);
   });
 
-  app.use("/api", createNativeAgentRouter(options));
   app.use("/api", createAgentKitPluginRouter(options));
   app.use("/api", createSettingsRouter(options));
   app.use("/api", createAgentConfigRouter(options));
