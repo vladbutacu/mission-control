@@ -116,22 +116,23 @@ export function WorkflowSettingsDialog({
         <>
           <label class="connector-list-poll">
             <input type="checkbox" checked={planReview} onChange={(e) => setPlanReview((e.currentTarget as HTMLInputElement).checked)} />
-            <span>Plan review: a person approves the plan before implementation starts</span>
+            <span>Require plan approval before implementation</span>
           </label>
           {planReview
             ? ([
                 ["planningStepId", "Planning step"],
-                ["gateStepId", "Approval step"],
+                ["reviewStepId", "Automatic plan review step"],
+                ["gateStepId", "Approve plan step"],
                 ["implementationStepId", "Implementation step"]
               ] as const).map(([field, label]) => (
                 <EditField label={label} htmlFor={`wf-plan-${field}`} key={field}>
                   <select
                     id={`wf-plan-${field}`}
                     class="select"
-                    value={selection[field]}
+                    value={selection[field] ?? ""}
                     onChange={(e) => setSelection({ ...selection, [field]: (e.currentTarget as HTMLSelectElement).value })}
                   >
-                    <option value="">Choose a step</option>
+                    <option value="">{field === "reviewStepId" ? "None" : "Choose a step"}</option>
                     {stepIds.map((id) => (
                       <option key={id} value={id}>
                         {id}

@@ -92,11 +92,14 @@ export interface WorkflowDefinition {
   id: string;
   name: string;
   supersedes?: string;
+  /** Previous versions ordered from nearest to oldest, resolved when loading workflows. */
+  ancestors?: string[];
   initial: string;
   defaults: WorkflowAgentDefaults;
   steps: Record<string, WorkflowStep>;
   planReview?: {
     planningStepId: string;
+    reviewStepId?: string;
     gateStepId: string;
     implementationStepId: string;
   };
@@ -106,6 +109,7 @@ export interface WorkflowSummary {
   id: string;
   name: string;
   supersedes?: string;
+  familyId?: string;
   supersededBy?: string;
   reviewBeforePush?: ReviewBeforePush;
   initial: string;
@@ -182,6 +186,7 @@ export const VALID_REVIEW_PROFILE_IDS = new Set<ReviewProfileId>(REVIEW_PROFILE_
 export const BUNDLED_WORKFLOW_IDS = [
   "code-feature",
   "code-feature-v2",
+  "code-feature-v3",
   "bugfix",
   "bugfix-v2",
   "frontend-ui-change",

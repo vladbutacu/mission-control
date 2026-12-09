@@ -6,7 +6,7 @@ import { ensureHarnessRepository } from "../bootstrap/repository.ts";
 import { loadHarnessSettings } from "../settings.ts";
 import { loadAgentConfig } from "./config/store.ts";
 import { loadUsageSnapshots } from "./config/usage-store.ts";
-import { legacyStageOwners, workflowPreference } from "../workflows/preferences.ts";
+import { legacyStageOwners, workflowFamilyId, workflowPreference } from "../workflows/preferences.ts";
 import {
   formatNoRouteMessage,
   formatPinRouteFailure,
@@ -349,7 +349,7 @@ export async function resolveStepRouting(
   const routeRequest = await enrichRouteRequest(
     root,
     bundle,
-    buildRouteRequest(capability, workflow.supersedes ?? workflowId, step, preferred, desiredEffort),
+    buildRouteRequest(capability, workflowFamilyId(workflow), step, preferred, desiredEffort),
     cwd,
     runtimeEligibility
   );
@@ -485,7 +485,7 @@ export async function formatStepNoRouteMessage(
   const routeRequest = await enrichRouteRequest(
     root,
     bundle,
-    buildRouteRequest(capability, workflow.supersedes ?? workflowId, step, preferred, desiredEffort),
+    buildRouteRequest(capability, workflowFamilyId(workflow), step, preferred, desiredEffort),
     undefined,
     runtimeEligibility
   );

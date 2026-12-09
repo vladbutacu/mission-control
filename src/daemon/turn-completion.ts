@@ -34,6 +34,7 @@ import { isDeletingTask } from "../runtime/task-execution.ts";
 import { abortInflightTurn, clearInflightTurn } from "../runtime/sessions.ts";
 import { markPoolExhaustedFromFailure } from "../core/agents/config/usage-store.ts";
 import { completePlanningTurn } from "./planning-completion.ts";
+import { completePlanReview } from "./plan-review.ts";
 import { currentStepNeedsApproval } from "../core/workflows/run.ts";
 import { sealSteeringAttempt } from "../runtime/steering.ts";
 import { reportedGitWriteBlocker, resolveSteeringOutcome, type StructuredTurnOutcome } from "./structured-outcome.ts";
@@ -208,7 +209,9 @@ export async function completeAgentTurn(params: CompleteAgentTurnParams): Promis
   const sessionBlocker = reusedSession && !isAborted
     ? "The reviewer reused the author’s session. Retry review in a fresh session." : undefined;
   const runBlockedReason = sessionBlocker ?? authorBlocker ?? result.blockedReason;
-  const scopeChange = structured && !attempt?.pauseRequestedAt && (attempt?.scopeChange ?? outcome.scopeChange);
+  const planVersion = internal.reviewer?.planVersion;
+  const scopeChange = structured && !attempt?.pauseRequestedAt &&
+    (attempt?.scopeChange ?? (planVersion === undefined ? outcome.scopeChange : undefined));
   const approvalChanged = structured && current.workflowRun &&
     (currentStepNeedsApproval(workflow, current.workflowRun) || !matchesPreparedPlan(task.workflowRun, current.workflowRun));
 
@@ -337,11 +340,11 @@ export async function completeAgentTurn(params: CompleteAgentTurnParams): Promis
       const blocked = await markTaskBlocked(root, task.id, authorBlocker, { ...baseUpdates, completedAt });
       return turnResult(run.id, blocked);
     }
-    if (!isAborted && !outcome.waitsForOperator) {
+    if (!isAborted && !outcome.waitsForOperator && (turnSucceeded || planVersion === undefined)) {
       const waiting = await requireSteeringReceipts(context, receipts, outcome.validForSteering);
       if (waiting) return waiting;
     }
-    if (timeoutReason && !isAborted) return repairStructuredAttempt(context, timeoutReason);
+    if (timeoutReason && !isAborted && planVersion === undefined) return repairStructuredAttempt(context, timeoutReason);
   }
 
   if (planning) {
@@ -350,6 +353,14 @@ export async function completeAgentTurn(params: CompleteAgentTurnParams): Promis
       ...(result.blockedReason ? { blockedReason: result.blockedReason } : {}),
       ...(structured && outcome.validForSteering ? { steeringReceipts: receipts } : {}),
       baseUpdates, completedAt
+    });
+  }
+
+  if (planVersion !== undefined) {
+    return completePlanReview({
+      root, task, workflow, stepId: step.id, runId: run.id, version: planVersion,
+      replyBody, turnSucceeded, isAborted, baseUpdates, completedAt, receipts,
+      ...(result.blockedReason ? { blockedReason: result.blockedReason } : {})
     });
   }
 

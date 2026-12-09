@@ -111,6 +111,7 @@ export function canOpenWorktree(task: HarnessTask): boolean {
 function isAwaitingOperator(task: HarnessTask, workflow: WorkflowSummary): boolean {
   const run = task.workflowRun;
   if (!run) return false;
+  if (run.executionPolicy?.version === 1) return Boolean(run.planQuestion);
   if (stepKind(workflow, run.currentStepId) !== "conversation") return false;
   return (task.messages ?? []).some((m) => m.author === "agent");
 }
@@ -120,6 +121,7 @@ function isAwaitingReview(task: HarnessTask, workflow: WorkflowSummary): boolean
   if (!run) return false;
   return (
     stepKind(workflow, run.currentStepId) === "review" &&
+    run.currentStepId !== run.reviewPolicy?.reviewStepId &&
     task.reviewState === "none" &&
     (task.turnCount ?? 0) > 0
   );

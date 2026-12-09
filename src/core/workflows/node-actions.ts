@@ -134,7 +134,8 @@ export function nodeActionAllowed(
       return !run.reviewPolicy && (getActiveSteps(workflow, run).includes(stepId) || run.completedSteps.includes(stepId));
     case "skip":
       return getActiveSteps(workflow, run).includes(stepId) && step.kind !== "terminal" &&
-        stepId !== run.reviewPolicy?.planningStepId && !isVersionedPlanStep(run, stepId) &&
+        stepId !== run.reviewPolicy?.planningStepId && stepId !== workflow.planReview?.reviewStepId &&
+        !isVersionedPlanStep(run, stepId) &&
         !effectiveStepNeedsApproval(step, run);
     default:
       return false;

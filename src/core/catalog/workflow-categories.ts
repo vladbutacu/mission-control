@@ -43,12 +43,12 @@ export function resolveWorkflowCategory(id: string): WorkflowCategory {
   return CATEGORY_BY_ID.get("other")!;
 }
 
-export function groupWorkflowsByCategory<T extends { id: string; supersedes?: string }>(
+export function groupWorkflowsByCategory<T extends { id: string; supersedes?: string; familyId?: string }>(
   workflows: T[]
 ): Array<{ category: WorkflowCategory; workflows: T[] }> {
   const buckets = new Map<WorkflowCategoryId, T[]>();
   for (const workflow of workflows) {
-    const categoryId = resolveWorkflowCategory(workflow.supersedes ?? workflow.id).id;
+    const categoryId = resolveWorkflowCategory(workflow.familyId ?? workflow.supersedes ?? workflow.id).id;
     const list = buckets.get(categoryId) ?? [];
     list.push(workflow);
     buckets.set(categoryId, list);

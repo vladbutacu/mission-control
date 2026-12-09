@@ -121,7 +121,8 @@ export function stepIsReadOnlyInvestigation(step: {
 
 /** Runner permission mode for a workflow step. Defaults to execute for repo-mutating agent turns. */
 export function stepRunnerMode(step: WorkflowStep): "execute" | "plan" {
-  if (step.kind === "conversation" || stepIsReadOnlyInvestigation(step)) return "plan";
+  if (step.kind === "conversation" || stepIsReadOnlyInvestigation(step) ||
+      (step.kind === "review" && step.modifiesRepo === false)) return "plan";
   return "execute";
 }
 

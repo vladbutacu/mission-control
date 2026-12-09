@@ -4,7 +4,7 @@ import { clearAgentSession } from "../agents/session.ts";
 import { taskMessagesScope, taskScopes } from "../infra/state-bus.ts";
 import type { HarnessTask, WorkflowRun } from "../types.ts";
 import { advanceWorkflowStep, getCurrentStep } from "../workflows/run.ts";
-import { reviewPlanArtifact, type PlanDecision } from "../workflows/review-policy.ts";
+import { hasPassedPlanReview, reviewPlanArtifact, type PlanDecision } from "../workflows/review-policy.ts";
 import type { WorkflowDefinition } from "../workflows/types.ts";
 import { listInflightTaskIds } from "../../runtime/sessions.ts";
 import { updateTask } from "./store.ts";
@@ -22,7 +22,8 @@ function assertPendingPlan(task: HarnessTask, version: number | undefined): {
   const artifact = reviewPlanArtifact(run);
   if (!run || !policy || !decision || task.resolution || task.pausedAt ||
       run.currentStepId !== policy.gateStepId || decision.status !== "pending" ||
-      decision.policyRevision !== policy.revision || decision.version !== version || artifact?.version !== version) {
+      decision.policyRevision !== policy.revision || decision.version !== version || artifact?.version !== version ||
+      !hasPassedPlanReview(run, decision.version)) {
     throw new PlanDecisionConflict("The plan review changed. Refresh the task before deciding.");
   }
   return { run, decision, planningStepId: policy.planningStepId };
@@ -62,15 +63,16 @@ export function approveVersionedPlan(
   }) });
 }
 
-function reopenPlan(
+export function reopenPlan(
   task: HarnessTask,
   run: WorkflowRun,
   planningStepId: string,
   feedback: string,
   author: "operator" | "system"
-): HarnessTask {
+): HarnessTask & { workflowRun: WorkflowRun } {
   const { currentActivity: _activity, completedAt: _completed, blockedReason: _blocked, reviewRemediation: _review, ...rest } = task;
-  const { planQuestion: _question, planRepairAttempts: _repairs, activeStepIds: _active, ...history } = run;
+  const { planQuestion: _question, planRepairAttempts: _repairs, planReviewRevisions: _revisions,
+    activeStepIds: _active, ...history } = run;
   const timestamp = new Date().toISOString();
   const planningIndex = run.completedSteps.indexOf(planningStepId);
   const completedSteps = planningIndex < 0 ? run.completedSteps : run.completedSteps.slice(0, planningIndex);

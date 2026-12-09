@@ -60,6 +60,7 @@ export function serializeWorkflow(def: WorkflowDefinition): string {
     },
     ...(def.planReview ? { plan_review: {
       planning_step: def.planReview.planningStepId,
+      ...(def.planReview.reviewStepId ? { review_step: def.planReview.reviewStepId } : {}),
       gate_step: def.planReview.gateStepId,
       implementation_step: def.planReview.implementationStepId
     } } : {}),

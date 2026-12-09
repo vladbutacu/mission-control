@@ -72,7 +72,7 @@ describe("harness proposals", () => {
     expect(task.label).toBeUndefined();
     expect(task.proposalChange).toBeUndefined();
     expect(task.source).toBe("manual");
-    expect(task.workflowRun?.workflowId).toBe("code-feature-v2");
+    expect(task.workflowRun?.workflowId).toBe("code-feature-v3");
     expect(manual.workflowRun?.workflowId).toBe(task.workflowRun?.workflowId);
     expect(task.description).toContain("## Proposal");
     expect(task.targets?.[0]?.path).toBe("kernel/operating-principles.md");

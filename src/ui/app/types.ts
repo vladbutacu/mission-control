@@ -13,7 +13,7 @@ import type { AgentConfigBundle } from "../../core/agents/config/types.ts";
 import type { ExtensionRegistry } from "../../core/agents/extensions/types.ts";
 import type { UsageSnapshots } from "../../core/agents/config/usage.ts";
 import type { WorkflowMetadata } from "../../core/workflows/types.ts";
-import type { ExecutionPolicy, PlanArtifact, PlanDecision, ReviewPolicy } from "../../core/workflows/review-policy.ts";
+import type { ExecutionPolicy, PlanArtifact, PlanDecision, PlanReviewResult, ReviewPolicy } from "../../core/workflows/review-policy.ts";
 import type { SteeringAttempt, SteeringCommand, AuthorAttemptResult } from "../../core/tasks/steering-types.ts";
 import type { ForgeReviewRecord } from "../../core/merge-request/types.ts";
 
@@ -27,6 +27,7 @@ export interface WorkflowRun {
   executionPolicy?: ExecutionPolicy;
   reviewPolicy?: ReviewPolicy;
   planArtifacts?: PlanArtifact[];
+  planReviews?: PlanReviewResult[];
   planDecision?: PlanDecision;
   planDecisionHistory?: PlanDecision[];
   planQuestion?: string;
@@ -152,6 +153,7 @@ export interface WorkflowSummary {
   id: string;
   name: string;
   supersedes?: string;
+  familyId?: string;
   supersededBy?: string;
   reviewBeforePush?: ReviewBeforePush;
   initial: string;

@@ -117,7 +117,7 @@ describe("daemon processor", () => {
       ...current,
       workflowRun: {
         ...current.workflowRun!,
-        currentStepId: "plan_gate"
+        currentStepId: current.workflowRun!.reviewPolicy!.gateStepId
       }
     }));
 

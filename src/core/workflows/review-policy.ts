@@ -18,6 +18,7 @@ export interface ReviewPolicy extends ReviewRecommendation {
   mandatory: boolean;
   revision: number;
   gateStepId: string;
+  reviewStepId?: string;
   implementationStepId: string;
   planningStepId: string;
 }
@@ -46,6 +47,18 @@ export interface PlanDecision {
   createdAt: string;
   resolvedAt?: string;
   feedback?: string;
+}
+
+export interface PlanReviewResult {
+  version: number;
+  runId: string;
+  verdict: "approved" | "changes_requested";
+  findings: string;
+}
+
+export function hasPassedPlanReview(run: Pick<WorkflowRun, "reviewPolicy" | "planReviews">, version: number): boolean {
+  if (!run.reviewPolicy?.reviewStepId) return true;
+  return run.planReviews?.filter((review) => review.version === version).at(-1)?.verdict === "approved";
 }
 
 export function textOrNull(value: unknown): string | null {
@@ -127,7 +140,7 @@ export function reviewPlanArtifact(run?: Pick<WorkflowRun, "reviewPolicy" | "pla
 
 export function effectiveStepNeedsApproval(
   step: { id: string; approval: string; approvalFallback?: "none" | "required" },
-  run: Pick<WorkflowRun, "reviewPolicy" | "planArtifacts" | "planDecision"> & {
+  run: Pick<WorkflowRun, "reviewPolicy" | "planArtifacts" | "planDecision" | "planReviews"> & {
     stepApprovals: Record<string, { status: string }>;
   }
 ): boolean {
@@ -139,7 +152,7 @@ export function effectiveStepNeedsApproval(
     return required && run.stepApprovals[step.id]?.status !== "approved";
   }
   const artifact = reviewPlanArtifact(run);
-  if (!artifact) return true;
+  if (!artifact || !hasPassedPlanReview(run, artifact.version)) return true;
   if (!policy.mandatory && step.approval !== "required" && policy.mode === "final_only") return false;
   return run.planDecision?.version !== artifact.version || run.planDecision?.status !== "approved" ||
     run.planDecision.policyRevision !== policy.revision;

@@ -190,6 +190,41 @@ describe("ticket workspace", () => {
     expect(await render(t, "implement")).not.toContain("Retry 1 of 2");
   });
 
+  it("keeps an automatic planning retry out of Needs you and shows a real question", async () => {
+    setData([]);
+    const { ui } = await import("../src/ui/app/state.ts");
+    const { needsYouCount } = await import("../src/ui/features/home/selectors.ts");
+    ui.data!.workflows = [{ ...workflow, steps: { ...workflow.steps, plan: { kind: "conversation", agent: "author", approval: "none" } } }];
+    const t = task({
+      messages: [{ id: "m1", author: "agent", body: "An invalid response", createdAt: "2026-01-01", stepId: "plan" }]
+    });
+    t.workflowRun = {
+      ...t.workflowRun!, currentStepId: "plan", completedSteps: [],
+      executionPolicy: { version: 1, reviewPreference: "auto" }
+    };
+    expect(needsYouCount([t], 0)).toBe(0);
+    t.workflowRun.planQuestion = "Which field should be supported?";
+    expect(needsYouCount([t], 0)).toBe(1);
+  });
+
+  it("uses the bundled Code Feature workflow's approval step name in the stepper", async () => {
+    setData([]);
+    const { ui } = await import("../src/ui/app/state.ts");
+    const { validateWorkflow } = await import("../src/core/workflows/validate.ts");
+    const { orderedStepIds } = await import("../src/core/workflows/graph.ts");
+    const { parse } = await import("yaml");
+    const def = validateWorkflow(parse(readFileSync(new URL("../workflows/code-feature-v3.yml", import.meta.url), "utf8")));
+    ui.data!.workflows = [{ ...def, stepIds: orderedStepIds(def) }];
+    const t = withPlan(task(), "pending", "approve_plan");
+    t.workflowRun!.workflowId = def.id;
+    t.workflowRun!.reviewPolicy = { ...policy, ...def.planReview! };
+    t.workflowRun!.planReviews = [{ version: 2, verdict: "approved", findings: "The plan covers the scope.", runId: "review" }];
+    const html = await render(t);
+    expect(html).toContain(">Plan review</span>");
+    expect(html).toContain(">Approve plan</span>");
+    expect(html).not.toContain(">Plan gate</span>");
+  });
+
   it("pairs a localhost denial only with the same attempt's host checks", async () => {
     setData([]);
     const { ui } = await import("../src/ui/app/state.ts");

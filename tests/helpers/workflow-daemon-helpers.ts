@@ -9,6 +9,8 @@ import { ensureHarnessRepository } from "../../src/core/bootstrap/repository.ts"
 import { loadAgentConfig, saveAgentConfig } from "../../src/core/agents/config/store.ts";
 import { setStageAgentOverride } from "../../src/core/agents/stage-agents.ts";
 import { getTask, updateTask } from "../../src/core/tasks/tasks.ts";
+import { loadWorkflow } from "../../src/core/workflows/index.ts";
+import { resolveReviewPolicy } from "../../src/core/workflows/review-policy.ts";
 
 export const execFileAsync = promisify(execFile);
 
@@ -65,13 +67,17 @@ export async function createWorkflowDaemonRoot(): Promise<string> {
 export async function persistLegacyWorkflowRun(root: string, taskId: string): Promise<void> {
   await updateTask(root, taskId, (task) => {
     const { executionPolicy: _execution, reviewPolicy: _review, ...workflowRun } = task.workflowRun!;
-    return { ...task, workflowRun: { ...workflowRun, workflowId: workflowRun.workflowId.replace(/-v2$/, "") } };
+    return { ...task, workflowRun: { ...workflowRun, workflowId: workflowRun.workflowId.replace(/-v[23]$/, "") } };
   });
 }
 
 export async function persistPublishBeforeReview(root: string, taskId: string): Promise<void> {
+  const task = (await getTask(root, taskId))!;
+  const workflowId = task.workflowRun!.workflowId.replace(/-v[23]$/, "");
+  const workflow = await loadWorkflow(root, workflowId);
   await updateTask(root, taskId, (task) => {
-    const workflowRun = task.workflowRun!;
-    return { ...task, workflowRun: { ...workflowRun, workflowId: workflowRun.workflowId.replace(/-v2$/, "") } };
+    const { reviewPolicy: _old, ...workflowRun } = task.workflowRun!;
+    const policy = workflowRun.executionPolicy && resolveReviewPolicy(workflow, workflowRun.executionPolicy);
+    return { ...task, workflowRun: { ...workflowRun, workflowId, ...(policy ? { reviewPolicy: policy } : {}) } };
   });
 }

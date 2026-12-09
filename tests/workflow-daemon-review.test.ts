@@ -49,10 +49,10 @@ describe("workflow-driven daemon", () => {
     const task = await createTask(root, {
       title: "Quality gate: core",
       description: "Bring core domain to grade A.",
-      workflowId: "code-feature",
+      workflowId: "code-feature-v2",
       source: "manual",
       links: []
-    });
+    }, { exactWorkflow: true });
 
     await persistLegacyWorkflowRun(root, task.id);
     await processNextApprovedTask(root, { runner, wait: true });
@@ -88,17 +88,17 @@ describe("workflow-driven daemon", () => {
   it("operator replies on a planning step refine the plan instead of implementing", async () => {
     const runner = new DeterministicAgentRunner("claude");
     runner.setReplies([
-      "What should the plan cover first?",
+      '{"outcome":"question","text":"What should the plan cover first?"}',
       "<proposed_plan>\n# Plan\nAdd tests/core.test.ts and cover fs.ts.\n## Acceptance Criteria\nCoverage lands.\n## Verification\nRun tests.\n## Risks\nNone.\n</proposed_plan>"
     ]);
 
     const task = await createTask(root, {
       title: "Quality gate: core",
       description: "Bring core domain to grade A.",
-      workflowId: "code-feature",
+      workflowId: "code-feature-v2",
       source: "manual",
       links: []
-    });
+    }, { exactWorkflow: true });
 
     await processNextApprovedTask(root, { runner, wait: true });
     const app = createServer({ root, runner, testMode: true });
@@ -125,10 +125,10 @@ describe("workflow-driven daemon", () => {
     const task = await createTask(root, {
       title: "Plan gate refinement",
       description: "Need a plan first.",
-      workflowId: "code-feature",
+      workflowId: "code-feature-v2",
       source: "manual",
       links: []
-    });
+    }, { exactWorkflow: true });
 
     await processNextApprovedTask(root, { runner, wait: true });
     let current = await getTask(root, task.id);
@@ -197,10 +197,10 @@ describe("workflow-driven daemon", () => {
     const task = await createTask(root, {
       title: "No auto chain",
       description: "Quality gate style task.",
-      workflowId: "code-feature",
+      workflowId: "code-feature-v2",
       source: "manual",
       links: []
-    });
+    }, { exactWorkflow: true });
 
     await processNextApprovedTask(root, { runner, wait: true });
     let current = await getTask(root, task.id);

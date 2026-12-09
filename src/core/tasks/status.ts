@@ -137,7 +137,8 @@ export function isAwaitingReview(task: HarnessTask, workflow: WorkflowDefinition
   const run = task.workflowRun;
   if (!run) return false;
   const step = getCurrentStep(workflow, run);
-  return step.kind === "review" && task.reviewState === "none" && (task.turnCount ?? 0) > 0;
+  return step.kind === "review" && step.id !== workflow.planReview?.reviewStepId &&
+    task.reviewState === "none" && (task.turnCount ?? 0) > 0;
 }
 
 export function isDaemonQueueCandidate(task: HarnessTask, workflow: WorkflowDefinition): boolean {

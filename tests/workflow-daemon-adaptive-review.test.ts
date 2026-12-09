@@ -85,6 +85,22 @@ describe("adaptive workflow review", () => {
     expect(currentStepNeedsApproval(await loadWorkflow(root, "bugfix"), run)).toBe(false);
   });
 
+  it("preserves a plan with a contradictory optional recommendation and requires approval", async () => {
+    const task = await bugfix({ reviewRecommendation: recommendation });
+    const settled = await settlePlanning(task, JSON.stringify({
+      ...JSON.parse(plan()),
+      reviewRecommendation: { ...recommendation, uncertainty: "Confirm the registry accessor." }
+    }));
+    expect(settled.workflowRun).toMatchObject({
+      currentStepId: "plan_gate",
+      planRepairAttempts: 0,
+      planArtifacts: [{ version: 1, content: "Fix null handling and add a regression." }],
+      reviewPolicy: { mode: "plan_and_final", uncertainty: "Confirm the registry accessor." },
+      planDecision: { version: 1, status: "pending" }
+    });
+    expect(await processNextApprovedTask(root, { runner: new DeterministicAgentRunner(), wait: true })).toBeNull();
+  });
+
   it("escalates a changed scope and consumes a versioned approval once", async () => {
     const task = await bugfix({ reviewRecommendation: recommendation });
     const settled = await settlePlanning(task, plan("changed"));
@@ -160,9 +176,13 @@ describe("adaptive workflow review", () => {
       mode: "plan_and_final", source: "workflow", mandatory: true
     });
     const settled = await settlePlanning(task, plan());
-    expect(settled.workflowRun?.planDecision?.status).toBe("pending");
+    expect(settled.workflowRun?.currentStepId).toBe("plan_review");
+    const reviewerRunner = new DeterministicAgentRunner("claude");
+    reviewerRunner.setReplies(['{"decision":"approve","summary":"Plan checked.","comments":[]}']);
+    await processNextApprovedTask(root, { reviewerRunner, wait: true });
+    expect((await getTask(root, task.id))?.workflowRun?.planDecision?.status).toBe("pending");
     const approved = await approvePlanForImplementation(root, task.id, 1);
-    const workflow = await loadWorkflow(root, "code-feature");
+    const workflow = await loadWorkflow(root, approved.workflowRun!.workflowId);
     expect(approved.workflowRun?.currentStepId).toBe("implement");
     expect(currentStepNeedsApproval(workflow, approved.workflowRun!)).toBe(false);
   });

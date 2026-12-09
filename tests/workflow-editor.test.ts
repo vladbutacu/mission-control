@@ -39,4 +39,16 @@ describe("workflow editor approval controls", () => {
     expect(planReviewDeclaration({ planningStepId: "plan", gateStepId: "", implementationStepId: "implement" }))
       .toBeUndefined();
   });
+
+  it("preserves automatic review on save and rejects a path that skips it", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const definition = parse(await readFile(new URL("../workflows/code-feature-v3.yml", import.meta.url), "utf8"));
+    const workflow = validateWorkflow(definition);
+    expect(planReviewDeclaration(workflow.planReview!)).toEqual(workflow.planReview);
+    expect(validateWorkflow(parse(serializeWorkflow(workflow))).planReview).toMatchObject({
+      reviewStepId: "plan_review", gateStepId: "approve_plan"
+    });
+    definition.steps.plan.next = "approve_plan";
+    expect(() => validateWorkflow(definition)).toThrow(/plan_review must connect/);
+  });
 });

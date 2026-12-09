@@ -36,6 +36,10 @@ describe("durable review inbox", () => {
     const runner = new DeterministicAgentRunner("codex");
     runner.setReplies(["<proposed_plan>\n# Plan\nKeep review history.\n## Acceptance Criteria\nPersist requests.\n## Verification\nThe inbox test passes.\n## Risks\nNone.\n## Reproduction\nClose the browser.\n## Root Cause\nNo durable record.\n## Evidence\nThe server transition is persisted.\n## Affected Surface\nHome.\n## Test Strategy\nRead after restart.\n## Confidence\nhigh\n</proposed_plan>"]);
     await processNextApprovedTask(root, { runner, wait: true });
+    expect((await listReviewInbox(root)).entries).toEqual([]);
+    const reviewerRunner = new DeterministicAgentRunner("claude");
+    reviewerRunner.setReplies(['{"decision":"approve","summary":"Plan checked.","comments":[]}']);
+    await processNextApprovedTask(root, { reviewerRunner, wait: true });
 
     const forgeTask = await createTask(root, {
       title: "Review the pull request",
