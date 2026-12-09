@@ -138,7 +138,10 @@ export function demoTickets(now: number): DemoTickets {
         msg("m5a", "operator", "Search feels slow on phones. Can you make it faster?", 25),
         msg("m5b", "agent", "Before I plan this, which matters more: the first result showing sooner, or the whole page loading sooner? Also, do you have a target in milliseconds?", 6, "ux_scope")
       ],
-      workflowRun: flow({ workflowId: "frontend-ui-change", currentStepId: "ux_scope", completedSteps: [] }),
+      workflowRun: flow({
+        workflowId: "frontend-ui-change", currentStepId: "ux_scope", completedSteps: [],
+        planQuestion: "Which matters more, seeing the first result sooner or loading the whole page sooner?"
+      }),
       createdAt: ago(25), updatedAt: ago(6), projectId: "proj-lumen", approvedAt: ago(24), turnCount: 1, effort: "medium"
     },
     // 6. Blocked

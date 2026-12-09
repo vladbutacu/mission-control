@@ -92,7 +92,7 @@ Every route below is served under `/api`, except the browser devtools probe in t
 | GET | `/api/review-inbox` | query `pageSize` (1 to 100, default 50) and opaque `cursor`, optional | Newest-first review events, unread count, and continuation cursor | 400 invalid cursor |
 | POST | `/api/review-inbox/read` | body `eventIds` string array, at most 100 entries | `{ marked }`; unknown and previously read IDs are ignored | 400 invalid eventIds |
 | POST | `/api/tasks/:id/approve` | path `id` | Approved task | 400 |
-| POST | `/api/tasks/:id/approve-plan` | path `id`; body `version` number, required for versioned plan review | `{ task, turn }` | 400; 409 if the plan changed or the implement turn cannot start |
+| POST | `/api/tasks/:id/approve-plan` | path `id`; body `version` number, required for versioned plan review | `{ task, turn }`; approval applies to the reviewed plan version | 400; 409 if the plan changed or the implement turn cannot start |
 | POST | `/api/tasks/:id/request-plan-changes` | path `id`; body `version` number and `feedback` string, required | `{ task }` | 400; 409 if the plan changed |
 | POST | `/api/tasks/:id/acknowledge-artifact` | path `id`; body `version` number, required | Updated task with the artifact handoff acknowledged | 400; 409 if the artifact version changed or is no longer awaiting review |
 | POST | `/api/tasks/:id/cancel` | path `id` | Cancelled task | 404 not found; 400 |

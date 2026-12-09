@@ -7,6 +7,7 @@ import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
+import { createTask } from "../src/core/tasks/tasks.ts";
 import {
   applyWorkflowRoutingMigration,
   previewWorkflowRoutingMigration
@@ -152,6 +153,18 @@ describe("workflows api", () => {
 
     const protectDefault = await request(server).delete("/api/workflows/code-feature");
     expect(protectDefault.status).toBe(400);
+  });
+
+  it("preserves the plan review topology of a workflow with a pinned task", async () => {
+    const url = "/api/workflows/code-feature-v2";
+    await createTask(root, {
+      title: "Existing feature", description: "Keep the workflow version.", source: "manual", workflowId: "code-feature-v2"
+    }, { exactWorkflow: true });
+    const current = await request(server).get(url).expect(200);
+    const successor = await request(server).get("/api/workflows/code-feature-v3").expect(200);
+    const updated = { ...successor.body, id: "code-feature-v2", supersedes: "code-feature" };
+    await request(server).put(url).set("If-Match", current.headers["etag"]!).send(updated).expect(409);
+    expect((await request(server).get(url).expect(200)).body.planReview.reviewStepId).toBeUndefined();
   });
 
   it("rejects editor updates and deletes from an older workflow revision", async () => {

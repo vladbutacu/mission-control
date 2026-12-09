@@ -63,6 +63,16 @@ export async function readWorkflowFiles(root: string): Promise<Map<string, Workf
   if (!workflows.has(DEFAULT_WORKFLOW_ID)) {
     throw new Error(`Default workflow "${DEFAULT_WORKFLOW_ID}" is missing.`);
   }
+  for (const workflow of workflows.values()) {
+    if (!workflow.supersedes) continue;
+    const seen = new Set([workflow.id]);
+    const ancestors: string[] = [];
+    for (let id: string | undefined = workflow.supersedes; id && !seen.has(id); id = workflows.get(id)?.supersedes) {
+      ancestors.push(id);
+      seen.add(id);
+    }
+    workflow.ancestors = ancestors;
+  }
   return workflows;
 }
 

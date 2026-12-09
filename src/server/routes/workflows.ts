@@ -18,6 +18,7 @@ import {
   type WorkflowDefinition
 } from "../../core/workflows/index.ts";
 import { withRuntimeAssetMutationLock } from "../../core/bootstrap/runtime-assets/mutation-lock.ts";
+import { hasUnresolvedWorkflowTasks } from "../../core/tasks/store.ts";
 import { asyncRoute, param, type ServerOptions } from "./helpers.ts";
 import { createRouteRateLimiter } from "../rate-limit.ts";
 
@@ -208,6 +209,13 @@ export function createWorkflowsRouter(options: ServerOptions): Router {
           if (current === null) return "missing" as const;
           if (!expectedHash) return "revision-required" as const;
           if (sourceHash(current) !== expectedHash) return "stale" as const;
+          const previousReview = validateWorkflow(parseYaml(current)).planReview;
+          const nextReview = prepared.workflow.planReview;
+          if ((previousReview?.reviewStepId || nextReview?.reviewStepId) &&
+              JSON.stringify(previousReview) !== JSON.stringify(nextReview) &&
+              await hasUnresolvedWorkflowTasks(options.root, id)) {
+            return "active-plan-review" as const;
+          }
           await persistWorkflow(options.root, prepared.text, prepared.workflow);
           return "saved" as const;
         });
@@ -221,6 +229,10 @@ export function createWorkflowsRouter(options: ServerOptions): Router {
         }
         if (outcome === "stale") {
           res.status(412).json({ error: "Workflow changed since it was opened. Reload it before saving." });
+          return;
+        }
+        if (outcome === "active-plan-review") {
+          res.status(409).json({ error: "This workflow has active tasks. Create a successor to change its plan review steps." });
           return;
         }
         res.status(200).json(prepared.workflow);

@@ -17,7 +17,7 @@ it.each(["code-feature", "bugfix", "frontend-ui-change", "infrastructure-change"
   "orders local review before publication for new %s runs and retains the previous ordering for existing runs",
   async workflowId => {
     const task = await createTask(root, { title: "Test", description: "Test", source: "manual", workflowId });
-    expect(task.workflowRun?.workflowId).toBe(workflowId + "-v2");
+    expect(task.workflowRun?.workflowId).toBe(workflowId + (workflowId === "code-feature" ? "-v3" : "-v2"));
     const workflow = await loadWorkflow(root, task.workflowRun!.workflowId);
     const implement = workflow.planReview!.implementationStepId;
     expect(workflow.steps[implement]?.next).toBe("resolve_conflicts");
@@ -61,9 +61,10 @@ async function fixture() {
     ...current,
     approvedAt: timestamp,
     workflowRun: {
-      ...current.workflowRun!, currentStepId: "implement", completedSteps: ["plan", "plan_gate"],
+      ...current.workflowRun!, currentStepId: "implement", completedSteps: ["plan", "plan_review", "approve_plan"],
       planArtifacts: [{ version: 1, stepId: "plan", runId: "fixture-plan", content: "Update index.js.",
         createdAt: timestamp, references: [] }],
+      planReviews: [{ version: 1, verdict: "approved", findings: "Fixture plan reviewed.", runId: "fixture-plan-review" }],
       planDecision: { version: 1, policyRevision: current.workflowRun!.reviewPolicy!.revision,
         status: "approved", reason: "Approved fixture plan.", openDecision: null, createdAt: timestamp },
       stepApprovals: { implement: { stepId: "implement", status: "approved", approvedAt: timestamp } }

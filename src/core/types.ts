@@ -2,7 +2,7 @@ import type { ReviewRemediation } from "./review/rework.ts";
 import type { ResolvedModelIdentity } from "./agents/identity-types.ts";
 import type { RoutingDecisionRecord } from "./runs/routing-decision.ts";
 import type { AuthorAttemptBaseline, AuthorAttemptResult, SteeringAttempt, SteeringCommand } from "./tasks/steering-types.ts";
-import type { ExecutionPolicy, PlanArtifact, PlanDecision, ReviewPolicy, ReviewPreference, ReviewRecommendation } from "./workflows/review-policy.ts";
+import type { ExecutionPolicy, PlanArtifact, PlanDecision, PlanReviewResult, ReviewPolicy, ReviewPreference, ReviewRecommendation } from "./workflows/review-policy.ts";
 import type { ForgeReviewRecord } from "./merge-request/types.ts";
 
 /** Identity of a configurable CLI tool. Open set; validated against agent-config.json. */
@@ -62,6 +62,8 @@ export interface WorkflowRun {
   executionPolicy?: ExecutionPolicy;
   reviewPolicy?: ReviewPolicy;
   planArtifacts?: PlanArtifact[];
+  planReviews?: PlanReviewResult[];
+  planReviewRevisions?: number;
   planDecision?: PlanDecision;
   planDecisionHistory?: PlanDecision[];
   planQuestion?: string;

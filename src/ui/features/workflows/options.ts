@@ -10,6 +10,7 @@ export type StepPatch = { [K in keyof WorkflowStep]?: WorkflowStep[K] | undefine
 
 export interface PlanReviewSelection {
   planningStepId: string;
+  reviewStepId?: string;
   gateStepId: string;
   implementationStepId: string;
 }
@@ -27,9 +28,9 @@ export function approvalChangePatch(
 export function planReviewDeclaration(
   selection: PlanReviewSelection
 ): WorkflowDefinition["planReview"] {
-  const { planningStepId, gateStepId, implementationStepId } = selection;
+  const { planningStepId, reviewStepId, gateStepId, implementationStepId } = selection;
   if (!planningStepId || !gateStepId || !implementationStepId) return undefined;
-  return { planningStepId, gateStepId, implementationStepId };
+  return { planningStepId, gateStepId, implementationStepId, ...(reviewStepId ? { reviewStepId } : {}) };
 }
 
 export const WORKFLOW_KINDS: readonly WorkflowStepKind[] = [

@@ -39,16 +39,24 @@ function parsePlanReview(raw: unknown, steps: Record<string, WorkflowStep>): Wor
   const planning = steps[String(record["planning_step"] ?? "")];
   const gate = steps[String(record["gate_step"] ?? "")];
   const implementation = steps[String(record["implementation_step"] ?? "")];
+  const reviewId = record["review_step"];
+  const review = typeof reviewId === "string" ? steps[reviewId] : undefined;
   if (!planning || !gate || !implementation || planning.agent === "none" ||
       (planning.kind !== "conversation" && (planning.kind !== "agent_turn" || stepModifiesRepo(planning))) ||
-      planning.next !== gate.id || planning.parallel || planning.branch || planning.join ||
+      planning.next !== (review?.id ?? gate.id) || planning.parallel || planning.branch || planning.join ||
+      (reviewId !== undefined && (!review || review.kind !== "review" || review.agent !== "reviewer" ||
+        stepModifiesRepo(review) || review.approval !== "none" || review.next !== gate.id ||
+        review.branch || review.parallel || review.join || gate.approval !== "required")) ||
       gate.approval === "none" || gate.kind !== "agent_turn" ||
       implementation.kind !== "agent_turn" || implementation.agent === "none" ||
       (gate.id !== implementation.id && (gate.agent !== "none" || gate.next !== implementation.id ||
         gate.parallel || gate.branch || gate.join))) {
     throw new Error("plan_review must connect a read-only planning step through an approval gate to its assigned work step.");
   }
-  return { planningStepId: planning.id, gateStepId: gate.id, implementationStepId: implementation.id };
+  return {
+    planningStepId: planning.id, gateStepId: gate.id, implementationStepId: implementation.id,
+    ...(review ? { reviewStepId: review.id } : {})
+  };
 }
 
 export function validateWorkflow(raw: unknown): WorkflowDefinition {

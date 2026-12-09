@@ -41,10 +41,10 @@ describe("workflow-driven daemon", () => {
     const task = await createTask(root, {
       title: "Needs approval",
       description: "Stay queued.",
-      workflowId: "code-feature",
+      workflowId: "code-feature-v2",
       source: "manual",
       links: []
-    });
+    }, { exactWorkflow: true });
 
     await processNextApprovedTask(root, { runner, wait: true });
     expect((await getTask(root, task.id))?.workflowRun?.currentStepId).toBe("plan_gate");
@@ -66,7 +66,7 @@ describe("workflow-driven daemon", () => {
       links: []
     });
 
-    expect(task.workflowRun?.workflowId).toBe("code-feature-v2");
+    expect(task.workflowRun?.workflowId).toBe("code-feature-v3");
     expect(task.workflowRun?.currentStepId).toBe("plan");
     expect(await taskLegacyStatus(root, task)).toBe("approved");
   });
@@ -145,7 +145,7 @@ describe("workflow-driven daemon", () => {
   it("conversation steps support interactive turn-based questions", async () => {
     const runner = new DeterministicAgentRunner("claude");
     runner.setReplies([
-      "What is the target repo for this change?",
+      '{"outcome":"question","text":"What is the target repo for this change?"}',
       "<proposed_plan>\n# Plan\nImplement workflow refactor.\n## Acceptance Criteria\nRefactor lands.\n## Verification\nTests pass.\n## Risks\nNone.\n</proposed_plan>",
       "<proposed_plan>\n# Plan\nRefactor workflow engine.\n## Acceptance Criteria\nRefactor lands.\n## Verification\nTests pass.\n## Risks\nNone.\n</proposed_plan>",
       "unused"
@@ -154,10 +154,10 @@ describe("workflow-driven daemon", () => {
     const task = await createTask(root, {
       title: "Interactive planning",
       description: "Need a plan first.",
-      workflowId: "code-feature",
+      workflowId: "code-feature-v2",
       source: "manual",
       links: []
-    });
+    }, { exactWorkflow: true });
 
     await processNextApprovedTask(root, { runner, wait: true });
     let current = await getTask(root, task.id);

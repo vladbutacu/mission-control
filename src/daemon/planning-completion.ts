@@ -12,6 +12,8 @@ import { captureLessonFromReply } from "../memory/auto-capture.ts";
 import { applySteeringReceipts } from "../runtime/steering.ts";
 import { now, type TurnSummary } from "./types.ts";
 
+const INVALID_REVIEW_RECOMMENDATION = "The planner returned an invalid review recommendation.";
+
 type PlanOutcome = {
   kind: "plan";
   content: string;
@@ -19,6 +21,7 @@ type PlanOutcome = {
   scope?: "unchanged" | "changed";
   openDecision?: string | null;
   recommendation?: ReviewRecommendation;
+  invalidRecommendation?: true;
 };
 
 type PlanningOutcome =
@@ -43,16 +46,26 @@ function parseStructuredOutcome(reply: string): PlanningOutcome | undefined {
     const scope = doc["scope"];
     const openDecision = textOrNull(doc["openDecision"]);
     const rawRecommendation = doc["reviewRecommendation"];
-    const recommendation = parseReviewRecommendation(rawRecommendation);
+    let recommendation = parseReviewRecommendation(rawRecommendation);
+    const invalidRecommendation = rawRecommendation != null && !recommendation;
     if (kind !== "plan" || !content || !Array.isArray(references) || references.length === 0 ||
         !references.every((reference: unknown) => textOrNull(reference)) ||
         (scope !== "unchanged" && scope !== "changed") ||
         (doc["openDecision"] !== null && !openDecision) ||
-        (rawRecommendation != null && !recommendation) ||
         (scope === "changed" && !openDecision)) return { kind: "missing" };
+    if (invalidRecommendation) {
+      const rejected = asRecord(rawRecommendation, "Review recommendation", { orNull: true });
+      recommendation = {
+        mode: "plan_and_final",
+        reason: INVALID_REVIEW_RECOMMENDATION,
+        openDecision: textOrNull(rejected?.["openDecision"]),
+        uncertainty: textOrNull(rejected?.["uncertainty"])
+      };
+    }
     return {
       kind: "plan", content, references: references.map((reference: string) => reference.trim()), scope, openDecision,
-      ...(recommendation ? { recommendation } : {})
+      ...(recommendation ? { recommendation } : {}),
+      ...(invalidRecommendation ? { invalidRecommendation: true } : {})
     };
   } catch {
     return { kind: "missing" };
@@ -65,7 +78,6 @@ export function parsePlanningOutcome(replyBody: string, agent?: ToolId): Plannin
   const normalized = normalizeReplyForPlanExtraction(replyBody, agent);
   const content = extractFinalPlan(normalized);
   if (content) return { kind: "plan", content, references: [] };
-  if (/^[^\n?]+\?$/u.test(normalized)) return { kind: "question", text: normalized };
   return { kind: "missing" };
 }
 
@@ -120,24 +132,32 @@ function advanceWithPlan(context: PlanningCompletion, run: WorkflowRun, plan: Pl
     }
     return next;
   }
-  if (policy.mode !== "plan_and_final" || plan.scope === "changed" || plan.openDecision) {
+  if (policy.mode !== "plan_and_final" || plan.scope === "changed" || plan.openDecision || plan.invalidRecommendation) {
     next = { ...next, reviewPolicy: {
       ...policy,
       revision: policy.revision + 1,
       mode: "plan_and_final",
       source: "investigation",
       openDecision: plan.openDecision ?? plan.recommendation?.openDecision ?? policy.openDecision,
-      reason: plan.scope === "changed" ? "Investigation found a change in scope." : "The plan requires an operator decision."
+      uncertainty: plan.recommendation?.uncertainty ?? policy.uncertainty,
+      reason: plan.scope === "changed" ? "Investigation found a change in scope."
+        : plan.invalidRecommendation ? INVALID_REVIEW_RECOMMENDATION : "The plan requires an operator decision."
     } };
   }
+  if (policy.reviewStepId) return next;
+  return withPendingPlanDecision(next, version, completedAt);
+}
+
+export function withPendingPlanDecision(run: WorkflowRun, version: number, completedAt: string): WorkflowRun {
+  const policy = run.reviewPolicy!;
   return {
-    ...next,
+    ...run,
     ...(run.planDecision ? { planDecisionHistory: [...(run.planDecisionHistory ?? []), run.planDecision] } : {}),
     planDecision: {
       version,
-      policyRevision: next.reviewPolicy!.revision,
-      reason: next.reviewPolicy!.reason,
-      openDecision: next.reviewPolicy!.openDecision,
+      policyRevision: policy.revision,
+      reason: policy.reason,
+      openDecision: policy.openDecision,
       status: "pending",
       createdAt: completedAt
     }

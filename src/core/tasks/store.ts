@@ -17,6 +17,11 @@ function tasksPath(root: string): string {
   return path.join(root, "data", "state", "tasks.json");
 }
 
+export function hasUnresolvedWorkflowTasks(root: string, workflowId: string): Promise<boolean> {
+  return readJsonFileLocked<HarnessTask[], boolean>(root, tasksPath(root), [], (tasks) =>
+    tasks.some((task) => !task.resolution && task.workflowRun?.workflowId === workflowId));
+}
+
 function now(): string {
   return new Date().toISOString();
 }

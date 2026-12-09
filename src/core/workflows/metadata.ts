@@ -3,6 +3,7 @@ import { reviewBeforePushForWorkflow } from "./local-review.ts";
 import { loadAllWorkflows } from "./cache.ts";
 import { collectPostPushStepIds, findRepoRemediationStepId, isGitWorkflow } from "./git-pipeline.ts";
 import { orderedStepIds } from "./graph.ts";
+import { workflowFamilyId } from "./preferences.ts";
 import type { WorkflowDefinition, WorkflowMetadata, WorkflowSummary } from "./types.ts";
 
 export async function listWorkflowSummaries(root: string): Promise<WorkflowSummary[]> {
@@ -18,7 +19,7 @@ export async function listWorkflowSummaries(root: string): Promise<WorkflowSumma
       return {
         id: workflow.id,
         name: workflow.name,
-        ...(workflow.supersedes ? { supersedes: workflow.supersedes } : {}),
+        ...(workflow.supersedes ? { supersedes: workflow.supersedes, familyId: workflowFamilyId(workflow) } : {}),
         ...(supersededBy ? { supersededBy } : {}),
         ...(reviewBeforePush ? { reviewBeforePush } : {}),
         initial: workflow.initial,

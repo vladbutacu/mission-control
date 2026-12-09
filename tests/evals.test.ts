@@ -12,7 +12,7 @@ import {
   isRegisteredEvalCheckKind
 } from "../src/core/evals/index.ts";
 
-const v1WorkflowIds = BUNDLED_WORKFLOW_IDS.filter(id => !id.endsWith("-v2"));
+const v1WorkflowIds = BUNDLED_WORKFLOW_IDS.filter(id => !/-v[0-9]+$/.test(id));
 
 function minimalCase(overrides: Record<string, unknown> = {}) {
   return {

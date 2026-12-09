@@ -45,7 +45,7 @@ export interface RunTurnInternal {
   step: WorkflowStep;
   enabledExtensionIds?: string[];
   extensionEntries?: ToolExtension[];
-  reviewer?: { round: number; revision?: string; baseRevision?: string };
+  reviewer?: { round: number; revision?: string; baseRevision?: string; planVersion?: number };
   checksRemediation?: { round: number };
   conversation?: boolean;
   routingContext?: {

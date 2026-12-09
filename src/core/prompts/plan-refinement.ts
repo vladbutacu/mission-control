@@ -132,6 +132,7 @@ export function rewindWorkflowForPlanRefinement(
 const STAGE_LABELS: Record<string, string> = {
   plan: "Planning",
   plan_gate: "Plan review",
+  approve_plan: "Approve plan",
   investigate: "Investigation",
   implement: "Implementation",
   fix: "Fix",
