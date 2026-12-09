@@ -6,6 +6,7 @@ import type { AgentToolConfig, ModelPoolConfig } from "../config/types.ts";
 import { resolveRuntimeCommand } from "../runtime/launch.ts";
 import { claudeFiles, readClaude } from "./claude.ts";
 import { codexFiles, readCodex } from "./codex.ts";
+import { FREEHAND_SCAN_TIMEOUT_MS, readFreehand } from "./freehand.ts";
 import { readCursor, readKiro } from "./kiro-cursor.ts";
 import { opencodeFiles, readOpencode } from "./opencode.ts";
 import { displayPath, mtimeOf, runList, safeError, withTimeout } from "./safe.ts";
@@ -19,12 +20,13 @@ export const DETECT_CACHE_MS = 5 * 60_000;
 type Reader = (ctx: DetectContext) => Promise<ReaderResult>;
 
 /** Tools with a reader. `files` are the fixed config paths whose mtimes bust the cache. */
-const READERS: Record<string, { read: Reader; files: (ctx: { home: string; projectDir?: string }) => string[]; configOnly?: true }> = {
+const READERS: Record<string, { read: Reader; files: (ctx: { home: string; projectDir?: string }) => string[]; configOnly?: true; timeoutMs?: number }> = {
   claude: { read: readClaude, files: claudeFiles, configOnly: true },
   opencode: { read: readOpencode, files: opencodeFiles },
   codex: { read: readCodex, files: codexFiles, configOnly: true },
   kiro: { read: readKiro, files: () => [] },
-  cursor: { read: readCursor, files: () => [] }
+  cursor: { read: readCursor, files: () => [] },
+  freehand: { read: readFreehand, files: () => [], timeoutMs: FREEHAND_SCAN_TIMEOUT_MS }
 };
 
 export interface DetectDeps {
@@ -66,7 +68,7 @@ export function defaultDetectDeps(
     home,
     env: process.env,
     now: Date.now,
-    run: (command, args) => runList(command, args),
+    run: runList,
     fetchCodexModels,
     resolveCommand: (tool) => resolveRuntimeCommand(tool, root).command,
     findBrokenLink: (tool) => findBrokenSymlink([tool.command, ...(tool.fallbackCommands ?? [])], home)
@@ -113,7 +115,7 @@ export function createDetector(deps: DetectDeps): Detector {
       run: deps.run, fetchCodexModels: deps.fetchCodexModels
     };
     try {
-      const result = await withTimeout(reader.read(ctx));
+      const result = await withTimeout(reader.read(ctx), reader.timeoutMs);
       return { ...base, ...cmd, ...result };
     } catch (err) {
       const prior = cache.get(cacheKey);

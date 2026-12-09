@@ -35,6 +35,23 @@ npx @vladbutacu/mission-control
 
 The published package runs compiled JavaScript.
 
+## Run as a macOS app
+
+Stop any running Mission Control server, then run this in Terminal.
+
+```sh
+npm install -g @vladbutacu/mission-control && mission-control app install
+```
+
+- `npm install -g @vladbutacu/mission-control` installs the package and its command.
+- `mission-control app install` creates a local shortcut with the Mission Control icon and starts the background service. Setup runs only if npm succeeds.
+
+The shortcut requires no Apple signing or notarization.
+
+Open **Mission Control** from your Applications folder or Spotlight. It opens the dashboard in your browser. Mission Control starts when you log in and keeps running when you close Terminal or the browser. After a shutdown, open the app again to restart it.
+
+Use `mission-control app status` for service status and `mission-control app logs` for recent server output. `mission-control app uninstall` removes the app and login service while keeping your Mission Control data.
+
 ## Run from source
 
 ```sh
@@ -51,6 +68,8 @@ On macOS and Linux, `./mc` is a shorthand for `npm start`. Running from source u
 Install a [FreeHand release with ACP support](https://github.com/microsoft/FreeHand#install) and verify that `freehand acp --help` works from your shell.
 
 In Mission Control, open **Settings → Agents → Tools & models → FreeHand**. Select **Sign in… → Continue with ChatGPT** to open FreeHand's browser sign-in. The same dialog offers GitHub Copilot and OpenAI or Anthropic API keys. Copilot needs the [optional SDK](https://github.com/microsoft/FreeHand/blob/main/docs/copilot.md#install-and-sign-in). FreeHand manages the credentials and uses its default provider and model for new sessions unless you select a model in Mission Control.
+
+Select **Re-scan** to list models from FreeHand's signed-in providers. Select **Add to pool** beside a model to make it available in Mission Control. The saved model keeps its provider, so models with the same ID from different providers stay separate.
 
 Turn on **Enabled**, then select FreeHand for an execution step. FreeHand runs commands with your account's permissions. Choose another agent for steps that require read-only planning, classification, or review.
 

@@ -8,12 +8,12 @@
 //   3. picks a launch root (the freshly installed package on success, else the
 //      currently installed one so the app always comes back),
 //   4. records the outcome to MC_UPDATE_STATUS_FILE, and
-//   5. re-launches the server detached.
+//   5. re-launches the server through launchd or as a detached process.
 //
 // This file is plain ESM (no TypeScript) on purpose: it runs under plain Node
 // after the package directory may have been replaced by the install. It is
 // copied to a temp file before launch so it is not deleted mid-run.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   closeSync,
   existsSync,
@@ -198,6 +198,24 @@ async function main() {
   if (!existsSync(entry)) {
     log(`no server entry at ${entry}; cannot relaunch`);
     process.exit(0);
+  }
+
+  if (env.MC_LAUNCHD_SERVICE) {
+    const restart = spawnSync("launchctl", ["kickstart", env.MC_LAUNCHD_SERVICE], {
+      encoding: "utf8", timeout: 10_000
+    });
+    if (restart.status === 0) {
+      log("Restarted Mission Control through launchd.");
+    } else {
+      log(`launchd restart failed: ${restart.error ?? restart.stderr.trim()}`);
+      if (applied) {
+        writeStatus({
+          result: "ok", from: FROM_VERSION, to: toVersion, at,
+          message: `Installed ${toVersion ?? ""} but automatic restart failed. Open Mission Control.app to start the new version.`
+        });
+      }
+    }
+    return;
   }
 
   const childEnv = { ...env, HARNESS_PACKAGE_ROOT: launchRoot };

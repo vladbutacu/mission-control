@@ -51,7 +51,12 @@ export function poolForModel(model: DetectedModel, pools: ModelPoolConfig[]): Mo
     const linked = pools.find((pool) => pool.id === model.inPoolId);
     if (linked) return linked;
   }
-  return pools.find((pool) => modelPoolId(pool) === model.id);
+  return pools.find((pool) => {
+    if (modelPoolId(pool) !== model.id) return false;
+    if (pool.toolId !== "freehand") return true;
+    const index = pool.modelArgs.indexOf("--provider");
+    return index >= 0 && pool.modelArgs[index + 1] === model.provider;
+  });
 }
 
 /** Pools to show and offer in pickers: everything except what the tool's override supersedes. */

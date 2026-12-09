@@ -42,7 +42,7 @@ export function AboutSettings({ root }: { root: string }) {
     setShutdownState("confirming");
     const approved = await confirm({
       title: "Shut down Mission Control?",
-      message: "This stops running agents and takes the web app offline. Start it again from your terminal with mission-control.",
+      message: "This stops running agents and takes Mission Control offline.",
       confirmLabel: "Shut down",
       tone: "danger"
     });
@@ -96,7 +96,7 @@ export function AboutSettings({ root }: { root: string }) {
           Shut down Mission Control
         </button>
         <div class="settings-fact-desc" role="status">
-          {shutdownError || (shutdownState === "stopping" ? "Shutting down. To reopen the app, run mission-control in your terminal." : "")}
+          {shutdownError || (shutdownState === "stopping" ? "Shutting down Mission Control…" : "")}
         </div>
       </div>
     </div>

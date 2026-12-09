@@ -8,6 +8,7 @@ import {
   toolChip, toolRowLines, visiblePools, type DetectedTool
 } from "../src/ui/features/settings/agents/detected.ts";
 import { ToolDetail } from "../src/ui/features/settings/agents/tool-detail.tsx";
+import { addPool } from "../src/ui/features/settings/agents/tool-models.tsx";
 
 // Fixtures follow the real values in the approved findings (section 3); invented counts are marked.
 const AT = "2026-12-03T14:08:00.000Z";
@@ -143,6 +144,18 @@ describe("tools and models: what each tool really uses", () => {
     expect(html).toContain("In pool");
     expect(html).toContain("Not in pool");
     expect(html).toContain("verified · set in settings");
+  });
+
+  it("saves and matches overlapping FreeHand models by provider", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => new Response("{}"));
+    vi.stubGlobal("fetch", fetchMock);
+    await addPool("freehand", "GPT-5", "gpt-5", {}, "openai-responses");
+    await addPool("freehand", "GPT-5", "gpt-5", {}, "copilot");
+    const [openai, copilot] = fetchMock.mock.calls.map(([, options]) => normalizeModelPool(JSON.parse(String(options.body))));
+    expect(openai!.id).not.toBe(copilot!.id);
+    expect(openai!.displayName).not.toBe(copilot!.displayName);
+    expect(copilot!.modelArgs).toEqual(["--provider", "copilot", "--model", "gpt-5"]);
+    expect(poolForModel({ id: "gpt-5", provider: "copilot", verification: "verified", verifiedBy: "tool-list" }, [openai!, copilot!])?.id).toBe(copilot!.id);
   });
 
   it("groups many models by provider with a filter", () => {

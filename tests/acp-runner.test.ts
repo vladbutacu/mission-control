@@ -215,9 +215,9 @@ describe("AcpAgentRunner (fake ACP server)", () => {
     const tool = bundle.tools.find(({ id }) => id === "freehand")!;
     const pool = bundle.pools.find(({ toolId }) => toolId === tool.id)!;
     await writeFile(script, FAKE_ACP_SERVER.replace('let buf = "";',
-      'if (process.argv.slice(2).join(" ") !== "--model test-model acp") process.exit(2);\nlet buf = "";'));
+      'if (process.argv.slice(2).join(" ") !== "--provider copilot --model test-model acp") process.exit(2);\nlet buf = "";'));
     const runner = new AcpAgentRunner(tool.id, {
-      tool: { ...tool, command: script }, pool: { ...pool, modelArgs: ["--model", "test-model"] }
+      tool: { ...tool, command: script }, pool: { ...pool, modelArgs: ["--provider", "copilot", "--model", "test-model"] }
     });
     const chunks: string[] = [];
     const first = await runner.runTurn(request({ onOutput: (text) => chunks.push(text) }));

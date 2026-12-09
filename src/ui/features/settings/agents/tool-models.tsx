@@ -23,15 +23,18 @@ export async function addPool(
   toolId: string,
   displayName: string,
   modelId: string,
-  modelEnv: Record<string, string> = {}
+  modelEnv: Record<string, string> = {},
+  provider?: string
 ): Promise<void> {
+  const modelArgs = ["--model", modelId];
+  if (provider) modelArgs.unshift("--provider", provider);
   await api("/api/agent-config/pools", {
     method: "PUT",
     body: JSON.stringify({
-      id: `${toolId}-${slug(modelId)}`,
+      id: `${toolId}-${provider ? `${provider}-` : ""}${slug(modelId)}`,
       toolId,
-      displayName,
-      modelArgs: ["--model", modelId],
+      displayName: provider ? `${displayName} (${provider})` : displayName,
+      modelArgs,
       modelEnv,
       capabilities: ["author", "reviewer", "code", "plan", "review"],
       features: ["large-context"],
@@ -99,13 +102,14 @@ function DetectedModelRow({ tool, model, pools }: { tool: AgentToolConfig; model
   const pool = poolForModel(model, pools);
   const [busy, setBusy] = useState(false);
   const name = model.displayName ?? model.id;
+  const provider = tool.id === "freehand" ? model.provider : undefined;
   const meta = [model.provider, model.role ? `role ${model.role}` : ""].filter(Boolean).join(" · ");
   const verified = <Chip tone={model.verification === "verified" ? "info" : "warn"}>{verifiedText(model)}</Chip>;
   if (pool) return <PooledModelRow pool={pool} note={`${model.id} · ${meta}`} chips={verified} />;
   async function add(): Promise<void> {
     setBusy(true);
     try {
-      await addPool(tool.id, name, model.id);
+      await addPool(tool.id, name, model.id, {}, provider);
       toast(`Added ${name} to the pool.`, { tone: "success" });
       refresh();
     } catch (error) {
@@ -121,7 +125,7 @@ function DetectedModelRow({ tool, model, pools }: { tool: AgentToolConfig; model
         <span class="edit-row-hint"><Words text={`${model.id} · ${meta}`} /></span>
       </span>
       <span class="edit-row-value">{verified}<Chip>Not in pool</Chip></span>
-      <button type="button" class="btn btn-sm" disabled={busy} aria-label={`Add ${name} to pool`} onClick={() => void add()}>
+      <button type="button" class="btn btn-sm" disabled={busy} aria-label={`Add ${name}${provider ? ` from ${provider}` : ""} to pool`} onClick={() => void add()}>
         {busy ? "Adding…" : "Add to pool"}
       </button>
     </div>

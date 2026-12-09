@@ -37,6 +37,13 @@ it("makes unfinished requests retryable on startup and preserves conversation hi
 });
 
 it("does not mistake an unrelated live process for the previous server", async () => {
-  const { isRecordedServerRunning } = await import("../src/server/control.ts");
-  expect(await isRecordedServerRunning({ pid: process.pid, port: 4827, host: "127.0.0.1", startedAt: "" })).toBe(false);
+  const root = await mkdtemp(path.join(tmpdir(), "intake-pid-"));
+  try {
+    await ensureHarnessRepository(root);
+    const { readRunningServerInfo, writeServerInfo } = await import("../src/server/control.ts");
+    await writeServerInfo(root, { pid: process.pid, port: 4827, host: "127.0.0.1", startedAt: "" });
+    expect(await readRunningServerInfo(root)).toBeNull();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
