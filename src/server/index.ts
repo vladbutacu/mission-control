@@ -6,7 +6,7 @@ import { createServer } from "./app.ts";
 import { readRunningServerInfo, removeServerInfo, resolveHarnessRoot, stopRunningServer, writeServerInfo } from "./control.ts";
 import { gracefulShutdown, requestWebShutdown, setShutdownTarget } from "./lifecycle.ts";
 import { runMacApp } from "./macos-app.ts";
-import { startListening } from "./listen.ts";
+import { createStartupGate, startListening } from "./listen.ts";
 import { DEFAULT_HARNESS_ROOT, ensureHarnessRepository } from "../core/bootstrap/repository.ts";
 import { ensureLoginShellEnvironment } from "../core/agents/resolver.ts";
 import { attachTerminalWebSocketServer } from "../terminal/ws-server.ts";
@@ -22,6 +22,7 @@ import {
 } from "../core/bootstrap/reconciliation.ts";
 import { acquireStateWriteLease, runInStateWriteContext } from "../core/backup/archive.ts";
 import { runBackupCommand } from "./backup-cli.ts";
+import { recoverInterruptedIntake } from "../core/intake/recovery.ts";
 
 // CLI control commands run before any server boot. `stop` runs in a separate
 // process and sends SIGTERM to the server it finds in server.json.
@@ -113,7 +114,20 @@ if (!existsSync(uiIndex)) {
 // against an already-owned port fails the bind here (EADDRINUSE) and aborts
 // before the daemon starts or server.json is written, so it can never overwrite
 // the running server's pid/token and strand it beyond `mission-control stop`.
-const server = await startListening(app, port, host);
+const startupGate = createStartupGate(app);
+const server = await startListening(startupGate.app, port, host);
+try {
+  const previousServer = await readRunningServerInfo(root);
+  if (previousServer) {
+    throw new Error("Mission Control is already running with this state root.");
+  }
+  await recoverInterruptedIntake(root);
+  startupGate.finish(true);
+} catch (error) {
+  startupGate.finish(false);
+  server.close();
+  throw error;
+}
 
 // Interactive terminal sessions (xterm.js clients attach via WebSocket).
 // Failures to load node-pty are logged but do not block the API/UI.
