@@ -108,6 +108,10 @@ async function commandOf(pid: number): Promise<string> {
   }
 }
 
+export async function isRecordedServerRunning(info: ServerInfo): Promise<boolean> {
+  return isPidAlive(info.pid) && isMissionControlCommand(await commandOf(info.pid));
+}
+
 /** Poll until the pid is gone. Returns false when it is still alive at the deadline. */
 async function waitForExit(pid: number, timeoutMs: number): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;

@@ -1,6 +1,6 @@
 import type { Server } from "node:http";
 
-import type express from "express";
+import express from "express";
 
 /**
  * Bind an Express app and resolve only once the socket is actually listening.
@@ -36,4 +36,18 @@ export function startListening(
       resolve(server);
     }
   });
+}
+
+export function createStartupGate(app: express.Express): { app: express.Express; finish: (ready: boolean) => void } {
+  let finish!: (ready: boolean) => void;
+  const recoveryReady = new Promise<boolean>((resolve) => { finish = resolve; });
+  const startupApp = express();
+  startupApp.use((_req, res, next) => {
+    void recoveryReady.then((ready) => {
+      if (ready) next();
+      else res.status(503).end();
+    });
+  });
+  startupApp.use(app);
+  return { app: startupApp, finish };
 }
