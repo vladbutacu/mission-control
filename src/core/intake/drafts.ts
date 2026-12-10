@@ -111,6 +111,7 @@ export async function createTaskFromDraft(
     links: [],
     ...(projectTargets !== undefined ? { targets: projectTargets } : {}),
     ...(context.project ? { projectId: context.project.id, repoPath: context.project.repoPath } : {}),
+    ...(draft.assessment ? { assessment: draft.assessment } : {}),
     ...(draft.reviewRecommendation ? { reviewRecommendation: draft.reviewRecommendation } : {}),
     ...(context.reviewPreference ? { reviewPreference: context.reviewPreference } : {}),
     ...(attachmentIds && attachmentIds.length > 0 ? { attachmentIds } : {})

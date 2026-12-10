@@ -38,6 +38,15 @@ describe("demo backend", () => {
   beforeEach(() => vi.useFakeTimers({ now: NOW }));
   afterEach(() => vi.useRealTimers());
 
+  it("filters Metrics by harness using only the demo runs", () => {
+    const backend = createDemoBackend();
+    const query = new URLSearchParams({ from: "2026-11-05", to: "2026-12-05", tz: "UTC", harness: "codex" });
+    const result = backend.handle({ method: "GET", path: "/api/metrics", query, body: null });
+    const count = backend.snapshot().runs.filter(run => run.agent === "codex").length;
+    expect(count).toBeGreaterThan(0);
+    expect(result.json).toMatchObject({ total: { runs: count } });
+  });
+
   it("puts a ticket in every Home group", () => {
     const state = load(createDemoBackend());
     const groups = attentionSections(state.tasks).map((s) => s.id);

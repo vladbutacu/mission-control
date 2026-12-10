@@ -49,6 +49,7 @@ export interface RunEvent {
   exitCode?: number;
   /** Normalized provider usage counters for `usage` events. */
   usage?: NormalizedUsage;
+  costUsd?: number;
   /** Whether `usage` is incremental or a cumulative provider snapshot. */
   usageMode?: UsageReportingMode;
   /** Raw provider usage payload preserved for debugging. */

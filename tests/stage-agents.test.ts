@@ -264,6 +264,42 @@ describe("stage agents", () => {
     expect(Array.isArray(routing?.extensionEntries)).toBe(true);
   });
 
+  it("routes plan, approved implementation, independent review and rework separately", async () => {
+    const config = await loadAgentConfig(root);
+    const base = config.pools.find(pool => pool.id === "codex-default")!;
+    const classes = ["frontier", "advanced", "standard", "light"] as const;
+    await saveAgentConfig(root, { ...config, pools: classes.map(intelligence => ({
+      ...base, id: intelligence, intelligence, reasoningClass: "advanced", cost: "included",
+      features: ["tool-use", "large-context"], builtin: false, modelArgs: ["--model", intelligence]
+    })) });
+    const choose = (step: string, previous: string, pin?: string) => resolveStepRouting(root,
+      "code-feature", step, undefined, pin ? { [step]: pin } : undefined, undefined,
+      { agent: "codex", modelPoolId: previous }, undefined, {}, { installedToolIds: new Set(["codex"]) });
+    expect(await choose("plan", "frontier")).toMatchObject({ modelPoolId: "advanced", effectiveEffort: "high" });
+    expect(await choose("implement", "frontier")).toMatchObject({ modelPoolId: "standard", effectiveEffort: "medium" });
+    expect(await choose("review", "standard")).toMatchObject({ modelPoolId: "advanced" });
+    expect(await choose("implement", "advanced")).toMatchObject({ modelPoolId: "standard" });
+    expect(await choose("implement", "advanced", "frontier")).toMatchObject({ modelPoolId: "frontier" });
+    const result = await resolveStepRouting(root, "code-feature", "implement", undefined, undefined, undefined,
+      { agent: "codex", modelPoolId: "frontier" }, undefined, {
+        workflowRun: { workflowId: "code-feature", currentStepId: "implement", completedSteps: ["plan"], stepApprovals: {},
+          planDecision: { status: "approved", reason: "Scope accepted", version: 1, policyRevision: 1, openDecision: null, createdAt: new Date().toISOString() } },
+        assessment: { scope: "bounded", target: "light", maximum: "advanced", effort: "high",
+          uncertainty: false, strengths: ["tests"], requiredFeatures: [], reason: "Contract test", verification: "Run fixture" }
+      }, { installedToolIds: new Set(["codex"]) });
+    expect(result).toMatchObject({ modelPoolId: "light", effectiveEffort: "high",
+      explanation: { policy: { version: 1, requested: "light", selected: "light" } } });
+  });
+
+  it("cannot silently switch the selected model behind the same pool before launch", async () => {
+    const { createRunnerForRouting } = await import("../src/runners/index.ts");
+    const routing = await resolveStepRouting(root, "code-feature", "plan");
+    const config = await loadAgentConfig(root);
+    await saveAgentConfig(root, { ...config, pools: config.pools.map(pool => pool.id === routing!.modelPoolId
+      ? { ...pool, modelArgs: ["--model", "gpt-6.2-astra"] } : pool) });
+    await expect(createRunnerForRouting(root, routing!)).rejects.toThrow(/changed before launch/);
+  });
+
   it("falls back from an ineligible resumed session pool to an advanced model", async () => {
     const workflow = await loadWorkflow(root, "code-feature");
     workflow.steps["implement"]!.minimumReasoningClass = "advanced";

@@ -17,13 +17,24 @@ export async function resolveOperationLaunch(
   ]);
   const choice = effectiveAiPreference(settings, bundle, operation, options?.launch, options?.legacy);
   const preferredToolId = choice.toolId;
+  const light = jobTier(settings, operation) === "light" ? settings.aiPreferences?.["light"] : undefined;
+  const pinned = options?.launch?.modelPoolId ?? settings.aiPreferences?.[operation]?.modelPoolId ??
+    (light?.toolId === preferredToolId || bundle.pools.some(p => p.id === light?.modelPoolId && p.toolId === preferredToolId)
+      ? light?.modelPoolId : undefined);
+  const preferredPoolId = operation === "intake" && choice.modelPoolId !== pinned ? choice.modelPoolId : undefined;
+  if (preferredPoolId) delete choice.modelPoolId;
   // A tool, model or effort pinned by the job or by the Light jobs tier is a choice, so routing may not swap it.
-  const lightPin = jobTier(settings, operation) === "light" ? settings.aiPreferences?.["light"]?.toolId : undefined;
+  const lightPin = light?.toolId;
   const allowFallback = options?.autoFallback && !options.launch?.toolId &&
     !settings.aiPreferences?.[operation]?.toolId && !lightPin && !choice.modelPoolId && !choice.effort;
   const request = await enrichRouteRequest(root, bundle, {
-    role: "author", capability: "author", preferredToolId
+    role: "author", capability: "author", preferredToolId,
+    ...(preferredPoolId ? { preferredPoolId } : {}),
+    ...(operation === "intake" ? { target: "light", maximum: "advanced", executionMode: "classify" } : {})
   }, options?.cwd);
+  if (!allowFallback && request.installedToolIds) {
+    request.installedToolIds = new Set([...request.installedToolIds].filter(id => id === preferredToolId));
+  }
   const routed = choice.modelPoolId ? undefined : routeAgent(bundle, usage, request);
   const toolId = routed && allowFallback ? routed.toolId : preferredToolId;
   const tool = bundle.tools.find((entry) => entry.id === toolId);

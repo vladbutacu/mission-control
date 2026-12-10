@@ -26,6 +26,7 @@ export interface RoutingDecisionRecord {
   effectiveEffort?: EffortLevel;
   quotaState: UsageState;
   rankingBasis?: string;
+  policy?: RoutingExplanation["policy"];
   rejected: RejectedCandidate[];
   recordedAt: string;
 }
@@ -113,6 +114,7 @@ export function buildRoutingDecisionRecord(input: {
     ...(input.effectiveEffort ? { effectiveEffort: input.effectiveEffort } : {}),
     quotaState: input.quotaState,
     ...(input.explanation?.rankingBasis ? { rankingBasis: input.explanation.rankingBasis } : {}),
+    ...(input.explanation?.policy ? { policy: input.explanation.policy } : {}),
     rejected: input.explanation?.rejected ?? [],
     recordedAt: input.recordedAt ?? new Date().toISOString()
   };

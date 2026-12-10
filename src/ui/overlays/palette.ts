@@ -80,12 +80,12 @@ function build(): PaletteItem[] {
         document.dispatchEvent(new CustomEvent("harness:refresh-render"));
       }
     },
-    ...(["home", "skills", "connectors", "workflows", "maintenance", "settings"] as const).map(
+    ...(["home", "metrics", "skills", "connectors", "workflows", "maintenance", "settings"] as const).map(
       (v) => ({
         section: "Navigate",
         id: `nav-${v}`,
         label: v === "home" ? "Go to home (attention)" : `Go to ${v}`,
-        meta: v === "home" ? "g h" : `g ${v[0]}`,
+        meta: v === "metrics" ? "Analytics" : v === "home" ? "g h" : `g ${v[0]}`,
         perform: () => {
           if (isViewName(v)) navigate(v);
         }

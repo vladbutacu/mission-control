@@ -11,12 +11,33 @@ export function CostEffortDialog({ pool, onClose }: { pool: ModelPoolConfig; onC
   const [saving, setSaving] = useState(false);
   const [reasoning, setReasoning] = useState(pool.reasoningClass ?? "");
   const [cost, setCost] = useState(pool.cost ?? (pool.tier === "free" ? "free" : "unknown"));
+  const [intelligence, setIntelligence] = useState(pool.intelligence ?? "");
+  const detected = pool.profile?.detected;
+  const initial = {
+    description: pool.profile?.description ?? "", strengths: pool.profile?.strengths?.join(", ") ?? "",
+    quotaGroup: pool.quotaGroup ?? "", rateSource: pool.profile?.rateSource ?? "", effectiveDate: pool.profile?.effectiveDate ?? ""
+  };
+  const [profile, setProfile] = useState(initial);
+  function field(key: keyof typeof initial, label: string, placeholder = "") {
+    return <EditField label={label} htmlFor={"profile-" + key}>
+      <input class="input" id={"profile-" + key} {...(key === "effectiveDate" ? { type: "date" as const } : { type: "text" as const, placeholder, maxLength: 400 })} value={profile[key]}
+        onInput={e => setProfile({ ...profile, [key]: e.currentTarget.value })} />
+      {profile[key] && <button type="button" class="btn btn-sm" onClick={() => setProfile({ ...profile, [key]: "" })}>
+        {placeholder ? "Use detected value" : "Clear"}</button>}
+    </EditField>;
+  }
+  const initialRates = {
+    input: String(pool.rates?.input ?? ""), output: String(pool.rates?.output ?? ""),
+    cached: String(pool.rates?.cached ?? ""), write: String(pool.rates?.write ?? "")
+  };
+  const [rates, setRates] = useState(initialRates);
   const [effort, setEffort] = useState<ModelEffortSettings | undefined>(pool.effortSettings);
   const [error, setError] = useState<string | null>(null);
   const initialFields = modelEditFields(pool);
   const [fields, setFields] = useState<ModelEditFields>(initialFields);
   const initialCost = pool.cost ?? (pool.tier === "free" ? "free" : "unknown");
-  const dirty = reasoning !== (pool.reasoningClass ?? "") || cost !== initialCost ||
+  const dirty = JSON.stringify(initial) !== JSON.stringify(profile) || intelligence !== (pool.intelligence ?? "") || JSON.stringify(rates) !== JSON.stringify(initialRates) ||
+    reasoning !== (pool.reasoningClass ?? "") || cost !== initialCost ||
     JSON.stringify(effort) !== JSON.stringify(pool.effortSettings) ||
     JSON.stringify(fields) !== JSON.stringify(initialFields);
 
@@ -30,12 +51,26 @@ export function CostEffortDialog({ pool, onClose }: { pool: ModelPoolConfig; onC
       setError(edited.error);
       return;
     }
+    const strengths = profile.strengths.toLowerCase().split(",").map(v => v.trim()).filter(Boolean);
+    if (strengths.length > 12 || strengths.some(tag => !/^[a-z0-9-]{1,40}$/.test(tag))) {
+      setError("Use up to 12 comma-separated strengths with letters, numbers and hyphens.");
+      return;
+    }
+    const priced = cost === "metered" && Object.values(rates).some(Boolean);
+    if (priced && (!rates.input || !rates.output)) {
+      setError("Enter both input and output rates, or clear all rates.");
+      return;
+    }
+    const prices = priced ? Object.fromEntries(Object.entries(rates).filter(([, value]) => value !== "")
+      .map(([key, value]) => [key, Number(value)])) : undefined;
     setError(null);
     setSaving(true);
     try {
       await api("/api/agent-config/pools", {
         method: "PUT",
-        body: JSON.stringify({ ...edited.pool, reasoningClass: reasoning || undefined, cost, effortSettings: effort })
+        body: JSON.stringify({ ...edited.pool, rates: prices, quotaGroup: profile.quotaGroup.trim() || undefined,
+          profile: { ...pool.profile, version: 1, description: profile.description, strengths: strengths.length ? strengths : undefined,
+            rateSource: priced ? profile.rateSource : undefined, effectiveDate: priced ? profile.effectiveDate : undefined }, intelligence: intelligence || undefined, reasoningClass: reasoning || undefined, cost, effortSettings: effort })
       });
       document.dispatchEvent(new Event("harness:refresh"));
       toast("Model routing settings saved.", { tone: "success" });
@@ -88,6 +123,29 @@ export function CostEffortDialog({ pool, onClose }: { pool: ModelPoolConfig; onC
           <option value="metered">Metered</option>
         </select>
       </EditField>
+      <EditField label="Intelligence tier" htmlFor="metrics-class">
+        <select class="select" id="metrics-class" value={intelligence}
+          onChange={e => setIntelligence(e.currentTarget.value)}>
+          <option value="">{detected?.intelligence ? "Automatic · " + detected.intelligence : "Unclassified"}</option>
+          {["light", "standard", "advanced", "frontier"].map(value =>
+            <option key={value} value={value}>{value[0]!.toUpperCase() + value.slice(1)}</option>)}
+        </select>
+      </EditField>
+      {detected?.evidence && <small>{detected.evidence} · {detected.confidence} confidence</small>}
+      {pool.features?.length ? <small>Capabilities · {pool.features.join(", ")}</small> : null}
+      {field("description", "Model description", detected?.description)}
+      {field("strengths", "Strengths", detected?.strengths?.join(", ") ?? "code, research, visual-qa")}
+      {field("quotaGroup", "Shared quota group")}
+      {cost === "metered" && field("rateSource", "USD rate source")}
+      {cost === "metered" && field("effectiveDate", "Rates effective from")}
+      {cost === "metered" && <fieldset class="settings-field">
+        <legend>USD per million tokens · optional</legend>
+        {(["input", "output", "cached", "write"] as const).map((key, i) =>
+          <EditField key={key} label={["Input", "Output", "Cached input", "Cache writes"][i]!} htmlFor={"price-" + key}>
+            <input class="input" type="number" min="0" step="any" id={"price-" + key} value={rates[key]}
+              onInput={e => setRates({ ...rates, [key]: e.currentTarget.value })} />
+          </EditField>)}
+      </fieldset>}
       <EditField label="Model effort" htmlFor="settings-effort">
         <select id="settings-effort" class="select" value={effort?.kind === "fixed" ? effort.value : effort?.kind ?? ""}
           onChange={(e) => {

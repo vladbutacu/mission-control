@@ -93,7 +93,8 @@ export async function runInlineRemediationTurn(params: InlineRemediationParams):
   }
 
   const stableHash = hashStableInstructions(params.prompt);
-  const sessionContext = { agent: internal.agent, modelPool: internal.modelPoolId, conversation: false, stableHash };
+  const route = JSON.stringify([internal.step.id, run.resolvedIdentity?.provider, run.resolvedIdentity?.configuredModel, run.metrics?.routeIdentity]);
+  const sessionContext = { route, agent: internal.agent, modelPool: internal.modelPoolId, conversation: false, stableHash };
   const sessionId = canResumeAgentSession(task, sessionContext) ? task.agentSessionId : undefined;
 
   const result: AgentTurnResult = await resolvedRunner.runTurn({
@@ -120,7 +121,7 @@ export async function runInlineRemediationTurn(params: InlineRemediationParams):
   }
 
   const sessionUpdates = result.sessionId
-    ? agentSessionFromTurn(result.sessionId, internal.agent, false, internal.modelPoolId, stableHash)
+    ? agentSessionFromTurn(result.sessionId, internal.agent, false, internal.modelPoolId, stableHash, route)
     : {};
   task = await updateTask(root, task.id, (current) => ({
     ...current,

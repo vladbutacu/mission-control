@@ -1,3 +1,4 @@
+import { metricsReport, validDate } from "../../../core/metrics/report.ts";
 import type { HarnessMessage, HarnessTask } from "@ui/app/types.js";
 import type { DemoContext } from "./backend.js";
 import { type DemoRequest, type DemoResponse, bodyOf, fail, ok } from "./routes-shared.js";
@@ -61,6 +62,19 @@ function work(ctx: DemoContext, task: HarnessTask, reply: string, stepId?: strin
 
 export function handleTask(ctx: DemoContext, req: DemoRequest): DemoResponse | null {
   const { method, path } = req;
+  if (method === "GET" && path === "/api/metrics") {
+    const query = Object.fromEntries(req.query);
+    const from = query["from"] ?? "", to = query["to"] ?? "";
+    const days = (Date.parse(to) - Date.parse(from)) / 86400000;
+    if (!validDate(from) || !validDate(to) || days < 0 || days >= 366) return fail(400, "Choose a date range of 1 to 366 days.");
+    const { tasks, runs } = ctx.state;
+    const projects = new Map(tasks.map(task => [task.id, task.projectId]));
+    const samples = runs.map(run => {
+      const projectId = projects.get(run.taskId);
+      return projectId ? { ...run, projectId } : run;
+    });
+    return ok(metricsReport(samples, tasks, new Map(), query));
+  }
   if (method === "GET" && /^\/api\/tasks\/[^/]+\/retry-preview$/.test(path)) return ok(null);
 
   let m = /^\/api\/tasks\/([^/]+)\/(approve-plan|request-plan-changes|acknowledge-artifact|messages|cancel|resume|requeue|approve)$/.exec(path);

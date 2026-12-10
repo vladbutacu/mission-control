@@ -1,3 +1,5 @@
+import { routeIdentity } from "../src/core/agents/config/profile.ts";
+import { loadAgentConfig } from "../src/core/agents/config/store.ts";
 import { execFile } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -56,6 +58,7 @@ describe("workflow blocked step resume", () => {
       links: []
     });
     const approvedAt = "2026-06-06T12:00:00.000Z";
+    const pool = (await loadAgentConfig(root)).pools.find(p => p.id === "claude-default")!;
     const staleCompletedAt = "2026-06-06T12:05:00.000Z";
     await updateTask(root, task.id, (current) => ({
       ...current,
@@ -64,7 +67,9 @@ describe("workflow blocked step resume", () => {
       blockedReason: "API Error: 529 service temporarily overloaded",
       agentSessionId: "sess-implement-1",
       agentSessionAgent: "claude",
+      stageModelPoolOverrides: { implement: "claude-default" },
       agentSessionModelPool: "claude-default",
+      agentSessionRoute: JSON.stringify(["implement", "anthropic", "(default)", routeIdentity(pool)]),
       agentSessionConversation: false,
       turnCount: 2,
       workflowRun: {

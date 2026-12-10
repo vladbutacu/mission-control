@@ -62,6 +62,7 @@ function revertClearKeys(kinds: Set<string>): Array<keyof HarnessTask> {
     keys.push(
       "pushedAt",
       "commitCount",
+      "agentSessionRoute",
       "agentSessionId",
       "agentSessionAgent",
       "agentSessionModelPool",

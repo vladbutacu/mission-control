@@ -1,3 +1,4 @@
+import { createMetricsRouter } from "./routes/metrics.ts";
 import express from "express";
 import path from "node:path";
 
@@ -104,6 +105,7 @@ export function createServer(options: ServerOptions): express.Express {
   app.use("/api", createProviderConditionsRouter(options));
   app.use("/api", createBackupScheduleRouter(options));
   app.use("/api", createRunsRouter(options));
+  app.use("/api", createMetricsRouter(options));
   app.use("/api", createMemoryRouter(options));
   app.use("/api", createAutonomyRouter(options));
   app.use("/api", createProposalsRouter(options));

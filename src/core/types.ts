@@ -1,3 +1,5 @@
+import type { Assessment } from "./agents/assessment.ts";
+import type { RunMetrics } from "./metrics/report.ts";
 import type { ReviewRemediation } from "./review/rework.ts";
 import type { ResolvedModelIdentity } from "./agents/identity-types.ts";
 import type { RoutingDecisionRecord } from "./runs/routing-decision.ts";
@@ -131,6 +133,8 @@ export interface UpstreamIssue {
 }
 
 export interface HarnessTask {
+  assessment?: Assessment;
+  agentSessionRoute?: string;
   upstream?: UpstreamIssue;
   comparisonFingerprint?: string;
   comparisonPlanningSkill?: string;
@@ -276,6 +280,7 @@ export interface CreateTaskInput {
   effort?: EffortLevel;
   /** Resolved attachment ids to embed on the created ticket. */
   attachmentIds?: string[];
+  assessment?: Assessment;
   reviewRecommendation?: ReviewRecommendation;
   reviewPreference?: ReviewPreference;
 }
@@ -314,6 +319,8 @@ export interface HarnessRun {
   effort?: EffortLevel;
   /** Routing audit captured at run start for operator transparency. */
   routingDecision?: RoutingDecisionRecord;
+  metrics?: RunMetrics;
+  review?: { authorId: string; approved: boolean; severities: string[] };
   authorBaseline?: AuthorAttemptBaseline;
   authorResult?: AuthorAttemptResult;
   observedAuthorEffect?: AuthorAttemptBaseline;
@@ -433,6 +440,7 @@ export interface IntakeTicketDraft {
   confidence: IntakeConfidence;
   rationale: string;
   suggestNewWorkflow?: IntakeWorkflowSuggestion | null;
+  assessment?: Assessment;
   reviewRecommendation?: ReviewRecommendation;
 }
 

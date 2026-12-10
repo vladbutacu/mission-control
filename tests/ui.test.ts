@@ -930,7 +930,7 @@ describe("ui slice 3 surfaces", () => {
     expect(tree).toContain("isOperatorGatedStep");
     expect(tree).toContain("WorkflowCanvas");
     expect(tree).toContain("bestFuzzyScore");
-    expect(tree).toContain('"home", "skills", "connectors", "workflows", "maintenance", "settings"');
+    expect(tree).toContain('"home", "metrics", "skills", "connectors", "workflows", "maintenance", "settings"');
     expect(tree).toContain("nav-${v}");
     expect(tree).toContain("Press ? for shortcuts");
     expect(tree).not.toContain("type 'g t' to navigate");

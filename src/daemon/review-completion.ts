@@ -4,6 +4,7 @@ import {
   addTaskMessage, advanceTaskWorkflowStep, getTask, markTaskBlocked, markTaskCompleted,
   markTaskRunning, markTaskPaused, patchTaskExecution, routeTaskToImplementationStep, updateTask
 } from "../core/tasks/tasks.ts";
+import { updateRun } from "../core/tasks/runs.ts";
 import { deriveExecution } from "../core/tasks/status.ts";
 import { findRepoRemediationStepId, getStep, type WorkflowDefinition } from "../core/workflows/index.ts";
 import { advanceWorkflowStep } from "../core/workflows/run.ts";
@@ -77,6 +78,14 @@ export async function completeReviewTurn({
     }
   }
   if (structured && outcome.validForSteering) await saveSteeringReceipts(root, current, run, receipts);
+  if (revision && current.validatedAuthorRevision?.revision === revision && turnSucceeded &&
+      !isAborted && !verdict.parseFailed && verdict.decision !== "none") {
+    await updateRun(root, run.id, { review: {
+      authorId: current.validatedAuthorRevision.runId,
+      approved: verdict.decision === "approved",
+      severities: verdict.comments.map(comment => comment.severity?.toLowerCase() || "unknown")
+    } });
+  }
   const requestsRework = verdict.decision === "changes_requested" && !isAborted && turnSucceeded;
   const implementationStepId = requestsRework ? findRepoRemediationStepId(workflow) : null;
   const remediationPrompt = implementationStepId ? formatReviewRemediation(verdict, structured ? "" : undefined) : undefined;

@@ -8,6 +8,7 @@ import {
   saveRoutingPolicy,
   setToolPoolsEnabled,
   upsertModelPool,
+  assessEnabledPools,
   upsertRoutingProfile,
   upsertTool
 } from "../../core/agents/config/store.ts";
@@ -203,7 +204,9 @@ export function createAgentConfigRouter(options: ServerOptions): Router {
   router.put(
     "/agent-config/pools",
     asyncRoute(async (req, res) => {
-      const config = await upsertModelPool(options.root, normalizeModelPool(req.body));
+      const pool = normalizeModelPool(req.body);
+      let config = await upsertModelPool(options.root, pool);
+      if (!options.testMode) config = await assessEnabledPools(options.root, config, new Set([pool.id]));
       res.json({ config });
     })
   );
@@ -234,7 +237,9 @@ export function createAgentConfigRouter(options: ServerOptions): Router {
         res.status(404).json({ error: `Unknown tool "${toolId}".` });
         return;
       }
-      const updated = await setToolPoolsEnabled(options.root, toolId, body.enabled);
+      let updated = await setToolPoolsEnabled(options.root, toolId, body.enabled);
+      if (body.enabled && !options.testMode) updated = await assessEnabledPools(options.root, updated,
+        new Set(config.pools.filter(p => p.toolId === toolId && !p.enabled).map(p => p.id)));
       res.json({ config: updated });
     })
   );
@@ -268,8 +273,11 @@ export function createAgentConfigRouter(options: ServerOptions): Router {
               })();
         let bundle = config;
         let discovered = 0;
+        const changed = new Set<string>();
         for (const model of models) {
-          const poolId = tool.id === "codex" ? model.id : cursorPoolIdForModel(model.id);
+          const defaultId = tool.id === "codex" ? model.id : cursorPoolIdForModel(model.id);
+          const collision = bundle.pools.some(pool => pool.id === defaultId && pool.toolId !== toolId);
+          const poolId = collision ? toolId + "-" + defaultId : defaultId;
           const existing = bundle.pools.find((pool) => pool.id === poolId);
           const reasoningClass = existing?.reasoningClass ?? (tool.id === "codex" ? CODEX_REASONING_CLASSES.get(model.id) : undefined);
           // Keep curated builtins (display name / features) when rediscovering.
@@ -277,6 +285,8 @@ export function createAgentConfigRouter(options: ServerOptions): Router {
             discovered += 1;
             continue;
           }
+          const refreshed = model.description && model.description !== existing?.profile?.detected?.description;
+          if (!existing || refreshed) changed.add(poolId);
           bundle = await upsertModelPool(options.root, {
             id: poolId,
             toolId,
@@ -288,6 +298,12 @@ export function createAgentConfigRouter(options: ServerOptions): Router {
             ...(reasoningClass ? { reasoningClass } : {}),
             effortSettings: existing?.effortSettings ?? (model.effortLevels
               ? { kind: "configurable", levels: model.effortLevels } : { kind: "unknown" }),
+            ...(existing?.quotaGroup ? { quotaGroup: existing.quotaGroup } : {}),
+            profile: { ...existing?.profile, version: 1, detected: {
+              ...(refreshed ? {} : existing?.profile?.detected), ...(model.description ? { description: model.description } : {})
+            } },
+            ...(existing?.rates ? { rates: existing.rates } : {}),
+            ...(existing?.intelligence ? { intelligence: existing.intelligence } : {}),
             ...(existing?.cost ? { cost: existing.cost } : {}),
             tier: existing?.tier ?? "paid",
             usage: existing?.usage ?? (tool.id === "codex" ? { kind: "usage-only" } : { kind: "unavailable" }),
@@ -298,6 +314,7 @@ export function createAgentConfigRouter(options: ServerOptions): Router {
           });
           discovered += 1;
         }
+        if (!options.testMode) bundle = await assessEnabledPools(options.root, bundle, changed);
         res.json({ config: bundle, discovered });
       } catch (err) {
         res

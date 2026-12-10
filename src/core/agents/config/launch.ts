@@ -1,8 +1,9 @@
+import { routeIdentity } from "./profile.ts";
 import type { ToolId } from "../../types.ts";
 import { enrichRouteRequest } from "../stage-routing.ts";
 import { loadAgentConfig } from "./store.ts";
 import { loadUsageSnapshots } from "./usage-store.ts";
-import { routeAgent } from "./optimizer.ts";
+import { routeAgent, validatePinnedPool, type RouteRequest } from "./optimizer.ts";
 import type { AgentToolConfig, ModelPoolConfig } from "./types.ts";
 
 export interface ResolvedLaunch {
@@ -39,11 +40,20 @@ export async function resolveRunnerLaunch(
 export async function resolveLaunchByIds(
   root: string,
   toolId: ToolId,
-  modelPoolId: string
+  modelPoolId: string,
+  request?: RouteRequest
 ): Promise<ResolvedLaunch | null> {
   const bundle = await loadAgentConfig(root);
   const tool = bundle.tools.find((entry) => entry.id === toolId);
   const pool = bundle.pools.find((entry) => entry.id === modelPoolId);
-  if (!tool || !pool) return null;
+  if (!tool || !pool || pool.toolId !== toolId) return null;
+  if (request) {
+    if (request.selectedIdentity && request.selectedIdentity !== routeIdentity(pool)) {
+      throw new Error("Model identity changed before launch. Retry to select a new route.");
+    }
+    const usage = await loadUsageSnapshots(root);
+    const validation = validatePinnedPool(bundle, usage, request, toolId, modelPoolId);
+    if (!validation.ok) throw new Error("Route changed before launch: " + validation.detail);
+  }
   return { tool, pool };
 }

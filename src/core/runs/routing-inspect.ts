@@ -1,7 +1,6 @@
 import { resolveRunIdentityFromRouting } from "../agents/config/run-identity.ts";
 import {
   evaluateRoute,
-  routeAgent,
   formatNoRouteMessage,
   validatePinnedPool,
   type RouteRequest,
@@ -19,8 +18,8 @@ import {
   type SessionPoolHint
 } from "../agents/stage-agents.ts";
 import { resolveWorkflowStepEffort } from "../agents/workflow-effort.ts";
-import { appModelPoolForTool } from "../agents/config/preferences.ts";
-import { loadHarnessSettings } from "../settings.ts";
+import type { RoutingTask } from "../agents/assessment.ts";
+import { applyStepPolicy } from "../agents/stage-routing.ts";
 import { loadStageModelPoolOverrides, lookupStageModelPoolOverride } from "../agents/stage-model-pools.ts";
 import { buildRouteRequest, enrichRouteRequest, roleCapability } from "../agents/stage-routing.ts";
 import type { HarnessTask, ModelPoolId, ToolId } from "../types.ts";
@@ -79,7 +78,7 @@ export async function resolveStepRoutingContext(
   cwd?: string,
   sessionPoolHint?: SessionPoolHint,
   taskReasoningExceptions?: HarnessTask["stageReasoningExceptions"],
-  taskEffortContext?: Pick<HarnessTask, "effort" | "stageEffortOverrides">,
+  taskEffortContext?: RoutingTask,
   runtimeEligibility?: EnrichRouteRequestOptions
 ): Promise<StepRoutingContext | null> {
   const routing = await resolveStepRouting(
@@ -94,30 +93,8 @@ export async function resolveStepRoutingContext(
     taskEffortContext,
     runtimeEligibility
   );
-  if (!routing) return null;
-
-  const [bundle, usage] = await Promise.all([loadAgentConfig(root), loadUsageSnapshots(root)]);
-  const workflow = await loadWorkflow(root, workflowId);
-  const step = workflow.steps[stepId];
-  const capability = roleCapability(step?.agent);
-  const routeRequest = await enrichRouteRequest(
-    root,
-    bundle,
-    buildRouteRequest(capability, workflowId, step, routing.preferred, await resolveWorkflowStepEffort(root, workflow, stepId, taskEffortContext ?? {})),
-      cwd,
-      runtimeEligibility
-  );
-
-  if (routing.source === "pin" || routing.source === "quality-exception") {
-    return { routing, routeRequest, explanation: null };
-  }
-
-  const routed = routeAgent(bundle, usage, routeRequest);
-  return {
-    routing,
-    routeRequest,
-    explanation: routed?.explanation ?? null
-  };
+  if (!routing?.request) return null;
+  return { routing, routeRequest: routing.request, explanation: routing.explanation ?? null };
 }
 
 export async function inspectStepRoutingDecision(
@@ -148,11 +125,10 @@ export async function inspectStepRoutingDecision(
     const preferred = await resolveAgentForStep(root, task.workflowRun.workflowId, stepId, task.stageAgentOverrides);
     if (!preferred) return { blocked: { reason: `No agent is configured for stage "${stepId}".`, alternatives: [] } };
 
-    const [bundle, usage, stagePools, settings] = await Promise.all([
+    const [bundle, usage, stagePools] = await Promise.all([
       loadAgentConfig(root),
       loadUsageSnapshots(root),
-      loadStageModelPoolOverrides(root),
-      loadHarnessSettings(root)
+      loadStageModelPoolOverrides(root)
     ]);
     const desiredEffort = await resolveWorkflowStepEffort(root, workflow, stepId, task);
     const routeRequest = await enrichRouteRequest(
@@ -164,9 +140,9 @@ export async function inspectStepRoutingDecision(
     );
     const taskPinId = task.stageModelPoolOverrides?.[stepId];
     const workflowPinId = lookupStageModelPoolOverride(stagePools, workflow.id, stepId);
-    const appPinId = appModelPoolForTool(settings, bundle, preferred);
-    const activePinId = taskPinId ?? workflowPinId ?? appPinId;
+    const activePinId = taskPinId ?? workflowPinId;
     const explicitTool = explicitToolForStep(workflow, await loadStageAgentOverrides(root), stepId, task.stageAgentOverrides);
+    await applyStepPolicy(root, bundle, workflow, stepId, routeRequest, task, explicitTool);
     const pinTool = explicitTool ?? bundle.pools.find(pool => pool.id === activePinId)?.toolId ?? preferred;
     const pin = activePinId
       ? validatePinnedPool(bundle, usage, routeRequest, pinTool, activePinId)
@@ -283,6 +259,7 @@ export async function previewTaskStageModelPoolPin(
     undefined,
     runtimeEligibility
   );
+  await applyStepPolicy(root, bundle, workflow, stepId, routeRequest, task, explicitlySelectedTool);
   const pinnedPool = bundle.pools.find((entry) => entry.id === poolId);
   const pinnedTool = !explicitlySelectedTool ? pinnedPool?.toolId ?? preferred : preferred;
   const validation = validatePinnedPool(bundle, usage, routeRequest, pinnedTool, poolId);

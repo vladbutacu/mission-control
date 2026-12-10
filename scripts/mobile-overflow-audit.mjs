@@ -18,6 +18,7 @@ const OUT_DIR = path.join(process.cwd(), "tmp/mobile-audit", String(VIEWPORT.wid
 
 const ROUTES = [
   "#/home",
+  "#/metrics",
   "#/tasks",
   "#/connectors",
   "#/skills",

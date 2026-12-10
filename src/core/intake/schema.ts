@@ -1,3 +1,4 @@
+import { assessmentSchema, parseAssessment } from "../agents/assessment.ts";
 import { asRecord } from "../infra/record.ts";
 import type { IntakeConfidence, IntakeTicketDraft, IntakeWorkflowSuggestion } from "../types.ts";
 import { parseReviewRecommendation } from "../workflows/review-policy.ts";
@@ -39,6 +40,7 @@ export const INTAKE_OUTPUT_JSON_SCHEMA = {
         workflowId: { type: ["string", "null"] },
         confidence: { enum: ["high", "medium", "low"] },
         rationale: { type: "string" },
+        assessment: assessmentSchema,
         reviewRecommendation: {
           type: ["object", "null"],
           required: ["mode", "reason", "openDecision", "uncertainty"],
@@ -238,6 +240,7 @@ export function validateIntakeAgentOutput(
   }
 
   const rationale = trimmedString(ticketDoc["rationale"]);
+  const assessment = parseAssessment(ticketDoc["assessment"]);
   const rawRecommendation = ticketDoc["reviewRecommendation"];
   const reviewRecommendation = parseReviewRecommendation(rawRecommendation);
   if (rawRecommendation != null && !reviewRecommendation) {
@@ -282,6 +285,7 @@ export function validateIntakeAgentOutput(
     confidence,
     rationale,
     suggestNewWorkflow,
+    ...(assessment ? { assessment } : {}),
     ...(reviewRecommendation ? { reviewRecommendation } : {})
   };
 

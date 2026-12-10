@@ -15,7 +15,7 @@ import {
 import { loadAgentConfig } from "../agents/config/store.ts";
 import { loadUsageSnapshots } from "../agents/config/usage-store.ts";
 import { routeAgent, validatePinnedPool } from "../agents/config/optimizer.ts";
-import { buildRouteRequest, enrichRouteRequest, roleCapability } from "../agents/stage-routing.ts";
+import { applyStepPolicy, buildRouteRequest, enrichRouteRequest, roleCapability } from "../agents/stage-routing.ts";
 import type { EnrichRouteRequestOptions } from "../agents/stage-routing.ts";
 import { canApprovePlan, extractPlanFromTask } from "../prompts/plan-approval.ts";
 import { canRefinePlan, rewindWorkflowForPlanRefinement } from "../prompts/plan-refinement.ts";
@@ -669,6 +669,7 @@ export async function acceptTaskStageReasoningException(
     undefined,
     runtimeEligibility
   );
+  await applyStepPolicy(root, bundle, workflow, stage, routeRequest, task, explicitTool);
   if (routeRequest.minimumReasoningClass !== "advanced") {
     throw new Error(`Workflow step "${stage}" does not require advanced reasoning.`);
   }

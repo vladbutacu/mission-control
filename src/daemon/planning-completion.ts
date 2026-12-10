@@ -1,3 +1,4 @@
+import { parseAssessment, type Assessment } from "../core/agents/assessment.ts";
 import { unwrapPlanContent } from "../core/prompts/plan-markers.ts";
 import { asRecord } from "../core/infra/record.ts";
 import { mergeInvestigationPlanIntoDescription } from "../core/prompts/investigation.ts";
@@ -15,6 +16,7 @@ import { now, type TurnSummary } from "./types.ts";
 const INVALID_REVIEW_RECOMMENDATION = "The planner returned an invalid review recommendation.";
 
 type PlanOutcome = {
+  assessment?: Assessment;
   kind: "plan";
   content: string;
   references: string[];
@@ -45,6 +47,7 @@ function parseStructuredOutcome(reply: string): PlanningOutcome | undefined {
     const references = doc["references"];
     const scope = doc["scope"];
     const openDecision = textOrNull(doc["openDecision"]);
+    const assessment = parseAssessment(doc["assessment"]);
     const rawRecommendation = doc["reviewRecommendation"];
     let recommendation = parseReviewRecommendation(rawRecommendation);
     const invalidRecommendation = rawRecommendation != null && !recommendation;
@@ -63,6 +66,7 @@ function parseStructuredOutcome(reply: string): PlanningOutcome | undefined {
       };
     }
     return {
+      ...(assessment ? { assessment } : {}),
       kind: "plan", content, references: references.map((reference: string) => reference.trim()), scope, openDecision,
       ...(recommendation ? { recommendation } : {}),
       ...(invalidRecommendation ? { invalidRecommendation: true } : {})
@@ -178,7 +182,7 @@ async function completeStructuredPlanning(context: PlanningCompletion, outcome: 
     const next = { ...rest, ...baseUpdates, updatedAt: now() };
     if (outcome.kind === "plan") {
       const accepted = context.steeringReceipts ? applySteeringReceipts(next, run.id, context.steeringReceipts) : next;
-      return { ...accepted, workflowRun: advanceWithPlan(context, { ...workflowRun, planRepairAttempts: 0 }, outcome) };
+      return { ...accepted, ...(outcome.assessment ? { assessment: outcome.assessment } : {}), workflowRun: advanceWithPlan(context, { ...workflowRun, planRepairAttempts: 0 }, outcome) };
     }
     if (outcome.kind === "question") {
       return { ...next, workflowRun: { ...workflowRun, planQuestion: outcome.text, planRepairAttempts: 0 } };

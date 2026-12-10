@@ -39,6 +39,7 @@ export function windowLabel(minutes?: number): string | undefined {
 
 /** A model discovered from a tool, ready to become a model pool. */
 export interface DiscoveredModel {
+  description?: string;
   id: string;
   displayName: string;
   effortLevels?: EffortLevel[];
@@ -66,7 +67,8 @@ export function mapCodexModels(raw: unknown): DiscoveredModel[] {
       ? [...new Set(efforts.map(item => item?.reasoningEffort).filter(isEffortLevel))]
       : [];
     if (!models.some((m) => m.id === id)) {
-      models.push({ id, displayName, ...(effortLevels.length ? { effortLevels } : {}) });
+      const description = typeof rec["description"] === "string" ? rec["description"].trim().slice(0, 400) : "";
+      models.push({ id, displayName, ...(description ? { description } : {}), ...(effortLevels.length ? { effortLevels } : {}) });
     }
   }
   return models;
