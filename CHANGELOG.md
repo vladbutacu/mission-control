@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.22.0
+
+### Minor Changes
+
+- 002f38b: Choose a model for each workflow step using intelligence tier, supported features, quota and estimated cost. Configure model profiles in Settings and compare cost, usage, retries and review results over time in Metrics.
+
+### Patch Changes
+
+- 05fe2fa: Preserve JSON artifacts in streamed agent replies
+
 ## 0.21.0
 
 ### Minor Changes
