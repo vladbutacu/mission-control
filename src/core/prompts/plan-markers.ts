@@ -1,20 +1,20 @@
 import { healStreamedMarkdown } from "../agents/output.ts";
+import { editOutsideJson, maskJsonBlocks } from "../agents/output-utils.ts";
 
-const PROPOSED_PLAN_BLOCK_RE = /<proposed_plan>\s*([\s\S]*?)<\/proposed_plan>/i;
-const FINAL_PLAN_MARKER_RE = /(?:^|\n)FINAL_PLAN:\s*([\s\S]+)/i;
+const PROPOSED_PLAN_BLOCK_RE = /<proposed_plan>\s*([\s\S]*?)<\/proposed_plan>/di;
+const FINAL_PLAN_MARKER_RE = /(?:^|\n)FINAL_PLAN:\s*([\s\S]+)/di;
 const HAS_PROPOSED_PLAN_RE = /<proposed_plan/i;
 const HAS_FINAL_PLAN_RE = /^FINAL_PLAN:/im;
 
 /** True when text contains a proposed_plan block or FINAL_PLAN marker. */
 export function hasPlanMarker(text: string): boolean {
-  return HAS_PROPOSED_PLAN_RE.test(text) || HAS_FINAL_PLAN_RE.test(text);
+  const prose = maskJsonBlocks(text);
+  return HAS_PROPOSED_PLAN_RE.test(prose) || HAS_FINAL_PLAN_RE.test(prose);
 }
 
 function stripOuterMarkdownFence(text: string): string {
-  return text
-    .replace(/^```(?:markdown|md)?\s*\n?/i, "")
-    .replace(/\n?```\s*$/i, "")
-    .trim();
+  const fence = text.match(/^(`{3,})(?:markdown|md)?[^\S\r\n]*\r?\n([\s\S]*?)\r?\n\1[^\S\r\n]*$/i);
+  return (fence?.[2] ?? text).trim();
 }
 
 /**
@@ -23,8 +23,9 @@ function stripOuterMarkdownFence(text: string): string {
  */
 export function unwrapPlanContent(content: string): string {
   const unfenced = stripOuterMarkdownFence(content.trim());
-  const block = unfenced.match(PROPOSED_PLAN_BLOCK_RE)?.[1]?.trim();
-  return block || unfenced.replace(/<\/?proposed_plan>/gi, "").trim();
+  const block = PROPOSED_PLAN_BLOCK_RE.exec(maskJsonBlocks(unfenced))?.indices?.[1];
+  return block ? unfenced.slice(...block).trim() :
+    editOutsideJson(unfenced, prose => prose.replace(/<\/?proposed_plan>/gi, "")).trim();
 }
 
 interface PlanExtraction {
@@ -34,13 +35,16 @@ interface PlanExtraction {
 
 /** Locate plan body and its start index inside already-normalized text. */
 function findPlanExtraction(normalized: string): PlanExtraction | null {
-  const block = normalized.match(PROPOSED_PLAN_BLOCK_RE);
-  if (block?.[1]?.trim()) {
-    return { plan: block[1].trim(), matchIndex: block.index ?? 0 };
+  const prose = maskJsonBlocks(normalized);
+  const block = PROPOSED_PLAN_BLOCK_RE.exec(prose);
+  const blockRange = block?.indices?.[1];
+  if (block && blockRange && block[1]?.trim()) {
+    return { plan: normalized.slice(...blockRange).trim(), matchIndex: block.index };
   }
-  const marker = normalized.match(FINAL_PLAN_MARKER_RE);
-  if (marker?.[1]?.trim()) {
-    return { plan: stripOuterMarkdownFence(marker[1].trim()), matchIndex: marker.index ?? 0 };
+  const marker = FINAL_PLAN_MARKER_RE.exec(prose);
+  const markerRange = marker?.indices?.[1];
+  if (marker && markerRange && marker[1]?.trim()) {
+    return { plan: stripOuterMarkdownFence(normalized.slice(...markerRange).trim()), matchIndex: marker.index };
   }
   return null;
 }
