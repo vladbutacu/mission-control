@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import * as forge from "../src/core/merge-request/index.ts";
 import { createTask, getTask, updateTask } from "../src/core/tasks/tasks.ts";
@@ -120,9 +120,16 @@ it.each(["approve", "request_changes", "incomplete", "paused", "rework", "base_c
     await runTaskTurn(root, task.id, options);
     let reviewed = (await getTask(root, task.id))!;
     expect(review).toHaveBeenCalledTimes(1);
-    expect(review.mock.calls[0]?.[0].prompt).toContain(base);
+    const authorRequest = author.mock.calls[0]![0];
+    const reviewRequest = review.mock.calls[0]![0];
+    expect(reviewRequest).toMatchObject({ cwd: authorRequest.cwd, mode: "plan" });
+    expect(reviewRequest.sessionId).toBeUndefined();
+    expect(reviewRequest.prompt).toContain(base);
+    await expect(readFile(path.join(reviewRequest.cwd, "index.js"), "utf8"))
+      .resolves.toBe("export const test = " + author.mock.calls.length + ";\n");
     expect(await remoteTip()).toBe("");
     expect(createPr).not.toHaveBeenCalled();
+    expect(authorRequest.prompt).toContain("Leave independent review to the Local review step, which runs in this same worktree.");
     if (scenario === "request_changes" || scenario === "incomplete" || scenario === "paused") {
       expect(reviewed.blockedReason).toBeTruthy();
       expect(reviewed.workflowRun?.currentStepId).toBe("review");

@@ -57,7 +57,7 @@ describe("workflow repo step detection", () => {
     expect(stepUsesRepoWorkspace(step, {})).toBe(true);
   });
 
-  it("keeps conversation steps off isolated worktrees (they still use the project cwd)", () => {
+  it("does not require Git worktree preparation for conversation steps", () => {
     const step: WorkflowStep = {
       id: "scope",
       kind: "conversation",
@@ -67,7 +67,6 @@ describe("workflow repo step detection", () => {
       next: "plan"
     };
     expect(stepModifiesRepo(step)).toBe(false);
-    // No worktree isolation for plan — but prepareStepWorkspace still uses the project dir.
     expect(stepUsesRepoWorkspace(step, { repoPath: "/repo", workspacePath: "/wt" })).toBe(false);
   });
 
@@ -116,7 +115,7 @@ describe("prepareStepWorkspace", () => {
     expect(branchNameFor(task)).toBe("harness/fix-worktree-branch-naming-9b4de099a5ff");
   });
 
-  it("runs conversation steps in the project repo, not Application Support scratch", async () => {
+  it("uses the project checkout for conversations before a task worktree exists", async () => {
     const task = makeTask({
       id: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
       targets: [{ raw: `@${destinationRepo}`, path: destinationRepo, kind: "directory" }]
@@ -167,6 +166,48 @@ describe("prepareStepWorkspace", () => {
     });
     await expect(access(worktreePathFor(harnessRoot, task))).rejects.toThrow();
   });
+
+  it.each([undefined, { version: 1, reviewPreference: "auto" }] as const)(
+    "shares an existing task worktree with later workflow stages (%j execution policy)",
+    async executionPolicy => {
+      await ensureHarnessRepository(harnessRoot);
+      const task = makeTask({
+        id: "ddaaaab1-bbbb-cccc-dddd-eeeeeeeeeeee",
+        turnCount: 1,
+        targets: [{ raw: destinationRepo, path: destinationRepo, kind: "directory" }],
+        workflowRun: {
+          workflowId: "custom-workflow", currentStepId: "author", completedSteps: [], stepApprovals: {},
+          ...(executionPolicy ? { executionPolicy } : {})
+        }
+      });
+      const workspace = await prepareStepWorkspace(task, {
+        id: "author", kind: "agent_turn", agent: "author", approval: "none", modifiesRepo: true
+      }, { harnessRoot });
+      const active: HarnessTask = {
+        ...task, workspacePath: workspace.cwd, repoPath: workspace.repoPath!, branch: workspace.branch!
+      };
+      await writeFile(path.join(workspace.cwd, "draft.txt"), "shared work\n");
+      const stages: WorkflowStep[] = [
+        { id: "discuss", kind: "conversation", agent: "author", approval: "none" },
+        { id: "verify", kind: "agent_turn", agent: "author", approval: "none", modifiesRepo: false },
+        { id: "judge", kind: "review", agent: "reviewer", approval: "none", modifiesRepo: false },
+        { id: "finish", kind: "terminal", agent: "none", approval: "none" }
+      ];
+      for (const step of stages) {
+        const prepared = await prepareStepWorkspace(active, step, { harnessRoot, syncBase: true });
+        expect(prepared, step.id).toMatchObject({ cwd: workspace.cwd, created: false, isRepo: step.kind === "review" });
+        await expect(readFile(path.join(prepared.cwd, "draft.txt"), "utf8")).resolves.toBe("shared work\n");
+      }
+      const conversation = stages[0]!;
+      await expect(prepareStepWorkspace({ ...active, targets: [] }, conversation, { harnessRoot }))
+        .resolves.toMatchObject({ cwd: workspace.cwd, isRepo: false });
+
+      await execFileAsync("git", ["switch", "-c", "other-branch"], { cwd: workspace.cwd });
+      await expect(prepareStepWorkspace(active, conversation, { harnessRoot }))
+        .resolves.toMatchObject({ cwd: workspace.repoPath, isRepo: false });
+      await expect(access(path.join(workspace.repoPath!, "draft.txt"))).rejects.toThrow();
+    }
+  );
 
   it("falls back to scratch only when the task has no project target", async () => {
     const task = makeTask({

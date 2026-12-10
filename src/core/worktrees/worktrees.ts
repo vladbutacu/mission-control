@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { safeExec, safeGit } from "../infra/git.ts";
 import { ensureDir } from "../infra/fs.ts";
 import type { HarnessTask } from "../types.ts";
-import { stepModifiesRepo, stepUsesRepoWorkspace, type WorkflowStep } from "../workflows/index.ts";
+import { stepIsReadOnlyInvestigation, stepModifiesRepo, stepUsesRepoWorkspace, type WorkflowStep } from "../workflows/index.ts";
 import { isWorkflowPlanningStep, usesStructuredExecution } from "../workflows/review-policy.ts";
 
 import { fastForwardWorktree, fetchOrigin, originBaseRef, refreshWorktreeFromMain, resolveComparisonBaseBranch } from "./base.ts";
@@ -138,31 +138,29 @@ async function prepareScratchWorkspace(task: HarnessTask, harnessRoot: string): 
 }
 
 /**
- * Project-context workspace for non-mutating steps (plan/conversation, analysis).
- * Agents must start in the real project so they can inspect code — not Application
- * Support scratch. Does not create a worktree/branch; push-flow stays off (`isRepo: false`).
- * Scratch only when the task has no destination target at all.
+ * Context steps inspect the task worktree when it exists and the project
+ * checkout otherwise. Only repo steps create or update worktrees.
  */
 async function prepareProjectContextWorkspace(
   task: HarnessTask,
   harnessRoot: string
 ): Promise<PreparedWorkspace> {
   const targetDir = await pickTargetDir(task);
+  const repoPath = targetDir ? await gitTopLevel(targetDir) : task.repoPath;
+  const cwd = worktreePathFor(harnessRoot, task);
+  if (repoPath && task.branch && await safeGit(cwd, ["branch", "--show-current"]) === task.branch &&
+      await worktreeExists(repoPath, cwd)) {
+    return { cwd, repoPath, isRepo: false, created: false };
+  }
+
   if (!targetDir) {
     return prepareScratchWorkspace(task, harnessRoot);
   }
 
   await ensureDir(targetDir, targetDir);
-  const repoPath = await gitTopLevel(targetDir);
-  if (!repoPath) {
-    return { cwd: targetDir, isRepo: false, created: false };
-  }
-
-  // Sit in the destination repo checkout for context. Isolated harness worktrees
-  // are created later by prepareWorkspace when a step actually modifies the repo.
   return {
-    cwd: repoPath,
-    repoPath,
+    cwd: repoPath ?? targetDir,
+    ...(repoPath ? { repoPath } : {}),
     isRepo: false,
     created: false
   };
@@ -241,24 +239,16 @@ export async function prepareWorkspace(
 
 /**
  * Pick a workspace for a workflow step. Same rules for interactive and headless:
- * - Non-mutating steps (plan/conversation, analysis) → project directory when
- *   the task has a target (scratch only if there is no destination at all).
- * - Repo-changing steps → isolated worktree + branch so parallel tasks do not clash.
+ * Repo steps use the task's isolated worktree. Context steps reuse it
+ * without creating or changing it.
  */
 export async function prepareStepWorkspace(
   task: HarnessTask,
   step: WorkflowStep,
   options: PrepareWorkspaceOptions
 ): Promise<PreparedWorkspace> {
-  if (usesStructuredExecution(task.workflowRun) && isWorkflowPlanningStep(step, task.workflowRun)) {
-    const cwd = worktreePathFor(options.harnessRoot, task);
-    if (task.repoPath && task.branch && await worktreeExists(task.repoPath, cwd) &&
-        await safeGit(cwd, ["branch", "--show-current"]) === task.branch) {
-      return { cwd, repoPath: task.repoPath, created: false, isRepo: false };
-    }
-    return prepareProjectContextWorkspace(task, options.harnessRoot);
-  }
-  if (!stepUsesRepoWorkspace(step, task)) {
+  const structuredPlanning = usesStructuredExecution(task.workflowRun) && isWorkflowPlanningStep(step, task.workflowRun);
+  if (structuredPlanning || stepIsReadOnlyInvestigation(step) || !stepUsesRepoWorkspace(step, task)) {
     return prepareProjectContextWorkspace(task, options.harnessRoot);
   }
 
