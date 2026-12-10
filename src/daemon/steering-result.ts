@@ -127,7 +127,9 @@ export async function buildSteeringPrompt(root: string, internal: RunTurnInterna
       const operations = localReview ? "staging, checks and the local commit" : "staging, checks, commit and push";
       sections.push(`Mission Control handles ${operations} for this step. Leave your edits unstaged. Return {"outcome":"submit","files":["path/to/file"],"content":"<summary and checks>"} with every intended changed file relative to the worktree, including deletions. Use literal paths only. If sandbox restrictions prevent dependency setup or testing, describe that in the summary. Report an incomplete implementation as {"outcome":"failure","text":"<blocker>"}.`);
     }
-    if (localReview) sections.push("The ticket branch stays local until a reviewer approves it. Mission Control handles the first push after review. Do not stage, commit, push, or open a pull request.");
+    if (localReview) {
+      sections.push("Leave independent review to the Local review step, which runs in this same worktree. The ticket branch stays local until the reviewer approves it. Mission Control handles the first push after review. Do not stage, commit, push, or open a pull request.");
+    }
   }
   if (task.workflowRun?.reviewPolicy?.implementationStepId === step.id) {
     sections.push('If the work needs a change to the authorized scope, stop further writes and return {"outcome":"scope_change","text":"<decision needed>"} so the operator can review a revised plan.');
