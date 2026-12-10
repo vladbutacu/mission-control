@@ -16,6 +16,55 @@ export function firstString(obj: unknown, keys: string[]): string | undefined {
   return undefined;
 }
 
+/** Find the end of a balanced JSON object or array before validating its syntax. */
+export function jsonBlockEnd(text: string, start: number): number | undefined {
+  let depth = 0;
+  let inString = false;
+  for (let cursor = start; cursor < text.length; cursor++) {
+    const character = text[cursor];
+    if (inString) {
+      if (character === "\\") cursor++;
+      else if (character === '"') inString = false;
+      else if (character === "\n" || character === "\r") return undefined;
+    } else if (character === '"') {
+      inString = true;
+    } else if (character === "{" || character === "[") {
+      depth++;
+    } else if ((character === "}" || character === "]") && --depth === 0) {
+      return cursor + 1;
+    }
+  }
+}
+
+/** Apply display repairs to prose while preserving valid JSON verbatim. */
+export function editOutsideJson(text: string, edit: (prose: string) => string): string {
+  return mapJsonAndProse(text, edit, json => json);
+}
+
+export function maskJsonBlocks(text: string): string {
+  return mapJsonAndProse(text, prose => prose, json => "x".repeat(json.length));
+}
+
+function mapJsonAndProse(
+  text: string,
+  editProse: (prose: string) => string,
+  editJson: (json: string) => string
+): string {
+  const starts = /\{(?=\s*["}])|\[(?=\s*(?:["{[\]\d-]|true\b|false\b|null\b))/g;
+  const parts: string[] = [];
+  let offset = 0;
+  for (let match = starts.exec(text); match; match = starts.exec(text)) {
+    const end = jsonBlockEnd(text, match.index);
+    if (end === undefined) continue;
+    const block = text.slice(match.index, end);
+    if (!tryJson(block)) continue;
+    parts.push(editProse(text.slice(offset, match.index)), editJson(block));
+    offset = starts.lastIndex = end;
+  }
+  parts.push(editProse(text.slice(offset)));
+  return parts.join("");
+}
+
 /**
  * Codex (and some upstream APIs) double-encode the failure as a JSON string
  * inside the message field. Unwrap one level so blockedReason shows human text.
@@ -40,9 +89,10 @@ export function unwrapErrorMessage(raw: string): string {
 /** Convert literal \n / \t sequences from leaked JSON strings into whitespace. */
 export function normalizeEscapedNewlines(text: string): string {
   if (!text.includes("\\n")) return text;
-  const literalCount = (text.match(/\\n/g) ?? []).length;
-  if (literalCount < 2) return text;
-  return text.replace(/\\n/g, "\n").replace(/\\t/g, "\t");
+  return editOutsideJson(text, prose => {
+    if ((prose.match(/\\n/g) ?? []).length < 2) return prose;
+    return prose.replace(/\\n/g, "\n").replace(/\\t/g, "\t");
+  });
 }
 
 /** Only an entire assistant message can authorize a workflow outcome. */

@@ -114,6 +114,61 @@ describe("agent output normalization", () => {
     expect(parseAgentOutput(stdout, "codex").reply).toBe("\n# Plan\n\nStep one");
   });
 
+  it("preserves JSON keys and strings when sanitizing an investigation reply", () => {
+    const json = String.raw`{"east Before":false,"eastBefore":true,"investigation":"heading\nbody\nlast line"}`;
+    const prefix = "### Investigation turn 1\n\n";
+
+    expect(sanitizeAgentMessageBody(json)).toBe(json);
+    expect(sanitizeAgentMessageBody(prefix + json)).toBe(prefix + json);
+  });
+
+  it.each(["bare", "fenced"])("preserves a %s JSON artifact through storage and Markdown rendering", format => {
+    const json = JSON.stringify({
+      eastBefore: true,
+      replacementBody: "if (pickup) {\n  return 0;\n}",
+      source: "checkoutTotal | delivery.mjs"
+    }, null, 2);
+    const evidence = format === "fenced" ? "```json\n" + json + "\n```" : json;
+    const artifact = "<proposed_plan>\n" + evidence + "\n\nReproductionChecking the original input.\n</proposed_plan>";
+    const stdout = [
+      { type: "thread.started", thread_id: "artifact-session" },
+      { type: "item.completed", item: { type: "agent_message", text: JSON.stringify({ outcome: "artifact", content: artifact }) } }
+    ].map(event => JSON.stringify(event)).join("\n");
+
+    const body = parseSteeringResult(parseAgentOutput(stdout, "codex").reply).replyBody;
+    const stored = sanitizeAgentMessageBody(body);
+    expect(stored).toContain(evidence);
+    expect(stored).toContain("Reproduction Checking the original input.");
+    expect(sanitizeAgentMessageBody(stored)).toBe(stored);
+    expect(prepareTextForMarkdown(stored)).toContain(evidence);
+  });
+
+  it("retains a JSON deliverable after a streamed progress message", () => {
+    const json = String.raw`{"replacementBody":"{\n  return 0;\n}","expectedTotal":3000}`;
+    const stdout = ["Inspecting the source.", json].map(text => JSON.stringify({
+      type: "item.completed", item: { type: "agent_message", text }
+    })).join("\n");
+    const reply = "Inspecting the source.\n\n" + json;
+
+    expect(parseAgentOutput(stdout, "codex").reply).toBe(reply);
+    expect(sanitizeAgentMessageBody(stdout)).toBe(reply);
+    expect(sanitizeAgentMessageBody("Runner starting.\n" + stdout)).toBe(reply);
+  });
+
+  it("only unwraps plan markers outside JSON strings", () => {
+    const json = JSON.stringify({ content: "<proposed_plan>\nexample\n</proposed_plan>", eastBefore: true });
+    const prefix = "### Investigation turn 1\n\n";
+
+    expect(prepareTextForMarkdown(prefix + json)).toBe(prefix + json);
+    expect(prepareTextForMarkdown("<proposed_plan>\n" + json + "\n</proposed_plan>")).toBe(json);
+  });
+
+  it("keeps adjacent JSON results when they are not provider events", () => {
+    const body = '{"eastBefore":true}\n\n{"checkoutTotal":3000}';
+
+    expect(sanitizeAgentMessageBody(body)).toBe(body);
+  });
+
   it("extracts codex thread_id from thread.started events", () => {
     const event = { type: "thread.started", thread_id: "thread-abc-123" };
     expect(extractSessionIdFromStreamEvent(event)).toBe("thread-abc-123");

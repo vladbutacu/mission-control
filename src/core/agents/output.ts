@@ -4,9 +4,9 @@
  */
 
 import { repairStreamedTables } from "../infra/markdown-tables.ts";
-import { extractPlanBody, hasPlanMarker } from "../prompts/plan-markers.ts";
+import { extractPlanBody, hasPlanMarker, unwrapPlanContent } from "../prompts/plan-markers.ts";
 import { inferAgentFailureReason } from "./provider-failure.ts";
-import { firstString, normalizeAgentReply, normalizeEscapedNewlines, structuredReply, tryJson, unwrapErrorMessage } from "./output-utils.ts";
+import { editOutsideJson, firstString, jsonBlockEnd, normalizeAgentReply, normalizeEscapedNewlines, structuredReply, tryJson, unwrapErrorMessage } from "./output-utils.ts";
 export { normalizeEscapedNewlines } from "./output-utils.ts";
 
 function textFromContent(content: unknown): string | undefined {
@@ -72,9 +72,16 @@ function extractCodexAssistantMessage(event: unknown): string | undefined {
 
 function looksLikeNdjsonStream(content: string): boolean {
   const lines = content.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  if (lines.length < 2) return false;
-  const jsonLines = lines.filter((line) => line.startsWith("{"));
-  return jsonLines.length >= 2 && jsonLines.length / lines.length >= 0.5;
+  const events = lines.filter(line => {
+    if (!line.startsWith("{")) return false;
+    const event = tryJson(line) as Record<string, unknown> | null;
+    const type = firstString(event, ["type", "event", "kind", "role"]);
+    return !!event && (
+      Boolean(extractSessionIdFromStreamEvent(event) || extractCodexAssistantMessage(event) || extractClaudeStyleMessage(event)) ||
+      /^(?:(?:thread|turn|item)\.|(?:system|assistant|user|result|final|error|stream_event)$)/.test(type ?? "")
+    );
+  });
+  return events.length >= 2 && events.length / lines.length >= 0.5;
 }
 
 function looksLikeGrokStreamingOutput(stdout: string): boolean {
@@ -162,36 +169,10 @@ function* iterJsonObjects(text: string): Generator<unknown> {
     const start = text.indexOf("{", index);
     if (start === -1) break;
 
-    let depth = 0;
-    let inString = false;
-    let escaped = false;
-    let parsed: unknown | undefined;
-
-    for (let cursor = start; cursor < text.length; cursor++) {
-      const ch = text[cursor];
-      if (inString) {
-        if (escaped) escaped = false;
-        else if (ch === "\\") escaped = true;
-        else if (ch === '"') inString = false;
-        continue;
-      }
-      if (ch === '"') {
-        inString = true;
-        continue;
-      }
-      if (ch === "{") depth++;
-      else if (ch === "}") {
-        depth--;
-        if (depth === 0) {
-          parsed = tryJson(text.slice(start, cursor + 1));
-          index = cursor + 1;
-          break;
-        }
-      }
-    }
-
-    if (parsed === undefined) break;
-    yield parsed;
+    const end = jsonBlockEnd(text, start);
+    if (end === undefined) break;
+    yield tryJson(text.slice(start, end));
+    index = end;
   }
 }
 
@@ -218,6 +199,10 @@ function extractGrokStreamingChunk(
 
 /** Repair markdown structure after token-by-token grok streaming concatenation. */
 export function healStreamedMarkdown(text: string): string {
+  return editOutsideJson(text, healMarkdownProse).trim();
+}
+
+function healMarkdownProse(text: string): string {
   let result = text;
 
   result = result.replace(/<proposed_plan(?=[#\s])/gi, "<proposed_plan>\n\n");
@@ -241,7 +226,7 @@ export function healStreamedMarkdown(text: string): string {
   result = result.replace(/([.!?])([A-Z])/g, "$1\n\n$2");
   result = result.replace(/\n{3,}/g, "\n\n");
 
-  return result.trim();
+  return result;
 }
 
 /** Parse grok CLI streaming-json output (thought/text/end chunks) into readable text. */
@@ -305,33 +290,32 @@ export function sanitizeAgentMessageBody(body: string): string {
   const content = headerMatch ? body.slice(prefix.length) : body;
 
   if (looksLikeNdjsonStream(content) || looksLikeGrokStreamingOutput(content)) {
-    const parsed = parseAgentStreamOutput(content);
-    return prefix + repairStreamedTables(healStreamedMarkdown(normalizeEscapedNewlines(parsed)));
+    return prefix + repairMessageTables(healStreamedMarkdown(normalizeEscapedNewlines(parseAgentStreamOutput(content))));
   }
 
-  return repairStreamedTables(healStreamedMarkdown(normalizeEscapedNewlines(body)));
+  return repairMessageTables(healStreamedMarkdown(normalizeEscapedNewlines(body)));
+}
+
+function repairMessageTables(text: string): string {
+  return editOutsideJson(text, prose => prose.replace(/\S(?:[\s\S]*\S)?/, repairStreamedTables));
 }
 
 function stripFinalPlanWrapper(text: string): string {
   const headerMatch = text.match(TURN_HEADER_RE);
   const prefix = headerMatch?.[1] ?? "";
-  const content = healStreamedMarkdown(headerMatch ? text.slice(prefix.length) : text);
-  const normalized = content
-    .replace(/```(?:markdown|md)?\s*\n?/gi, "")
-    .replace(/```/g, "")
-    .trim();
-  const planBody = extractPlanBody(normalized);
+  const content = headerMatch ? text.slice(prefix.length) : text;
+  const planBody = extractPlanBody(content);
   if (planBody) {
-    return `${prefix}${healStreamedMarkdown(planBody)}`;
+    return prefix + unwrapPlanContent(planBody);
   }
-  return healStreamedMarkdown(text.replace(/^FINAL_PLAN:\s*/im, "").trim());
+  return text.replace(/^FINAL_PLAN:\s*/im, "").trim();
 }
 
 /** Prepare arbitrary markdown-bearing text for rendering. */
 export function prepareTextForMarkdown(text: string): string {
   const sanitized = sanitizeAgentMessageBody(text);
   const content = hasPlanMarker(sanitized) ? stripFinalPlanWrapper(sanitized) : sanitized;
-  return repairStreamedTables(content);
+  return repairMessageTables(content);
 }
 
 export function prepareDescriptionForMarkdown(description: string): string {
