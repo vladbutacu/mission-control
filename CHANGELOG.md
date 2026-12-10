@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.21.0
+
+### Minor Changes
+
+- 23b4a63: Review new Code Feature plans before requesting operator approval. Existing tasks keep their workflow version.
+- 6c66c8a: Add `mission-control app install` on macOS. It registers a user background service that starts at login and creates a Finder shortcut with the Mission Control icon. The dashboard opens in your browser and stays available after Terminal closes. The shortcut is generated locally without Apple signing or notarization.
+
+### Patch Changes
+
+- c9744ea: Recover interrupted conversation requests on startup so they can be retried.
+
 ## 0.20.1
 
 ### Patch Changes
