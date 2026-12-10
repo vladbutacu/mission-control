@@ -42,14 +42,28 @@ describe("AI preferences", () => {
     await api.put("/api/settings/ai/intake").send({ effort: "fast" }).expect(400);
     await api.put("/api/settings/ai/intake").send({ toolId: "unknown" }).expect(400);
   });
+  it("does not inherit a frontier app default for intake", async () => {
+    const api = request(createServer({ root }));
+    await api.patch("/api/settings").send({ defaultAgent: "claude" }).expect(200);
+    await api.put("/api/settings/ai/default").send({ modelPoolId: "claude-fable-5" }).expect(200);
+    const { resolveOperationLaunch } = await import("../src/core/agents/config/operation-launch.ts");
+    expect((await resolveOperationLaunch(root, "intake")).pool.id).toBe("claude-haiku-4-5-20251001");
+    await api.put("/api/settings/ai/light").send({ toolId: "codex", modelPoolId: "codex-default" }).expect(200);
+    await api.put("/api/settings/ai/intake").send({ toolId: "claude" }).expect(200);
+    expect((await resolveOperationLaunch(root, "intake")).pool.id).toBe("claude-haiku-4-5-20251001");
+  });
+
   it("uses a compatible app model default for a workflow step", async () => {
     const api = request(createServer({ root }));
     const { resolveStepRouting } = await import("../src/core/agents/stage-agents.ts");
+    const { loadAgentConfig, upsertModelPool } = await import("../src/core/agents/config/store.ts");
+    const pool = (await loadAgentConfig(root)).pools.find(p => p.id === "codex-default")!;
+    await upsertModelPool(root, { ...pool, intelligence: "advanced" });
     await api.patch("/api/settings").send({ defaultAgent: "codex" }).expect(200);
     await api.put("/api/settings/ai/default").send({ modelPoolId: "codex-default", effort: "high" }).expect(200);
     expect(await resolveStepRouting(root, "code-feature", "plan")).toMatchObject({
       toolId: "codex", modelPoolId: "codex-default", routeReason: expect.stringContaining("app default"),
-      effectiveEffort: "medium"
+      effectiveEffort: "high"
     });
     expect(await resolveStepRouting(
       root, "code-feature", "plan", undefined, undefined, undefined, undefined, undefined,

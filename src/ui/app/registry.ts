@@ -15,6 +15,14 @@ export interface ViewRegistryEntry {
  * `import()` is cached by the browser/module graph after the first load.
  */
 export const VIEW_REGISTRY: Record<ViewName, ViewRegistryEntry> = {
+  metrics: {
+    render: async () => (await import("@ui/features/metrics/page.js")).renderMetrics(),
+    applyScopes: scopes => {
+      if (includesScope(scopes, "runs") || includesScope(scopes, "tasks")) {
+        void import("@ui/features/metrics/page.js").then(m => m.renderMetrics());
+      }
+    }
+  },
   home: {
     render: async () => {
       const { renderHomeView } = await import("@ui/features/home/page.js");

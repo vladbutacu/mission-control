@@ -184,3 +184,13 @@ describe("tools and models: what each tool really uses", () => {
     expect(fetchMock.mock.calls[2]?.[0]).toBe("/api/agent-config/detected?project=p1");
   });
 });
+
+it("shows editable classification, source and billing for an unfamiliar model", async () => {
+  const { PooledModelRow } = await import("../src/ui/features/settings/agents/tool-models.tsx");
+  const model = pool("third", "opencode", "vendor/new", { cost: "included", intelligence: "standard",
+    profile: { version: 1, description: "Contract tests", strengths: ["code"] } });
+  const html = renderToString(h(PooledModelRow, { pool: model }));
+  expect(html).toContain("Standard");
+  expect(html).toContain("Included");
+  expect(html).toContain("Manual");
+});

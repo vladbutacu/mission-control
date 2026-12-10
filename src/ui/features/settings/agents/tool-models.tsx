@@ -24,7 +24,8 @@ export async function addPool(
   displayName: string,
   modelId: string,
   modelEnv: Record<string, string> = {},
-  provider?: string
+  provider?: string,
+  detected?: DetectedModel
 ): Promise<void> {
   const modelArgs = ["--model", modelId];
   if (provider) modelArgs.unshift("--provider", provider);
@@ -36,6 +37,8 @@ export async function addPool(
       displayName: provider ? `${displayName} (${provider})` : displayName,
       modelArgs,
       modelEnv,
+      ...(detected?.description ? { profile: { version: 1, detected: { description: detected.description } } } : {}),
+      ...(detected?.effortLevels?.length ? { effortSettings: { kind: "configurable", levels: detected.effortLevels } } : {}),
       capabilities: ["author", "reviewer", "code", "plan", "review"],
       features: ["large-context"],
       tier: "paid",
@@ -79,12 +82,18 @@ export function PooledModelRow({ pool, note, chips }: { pool: ModelPoolConfig; n
   const identity = pool.identity ? `${pool.toolId} → ${pool.identity.provider}/${pool.identity.configuredModel}` : null;
   const state = pool.identity?.verificationState;
   const tag = modelTag(pool);
+  const tier = pool.intelligence ?? pool.profile?.detected?.intelligence;
+  const billing = pool.cost ?? (pool.tier === "free" ? "free" : "unknown");
+  const source = pool.intelligence ? "Manual" : pool.profile?.detected?.evidence;
+  const description = pool.profile?.description ?? pool.profile?.detected?.description;
   return (
     <>
       <EditRow
         label={pool.displayName}
-        hint={<Words text={[note ?? modelPoolId(pool), identity].filter(Boolean).join(" · ")} />}
+        hint={<Words text={[note ?? modelPoolId(pool), identity, source, description].filter(Boolean).join(" · ")} />}
         value={<>
+          <Chip>{tier ? tier[0]!.toUpperCase() + tier.slice(1) : "Unclassified"}</Chip>
+          <Chip>{billing === "unknown" ? "Cost unknown" : billing[0]!.toUpperCase() + billing.slice(1)}</Chip>
           {chips}
           {state && state !== "verified" ? <span class={`settings-chip pool-verification is-${state}`} title={`Identity ${state}`}>{`Identity ${state}`}</span> : null}
           {tag ? <Chip>{tag}</Chip> : null}
@@ -109,7 +118,7 @@ function DetectedModelRow({ tool, model, pools }: { tool: AgentToolConfig; model
   async function add(): Promise<void> {
     setBusy(true);
     try {
-      await addPool(tool.id, name, model.id, {}, provider);
+      await addPool(tool.id, name, model.id, {}, provider, model);
       toast(`Added ${name} to the pool.`, { tone: "success" });
       refresh();
     } catch (error) {

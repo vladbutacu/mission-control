@@ -1,3 +1,5 @@
+import type { ModelProfile } from "./profile.ts";
+import type { Rates } from "../../metrics/report.ts";
 import type { EffortLevel, ModelPoolId, ToolId } from "../../types.ts";
 import type { CapabilityFeature } from "../capability-profiles/types.ts";
 import type { ModelPoolIdentity } from "../identity-types.ts";
@@ -151,6 +153,10 @@ export interface ModelPoolConfig {
   effortSettings?: ModelEffortSettings;
   /** Operator-verified spend class. Missing paid-model data is treated as unknown. */
   cost?: ModelCostClass;
+  rates?: Rates;
+  quotaGroup?: string;
+  profile?: ModelProfile;
+  intelligence?: "light" | "standard" | "advanced" | "frontier";
   tier: ModelTier;
   /** Per-pool usage policy. May differ from the owning tool (e.g. capless GLM-5.1). */
   usage: UsagePolicy;

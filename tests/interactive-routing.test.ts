@@ -31,6 +31,15 @@ describe("createRunnerForRouting dual-mode", () => {
     return { toolId: tool.id, modelPoolId: pool.id };
   }
 
+  it("rechecks spending limits when a selected pool changes before launch", async () => {
+    const routing = await firstNonAcpRouting();
+    const { upsertModelPool } = await import("../src/core/agents/config/store.ts");
+    const pool = (await loadAgentConfig(root)).pools.find(p => p.id === routing.modelPoolId)!;
+    await upsertModelPool(root, { ...pool, cost: "metered" });
+    await expect(createRunnerForRouting(root, routing)).rejects.toThrow(/metered/);
+    await expect(createRunnerForRouting(root, { ...routing, request: { role: "author" } })).rejects.toThrow(/metered/);
+  });
+
   it("uses InteractiveAgentRunner for conversation and agent_turn steps", async () => {
     const routing = await firstNonAcpRouting();
     const conversation = await createRunnerForRouting(root, routing, {

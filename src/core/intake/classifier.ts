@@ -1,3 +1,5 @@
+import { catalogFacts } from "../agents/assessment.ts";
+import { loadAgentConfig } from "../agents/config/store.ts";
 import { buildIntakeCorrectionPrompt, buildIntakePrompt } from "./prompts.ts";
 import { parseAndValidateIntakeReply, type IntakeAgentOutput } from "./schema.ts";
 import { intakeTimestamp } from "./session.ts";
@@ -37,7 +39,7 @@ export async function runValidatedIntakeAgentTurn(
     cwd: workspace.cwd
   });
   const agent = runner.agent;
-  const workflows = await listWorkflowSummaries(root);
+  const [workflows, config] = await Promise.all([listWorkflowSummaries(root), loadAgentConfig(root)]);
   const currentWorkflows = workflows.filter(workflow => !workflow.supersededBy);
   const workflowIds = new Set(workflows.map((workflow) => workflow.id));
   const timestamp = intakeTimestamp();
@@ -64,6 +66,7 @@ export async function runValidatedIntakeAgentTurn(
     const prompt =
       attempt === 1
         ? buildIntakePrompt(session, currentWorkflows, {
+          catalog: catalogFacts(config),
           scope: session.scope,
           cwd: workspace.cwd,
           ...(project ? { project } : {})

@@ -106,7 +106,8 @@ export async function completeAgentTurn(params: CompleteAgentTurnParams): Promis
   }
 
   const stableHash = hashStableInstructions(prompt);
-  const sessionContext = {
+  const route = JSON.stringify([internal.step.id, run.resolvedIdentity?.provider, run.resolvedIdentity?.configuredModel, run.metrics?.routeIdentity]);
+  const sessionContext = { route,
     agent: internal.agent,
     modelPool: internal.modelPoolId,
     conversation: Boolean(internal.conversation),
@@ -308,7 +309,7 @@ export async function completeAgentTurn(params: CompleteAgentTurnParams): Promis
   const nextSessionId =
     internal.reviewer ? undefined : result.sessionId ?? sessionId;
   const sessionUpdates = nextSessionId
-    ? agentSessionFromTurn(nextSessionId, internal.agent, Boolean(internal.conversation), internal.modelPoolId, stableHash)
+    ? agentSessionFromTurn(nextSessionId, internal.agent, Boolean(internal.conversation), internal.modelPoolId, stableHash, route)
     : clearAgentSession();
 
   const baseUpdates: Partial<HarnessTask> = {

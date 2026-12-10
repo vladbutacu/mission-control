@@ -1,3 +1,4 @@
+import { parseAssessment } from "../agents/assessment.ts";
 import crypto from "node:crypto";
 import { captureProjectContextFromTask } from "../../memory/auto-capture.ts";
 import { requireAttachments } from "../attachments/store.ts";
@@ -17,6 +18,7 @@ export async function createTask(root: string, input: CreateTaskInput, options?:
   const workflowId = input.workflowId?.trim() || DEFAULT_WORKFLOW_ID;
   const load = options?.exactWorkflow ? loadWorkflow : loadWorkflowForNewTask;
   const [workflow, settings] = await Promise.all([load(root, workflowId), loadHarnessSettings(root)]);
+  const assessment = parseAssessment(input.assessment);
   const recommendation = parseReviewRecommendation(input.reviewRecommendation);
   const homeRoot = homeRootForHarness(root);
   const extractedTargets = await extractTargets(`${input.title}\n${input.description}`, {
@@ -41,6 +43,7 @@ export async function createTask(root: string, input: CreateTaskInput, options?:
     : [];
   const task: HarnessTask = {
     id: crypto.randomUUID(),
+    ...(assessment ? { assessment } : {}),
     title: input.title.trim(),
     description: input.description.trim(),
     agent: settings.defaultAgent,

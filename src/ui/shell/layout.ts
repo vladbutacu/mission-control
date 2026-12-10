@@ -101,7 +101,10 @@ export function renderRail(): void {
   const rail = $("#appRail");
   if (!rail) return;
 
-  const taskItems: RailItem[] = [{ view: "home", label: "Home", iconName: "home" }];
+  const taskItems: RailItem[] = [
+    { view: "home", label: "Home", iconName: "home" },
+    { view: "metrics", label: "Metrics", iconName: "activity" }
+  ];
 
   const settingsItem: RailItem = { view: "settings", label: "Settings", iconName: "settings" };
 

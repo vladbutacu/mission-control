@@ -22,6 +22,7 @@ export interface DetectedSource {
 }
 
 export interface DetectedModel {
+  description?: string;
   id: string;
   displayName?: string;
   provider: string;

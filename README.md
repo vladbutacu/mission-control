@@ -16,6 +16,7 @@ It is designed for agentic workflows you can inspect: projects run from local ch
 - Run workflows for bug fixes, features, docs, incident response, frontend changes, research, and more.
 - Use Claude Code, Codex, Grok, OpenCode, Kiro, Cursor, or [FreeHand](./docs/getting-started/install.md#freehand).
 - Work in a supported live agent terminal on plan and authoring steps. Select **Done** to advance or **Block** to stop.
+- [Route each step by model tier and cost](./docs/guides/model-routing.md) and compare runs in **Metrics**.
 - Watch workflow graph progress, handoff notes, checks, and review status for automated steps.
 - Keep durable local memory for each project.
 - Connect GitHub or GitLab when you want Mission Control to open PRs or MRs.
@@ -75,7 +76,7 @@ The app opens with an inline setup checklist instead of a blocking wizard. A goo
 
 1. Install a supported agent CLI on your `PATH`.
 2. Add a project with the `+` next to **Projects** in the sidebar.
-3. Open **Settings -> Agents** and choose the default agent you want workflow steps to use.
+3. Open **Settings -> Agents** and choose your preferred agent. Open **Tools & models** to check model tiers and billing.
 4. Optional: open **Connectors** and add GitHub or GitLab only if you want PR or MR workflows.
 5. Open a project and run one of its quickstarts (for example a planning or feature workflow).
 6. On the plan step, open the **Step** panel. If an interactive terminal opens, work with the agent there and select **Done** when finished.

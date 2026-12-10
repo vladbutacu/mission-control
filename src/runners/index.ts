@@ -1,3 +1,4 @@
+import type { RouteRequest } from "../core/agents/config/optimizer.ts";
 import type { ToolId, ModelPoolId } from "../core/types.ts";
 import type { WorkflowStep } from "../core/workflows/index.ts";
 import { resolveLaunchByIds } from "../core/agents/config/launch.ts";
@@ -69,10 +70,10 @@ export function createAgentRunner(
  */
 export async function createRunnerForRouting(
   root: string,
-  routing: { toolId: ToolId; modelPoolId: ModelPoolId },
+  routing: { toolId: ToolId; modelPoolId: ModelPoolId; request?: RouteRequest },
   options: CreateRunnerOptions = {}
 ): Promise<AgentRunner> {
-  const launch = await resolveLaunchByIds(root, routing.toolId, routing.modelPoolId);
+  const launch = await resolveLaunchByIds(root, routing.toolId, routing.modelPoolId, routing.request ?? { role: options.stepContext?.reviewer ? "reviewer" : "author" });
   if (!launch) {
     throw new Error(`No eligible model pool "${routing.modelPoolId}" for tool "${routing.toolId}".`);
   }

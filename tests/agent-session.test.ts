@@ -71,3 +71,11 @@ describe("agent session resume", () => {
     ).toBe(false);
   });
 });
+
+it("binds a workflow session to its step and provider route", () => {
+  const task = stubTask({ agentSessionRoute: "plan:provider" });
+  const context = { agent: "grok", conversation: true };
+  expect(canResumeAgentSession(task, { ...context, route: "implement:provider" })).toBe(false);
+  expect(canResumeAgentSession(task, { ...context, route: "plan:other" })).toBe(false);
+  expect(canResumeAgentSession(task, { ...context, route: "plan:provider" })).toBe(true);
+});

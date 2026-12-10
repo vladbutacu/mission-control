@@ -1,3 +1,4 @@
+import { classifyConfiguredModels } from "../catalog-assessment.ts";
 import path from "node:path";
 
 import { readJsonFile, updateJsonFile, writeJsonFile } from "../../infra/fs.ts";
@@ -159,11 +160,23 @@ export async function removeTool(root: string, toolId: ToolId): Promise<AgentCon
   });
 }
 
+export async function assessEnabledPools(root: string, config: AgentConfigBundle, ids: Set<string>) {
+  const candidates = config.pools.filter(p => ids.has(p.id) && config.tools.some(t => t.enabled && t.id === p.toolId));
+  const updates = await classifyConfiguredModels(root, candidates);
+  if (!updates.length) return config;
+  return mutate(root, bundle => ({ ...bundle, pools: bundle.pools.map(pool => {
+    const update = updates.find(u => u.id === pool.id);
+    const original = candidates.find(p => p.id === pool.id);
+    return update && JSON.stringify(original) === JSON.stringify(pool) ? update : pool;
+  }) }));
+}
+
 export async function upsertModelPool(root: string, pool: ModelPoolConfig): Promise<AgentConfigBundle> {
-  return mutate(root, (bundle) => ({
-    ...bundle,
-    pools: replaceById(bundle.pools, pool, (entry) => entry.id)
-  }));
+  return mutate(root, (bundle) => {
+    const prior = bundle.pools.find(p => p.id === pool.id);
+    if (prior && prior.toolId !== pool.toolId) throw new Error("Model pool id belongs to another tool.");
+    return { ...bundle, pools: replaceById(bundle.pools, pool, (entry) => entry.id) };
+  });
 }
 
 /** Enable or disable every model pool for a tool (bulk Settings action). */

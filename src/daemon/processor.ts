@@ -1,3 +1,4 @@
+import { assessmentSchema } from "../core/agents/assessment.ts";
 import { buildFollowupCapturePrompt } from "../core/review/followup-capture.ts";
 import { describeCheckPlan } from "../core/review/checks.ts";
 import { planProjectChecks } from "../core/projects/project-checks.ts";
@@ -41,15 +42,13 @@ import {
   findImplementationStepId,
   loadWorkflow
 } from "../core/workflows/index.ts";
-import type { HarnessTask, ToolId } from "../core/types.ts";
+import type { HarnessTask } from "../core/types.ts";
 import { isWorkflowPlanningStep, reviewPlanArtifact, usesStructuredExecution } from "../core/workflows/review-policy.ts";
 import { reviewBeforePushForWorkflow } from "../core/workflows/local-review.ts";
 import { withTaskExecution } from "../runtime/task-execution.ts";
 import { listInflightTaskIds } from "../runtime/sessions.ts";
 import { createRunnerForRouting } from "../runners/index.ts";
-import type { AgentRunner } from "../runners/types.ts";
 import type { ResolvedRouting } from "../core/agents/stage-agents.ts";
-import { resolveStepRoutingContext } from "../core/runs/routing-inspect.ts";
 import { buildMemoryRecallSection } from "../memory/recall.ts";
 import { executeAgentTurn, resolveTurnAgent, scheduleReviewerTurn } from "./agent-turn.ts";
 import { loadRequiredSkillSection } from "../core/workflows/required-skill.ts";
@@ -73,32 +72,8 @@ export {
 
 const gitWorkflowSteps = new Set<string>();
 
-async function executionRoutingContext(
-  root: string,
-  task: HarnessTask,
-  stepId: string,
-  cwd: string,
-  runner?: AgentRunner,
-  installedToolIds?: Set<ToolId>
-) {
-  if (!task.workflowRun) return undefined;
-  const context = await resolveStepRoutingContext(
-      root,
-      task.workflowRun.workflowId,
-      stepId,
-      task.stageAgentOverrides,
-      task.stageModelPoolOverrides,
-      cwd,
-      task.agentSessionId && task.agentSessionAgent && task.agentSessionModelPool
-        ? { agent: task.agentSessionAgent, modelPoolId: task.agentSessionModelPool }
-        : undefined,
-      task.stageReasoningExceptions,
-      task,
-      installedToolIds
-        ? { installedToolIds }
-        : runner ? { installedToolIds: new Set([runner.agent]) } : undefined
-    );
-  return context ?? undefined;
+function executionRoutingContext(routing: ResolvedRouting) {
+  return routing.request ? { routing, routeRequest: routing.request, explanation: routing.explanation ?? null } : undefined;
 }
 export { looksLikeFinalAnswer } from "./final-answer.ts";
 
@@ -275,9 +250,7 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
       options?.runner ??
       (await createRunnerForRouting(root, reviewerRouting, { stepContext: { stepKind: step.kind, reviewer: true } }));
     const reviewerTask = (await getTask(root, refreshed.id))!;
-    const reviewerRoutingContext = await executionRoutingContext(
-      root, reviewerTask, step.id, workspace.cwd, reviewerRunner, options?.installedToolIds
-    );
+    const reviewerRoutingContext = executionRoutingContext(reviewerRouting);
     return executeAgentTurn(root, {
       task: reviewerTask,
       ...(requiredSkill ? { requiredSkill } : {}),
@@ -395,6 +368,7 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
       ).join("");
     }
     if (planning) {
+      prompt += "\n\nAssess the remaining implementation after this plan. Include assessment using this schema. Use light/high for a bounded verified change, standard/medium for routine implementation, advanced/high for complex work, and frontier only for exceptional unresolved reasoning. Default maximum is advanced. " + JSON.stringify(assessmentSchema);
       const review = refreshed.workflowRun?.planReviews?.at(-1);
       if (review?.verdict === "changes_requested" && review.version === reviewPlanArtifact(refreshed.workflowRun)?.version) {
         prompt += `\n\n## Plan review findings\n\n${review.findings}`;
@@ -409,7 +383,7 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
     }
   }
   const executionTask = (await getTask(root, refreshed.id))!;
-  const routingContext = await executionRoutingContext(root, executionTask, step.id, workspace.cwd, resolvedRunner, options?.installedToolIds);
+  const routingContext = executionRoutingContext(routing!);
   return executeAgentTurn(root, {
     task: executionTask,
     ...(requiredSkill ? { requiredSkill } : {}),

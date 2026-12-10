@@ -48,7 +48,12 @@ function codexUsageEvent(record: Record<string, unknown>): RunEventInput | null 
 function claudeStyleUsageEvent(record: Record<string, unknown>): RunEventInput | null {
   const type = String(record["type"] ?? "");
   if (type === "result" || type === "message_stop") {
-    return parseFromUsageObject(record["usage"], "cumulative");
+    const event = parseFromUsageObject(record["usage"], "cumulative");
+    const cost = record["total_cost_usd"];
+    if (type === "result" && typeof cost === "number" && Number.isFinite(cost) && cost >= 0) {
+      return { type: "usage", ...event, costUsd: cost };
+    }
+    return event;
   }
   if (type === "message_delta" && record["usage"]) {
     return parseFromUsageObject(record["usage"], "cumulative");

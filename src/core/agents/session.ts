@@ -7,9 +7,11 @@ export interface AgentSessionContext {
   modelPool?: ModelPoolId;
   conversation: boolean;
   stableHash?: string;
+  route?: string;
 }
 
 export function canResumeAgentSession(task: HarnessTask, context: AgentSessionContext): boolean {
+  if (context.route && task.agentSessionRoute !== context.route) return false;
   if (!task.agentSessionId) return false;
   if (!task.agentSessionAgent || task.agentSessionAgent !== context.agent) return false;
   // A session created with one model pool must not be resumed under another.
@@ -22,7 +24,7 @@ export function canResumeAgentSession(task: HarnessTask, context: AgentSessionCo
 
 export function clearAgentSession(): Pick<
   HarnessTask,
-  "agentSessionId" | "agentSessionAgent" | "agentSessionModelPool" | "agentSessionConversation" | "agentSessionStableHash"
+  "agentSessionRoute" | "agentSessionId" | "agentSessionAgent" | "agentSessionModelPool" | "agentSessionConversation" | "agentSessionStableHash"
 > {
   return {};
 }
@@ -32,14 +34,16 @@ export function agentSessionFromTurn(
   agent: ToolId,
   conversation: boolean,
   modelPool?: ModelPoolId,
-  stableHash?: string
+  stableHash?: string,
+  route?: string
 ): Pick<
   HarnessTask,
-  "agentSessionId" | "agentSessionAgent" | "agentSessionModelPool" | "agentSessionConversation" | "agentSessionStableHash"
+  "agentSessionRoute" | "agentSessionId" | "agentSessionAgent" | "agentSessionModelPool" | "agentSessionConversation" | "agentSessionStableHash"
 > {
   if (!sessionId) return {};
   return {
     agentSessionId: sessionId,
+    ...(route ? { agentSessionRoute: route } : {}),
     agentSessionAgent: agent,
     ...(modelPool !== undefined ? { agentSessionModelPool: modelPool } : {}),
     agentSessionConversation: conversation,

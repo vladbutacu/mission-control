@@ -1,3 +1,7 @@
+import { rankRoutes, routeSummary, sharedHeadroom } from "./ranking.ts";
+import { classes, intelligenceOf } from "../assessment.ts";
+import type { Intelligence } from "./profile.ts";
+import type { Volume } from "../routing-history.ts";
 import type { ModelPoolId, ToolId } from "../../types.ts";
 import { poolSupportsRequiredFeatures } from "./pool-features.ts";
 import type { CapabilityFeature } from "../capability-profiles/types.ts";
@@ -24,6 +28,7 @@ export type RejectReason =
   | "incompatible-identity"
   | "unsupported-mode"
   | "missing-reasoning-class"
+  | "intelligence-class"
   | "effort-mismatch"
   | "metered-not-allowed"
   | "unknown-cost"
@@ -37,6 +42,7 @@ export interface RejectedCandidate {
 }
 
 export interface RoutingExplanation {
+  policy?: { version: 1; requested: Intelligence; maximum: Intelligence; selected: Intelligence | "unknown" };
   capability: string;
   candidateCount: number;
   rejected: RejectedCandidate[];
@@ -44,6 +50,16 @@ export interface RoutingExplanation {
 }
 
 export interface RouteRequest {
+  selectedIdentity?: string;
+  review?: boolean;
+  target?: Intelligence;
+  maximum?: Intelligence;
+  strengths?: string[];
+  rationale?: string;
+  volume?: Volume;
+  stats?: Map<string, { quality?: number; latency: number }>;
+  strictEffort?: boolean;
+  preferredPoolId?: string;
   /** Workflow role (author/reviewer/...) or capability to route. */
   role: string;
   /** Capability the model pool must advertise. Falls back to the profile or the role. */
@@ -220,13 +236,30 @@ function evaluatePool(
     return null;
   }
 
+  const tier = intelligenceOf(pool);
+  if (request.target && !tier && bundle.pools.some(other => other.enabled && other.toolId === pool.toolId &&
+      other.capabilities.includes(capability) && !request.supersededPoolIds?.has(other.id) && intelligenceOf(other))) {
+    rejected.push(reject(pool.toolId, pool.id, "intelligence-class", "unclassified, set a tier or pin explicitly"));
+    return null;
+  }
+  if (request.target && tier && (classes.indexOf(tier) < classes.indexOf(request.target) ||
+      classes.indexOf(tier) > classes.indexOf(request.maximum ?? "advanced"))) {
+    rejected.push(reject(pool.toolId, pool.id, "intelligence-class", tier + " outside " + request.target + " to " + (request.maximum ?? "advanced")));
+    return null;
+  }
+  const effectiveEffort = resolvePoolEffort(tool, pool, request);
+  if (request.strictEffort && request.desiredEffort && effectiveEffort !== request.desiredEffort) {
+    rejected.push(reject(pool.toolId, pool.id, "effort-mismatch", request.desiredEffort));
+    return null;
+  }
   const staleUsage = usageIsStale(usage);
   const usageIndex = indexUsage(usage);
   const toolSnap = usageIndex.get(tool.id);
   const poolSnap = usageIndex.get(`${tool.id}::${pool.id}`) ?? toolSnap;
   const toolStatus = capacityStatus(tool.usage, toolSnap);
   const poolStatus = capacityStatus(pool.usage, poolSnap);
-  if (!staleUsage && (isExhausted(toolStatus) || isExhausted(poolStatus))) {
+  const shared = staleUsage ? 1 : sharedHeadroom(bundle, pool, usageIndex);
+  if (!staleUsage && (shared === 0 || isExhausted(toolStatus) || isExhausted(poolStatus))) {
     rejected.push(reject(pool.toolId, pool.id, "quota-exhausted"));
     return null;
   }
@@ -234,8 +267,8 @@ function evaluatePool(
   return {
     tool,
     pool,
-    headroom: Math.min(toolStatus.remainingFraction, poolStatus.remainingFraction),
-    effectiveEffort: resolvePoolEffort(tool, pool, request),
+    headroom: staleUsage ? 1 : Math.min(shared, toolStatus.remainingFraction, poolStatus.remainingFraction),
+    effectiveEffort,
     cost
   };
 }
@@ -277,7 +310,15 @@ function compareCandidates(
   request: RouteRequest,
   costPreference?: string
 ): number {
-  if (costPreference === "included-first") {
+  if (request.target) {
+    if ((request.role === "reviewer" || request.review) && request.desiredEffort) {
+      const adequate = (c: Candidate) => c.effectiveEffort && EFFORT_RANK[c.effectiveEffort] >= EFFORT_RANK[request.desiredEffort!] ? 1 : 0;
+      const difference = adequate(b) - adequate(a);
+      if (difference) return difference;
+    }
+    const order = rankRoutes(a, b, request);
+    if (order) return order;
+  } else if (costPreference === "included-first") {
     const costRank = { free: 0, included: 1, metered: 2, unknown: 3 };
     if (costRank[a.cost] !== costRank[b.cost]) return costRank[a.cost] - costRank[b.cost];
   }
@@ -325,12 +366,14 @@ export function routeAgent(
     ...(request.minimumReasoningClass === "advanced" && chosen.pool.reasoningClass === "standard"
       ? { qualityException: true }
       : {}),
-    reason: describe(chosen, request.role),
+    reason: describe(chosen, request.role) + routeSummary(chosen, request),
     explanation: {
       capability,
       candidateCount: candidates.length,
+      ...(request.target ? { policy: { version: 1, requested: request.target,
+        maximum: request.maximum ?? "advanced", selected: intelligenceOf(chosen.pool) ?? "unknown" } } : {}),
       rejected,
-      rankingBasis: [
+      rankingBasis: request.target ? "class, estimated cost, quota, strengths, quality, latency, preferences, effort, pool" : [
         ...(bundle.routingPolicy?.costPreference === "included-first" ? ["cost"] : []),
         "preferred-tool", "effort fit", "tier", "headroom", "pool-id"
       ].join(", ") + (staleUsage ? " (stale usage: quota not trusted)" : "")
@@ -385,7 +428,8 @@ export function validatePinnedPool(
   const profile = profileFor(bundle, request.role);
   const capability = request.capability ?? profile?.requiredCapability ?? request.role;
   const rejected: RejectedCandidate[] = [];
-  const candidate = evaluatePool(bundle, usage, request, capability, pool, rejected);
+  const { target: _target, ...pinned } = request;
+  const candidate = evaluatePool(bundle, usage, pinned, capability, pool, rejected);
   if (!candidate) {
     const first = rejected[0]!;
     return {

@@ -95,6 +95,7 @@ export async function readCodex(ctx: DetectContext): Promise<ReaderResult> {
       models.push({
         id: m.id,
         displayName: m.displayName,
+        ...(m.description ? { description: m.description } : {}),
         provider: "openai",
         ...(m.id === cfg.model ? { role: "default" as const } : {}),
         ...(m.effortLevels ? { effortLevels: m.effortLevels } : {}),

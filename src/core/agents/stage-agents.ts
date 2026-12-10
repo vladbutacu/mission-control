@@ -1,4 +1,5 @@
-import { appModelPoolForTool } from "./config/preferences.ts";
+import { routeIdentity } from "./config/profile.ts";
+import { intelligenceOf, type RoutingTask } from "./assessment.ts";
 import path from "node:path";
 
 import { readJsonFile, writeJsonFile } from "../infra/fs.ts";
@@ -14,14 +15,15 @@ import {
   routeAgent,
   validatePinnedPool
 } from "./config/optimizer.ts";
-import type { AgentConfigBundle } from "./config/types.ts";
+import { routingFromResult, type ResolvedRouting } from "./stage-result.ts";
 import {
+  applyStepPolicy,
   buildRouteRequest,
   enrichRouteRequest,
   roleCapability,
   type EnrichRouteRequestOptions
 } from "./stage-routing.ts";
-import type { EffortLevel, HarnessTask, ModelPoolId, ToolId } from "../types.ts";
+import type { HarnessTask, ModelPoolId, ToolId } from "../types.ts";
 import { resolveWorkflowStepEffort } from "./workflow-effort.ts";
 import {
   assertValidWorkflowStep,
@@ -32,7 +34,6 @@ import {
   type WorkflowDefinition
 } from "../workflows/index.ts";
 import { resolveStepExtensions } from "./extensions/launch.ts";
-import type { ToolExtension } from "./extensions/types.ts";
 import {
   loadStageModelPoolOverrides,
   lookupStageModelPoolOverride
@@ -68,21 +69,7 @@ export interface ResolvedStageAgent {
   override?: ToolId;
 }
 
-/** A fully resolved routing decision: a concrete tool + model pool for a role. */
-export interface ResolvedRouting {
-  toolId: ToolId;
-  modelPoolId: ModelPoolId;
-  preferred: ToolId;
-  source: "preferred" | "optimizer-fallback" | "pin" | "quality-exception";
-  supportsEffort: boolean;
-  effectiveEffort?: EffortLevel;
-  /** Resolved extension ids to enable for this launch. */
-  extensions: string[];
-  /** Full extension entries for launch injection. */
-  extensionEntries: ToolExtension[];
-  /** Human-readable routing decision from the optimizer. */
-  routeReason?: string;
-}
+export type { ResolvedRouting } from "./stage-result.ts";
 
 function stageAgentsPath(root: string): string {
   return path.join(root, "data", "state", "stage-agents.json");
@@ -281,30 +268,6 @@ export function explicitToolForStep(
   return undefined;
 }
 
-function routingFromResult(
-  bundle: AgentConfigBundle,
-  preferred: ToolId,
-  routed: NonNullable<ReturnType<typeof routeAgent>>,
-  extensions: string[],
-  extensionEntries: ResolvedRouting["extensionEntries"],
-  source: ResolvedRouting["source"]
-): ResolvedRouting {
-  return {
-    toolId: routed.toolId,
-    modelPoolId: routed.modelPoolId,
-    preferred,
-    source,
-    supportsEffort: poolSupportsEffort(
-      bundle.tools.find((tool) => tool.id === routed.toolId)!,
-      bundle.pools.find((pool) => pool.id === routed.modelPoolId)!
-    ),
-    ...(routed.effectiveEffort ? { effectiveEffort: routed.effectiveEffort } : {}),
-    extensions,
-    extensionEntries,
-    routeReason: routed.reason
-  };
-}
-
 export interface SessionPoolHint {
   agent: ToolId;
   modelPoolId: ModelPoolId;
@@ -317,9 +280,9 @@ export async function resolveStepRouting(
   taskOverrides?: Partial<Record<string, ToolId>>,
   taskModelPoolOverrides?: Partial<Record<string, ModelPoolId>>,
   cwd?: string,
-  sessionPoolHint?: SessionPoolHint,
+  _sessionPoolHint?: SessionPoolHint,
   taskReasoningExceptions?: HarnessTask["stageReasoningExceptions"],
-  taskEffortContext?: Pick<HarnessTask, "effort" | "stageEffortOverrides">,
+  taskEffortContext?: RoutingTask,
   runtimeEligibility?: EnrichRouteRequestOptions
 ): Promise<ResolvedRouting | null> {
   const [workflow, overrides, modelPoolOverrides, settings, bundle, usage] = await Promise.all([
@@ -354,6 +317,8 @@ export async function resolveStepRouting(
     runtimeEligibility
   );
 
+  await applyStepPolicy(root, bundle, workflow, stepId, routeRequest, taskEffortContext, explicitlySelectedTool);
+
   const pinRouting = (
     poolId: ModelPoolId,
     source: ResolvedRouting["source"],
@@ -371,6 +336,7 @@ export async function resolveStepRouting(
       selectedToolId, poolId
     );
     if (!validation.ok) return Promise.resolve(null);
+    routeRequest.selectedIdentity = routeIdentity(validation.pool);
     const selectedExtensions = selectedToolId === preferred
       ? Promise.resolve(resolvedExtensions)
       : resolveStepExtensions({
@@ -390,7 +356,11 @@ export async function resolveStepRouting(
       ...(validation.effectiveEffort ? { effectiveEffort: validation.effectiveEffort } : {}),
       extensions: extensions.enabledIds,
       extensionEntries: extensions.entries,
-      routeReason: reason
+      request: allowLowerReasoningClass ? { ...routeRequest, allowLowerReasoningClass: true } : routeRequest,
+      explanation: { capability, candidateCount: 1, rejected: [], rankingBasis: reason.split(" → ")[0]!,
+        ...(routeRequest.target ? { policy: { version: 1 as const, requested: routeRequest.target,
+          maximum: routeRequest.maximum ?? "advanced", selected: intelligenceOf(validation.pool) ?? "unknown" as const } } : {}) },
+      routeReason: reason.replace(preferred + "/", selectedToolId + "/")
     }));
   };
 
@@ -427,32 +397,22 @@ export async function resolveStepRouting(
     return null;
   }
 
-  const appPoolId = appModelPoolForTool(settings, bundle, preferred);
-  if (appPoolId) {
-    return pinRouting(appPoolId, "preferred", `app default → ${preferred}/${appPoolId}`);
-  }
-
-  if (step?.kind !== "review" && sessionPoolHint && (!explicitlySelectedTool || sessionPoolHint.agent === explicitlySelectedTool)) {
-    const resumed = await pinRouting(
-      sessionPoolHint.modelPoolId,
-      "preferred",
-      `resume session pool → ${sessionPoolHint.agent}/${sessionPoolHint.modelPoolId}`,
-      false,
-      true
-    );
-    if (resumed) return resumed;
-  }
-
-  const routed = routeAgent(bundle, usage, routeRequest);
+  const routed = (explicitlySelectedTool && routeAgent(bundle, usage, {
+    ...routeRequest, installedToolIds: new Set([...routeRequest.installedToolIds ?? []].filter(id => id === explicitlySelectedTool))
+  })) || routeAgent(bundle, usage, routeRequest);
   if (!routed) return null;
-  return routingFromResult(
+  routeRequest.selectedIdentity = routeIdentity(bundle.pools.find(p => p.id === routed.modelPoolId)!);
+  const enabled = routed.toolId === preferred ? resolvedExtensions : await resolveStepExtensions({
+    root, toolId: routed.toolId, ...(step ? { step } : {}), ...(cwd ? { cwd } : {})
+  });
+  return { request: routeRequest, ...routingFromResult(
     bundle,
     preferred,
     routed,
-    resolvedExtensions.enabledIds,
-    resolvedExtensions.entries,
+    enabled.enabledIds,
+    enabled.entries,
     routed.toolId === preferred ? "preferred" : "optimizer-fallback"
-  );
+  ) };
 }
 
 export async function formatStepNoRouteMessage(
@@ -461,7 +421,7 @@ export async function formatStepNoRouteMessage(
   stepId: string,
   taskOverrides?: Partial<Record<string, ToolId>>,
   taskModelPoolOverrides?: Partial<Record<string, ModelPoolId>>,
-  taskEffortContext?: Pick<HarnessTask, "effort" | "stageEffortOverrides">,
+  taskEffortContext?: RoutingTask,
   runtimeEligibility?: EnrichRouteRequestOptions
 ): Promise<string> {
   const [workflow, overrides, modelPoolOverrides, bundle, usage] = await Promise.all([
@@ -491,8 +451,8 @@ export async function formatStepNoRouteMessage(
   );
   const workflowPoolId = workflowPreference(workflow, id => lookupStageModelPoolOverride(modelPoolOverrides, id, stepId));
   const workflowPool = bundle.pools.find((entry) => entry.id === workflowPoolId);
-  const overridePoolId = taskModelPoolOverrides?.[stepId] ?? workflowPool?.id ??
-    appModelPoolForTool(settings, bundle, preferred);
+  await applyStepPolicy(root, bundle, workflow, stepId, routeRequest, taskEffortContext, explicitlySelectedTool);
+  const overridePoolId = taskModelPoolOverrides?.[stepId] ?? workflowPool?.id;
   if (overridePoolId) {
     const pinnedPool = bundle.pools.find((entry) => entry.id === overridePoolId);
     const pinnedTool = !explicitlySelectedTool ? pinnedPool?.toolId ?? preferred : preferred;

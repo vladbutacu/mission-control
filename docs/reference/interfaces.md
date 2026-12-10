@@ -87,6 +87,7 @@ Every route below is served under `/api`, except the browser devtools probe in t
 | POST | `/api/tasks/delete` | body `ids` string array | Result of the bulk delete | 400 |
 | PATCH | `/api/tasks/:id` | path `id`; body: any of `title`, `description`, `agent`, `effort`, `statusOverride` | Updated task | 400 |
 | DELETE | `/api/tasks/:id` | path `id` | Result of the delete | 400 |
+| GET | `/api/metrics` | Inclusive `from` and `to` dates (YYYY-MM-DD, up to 366 days), optional `tz` (default UTC), `interval` (day or week), `group`, `project`, `model`, `harness`, `provider`, `class`, `effort`, `workflow`, `step`, `billing`, `status`, group `value`, date `bucket` and `offset` | Totals, coverage, time series, group comparisons and up to 25 matching runs | 400 invalid date range, time zone, filter or offset |
 | GET | `/api/history` | query `pageSize` (1 to 100, default 50), opaque `cursor`, `taskId`, `projectId`, and `runId`, optional | Newest-first installation history page with task metadata and continuation cursor | 400 invalid cursor |
 | GET | `/api/tasks/:id/history` | path `id`; query `pageSize` (1 to 100, default 50) and opaque `cursor`, optional | Newest-first history page for the task | 400 invalid cursor |
 | GET | `/api/review-inbox` | query `pageSize` (1 to 100, default 50) and opaque `cursor`, optional | Newest-first review events, unread count, and continuation cursor | 400 invalid cursor |

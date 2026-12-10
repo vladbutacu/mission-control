@@ -1,3 +1,4 @@
+import { withProfile } from "./profile.ts";
 import { asRecord } from "../../infra/record.ts";
 import { CAPABILITY_KEYS, capabilitiesForAdapter } from "./capabilities.ts";
 import type { CapabilityFeature } from "../capability-profiles/types.ts";
@@ -301,12 +302,19 @@ export function normalizeModelPool(raw: unknown): ModelPoolConfig {
   if (reasoningClassRaw && !VALID_REASONING_CLASSES.has(reasoningClassRaw as ReasoningClass)) {
     throw new Error(`modelPool "${id}" reasoningClass must be standard or advanced.`);
   }
+  const intelligence = record["intelligence"];
+  const rates = record["rates"] as ModelPoolConfig["rates"];
+  if (rates !== undefined && (!rates || typeof rates !== "object" ||
+      [rates.input, rates.output, rates.cached ?? 0, rates.write ?? 0].some(n => !Number.isFinite(n) || n < 0))) {
+    throw new Error("Model rates must be nonnegative USD amounts per million tokens.");
+  }
   const costRaw = str(record["cost"]);
   if (costRaw && !VALID_COST_CLASSES.has(costRaw as ModelCostClass)) {
     throw new Error(`modelPool "${id}" cost must be free, included, metered, or unknown.`);
   }
   const effortSettings = normalizeEffortSettings(record["effortSettings"], `modelPool "${id}"`);
-  return {
+  return withProfile({
+    ...(str(record["quotaGroup"]) ? { quotaGroup: str(record["quotaGroup"])! } : {}),
     id,
     toolId,
     displayName: str(record["displayName"]) ?? id,
@@ -321,9 +329,12 @@ export function normalizeModelPool(raw: unknown): ModelPoolConfig {
     identity,
     ...(features ? { features } : {}),
     ...(reasoningClassRaw ? { reasoningClass: reasoningClassRaw as ReasoningClass } : {}),
+    ...(rates ? { rates } : {}),
+    ...(intelligence === "light" || intelligence === "standard" || intelligence === "advanced" || intelligence === "frontier"
+      ? { intelligence } : {}),
     ...(costRaw ? { cost: costRaw as ModelCostClass } : {}),
     ...(effortSettings ? { effortSettings } : {})
-  };
+  }, record["profile"]);
 }
 
 function normalizeEffortSettings(raw: unknown, label: string): ModelEffortSettings | undefined {

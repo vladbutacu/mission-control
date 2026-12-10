@@ -5,6 +5,7 @@ import type { AppState, HarnessRun, HarnessTask, WorkflowSummary } from "./types
 
 export type ViewName =
   | "home"
+  | "metrics"
   | "project"
   | "tasks"
   | "task"
@@ -16,6 +17,7 @@ export type ViewName =
 
 const VIEW_NAMES = new Set<ViewName>([
   "home",
+  "metrics",
   "project",
   "tasks",
   "task",

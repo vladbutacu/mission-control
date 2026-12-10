@@ -62,7 +62,7 @@ describe("review rework", () => {
     const reviews = (await listAllRuns(root)).filter(run => run.taskId === task.id && run.stepId === "review");
     expect(reviews).toHaveLength(3);
     expect(reviews[0]).toMatchObject({
-      effort: "medium", preparedSkill: { source: "agentkit", name: "agentkit:engineering/references/code-review.md" }
+      effort: "high", preparedSkill: { source: "agentkit", name: "agentkit:engineering/references/code-review.md" }
     });
 
     expect(await processNextApprovedTask(root, options)).toBeNull();
