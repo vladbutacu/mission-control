@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.22.1
+
+### Patch Changes
+
+- 5500bc0: Keep workflow review and investigation stages in the task's existing worktree so they can inspect the implementation in context.
+
 ## 0.22.0
 
 ### Minor Changes
