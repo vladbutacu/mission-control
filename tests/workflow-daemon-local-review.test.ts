@@ -1,10 +1,12 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import * as forge from "../src/core/merge-request/index.ts";
+import { writeQualityGate, type QualityGateCheck } from "../src/core/projects/quality-gate.ts";
+import { onboardProject } from "../src/core/projects/registry.ts";
 import { createTask, getTask, updateTask } from "../src/core/tasks/tasks.ts";
 import { getCurrentStep, advanceWorkflowStep } from "../src/core/workflows/run.ts";
 import { loadWorkflow } from "../src/core/workflows/index.ts";
-import { resumeTask, runTaskTurn } from "../src/daemon/processor.ts";
+import { processNextApprovedTask, resumeTask, runTaskTurn } from "../src/daemon/processor.ts";
 import { DeterministicAgentRunner } from "./helpers/deterministic-runner.ts";
 import { createWorkflowDaemonRoot, execFileAsync } from "./helpers/workflow-daemon-helpers.ts";
 import { rmRoot } from "./helpers/rm-root.ts";
@@ -36,7 +38,7 @@ it.each(["code-feature", "bugfix", "frontend-ui-change", "infrastructure-change"
   }
 );
 
-async function fixture() {
+async function fixture(checkSource?: string) {
   const repo = path.join(root, "fixture");
   const origin = path.join(root, "origin.git");
   await mkdir(repo);
@@ -48,12 +50,17 @@ async function fixture() {
   await git("config", "--local", "missioncontrol.signoff", "true");
   await writeFile(path.join(repo, "index.js"), "export const test = false;\n");
   await writeFile(path.join(repo, "package.json"), '{"scripts":{"test":"node --check index.js"}}\n');
+  if (checkSource) {
+    await writeFile(path.join(repo, "check.cjs"), checkSource);
+  }
   await git("add", ".");
   await git("commit", "-m", "Seed fixture");
   await git("remote", "add", "origin", origin);
   await git("push", "origin", "main");
+  const project = checkSource ? await onboardProject(root, { repoPath: repo }) : undefined;
   const task = await createTask(root, {
     title: "Change the fixture", description: "Update index.js.", workflowId: "code-feature", source: "manual",
+    ...(project ? { projectId: project.id } : {}),
     targets: [{ raw: repo, kind: "directory", path: repo }]
   });
   const timestamp = new Date().toISOString();
@@ -73,6 +80,58 @@ async function fixture() {
   const base = (await git("rev-parse", "HEAD")).stdout.trim();
   return { task, git, repo, origin, base };
 }
+
+it.each(["unchanged", "corrected", "gate changed"])("rechecks a submission after a host failure (%s)", async scenario => {
+  const { task } = await fixture(
+    'if (!require("node:fs").readFileSync("index.js", "utf8").includes("test = true")) ' +
+      'throw new Error("Fixture check failed");\n'
+  );
+  const check: QualityGateCheck = {
+    name: "test", category: "test", command: "node check.cjs", required: true, evidence: ["check.cjs"]
+  };
+  await writeQualityGate(root, task.projectId!, { status: "ready", checks: [check] });
+  const runner = new DeterministicAgentRunner("codex");
+  const author = vi.spyOn(runner, "runTurn").mockImplementation(async ({ cwd }) => {
+    const source = scenario === "corrected" && author.mock.calls.length > 1
+      ? "export const test = true;\n" : "export const test = null;\n";
+    await writeFile(path.join(cwd, "index.js"), source);
+    return {
+      reply: '{"outcome":"submit","files":["index.js"],"content":"Updated the fixture."}',
+      exitCode: 0, command: "fixture", rawLog: ""
+    };
+  });
+  const options = { runner, installedToolIds: new Set(["codex"] as const), wait: true };
+  await runTaskTurn(root, task.id, options);
+  const retry = (await getTask(root, task.id))!;
+  expect(retry.activeSteeringAttempt?.phase, retry.blockedReason).toBe("followup");
+  expect(retry.activeSteeringAttempt?.repairReason).toContain("Fixture check failed");
+  if (scenario === "gate changed") {
+    await writeQualityGate(root, task.projectId!, {
+      status: "ready",
+      checks: [check, { ...check, name: "Check syntax", command: "node --check index.js" }]
+    });
+  }
+  await processNextApprovedTask(root, options);
+  const result = (await getTask(root, task.id))!;
+  expect(author).toHaveBeenCalledTimes(2);
+  if (scenario === "corrected") {
+    expect(result.workflowRun?.currentStepId).toBe("resolve_conflicts");
+    expect(result.validatedAuthorRevision?.checks).toContain("Mechanical checks passed");
+    return;
+  }
+  expect(result.workflowRun?.currentStepId).toBe("implement");
+  expect(result.validatedAuthorRevision).toBeUndefined();
+  if (scenario === "gate changed") {
+    expect(result.activeSteeringAttempt?.phase).toBe("followup");
+    expect(result.activeSteeringAttempt?.repairReason).toContain("Mechanical checks failed (1 of 2)");
+    return;
+  }
+  expect(result.activeSteeringAttempt?.phase).toBe("finished");
+  expect(result.blockedReason).toContain("Mechanical checks failed");
+  expect(result.blockedReason).toContain("Fixture check failed");
+  expect(await processNextApprovedTask(root, options)).toBeNull();
+  expect(author).toHaveBeenCalledTimes(2);
+});
 
 it.each(["approve", "request_changes", "incomplete", "paused", "rework", "base_changed", "conflict", "push_failed", "pr_failed", "base_changed_after_push", "base_changed_during_push"] as const)(
   "enforces local review before publication in the %s scenario",

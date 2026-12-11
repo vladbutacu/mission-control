@@ -25,6 +25,7 @@ export interface SteeringAttempt {
   pauseRequestedAt?: string;
   scopeChange?: string;
   repairReason?: string;
+  failedCheckKey?: string;
 }
 
 export interface AuthorAttemptBaseline {

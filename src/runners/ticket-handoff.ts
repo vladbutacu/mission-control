@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { lstat, realpath } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -19,7 +20,14 @@ import { smallText } from "./small-text.ts";
 
 const exec = promisify(execFile);
 
-export class TicketChecksFailed extends Error {}
+export class TicketChecksFailed extends Error {
+  readonly checkKey: string;
+
+  constructor(message: string, checkKey: string) {
+    super(message);
+    this.checkKey = checkKey;
+  }
+}
 
 async function git(cwd: string, signal: AbortSignal, ...args: string[]) {
   try {
@@ -163,8 +171,12 @@ export async function submitTicketChanges(
     throw new Error("The starting ticket revision has changed.");
   const snapshot = pending ? undefined : await snapshotEdits(cwd, signal, paths, localMerge?.files);
   const checks = await runProjectChecks(root, task.projectId, cwd, request.onOutput);
-  if (!checks.pass)
-    throw new TicketChecksFailed(describeChecksOutcome(checks) + "\n" + summarizeFailures(checks, 4000));
+  if (!checks.pass) {
+    const checkResults = checks.results.map(({ name, command, status, exitCode }) => [name, command, status, exitCode]);
+    const checkKey = createHash("sha256")
+      .update(JSON.stringify([baseline.revision, pending?.revision, snapshot, checkResults])).digest("hex");
+    throw new TicketChecksFailed(describeChecksOutcome(checks) + "\n" + summarizeFailures(checks, 4000), checkKey);
+  }
   await authorized(request, branch, signal);
   if (!pending) {
     await verifyMerge();

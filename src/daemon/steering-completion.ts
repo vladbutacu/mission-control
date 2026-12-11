@@ -73,10 +73,11 @@ export async function requireSteeringReceipts(
 
 export async function repairStructuredAttempt(
   context: PausedCompletion,
-  reason: string
+  reason: string,
+  failedCheckKey?: string
 ): Promise<TurnSummary> {
   const { root, task, run, baseUpdates } = context;
-  const queued = await queueSteeringFollowup(root, task.id, run.id, reason, baseUpdates);
+  const queued = await queueSteeringFollowup(root, task.id, run.id, reason, baseUpdates, failedCheckKey);
   if (queued) {
     return { runId: run.id, execution: "idle" };
   }

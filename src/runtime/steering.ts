@@ -170,16 +170,21 @@ export async function finishSteeringAttempt(root: string, taskId: string, runId:
 }
 
 export async function queueSteeringFollowup(
-  root: string, taskId: string, runId: string, reason: string, updates: Partial<HarnessTask> = {}
+  root: string, taskId: string, runId: string, reason: string, updates: Partial<HarnessTask> = {},
+  failedCheckKey?: string
 ): Promise<boolean> {
   const task = await updateTask(root, taskId, (current) => {
     const attempt = activeAttempt(current, runId);
     if (attempt?.phase !== "settling" || attempt.followups >= MAX_STEERING_FOLLOWUPS ||
-        attempt.pauseRequestedAt || attempt.scopeChange) return current;
+        attempt.pauseRequestedAt || attempt.scopeChange ||
+        (failedCheckKey && attempt.failedCheckKey === failedCheckKey)) return current;
     const {
       blockedReason: _block, completedAt: _completed, currentActivity: _activity, interruptedAt: _interrupted, ...rest
     } = current;
-    return { ...rest, ...updates, activeSteeringAttempt: { ...attempt, phase: "followup", repairReason: reason } };
+    const { failedCheckKey: _previousCheck, ...continued } = attempt;
+    return { ...rest, ...updates, activeSteeringAttempt: {
+      ...continued, phase: "followup", repairReason: reason, ...(failedCheckKey ? { failedCheckKey } : {})
+    } };
   });
   return task.activeSteeringAttempt?.runId === runId && task.activeSteeringAttempt.phase === "followup";
 }

@@ -105,7 +105,8 @@ export async function completeStructuredAuthor(context: AuthorOutcomeContext): P
       }
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      if (!submission || error instanceof TicketChecksFailed) return repairStructuredAttempt(context, reason);
+      if (error instanceof TicketChecksFailed) return repairStructuredAttempt(context, reason, error.checkKey);
+      if (!submission) return repairStructuredAttempt(context, reason);
       await updateRun(root, run.id, { status: "blocked", blockedReason: reason });
       await markTaskBlocked(root, task.id, reason, { ...baseUpdates, completedAt });
       return { runId: run.id, execution: "blocked" };
