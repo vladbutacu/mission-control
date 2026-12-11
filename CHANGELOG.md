@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.22.2
+
+### Patch Changes
+
+- ec9339f: Prevent repeated failed ticket checks and block failed required startup hooks.
+
 ## 0.22.1
 
 ### Patch Changes
