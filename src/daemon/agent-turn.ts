@@ -178,7 +178,9 @@ async function launchAgentTurn(root: string, internal: RunTurnInternal): Promise
         followups: continuing ? (current.activeSteeringAttempt?.followups ?? 0) + 1 : 0,
         // The retry keeps the reason it was queued for, so the operator can read it.
         ...(continuing && current.activeSteeringAttempt?.repairReason
-          ? { repairReason: current.activeSteeringAttempt.repairReason } : {})
+          ? { repairReason: current.activeSteeringAttempt.repairReason } : {}),
+        ...(continuing && current.activeSteeringAttempt?.failedCheckKey
+          ? { failedCheckKey: current.activeSteeringAttempt.failedCheckKey } : {})
       } } : {})
     };
   });

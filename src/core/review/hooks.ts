@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
+import { redactSecrets } from "../inventory/redact.ts";
 
 export type HookEvent =
   | "on_turn_start"
@@ -15,6 +16,7 @@ export interface HarnessHook {
   pattern?: string;
   command: string;
   timeout?: number;
+  required?: true;
 }
 
 export interface HookBlock {
@@ -37,24 +39,33 @@ export interface HookContext {
 }
 
 const DEFAULT_TIMEOUT_S = 60;
+const HOOKS_FILE = ".harness/hooks.yml";
 
 /** Parse `.harness/hooks.yml` via the shared YAML dependency. */
-function parseHooksFile(text: string): HarnessHook[] {
+function parseHooksFile(text: string, strict: boolean): HarnessHook[] {
   const raw = parseYaml(text);
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
-
-  const doc = raw as Record<string, unknown>;
-  if (!Array.isArray(doc["hooks"])) return [];
+  const entries = raw?.hooks;
+  if (!Array.isArray(entries)) {
+    if (strict) throw new Error("Expected a hooks list.");
+    return [];
+  }
 
   const hooks: HarnessHook[] = [];
-  for (const item of doc["hooks"]) {
-    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
-    const entry = item as Record<string, unknown>;
+  for (const item of entries) {
+    const entry = item && typeof item === "object" && !Array.isArray(item) ? item as Record<string, unknown> : {};
     const event = typeof entry["event"] === "string" ? entry["event"].trim() : "";
     const command = typeof entry["command"] === "string" ? entry["command"].trim() : "";
-    if (!isHookEvent(event) || !command) continue;
+    if (!isHookEvent(event) || !command) {
+      if (strict) throw new Error("Expected a hook event and command.");
+      continue;
+    }
+    if (strict && entry["required"] !== undefined &&
+        (event !== "on_turn_start" || typeof entry["required"] !== "boolean")) {
+      throw new Error("Only on_turn_start supports a boolean required field.");
+    }
 
     const hook: HarnessHook = { event, command };
+    if (event === "on_turn_start" && entry["required"] === true) hook.required = true;
     if (typeof entry["pattern"] === "string" && entry["pattern"].trim()) {
       hook.pattern = entry["pattern"].trim();
     }
@@ -83,12 +94,13 @@ function isHookEvent(value: string): value is HookEvent {
 // Loading
 // ---------------------------------------------------------------------------
 
-async function loadHooksFrom(workspacePath: string): Promise<HarnessHook[]> {
-  const candidate = path.join(workspacePath, ".harness", "hooks.yml");
+async function loadHooksFrom(workspacePath: string, strict = false): Promise<HarnessHook[]> {
+  const candidate = path.join(workspacePath, HOOKS_FILE);
   try {
     const text = await readFile(candidate, "utf8");
-    return parseHooksFile(text);
-  } catch {
+    return parseHooksFile(text, strict);
+  } catch (error) {
+    if (strict && (error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     return [];
   }
 }
@@ -170,8 +182,8 @@ function runSingleHook(
 
 /**
  * Run all hooks matching `event` from the workspace's `.harness/hooks.yml`.
- * Hooks execute sequentially. If a hook exits with code 2, the chain stops
- * and a `HookBlock` is returned. Returns `undefined` when no hook blocked.
+ * Hooks execute sequentially. Exit code 2 blocks the chain, as does any
+ * failure of a required start hook.
  */
 export async function runHooks(
   workspacePath: string,
@@ -179,7 +191,12 @@ export async function runHooks(
   context: HookContext,
   onOutput?: (chunk: string) => void
 ): Promise<HookBlock | undefined> {
-  const allHooks = await loadHooksFrom(workspacePath);
+  let allHooks: HarnessHook[];
+  try {
+    allHooks = await loadHooksFrom(workspacePath, event === "on_turn_start");
+  } catch {
+    return { command: HOOKS_FILE, reason: `Could not read or parse ${HOOKS_FILE}.` };
+  }
   const matching = allHooks.filter((h) => h.event === event);
   if (!matching.length) return undefined;
 
@@ -200,12 +217,17 @@ export async function runHooks(
     const result = await runSingleHook(hook, contextJson, workspacePath);
 
     if (result.timedOut) {
+      if (hook.required) {
+        return { command: hook.command, reason: `Setup hook timed out after ${hook.timeout ?? DEFAULT_TIMEOUT_S}s.` };
+      }
       onOutput?.(`[hook] timed out after ${hook.timeout ?? DEFAULT_TIMEOUT_S}s\n`);
       continue;
     }
 
-    if (result.exitCode === 2) {
-      return { command: hook.command, reason: result.stderr.trim() || "Blocked by hook." };
+    if (result.exitCode === 2 || (hook.required && result.exitCode !== 0)) {
+      const detail = redactSecrets(result.stderr.trim());
+      const fallback = hook.required ? `Setup hook failed (exit ${result.exitCode}).` : "Blocked by hook.";
+      return { command: hook.command, reason: detail || fallback };
     }
 
     if (result.exitCode !== 0) {

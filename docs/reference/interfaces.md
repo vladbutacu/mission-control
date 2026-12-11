@@ -46,6 +46,8 @@ The MCP server lists these tools from `TOOL_DEFS` in `src/mcp/tool-registry.ts`.
 | `propose_hook` | Queues a change ticket for a hook file. | `targetPath`, `title`, `rationale`, `content` strings, required; `workflowId` string, optional | `{ id, status, targetPath }` |
 | `tech_debt_capture` | Appends an item to the tech-debt ledger that the tech-debt sweep job reads. | `title`, `description` strings, required; `agent` string (`codex` or `claude`), `projectId` string, optional; `targets` array of `{ path, kind }` (`file` or `directory`), optional | `{ id, status: "open", total, projectId? }` |
 
+For `on_turn_start` hooks, set `required: true` to block startup when the hook fails or times out. Invalid `.harness/hooks.yml` configuration also blocks startup.
+
 ## HTTP API
 
 Every route below is served under `/api`, except the browser devtools probe in the first table. The method and path columns are the registered route; `Input` lists path parameters, query parameters and body fields. Responses are JSON unless the row says otherwise. Where a response is a domain object, its shape is defined in `src/core/types.ts`.

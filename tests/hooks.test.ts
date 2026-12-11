@@ -178,6 +178,38 @@ hooks:
     expect(received.runId).toBe("r1");
   });
 
+  it.each([
+    "hooks: [\n",
+    "hook: []\n",
+    "hooks: [{ event: on_turn_start }]\n",
+    "hooks: [{ event: on_turn_start, command: setup, required: 'true' }]\n",
+  ])("blocks author startup for an invalid hook file: %j", async (content) => {
+    await writeHooksFile(content);
+    expect(await runHooks(root, "on_turn_start", {
+      task: { id: "t1", title: "Test", description: "desc", agent: "claude" },
+      runId: "r1",
+      workspace: { cwd: root, isRepo: true }
+    })).toEqual({ command: ".harness/hooks.yml", reason: "Could not read or parse .harness/hooks.yml." });
+  });
+
+  it.each([
+    { command: "echo 'setup failed' >&2; exit 1", reason: "setup failed" },
+    { command: "sleep 30", reason: "Setup hook timed out after 1s." },
+  ])("blocks an opted-in start hook when it fails: $command", async ({ command, reason }) => {
+    await writeHooksFile(`hooks:
+  - event: on_turn_start
+    command: ${JSON.stringify(command)}
+    timeout: 1
+    required: true
+`);
+    const result = await runHooks(root, "on_turn_start", {
+      task: { id: "t1", title: "Test", description: "desc", agent: "claude" },
+      runId: "r1",
+      workspace: { cwd: root, isRepo: true }
+    });
+    expect(result).toEqual({ command, reason });
+  });
+
   it("times out hooks that run too long", async () => {
     await writeHooksFile(`
 hooks:
