@@ -161,7 +161,7 @@ describe("memory recall", () => {
           ...config.pools.find((pool) => pool.id === "codex-default")!,
           id: "codex-investigation-fixture",
           displayName: "Codex investigation fixture",
-          reasoningClass: "advanced",
+          intelligence: "advanced",
           effortSettings: { kind: "configurable" },
           features: ["tool-use", "large-context"]
         }

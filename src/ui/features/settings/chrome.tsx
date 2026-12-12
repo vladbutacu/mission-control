@@ -1,48 +1,55 @@
 import type { ComponentChildren, VNode } from "preact";
+import { useState } from "preact/hooks";
 import type { SettingsSection } from "@ui/app/state.js";
 import { icon } from "@ui/shell/icons.js";
-import { settingsHref, SETTINGS_TABS, TAB_SECTIONS, type SettingsTabId } from "./sections.js";
+import { locateSection, railLabel, RAIL_GROUPS, settingsHref } from "./sections.js";
 
 export function Icon({ name, size = 16 }: { name: string; size?: number }) {
   return <span dangerouslySetInnerHTML={{ __html: icon(name, size) }} />;
 }
 
-/** Top tab bar. Links keep every tab deep-linkable; the current one carries aria-current. */
-export function SettingsTabBar({ active }: { active: SettingsTabId }): VNode {
+/**
+ * The Settings rail: one level of navigation, grouped. Every item is a link, so every page keeps its URL.
+ * From 1081px it is a column; below that it is a button that opens the same list.
+ */
+export function SettingsRail({ active }: { active: SettingsSection }): VNode {
+  const [open, setOpen] = useState(false);
+  const current = railLabel(active);
+  const where = locateSection(active);
+  const isCurrent = (route: SettingsSection): boolean => {
+    const there = locateSection(route);
+    return there.tab === where.tab && there.section === where.section;
+  };
   return (
-    <nav class="settings-tabs" aria-label="Settings tabs">
-      {SETTINGS_TABS.map((tab) => (
-        <a
-          key={tab.id}
-          class={`settings-tab${active === tab.id ? " is-active" : ""}`}
-          href={settingsHref(tab.route)}
-          aria-current={active === tab.id ? "page" : undefined}
-        >
-          {tab.label}
-        </a>
-      ))}
-    </nav>
-  );
-}
-
-/** Pills for the sections of a tab (only tabs with more than one view). Each is a link, so each has its own URL. */
-export function SettingsSectionPills({ tab, active }: { tab: SettingsTabId; active: string }): VNode | null {
-  const sections = (TAB_SECTIONS as Partial<
-    Record<SettingsTabId, ReadonlyArray<{ id: string; label: string; route: SettingsSection }>>
-  >)[tab];
-  if (!sections) return null;
-  return (
-    <nav class="settings-pills" aria-label={`${SETTINGS_TABS.find((t) => t.id === tab)?.label ?? ""} sections`}>
-      {sections.map((section) => (
-        <a
-          key={section.id}
-          class={`settings-pill${active === section.id ? " is-active" : ""}`}
-          href={settingsHref(section.route)}
-          aria-current={active === section.id ? "page" : undefined}
-        >
-          {section.label}
-        </a>
-      ))}
+    <nav class="settings-rail" aria-label="Settings">
+      <button
+        type="button"
+        class="settings-rail-toggle"
+        aria-expanded={open}
+        aria-controls="settings-rail-list"
+        onClick={() => setOpen(!open)}
+      >
+        <span>{current}</span>
+        <span class="settings-rail-caret" aria-hidden="true"><Icon name="chevron-down" size={16} /></span>
+      </button>
+      <div id="settings-rail-list" class={`settings-rail-list${open ? " is-open" : ""}`}>
+        {RAIL_GROUPS.map((group) => (
+          <div key={group.label} class="settings-rail-group" role="group" aria-label={group.label}>
+            <div class="settings-rail-cap" aria-hidden="true">{group.label}</div>
+            {group.items.map((item) => (
+              <a
+                key={item.route}
+                class={`settings-rail-link${isCurrent(item.route) ? " is-active" : ""}`}
+                href={settingsHref(item.route)}
+                aria-current={isCurrent(item.route) ? "page" : undefined}
+                onClick={() => setOpen(false)}
+              >
+                {item.label}
+              </a>
+            ))}
+          </div>
+        ))}
+      </div>
     </nav>
   );
 }

@@ -765,38 +765,6 @@
 
 /* ---------- settings v2: top tabs, section pills, rows that open dialogs ---------- */
 
-.settings-tabs {
-  display: flex;
-  gap: var(--s-1);
-  overflow-x: auto;
-  border-bottom: 1px solid var(--hairline);
-  flex: none;
-  scrollbar-width: thin;
-}
-
-.settings-tab {
-  flex: none;
-  padding: var(--s-3) var(--s-4);
-  color: var(--ink-muted);
-  font-size: var(--t-md);
-  font-weight: 500;
-  text-decoration: none;
-  border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
-}
-
-.settings-tab:hover {
-  color: var(--ink);
-}
-
-.settings-tab.is-active,
-.settings-tab[aria-current="page"] {
-  color: var(--ink-strong);
-  border-bottom-color: var(--accent);
-}
-
-.settings-tab:focus-visible,
-.settings-pill:focus-visible,
 .settings-tool-item:focus-visible,
 .settings-danger-link:focus-visible,
 .settings-advanced > summary:focus-visible,
@@ -805,32 +773,94 @@
   box-shadow: var(--ring);
 }
 
-.settings-pills {
+/* Settings rail: one level of navigation. A column from 1081px; below that, a button that opens the list. */
+.settings-main {
+  min-width: 0;
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-2);
-  padding: var(--s-3) 0;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.settings-pagetitle {
+  margin: 0 0 var(--s-5);
+  font-family: var(--font-display);
+  font-size: var(--t-2xl);
+  font-weight: var(--w-semi);
+  color: var(--ink-strong);
   flex: none;
 }
 
-.settings-pill {
-  padding: 6px 12px;
-  border-radius: var(--r-pill);
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--ink-muted);
-  font-size: var(--t-sm);
+.settings-rail { flex: none; min-width: 0; }
+
+.settings-rail-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 var(--s-3);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--ink-strong);
+  font: inherit;
+  font-weight: var(--w-semi);
   cursor: pointer;
 }
 
-.settings-pill:hover {
-  color: var(--ink);
+.settings-rail-toggle[aria-expanded="true"] .settings-rail-caret { transform: rotate(180deg); }
+.settings-rail-caret { display: inline-flex; transition: transform var(--d-fast); }
+
+.settings-rail-list { display: none; padding: var(--s-2) 0 var(--s-3); }
+.settings-rail-list.is-open { display: block; }
+
+.settings-rail-cap {
+  padding: var(--s-4) var(--s-3) var(--s-1);
+  font-size: var(--t-sm);
+  font-weight: var(--w-semi);
+  color: var(--ink-muted);
 }
 
-.settings-pill.is-active {
+.settings-rail-link {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--s-3);
+  border-radius: var(--r-md);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.settings-rail-link:hover { background: var(--surface-2); }
+.settings-rail-link.is-active,
+.settings-rail-link[aria-current="page"] {
   background: var(--surface-2);
-  border-color: var(--hairline-strong);
   color: var(--ink-strong);
+  font-weight: var(--w-medium);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.settings-rail-link:focus-visible,
+.settings-rail-toggle:focus-visible { outline: none; box-shadow: var(--ring); }
+
+@media (min-width: 1081px) {
+  .catalog-view.settings-view {
+    display: grid;
+    grid-template-columns: 232px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    column-gap: var(--s-6);
+  }
+  .settings-rail {
+    overflow: auto;
+    padding-right: var(--s-3);
+    border-right: 1px solid var(--hairline);
+  }
+  .settings-rail-toggle { display: none; }
+  .settings-rail-list { display: block; padding: 0; }
+  .settings-rail-link { min-height: 36px; }
+  .settings-rail-cap { padding-top: var(--s-5); }
+  .settings-rail-group:first-child .settings-rail-cap { padding-top: 0; }
 }
 
 /* Body: stacked and content-sized through 1080px; fills the canvas from 1081px. */

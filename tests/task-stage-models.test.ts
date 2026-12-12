@@ -137,7 +137,7 @@ describe("task stage model pools", () => {
       { implement: "claude-default" }
     );
     expect(message).toMatch(/cannot run/i);
-    expect(message).toMatch(/belongs to "claude"/);
+    expect(message).toMatch(/no enabled copy of model/);
   });
 
   it("resolveStepRouting excludes pools missing required vision on frontend review", async () => {
@@ -198,7 +198,7 @@ describe("task stage model pools", () => {
     });
     await upsertModelPool(root, codexPool({
       id: "codex-standard",
-      reasoningClass: "standard",
+      intelligence: "standard",
       tier: "free",
       enabled: true
     }));
@@ -299,7 +299,7 @@ describe("task stage model pools", () => {
       pools: config.pools.map((pool) => ({
         ...pool,
         enabled: pool.toolId === "codex",
-        ...(pool.toolId === "codex" ? { reasoningClass: "standard" as const } : {})
+        ...(pool.toolId === "codex" ? { intelligence: "standard" as const } : {})
       }))
     });
     const task = await createTask(root, {

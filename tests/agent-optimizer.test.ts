@@ -142,10 +142,10 @@ describe("routing optimizer", () => {
       tools: [{ id: "codex", command: "codex", adapter: "codex", supportsEffort: true }],
       pools: [
         { id: "custom", toolId: "codex", capabilities: ["author"], tier: "free", effortSettings: { kind: "unknown" } },
-        { id: "standard", toolId: "codex", capabilities: ["author"], tier: "free", reasoningClass: "standard" },
+        { id: "standard", toolId: "codex", capabilities: ["author"], tier: "free", intelligence: "standard" },
         {
           id: "advanced-fixed", toolId: "codex", capabilities: ["author"], tier: "paid",
-          reasoningClass: "advanced", effortSettings: { kind: "fixed", value: "high" }
+          intelligence: "advanced", effortSettings: { kind: "fixed", value: "high" }
         }
       ],
       profiles: [{ role: "author", requiredCapability: "author" }]
@@ -166,7 +166,7 @@ describe("routing optimizer", () => {
     const models = normalizeBundle({
       tools: [{ id: "codex", command: "codex", adapter: "codex" }],
       pools: [{
-        id: "codex-standard", toolId: "codex", capabilities: ["author"], tier: "free", reasoningClass: "standard"
+        id: "codex-standard", toolId: "codex", capabilities: ["author"], tier: "free", intelligence: "standard"
       }],
       profiles: [{ role: "author", requiredCapability: "author" }]
     });
@@ -184,7 +184,7 @@ describe("routing optimizer", () => {
       tools: [{ id: "codex", command: "codex", adapter: "codex", supportsEffort: true }],
       pools: [{
         id: "custom", toolId: "codex", capabilities: ["author"], tier: "paid",
-        reasoningClass: "standard", effortSettings: { kind: "unknown" }
+        intelligence: "standard", effortSettings: { kind: "unknown" }
       }],
       profiles: [{ role: "author", requiredCapability: "author" }]
     });
@@ -495,8 +495,40 @@ describe("explicit pin validation", () => {
     const bad = validatePinnedPool(b, usage([]), { role: "author" }, "codex", "claude-default");
     expect(bad.ok).toBe(false);
     if (!bad.ok) {
-      expect(bad.detail).toMatch(/belongs to "claude"/);
+      expect(bad.detail).toMatch(/no enabled copy of model "claude-sonnet-5"/);
     }
+  });
+
+  it("lets a pin follow the same model to another tool", () => {
+    const b = normalizeBundle({
+      tools: [
+        { id: "codex", command: "codex", adapter: "codex", usage: { kind: "usage-only" } },
+        { id: "opencode", command: "opencode", adapter: "opencode", usage: { kind: "usage-only" } }
+      ],
+      pools: [
+        { id: "gpt-6-luna", toolId: "codex", capabilities: ["author"], tier: "paid", modelArgs: ["--model", "gpt-6-luna"], usage: { kind: "usage-only" } },
+        { id: "opencode-gpt-6-luna", toolId: "opencode", capabilities: ["author"], tier: "paid",
+          modelArgs: ["--model", "openai/gpt-6-luna"], usage: { kind: "usage-only" } }
+      ],
+      profiles: [{ role: "author", requiredCapability: "author" }]
+    });
+    const pin = validatePinnedPool(b, usage([]), { role: "author" }, "opencode", "gpt-6-luna");
+    expect(pin.ok).toBe(true);
+    if (pin.ok) expect(pin.pool.id).toBe("opencode-gpt-6-luna");
+    const own = validatePinnedPool(b, usage([]), { role: "author" }, "codex", "gpt-6-luna");
+    expect(own.ok && own.pool.id).toBe("gpt-6-luna");
+  });
+
+  it("derives the reasoning requirement from the intelligence tier", () => {
+    const tiered = (intelligence: string) => normalizeBundle({
+      tools: [{ id: "codex", command: "codex", adapter: "codex", usage: { kind: "usage-only" } }],
+      pools: [{ id: "m", toolId: "codex", capabilities: ["author"], tier: "paid", intelligence, usage: { kind: "usage-only" } }],
+      profiles: [{ role: "author", requiredCapability: "author" }]
+    });
+    const request: RouteRequest = { role: "author", minimumReasoningClass: "advanced" };
+    expect(routeAgent(tiered("frontier"), usage([]), request)?.modelPoolId).toBe("m");
+    expect(routeAgent(tiered("advanced"), usage([]), request)?.modelPoolId).toBe("m");
+    expect(routeAgent(tiered("light"), usage([]), request)).toBeNull();
   });
 });
 

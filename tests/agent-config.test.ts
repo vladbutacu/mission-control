@@ -310,14 +310,14 @@ describe("agent config store", () => {
     await saveAgentConfig(root, {
       ...bundle,
       pools: bundle.pools.map((pool) => pool.id === "codex-default"
-        ? { ...pool, reasoningClass: "advanced", effortSettings: { kind: "configurable" }, cost: "included" }
+        ? { ...pool, intelligence: "advanced", effortSettings: { kind: "configurable" }, cost: "included" }
         : pool)
     });
     await saveRoutingPolicy(root, { costPreference: "no-extra-spend", allowMetered: false });
 
     const refreshed = await loadAgentConfig(root);
     expect(refreshed.pools.find((pool) => pool.id === "codex-default")).toMatchObject({
-      reasoningClass: "advanced", effortSettings: { kind: "configurable" }, cost: "included"
+      intelligence: "advanced", effortSettings: { kind: "configurable" }, cost: "included"
     });
     expect(refreshed.routingPolicy).toEqual({ costPreference: "no-extra-spend", allowMetered: false });
   });

@@ -2,6 +2,7 @@ import type { VNode } from "preact";
 import { useState } from "preact/hooks";
 import type { AgentToolConfig, ModelPoolConfig } from "../../../../core/agents/config/types.ts";
 import { api } from "@ui/data/api.js";
+import { confirm } from "@ui/overlays/confirm.js";
 import { toast } from "@ui/overlays/toast.js";
 import { EditDialog, EditField, EditGroup } from "@ui/shared/components/edit-dialog.js";
 import { EditRow, EditRowSwitch } from "@ui/shared/components/edit-row.js";
@@ -76,6 +77,36 @@ function PoolSwitch({ pool }: { pool: ModelPoolConfig }): VNode {
   return <EditRowSwitch label={`${pool.displayName} enabled`} checked={pool.enabled} disabled={busy} onChange={() => void toggle()} />;
 }
 
+/** Take a saved model out of the pool. Built-in models cannot be deleted; they are turned off with the switch. */
+function RemovePoolButton({ pool }: { pool: ModelPoolConfig }): VNode | null {
+  const [busy, setBusy] = useState(false);
+  if (pool.builtin) return null;
+  async function remove(): Promise<void> {
+    const ok = await confirm({
+      title: `Remove ${pool.displayName} from the pool?`,
+      message: "Routing and saved pins stop using this model. You can add it again from the list.",
+      confirmLabel: "Remove",
+      tone: "danger"
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await api(`/api/agent-config/pools/${encodeURIComponent(pool.id)}`, { method: "DELETE" });
+      toast(`Removed ${pool.displayName} from the pool.`, { tone: "success" });
+      refresh();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Failed to remove the model.", { tone: "error" });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <button type="button" class="btn btn-sm btn-ghost" disabled={busy} aria-label={`Remove ${pool.displayName} from the pool`} onClick={() => void remove()}>
+      {busy ? "Removing…" : "Remove"}
+    </button>
+  );
+}
+
 /** A model that is in the pool: the row opens Cost & effort; the switch acts on the spot. */
 export function PooledModelRow({ pool, note, chips }: { pool: ModelPoolConfig; note?: string | undefined; chips?: VNode | null | undefined }): VNode {
   const [open, setOpen] = useState(false);
@@ -91,16 +122,15 @@ export function PooledModelRow({ pool, note, chips }: { pool: ModelPoolConfig; n
       <EditRow
         label={pool.displayName}
         hint={<Words text={[note ?? modelPoolId(pool), identity, source, description].filter(Boolean).join(" · ")} />}
-        value={<>
+        value={<span class="v4-chips">
           <Chip>{tier ? tier[0]!.toUpperCase() + tier.slice(1) : "Unclassified"}</Chip>
           <Chip>{billing === "unknown" ? "Cost unknown" : billing[0]!.toUpperCase() + billing.slice(1)}</Chip>
           {chips}
           {state && state !== "verified" ? <span class={`settings-chip pool-verification is-${state}`} title={`Identity ${state}`}>{`Identity ${state}`}</span> : null}
           {tag ? <Chip>{tag}</Chip> : null}
-          <Chip tone="ok">In pool</Chip>
-        </>}
+        </span>}
         onOpen={() => setOpen(true)}
-        aside={<PoolSwitch pool={pool} />}
+        aside={<><RemovePoolButton pool={pool} /><PoolSwitch pool={pool} /></>}
       />
       {open ? <CostEffortDialog pool={pool} onClose={() => setOpen(false)} /> : null}
     </>
@@ -113,7 +143,8 @@ function DetectedModelRow({ tool, model, pools }: { tool: AgentToolConfig; model
   const name = model.displayName ?? model.id;
   const provider = tool.id === "freehand" ? model.provider : undefined;
   const meta = [model.provider, model.role ? `role ${model.role}` : ""].filter(Boolean).join(" · ");
-  const verified = <Chip tone={model.verification === "verified" ? "info" : "warn"}>{verifiedText(model)}</Chip>;
+  // A verified model needs no chip; only a model the tool did not confirm says so.
+  const verified = model.verification === "verified" ? null : <Chip tone="warn">{verifiedText(model)}</Chip>;
   if (pool) return <PooledModelRow pool={pool} note={`${model.id} · ${meta}`} chips={verified} />;
   async function add(): Promise<void> {
     setBusy(true);
@@ -133,7 +164,7 @@ function DetectedModelRow({ tool, model, pools }: { tool: AgentToolConfig; model
         <span class="edit-row-label">{name}</span>
         <span class="edit-row-hint"><Words text={`${model.id} · ${meta}`} /></span>
       </span>
-      <span class="edit-row-value">{verified}<Chip>Not in pool</Chip></span>
+      {verified ? <span class="edit-row-value"><span class="v4-chips">{verified}</span></span> : null}
       <button type="button" class="btn btn-sm" disabled={busy} aria-label={`Add ${name}${provider ? ` from ${provider}` : ""} to pool`} onClick={() => void add()}>
         {busy ? "Adding…" : "Add to pool"}
       </button>

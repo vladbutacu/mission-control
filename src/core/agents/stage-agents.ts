@@ -347,7 +347,7 @@ export async function resolveStepRouting(
         });
     return selectedExtensions.then((extensions) => ({
       toolId: selectedToolId,
-      modelPoolId: poolId,
+      modelPoolId: validation.pool.id,
       preferred,
       source,
       supportsEffort: poolSupportsEffort(

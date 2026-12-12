@@ -52,7 +52,7 @@ export async function createWorkflowDaemonRoot(): Promise<string> {
     pools: config.pools.map((pool) => ["codex", "claude"].includes(pool.toolId)
       ? {
           ...pool,
-          reasoningClass: "advanced",
+          intelligence: "advanced",
           effortSettings: { kind: "configurable" },
           cost: "free",
           features: ["tool-use", "large-context", "vision"]

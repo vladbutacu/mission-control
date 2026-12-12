@@ -54,10 +54,6 @@ import { resolveRuntimeCommand } from "../../core/agents/runtime/launch.ts";
 import { mountDetectedRoute } from "./agent-config-detected.ts";
 import { asyncRoute, param, type ServerOptions } from "./helpers.ts";
 
-const CODEX_REASONING_CLASSES = new Map<string, "standard" | "advanced">([
-  ["gpt-6.2-astra", "advanced"], ["gpt-6.2-sol", "standard"], ["gpt-6-luna", "standard"]
-]);
-
 export type ToolRuntimeDiagnostic = {
   available: boolean;
   command: string;
@@ -279,7 +275,6 @@ export function createAgentConfigRouter(options: ServerOptions): Router {
           const collision = bundle.pools.some(pool => pool.id === defaultId && pool.toolId !== toolId);
           const poolId = collision ? toolId + "-" + defaultId : defaultId;
           const existing = bundle.pools.find((pool) => pool.id === poolId);
-          const reasoningClass = existing?.reasoningClass ?? (tool.id === "codex" ? CODEX_REASONING_CLASSES.get(model.id) : undefined);
           // Keep curated builtins (display name / features) when rediscovering.
           if (existing?.builtin) {
             discovered += 1;
@@ -295,7 +290,6 @@ export function createAgentConfigRouter(options: ServerOptions): Router {
             modelEnv: existing?.modelEnv ?? {},
             capabilities: existing?.capabilities ?? ["author", "reviewer", "code", "plan", "review"],
             ...(existing?.features ? { features: existing.features } : { features: ["large-context"] }),
-            ...(reasoningClass ? { reasoningClass } : {}),
             effortSettings: existing?.effortSettings ?? (model.effortLevels
               ? { kind: "configurable", levels: model.effortLevels } : { kind: "unknown" }),
             ...(existing?.quotaGroup ? { quotaGroup: existing.quotaGroup } : {}),

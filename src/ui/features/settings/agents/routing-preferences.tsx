@@ -9,7 +9,6 @@ import { applyModelEdit, modelEditFields, type ModelEditFields } from "./pool-ed
 /** Cost & effort for one model, in a dialog opened from its row. */
 export function CostEffortDialog({ pool, onClose }: { pool: ModelPoolConfig; onClose: () => void }) {
   const [saving, setSaving] = useState(false);
-  const [reasoning, setReasoning] = useState(pool.reasoningClass ?? "");
   const [cost, setCost] = useState(pool.cost ?? (pool.tier === "free" ? "free" : "unknown"));
   const [intelligence, setIntelligence] = useState(pool.intelligence ?? "");
   const detected = pool.profile?.detected;
@@ -37,7 +36,7 @@ export function CostEffortDialog({ pool, onClose }: { pool: ModelPoolConfig; onC
   const [fields, setFields] = useState<ModelEditFields>(initialFields);
   const initialCost = pool.cost ?? (pool.tier === "free" ? "free" : "unknown");
   const dirty = JSON.stringify(initial) !== JSON.stringify(profile) || intelligence !== (pool.intelligence ?? "") || JSON.stringify(rates) !== JSON.stringify(initialRates) ||
-    reasoning !== (pool.reasoningClass ?? "") || cost !== initialCost ||
+    cost !== initialCost ||
     JSON.stringify(effort) !== JSON.stringify(pool.effortSettings) ||
     JSON.stringify(fields) !== JSON.stringify(initialFields);
 
@@ -70,7 +69,7 @@ export function CostEffortDialog({ pool, onClose }: { pool: ModelPoolConfig; onC
         method: "PUT",
         body: JSON.stringify({ ...edited.pool, rates: prices, quotaGroup: profile.quotaGroup.trim() || undefined,
           profile: { ...pool.profile, version: 1, description: profile.description, strengths: strengths.length ? strengths : undefined,
-            rateSource: priced ? profile.rateSource : undefined, effectiveDate: priced ? profile.effectiveDate : undefined }, intelligence: intelligence || undefined, reasoningClass: reasoning || undefined, cost, effortSettings: effort })
+            rateSource: priced ? profile.rateSource : undefined, effectiveDate: priced ? profile.effectiveDate : undefined }, intelligence: intelligence || undefined, cost, effortSettings: effort })
       });
       document.dispatchEvent(new Event("harness:refresh"));
       toast("Model routing settings saved.", { tone: "success" });
@@ -108,13 +107,6 @@ export function CostEffortDialog({ pool, onClose }: { pool: ModelPoolConfig; onC
         </>
       }
     >
-      <EditField label="Reasoning class" htmlFor="settings-reasoning">
-        <select id="settings-reasoning" class="select" value={reasoning} onChange={(e) => setReasoning(e.currentTarget.value as typeof reasoning)}>
-          <option value="">Unknown</option>
-          <option value="standard">Standard</option>
-          <option value="advanced">Advanced</option>
-        </select>
-      </EditField>
       <EditField label="Usage cost" htmlFor="settings-cost">
         <select id="settings-cost" class="select" value={cost} onChange={(e) => setCost(e.currentTarget.value as typeof cost)}>
           <option value="unknown">Unknown</option>

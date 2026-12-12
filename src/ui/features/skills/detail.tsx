@@ -123,6 +123,20 @@ export function SkillDetail({
           {pluginSkill && skill.sourceId !== skill.name ? <p class="catalog-id-account"><code>{skill.sourceId}</code></p> : null}
           {skill?.description ? <p class="catalog-id-account">{skill.description}</p> : null}
         </div>
+      {selection.kind === "skill" && loaded.status === "ready" ? (
+        <div class="catalog-id-actions">
+          <button type="button" class="btn btn-sm" onClick={event => void withPending(event.currentTarget, async () => {
+            try {
+              const ticket = await api<{ id: string }>("/api/proposals/compare-review-checks", {
+                method: "POST", body: JSON.stringify({ planningSkill: selection.name })
+              });
+              if (ticket) navigate("task", ticket.id);
+            } catch (error) {
+              toast(error instanceof Error ? error.message : "Comparison failed.", { tone: "error" });
+            }
+          })}>Compare for Code Feature planning</button>
+        </div>
+      ) : null}
       </header>
 
       <section class="skill-text-section" tabIndex={-1} data-skill-detail>
@@ -152,18 +166,6 @@ export function SkillDetail({
         )}
       </section>
 
-      {selection.kind === "skill" && loaded.status === "ready" ? (
-        <button type="button" class="btn btn-sm" onClick={event => void withPending(event.currentTarget, async () => {
-          try {
-            const ticket = await api<{ id: string }>("/api/proposals/compare-review-checks", {
-              method: "POST", body: JSON.stringify({ planningSkill: selection.name })
-            });
-            if (ticket) navigate("task", ticket.id);
-          } catch (error) {
-            toast(error instanceof Error ? error.message : "Comparison failed.", { tone: "error" });
-          }
-        })}>Compare for Code Feature planning</button>
-      ) : null}
       {editable ? (
         <EditDialog
           open={open}

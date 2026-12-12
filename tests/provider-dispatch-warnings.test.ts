@@ -29,7 +29,7 @@ describe("provider dispatch warnings", () => {
         ...pool,
         enabled: pool.toolId === "opencode" || pool.toolId === "codex",
         ...(pool.toolId === "opencode" ? { tier: "free" as const } : {}),
-        ...(pool.toolId === "opencode" || pool.toolId === "codex" ? { reasoningClass: "advanced" as const } : {})
+        ...(pool.toolId === "opencode" || pool.toolId === "codex" ? { intelligence: "advanced" as const } : {})
       }))
     });
     const task = await createTask(root, {

@@ -13,10 +13,10 @@ import { MaintenancePanel } from "@ui/features/system/page.js";
 import { AgentDefaults } from "./agents/defaults.js";
 import { ToolsAndModels } from "./agents/tools-models.js";
 import { AppearanceSection } from "./appearance-section.js";
-import { SettingsSectionPills, SettingsTabBar } from "./chrome.js";
+import { SettingsRail } from "./chrome.js";
 import { PluginsPanel } from "./plugins.js";
 import { DirectorySection, RepositoriesSection } from "./projects-section.js";
-import { CATALOG_TABS, locateSection } from "./sections.js";
+import { CATALOG_TABS, locateSection, railLabel } from "./sections.js";
 
 const DEFAULT_SETTINGS: HarnessSettings = {
   defaultAgent: "grok",
@@ -58,8 +58,9 @@ function SettingsView() {
 
   return (
     <div class="view catalog-view settings-view">
-      <SettingsTabBar active={tab} />
-      <SettingsSectionPills tab={tab} active={current} />
+      <SettingsRail active={ui.settingsSection} />
+      <div class="settings-main">
+      <h1 class="settings-pagetitle">{railLabel(ui.settingsSection)}</h1>
       <div class={`settings-body${catalog ? " settings-body-catalog" : ""}`}>
         {catalog ? (
           <main class="catalog-detail settings-detail-system">
@@ -83,6 +84,7 @@ function SettingsView() {
             {tab === "system" && current === "about" ? <AboutSettings root={ui.data?.root ?? ""} /> : null}
           </main>
         )}
+      </div>
       </div>
     </div>
   );

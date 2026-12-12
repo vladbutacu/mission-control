@@ -188,3 +188,20 @@ button.v4-card:hover, .v4-row:hover, .v4-exc:hover { background: var(--surface-2
   }
 
 }
+
+/* Model rows: the chips wrap onto their own line under the name, so nothing runs under the switch or off the panel */
+.edit-row-btn:has(> .edit-row-value > .v4-chips) { flex-wrap: wrap; row-gap: var(--s-2); }
+.edit-row-btn:has(> .edit-row-value > .v4-chips) > .edit-row-main { flex: 1 1 0; min-width: 12rem; }
+.edit-row-btn:has(> .edit-row-value > .v4-chips) > .edit-row-chevron { order: 2; }
+.edit-row-btn:has(> .edit-row-value > .v4-chips) > .edit-row-value { order: 3; flex: 1 1 100%; max-width: none; text-align: left; white-space: normal; }
+.edit-row.is-static:has(> .edit-row-value > .v4-chips) { flex-wrap: wrap; row-gap: var(--s-2); }
+.edit-row.is-static:has(> .edit-row-value > .v4-chips) > .edit-row-main { flex: 1 1 0; min-width: 12rem; }
+.edit-row.is-static:has(> .edit-row-value > .v4-chips) > .edit-row-value { flex: 1 1 100%; max-width: 100%; text-align: left; order: 3; }
+.v4-chips { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-2); align-items: center; }
+.v4-chips > * { white-space: nowrap; max-width: 100%; }
+.edit-row.is-static:has(> .edit-row-value > .v4-chips) > .btn { order: 2; }
+
+/* Tier cards: label left, value right, so a long value never wraps under another field. */
+.v4-fields { display: flex; flex-direction: column; gap: var(--s-2); }
+.v4-fields .v4-f { display: flex; flex-direction: row; justify-content: space-between; align-items: baseline; gap: var(--s-3); min-width: 0; }
+.v4-fields .v4-x { text-align: right; min-width: 0; font-size: var(--t-base); }

@@ -1,9 +1,10 @@
 import { rankRoutes, routeSummary, sharedHeadroom } from "./ranking.ts";
-import { classes, intelligenceOf } from "../assessment.ts";
+import { classes, intelligenceOf, reasoningClassOf } from "../assessment.ts";
 import type { Intelligence } from "./profile.ts";
 import type { Volume } from "../routing-history.ts";
 import type { ModelPoolId, ToolId } from "../../types.ts";
 import { poolSupportsRequiredFeatures } from "./pool-features.ts";
+import { equivalentPoolForTool, modelNameOf } from "./pool-equivalence.ts";
 import type { CapabilityFeature } from "../capability-profiles/types.ts";
 import { launchModeFailure } from "../../../runners/adapter.ts";
 import { capacityStatus, indexUsage, type CapacityStatus, type UsageSnapshots } from "./usage.ts";
@@ -200,15 +201,16 @@ function evaluatePool(
       return null;
     }
   }
+  const poolClass = reasoningClassOf(pool);
   const lowerClassAccepted = request.minimumReasoningClass === "advanced" &&
-    request.allowLowerReasoningClass === true && pool.reasoningClass === "standard";
+    request.allowLowerReasoningClass === true && poolClass === "standard";
   if (
     request.minimumReasoningClass &&
-    (pool.reasoningClass === undefined ||
-      (request.minimumReasoningClass === "advanced" && pool.reasoningClass !== "advanced" && !lowerClassAccepted) ||
-      (request.minimumReasoningClass === "standard" && pool.reasoningClass !== "standard" && pool.reasoningClass !== "advanced"))
+    (poolClass === undefined ||
+      (request.minimumReasoningClass === "advanced" && poolClass !== "advanced" && !lowerClassAccepted) ||
+      (request.minimumReasoningClass === "standard" && poolClass !== "standard" && poolClass !== "advanced"))
   ) {
-    rejected.push(reject(pool.toolId, pool.id, "missing-reasoning-class", pool.reasoningClass ?? "unknown"));
+    rejected.push(reject(pool.toolId, pool.id, "missing-reasoning-class", poolClass ?? "unknown"));
     return null;
   }
   const cost = costFor(pool);
@@ -242,7 +244,7 @@ function evaluatePool(
     rejected.push(reject(pool.toolId, pool.id, "intelligence-class", "unclassified, set a tier or pin explicitly"));
     return null;
   }
-  if (request.target && tier && (classes.indexOf(tier) < classes.indexOf(request.target) ||
+  if (request.target && tier && ((classes.indexOf(tier) < classes.indexOf(request.target) && !lowerClassAccepted) ||
       classes.indexOf(tier) > classes.indexOf(request.maximum ?? "advanced"))) {
     rejected.push(reject(pool.toolId, pool.id, "intelligence-class", tier + " outside " + request.target + " to " + (request.maximum ?? "advanced")));
     return null;
@@ -363,7 +365,7 @@ export function routeAgent(
     modelPoolId: chosen.pool.id,
     tier: chosen.pool.tier,
     ...(chosen.effectiveEffort ? { effectiveEffort: chosen.effectiveEffort } : {}),
-    ...(request.minimumReasoningClass === "advanced" && chosen.pool.reasoningClass === "standard"
+    ...(request.minimumReasoningClass === "advanced" && reasoningClassOf(chosen.pool) === "standard"
       ? { qualityException: true }
       : {}),
     reason: describe(chosen, request.role) + routeSummary(chosen, request),
@@ -414,15 +416,18 @@ export function validatePinnedPool(
   toolId: ToolId,
   modelPoolId: ModelPoolId
 ): PinValidationResult {
-  const pool = bundle.pools.find((entry) => entry.id === modelPoolId);
-  if (!pool) {
+  const registered = bundle.pools.find((entry) => entry.id === modelPoolId);
+  if (!registered) {
     return { ok: false, reason: "incompatible-identity", detail: `Model pool "${modelPoolId}" is not registered.` };
   }
-  if (pool.toolId !== toolId) {
+  // One model can be offered by several tools. A pin follows the model to the selected tool.
+  const pool = equivalentPoolForTool(bundle, registered, toolId);
+  if (!pool) {
     return {
       ok: false,
       reason: "incompatible-identity",
-      detail: `Model pool "${modelPoolId}" belongs to "${pool.toolId}", not "${toolId}".`
+      detail: `Tool "${toolId}" has no enabled copy of model "${modelNameOf(registered)}" (pinned through "${registered.toolId}"). ` +
+        `Add that model to "${toolId}" or choose another one.`
     };
   }
   const profile = profileFor(bundle, request.role);

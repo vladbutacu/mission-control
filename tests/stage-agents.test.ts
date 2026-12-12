@@ -269,7 +269,7 @@ describe("stage agents", () => {
     const base = config.pools.find(pool => pool.id === "codex-default")!;
     const classes = ["frontier", "advanced", "standard", "light"] as const;
     await saveAgentConfig(root, { ...config, pools: classes.map(intelligence => ({
-      ...base, id: intelligence, intelligence, reasoningClass: "advanced", cost: "included",
+      ...base, id: intelligence, intelligence, cost: "included",
       features: ["tool-use", "large-context"], builtin: false, modelArgs: ["--model", intelligence]
     })) });
     const choose = (step: string, previous: string, pin?: string) => resolveStepRouting(root,
@@ -316,7 +316,7 @@ describe("stage agents", () => {
           ...codexPool,
           id: "codex-astra-high",
           displayName: "Codex Astra",
-          reasoningClass: "advanced",
+          intelligence: "advanced",
           effortSettings: { kind: "configurable", levels: ["high"] },
           features: ["tool-use", "large-context"],
           cost: "included"

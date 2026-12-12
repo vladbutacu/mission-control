@@ -47,6 +47,12 @@ export function intelligenceOf(pool: ModelPoolConfig) {
   return pool.intelligence ?? pool.profile?.detected?.intelligence;
 }
 
+/** The coarse class a workflow step asks for, read from the model's intelligence tier. */
+export function reasoningClassOf(pool: ModelPoolConfig): "standard" | "advanced" | undefined {
+  const tier = intelligenceOf(pool);
+  return !tier ? undefined : tier === "advanced" || tier === "frontier" ? "advanced" : "standard";
+}
+
 export function catalogFacts(bundle: AgentConfigBundle) {
   const enabled = new Set(bundle.tools.filter(t => t.enabled).map(t => t.id));
   return bundle.pools.filter(p => enabled.has(p.toolId) && p.enabled && intelligenceOf(p)).slice(0, 64).map(p => ({

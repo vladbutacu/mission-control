@@ -23,7 +23,7 @@ export function AgentDefaults({ settings, applyPatch }: { settings: HarnessSetti
     <div class="v4-wrap">
       <section class="v4-sec">
         <header class="v4-sec-head">
-          <h3 class="v4-sec-title">Defaults</h3>
+          <h3 class="v4-sec-title">Agent per job</h3>
         </header>
         <TierCards settings={settings} config={config} applyPatch={applyPatch} />
       </section>
