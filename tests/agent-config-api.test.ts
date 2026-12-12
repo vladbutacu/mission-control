@@ -144,7 +144,7 @@ describe("agent config API", () => {
       capabilities: ["author"],
       tier: "paid",
       cost: "included",
-      reasoningClass: "advanced",
+      intelligence: "advanced",
       effortSettings: { kind: "configurable", levels: ["low", "high"] },
       enabled: false
     }).expect(200);
@@ -154,7 +154,7 @@ describe("agent config API", () => {
     expect(response.body.config.pools.find((pool: { id: string }) => pool.id === "gpt-custom")).toMatchObject({
       displayName: "Operator label",
       cost: "included",
-      reasoningClass: "advanced",
+      intelligence: "advanced",
       effortSettings: { kind: "configurable", levels: ["low", "high"] },
       enabled: false
     });

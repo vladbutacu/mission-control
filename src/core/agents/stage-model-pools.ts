@@ -7,6 +7,7 @@ import { assertValidWorkflowStep, loadWorkflow } from "../workflows/index.ts";
 import { loadAllWorkflows } from "../workflows/index.ts";
 import { legacyStageOwners } from "../workflows/preferences.ts";
 import { loadAgentConfig } from "./config/store.ts";
+import { equivalentPoolForTool, modelNameOf } from "./config/pool-equivalence.ts";
 import { explicitToolForStep, loadStageAgentOverrides, stageOverrideKey } from "./stage-agents.ts";
 
 export interface StageModelPoolOverrides {
@@ -76,8 +77,8 @@ export async function setStageModelPoolOverride(
   const pool = bundle.pools.find((entry) => entry.id === poolId);
   if (!pool) throw new Error(`Model pool "${poolId}" is not registered. Choose a model from the dropdown.`);
   if (!pool.enabled) throw new Error(`Model pool "${poolId}" is disabled.`);
-  if (explicitAgent && pool.toolId !== explicitAgent) {
-    throw new Error(`Model pool "${poolId}" belongs to agent "${pool.toolId}", not "${explicitAgent}".`);
+  if (explicitAgent && !equivalentPoolForTool(bundle, pool, explicitAgent)) {
+    throw new Error(`Agent "${explicitAgent}" has no enabled copy of model "${modelNameOf(pool)}".`);
   }
   const capability = step.agent === "reviewer" || step.kind === "review" ? "reviewer" : "author";
   if (!pool.capabilities.includes(capability)) {

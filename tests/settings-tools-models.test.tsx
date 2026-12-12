@@ -8,7 +8,7 @@ import {
   toolChip, toolRowLines, visiblePools, type DetectedTool
 } from "../src/ui/features/settings/agents/detected.ts";
 import { ToolDetail } from "../src/ui/features/settings/agents/tool-detail.tsx";
-import { addPool } from "../src/ui/features/settings/agents/tool-models.tsx";
+import { addPool, PooledModelRow } from "../src/ui/features/settings/agents/tool-models.tsx";
 
 // Fixtures follow the real values in the approved findings (section 3); invented counts are marked.
 const AT = "2026-12-03T14:08:00.000Z";
@@ -141,9 +141,18 @@ describe("tools and models: what each tool really uses", () => {
     const html = renderDetail(claude);
     expect(html).toContain('aria-label="Add glm-5.4[1m] to pool"');
     expect(html).not.toContain('aria-label="Add glm-5.3-flash to pool"');
-    expect(html).toContain("In pool");
-    expect(html).toContain("Not in pool");
-    expect(html).toContain("verified · set in settings");
+    // The switch says a model is in the pool; verified models carry no chip.
+    expect(html).not.toContain("In pool");
+    expect(html).not.toContain("verified · set in settings");
+  });
+
+  it("lets a saved model be removed from the pool, and keeps built-in models switch-only", () => {
+    const html = renderDetail(claude);
+    expect(html).toContain('aria-label="Remove claude-glm-5.3-flash from the pool"');
+    expect(html).toContain('aria-label="Remove claude-by-hand from the pool"');
+    const builtin = renderToString(h(PooledModelRow, { pool: pool("claude-sonnet-5", "claude", "claude-sonnet-5", { builtin: true }) }));
+    expect(builtin).not.toContain("Remove");
+    expect(builtin).toContain('aria-label="claude-sonnet-5 enabled"');
   });
 
   it("saves and matches overlapping FreeHand models by provider", async () => {

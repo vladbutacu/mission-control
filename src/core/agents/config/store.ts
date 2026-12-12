@@ -93,9 +93,6 @@ function mergeBuiltins(current: AgentConfigBundle): AgentConfigBundle {
         ...existing.pool,
         usage: builtin.usage,
         usageSource: builtin.usageSource,
-        ...(existing.pool.reasoningClass ?? builtin.reasoningClass
-          ? { reasoningClass: existing.pool.reasoningClass ?? builtin.reasoningClass }
-          : {}),
         ...(existing.pool.effortSettings ?? builtin.effortSettings
           ? { effortSettings: existing.pool.effortSettings ?? builtin.effortSettings }
           : {}),
@@ -106,7 +103,6 @@ function mergeBuiltins(current: AgentConfigBundle): AgentConfigBundle {
       if (
         JSON.stringify(next.usage) !== JSON.stringify(existing.pool.usage) ||
         next.usageSource !== existing.pool.usageSource ||
-        next.reasoningClass !== existing.pool.reasoningClass ||
         JSON.stringify(next.effortSettings) !== JSON.stringify(existing.pool.effortSettings) ||
         next.cost !== existing.pool.cost
       ) {

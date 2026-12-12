@@ -33,6 +33,23 @@ export const TAB_SECTIONS = {
   ]
 } as const satisfies Partial<Record<SettingsTabId, ReadonlyArray<{ id: string; label: string; route: SettingsSection }>>>;
 
+/** The Settings rail, in order. One level: each item opens one page. */
+export const RAIL_GROUPS: ReadonlyArray<{ label: string; items: ReadonlyArray<{ route: SettingsSection; label: string }> }> = [
+  { label: "Agents", items: [{ route: "agents", label: "Defaults" }, { route: "tools", label: "Tools & models" }] },
+  {
+    label: "Library",
+    items: [
+      { route: "workflows", label: "Workflows" }, { route: "skills", label: "Skills" },
+      { route: "plugins", label: "Plugins" }, { route: "connectors", label: "Connectors" }
+    ]
+  },
+  { label: "Workspace", items: [{ route: "projects", label: "Repositories" }, { route: "workspace", label: "Projects directory" }] },
+  {
+    label: "System",
+    items: [{ route: "maintenance", label: "Maintenance" }, { route: "appearance", label: "Appearance" }, { route: "about", label: "About" }]
+  }
+];
+
 export type SettingsLocation = { tab: SettingsTabId; section: string };
 
 /** Where each existing section id lives now. Every old id stays reachable. */
@@ -61,3 +78,15 @@ export function settingsHref(section: SettingsSection): string {
 
 /** Tabs whose body is a catalog pane that fills the canvas. */
 export const CATALOG_TABS = new Set<SettingsTabId>(["workflows", "skills", "connectors"]);
+
+/** Page title for the section on screen: the label of the rail item that opens it. */
+export function railLabel(section: SettingsSection): string {
+  const where = LOCATIONS[section];
+  for (const group of RAIL_GROUPS) {
+    for (const item of group.items) {
+      const there = LOCATIONS[item.route];
+      if (there.tab === where.tab && there.section === where.section) return item.label;
+    }
+  }
+  return "Settings";
+}

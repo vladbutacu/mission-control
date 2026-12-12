@@ -15,6 +15,8 @@ import {
 import { loadAgentConfig } from "../agents/config/store.ts";
 import { loadUsageSnapshots } from "../agents/config/usage-store.ts";
 import { routeAgent, validatePinnedPool } from "../agents/config/optimizer.ts";
+import { equivalentPoolForTool, modelNameOf } from "../agents/config/pool-equivalence.ts";
+import { reasoningClassOf } from "../agents/assessment.ts";
 import { applyStepPolicy, buildRouteRequest, enrichRouteRequest, roleCapability } from "../agents/stage-routing.ts";
 import type { EnrichRouteRequestOptions } from "../agents/stage-routing.ts";
 import { canApprovePlan, extractPlanFromTask } from "../prompts/plan-approval.ts";
@@ -611,8 +613,8 @@ export async function setTaskStageModelPoolOverride(
   const explicitTool = explicitToolForStep(workflow, stageAgents, stage, task.stageAgentOverrides);
   const pool = config.pools.find((entry) => entry.id === poolId);
   if (!pool) throw new Error(unregisteredModelPoolMessage(poolId));
-  if (explicitTool && pool.toolId !== explicitTool) {
-    throw new Error(`Model pool "${poolId}" belongs to agent "${pool.toolId}", not "${explicitTool}".`);
+  if (explicitTool && !equivalentPoolForTool(config, pool, explicitTool)) {
+    throw new Error(`Agent "${explicitTool}" has no enabled copy of model "${modelNameOf(pool)}".`);
   }
   return updateTask(root, taskId, (current) => {
     const exceptions = current.stageReasoningExceptions?.[stage]
@@ -677,14 +679,11 @@ export async function acceptTaskStageReasoningException(
     throw new Error("An eligible model already meets the required reasoning class.");
   }
   const pool = bundle.pools.find((candidate) => candidate.id === poolId);
-  if (!pool || pool.reasoningClass !== "standard") {
+  if (!pool || reasoningClassOf(pool) !== "standard") {
     throw new Error("A reasoning exception requires a known standard-class model.");
   }
-  if (explicitTool && pool.toolId !== explicitTool) {
-    throw new Error(`Model pool "${poolId}" belongs to agent "${pool.toolId}", not "${explicitTool}".`);
-  }
   const validation = validatePinnedPool(
-    bundle, usage, { ...routeRequest, allowLowerReasoningClass: true }, pool.toolId, poolId
+    bundle, usage, { ...routeRequest, allowLowerReasoningClass: true }, explicitTool ?? pool.toolId, poolId
   );
   if (!validation.ok) {
     throw new Error(validation.detail || `Model pool "${poolId}" is not eligible for this stage.`);

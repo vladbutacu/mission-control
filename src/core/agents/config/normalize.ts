@@ -19,7 +19,6 @@ import type {
   PromptInputFormat,
   PromptTransport,
   QuotaPeriod,
-  ReasoningClass,
   RoutingPolicyConfig,
   RoutingProfileConfig,
   RunnerAdapter,
@@ -37,7 +36,6 @@ const VALID_USAGE_KINDS = new Set<UsagePolicyKind>(["quota", "usage-only", "unav
 const VALID_USAGE_SOURCES = new Set<UsageSource>(["codex-app-server", "claude-oauth", "none"]);
 const VALID_PERIODS = new Set<QuotaPeriod>(["daily", "weekly", "monthly"]);
 const VALID_TIERS = new Set<ModelTier>(["free", "paid"]);
-const VALID_REASONING_CLASSES = new Set<ReasoningClass>(["standard", "advanced"]);
 const VALID_COST_CLASSES = new Set<ModelCostClass>(["free", "included", "metered", "unknown"]);
 const VALID_FEATURES = new Set<CapabilityFeature>(["vision", "tool-use", "large-context", "custom-provider"]);
 
@@ -298,11 +296,10 @@ export function normalizeModelPool(raw: unknown): ModelPoolConfig {
   const modelEnv = normalizeModelEnv(record["modelEnv"], `modelPool "${id}"`);
   const identity = normalizeModelPoolIdentity(record["identity"], toolId, modelArgs, modelEnv, `modelPool "${id}"`);
   const features = normalizeFeatures(record["features"], `modelPool "${id}"`);
-  const reasoningClassRaw = str(record["reasoningClass"]);
-  if (reasoningClassRaw && !VALID_REASONING_CLASSES.has(reasoningClassRaw as ReasoningClass)) {
-    throw new Error(`modelPool "${id}" reasoningClass must be standard or advanced.`);
-  }
-  const intelligence = record["intelligence"];
+  // Older files stored a separate reasoning class. The intelligence tier replaces it.
+  const legacyClass = record["reasoningClass"];
+  const intelligence = record["intelligence"] ??
+    (legacyClass === "standard" || legacyClass === "advanced" ? legacyClass : undefined);
   const rates = record["rates"] as ModelPoolConfig["rates"];
   if (rates !== undefined && (!rates || typeof rates !== "object" ||
       [rates.input, rates.output, rates.cached ?? 0, rates.write ?? 0].some(n => !Number.isFinite(n) || n < 0))) {
@@ -328,7 +325,6 @@ export function normalizeModelPool(raw: unknown): ModelPoolConfig {
     builtin: record["builtin"] === true,
     identity,
     ...(features ? { features } : {}),
-    ...(reasoningClassRaw ? { reasoningClass: reasoningClassRaw as ReasoningClass } : {}),
     ...(rates ? { rates } : {}),
     ...(intelligence === "light" || intelligence === "standard" || intelligence === "advanced" || intelligence === "frontier"
       ? { intelligence } : {}),

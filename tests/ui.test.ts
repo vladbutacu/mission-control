@@ -2442,10 +2442,9 @@ describe("settings v2 layout", () => {
     }
   });
 
-  it("shows keyboard focus on tabs, pills and tool items, and sheets dialogs on phones", async () => {
+  it("shows keyboard focus on rail links and tool items, and sheets dialogs on phones", async () => {
     const text = await css();
-    expect(text).toMatch(/\.settings-tab:focus-visible/);
-    expect(text).toMatch(/\.settings-pill:focus-visible/);
+    expect(text).toMatch(/\.settings-rail-link:focus-visible/);
     expect(text).toMatch(/\.settings-tool-item:focus-visible/);
     // Settings uses the shared edit dialog; it is a full-screen sheet at 700px and below.
     const overlays = await readFile(path.join(process.cwd(), "src/ui/styles/overlays.css"), "utf8");

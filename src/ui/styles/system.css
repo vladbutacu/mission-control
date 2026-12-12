@@ -178,3 +178,67 @@
     justify-content: flex-start;
   }
 }
+
+/* Maintenance: title on the left, content on the right from 1081px; jobs are two-line rows, not a table. */
+.system-maintenance .autonomy-head { display: none; }
+.system-maintenance .autonomy-panel {
+  grid-template-columns: minmax(0, 1fr);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+.system-maintenance .autonomy-row {
+  grid-column: 1;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  grid-template-areas: "job schedule when actions" "summary schedule when actions";
+  column-gap: var(--s-4);
+  row-gap: 2px;
+  padding: var(--s-3) 0;
+}
+.system-maintenance .autonomy-row:last-child { border-bottom: 0; }
+.system-maintenance .autonomy-row:hover { background: transparent; }
+.system-maintenance .autonomy-job { grid-area: job; }
+.system-maintenance .autonomy-title { font-size: var(--t-base); }
+.system-maintenance .autonomy-schedule { grid-area: schedule; max-width: none; overflow: visible; }
+.system-maintenance .autonomy-summary { grid-area: summary; font-size: var(--t-sm); }
+.system-maintenance .autonomy-when { grid-area: when; font-size: var(--t-sm); color: var(--ink-muted); text-align: right; }
+.system-maintenance .autonomy-actions { grid-area: actions; flex-wrap: wrap; justify-content: flex-end; }
+.system-maintenance .autonomy-schedule,
+.system-maintenance .autonomy-when,
+.system-maintenance .autonomy-actions { align-self: center; grid-row: 1 / span 2; }
+@media (min-width: 1081px) {
+  .system-maintenance > section,
+  .system-maintenance > .project-panel {
+    display: grid;
+    grid-template-columns: 190px minmax(0, 1fr);
+    column-gap: var(--s-6);
+    align-items: start;
+    align-content: start;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    padding: var(--s-6) 0;
+    border-top: 1px solid var(--hairline);
+  }
+  .system-maintenance > section:first-child { border-top: 0; padding-top: 0; }
+  .system-maintenance > section > .project-section-head {
+    grid-column: 1;
+    grid-row: 1 / span 4;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--s-2);
+  }
+  .system-maintenance > section > :not(.project-section-head) { grid-column: 2; min-width: 0; }
+}
+@media (max-width: 960px) {
+  .system-maintenance .autonomy-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "job job" "summary summary" "schedule when" "actions actions";
+  }
+  .system-maintenance .autonomy-schedule,
+  .system-maintenance .autonomy-when,
+  .system-maintenance .autonomy-actions { grid-row: auto; }
+  .system-maintenance .autonomy-actions { justify-content: flex-start; }
+}

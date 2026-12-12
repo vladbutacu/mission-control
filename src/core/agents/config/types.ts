@@ -147,9 +147,7 @@ export interface ModelPoolConfig {
   capabilities: Capability[];
   /** Explicit routing features (vision/tool-use/large-context/custom-provider). */
   features?: CapabilityFeature[];
-  /** Curated reasoning class. Missing means unknown and cannot meet an advanced minimum. */
-  reasoningClass?: ReasoningClass;
-  /** Effective reasoning effort behavior for this model, independent of reasoning class. */
+  /** Effective reasoning effort behavior for this model, independent of its intelligence tier. */
   effortSettings?: ModelEffortSettings;
   /** Operator-verified spend class. Missing paid-model data is treated as unknown. */
   cost?: ModelCostClass;

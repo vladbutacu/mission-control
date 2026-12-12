@@ -146,14 +146,14 @@ const CODEX_POOL: PoolTemplate = {
 
 // Classes follow the provider's model family labels. Default pools intentionally
 // remain unknown because their selected model is not identifiable.
-const CLAUDE_MODELS: Array<[string, string, "standard" | "advanced"]> = [
-  ["Fable", "claude-fable-5", "advanced"],
-  ["Opus 4.8", "claude-opus-4-8", "advanced"],
-  ["Sonnet 5", "claude-sonnet-5", "standard"],
-  ["Sonnet 4.5", "claude-sonnet-4-5", "standard"],
-  ["Haiku 4.5", "claude-haiku-4-5-20251001", "standard"]
+const CLAUDE_MODELS: Array<[string, string]> = [
+  ["Fable", "claude-fable-5"],
+  ["Opus 4.8", "claude-opus-4-8"],
+  ["Sonnet 5", "claude-sonnet-5"],
+  ["Sonnet 4.5", "claude-sonnet-4-5"],
+  ["Haiku 4.5", "claude-haiku-4-5-20251001"]
 ];
-const CLAUDE_POOLS: PoolTemplate[] = CLAUDE_MODELS.map(([displayName, modelId, reasoningClass]) => ({
+const CLAUDE_POOLS: PoolTemplate[] = CLAUDE_MODELS.map(([displayName, modelId]) => ({
   id: modelId,
   toolId: "claude",
   displayName,
@@ -161,7 +161,6 @@ const CLAUDE_POOLS: PoolTemplate[] = CLAUDE_MODELS.map(([displayName, modelId, r
   modelEnv: {},
   capabilities: ["author", "reviewer", "code", "plan", "review"],
   features: ["large-context"],
-  reasoningClass,
   effortSettings: { kind: "configurable" },
   tier: "paid",
   usage: { kind: "usage-only", softThresholdPercent: 80 },
@@ -234,14 +233,14 @@ const KIRO_TOOL: AgentToolConfig = {
   usage: { kind: "unavailable" }
 };
 
-const KIRO_MODELS: Array<[string, string, "standard" | "advanced"]> = [
-  ["Fable", "claude-fable-5", "advanced"],
-  ["Opus 4.8", "claude-opus-4-8", "advanced"],
-  ["Sonnet 5", "claude-sonnet-5", "standard"],
-  ["Sonnet 4.5", "claude-sonnet-4-5", "standard"],
-  ["Haiku 4.5", "claude-haiku-4-5-20251001", "standard"]
+const KIRO_MODELS: Array<[string, string]> = [
+  ["Fable", "claude-fable-5"],
+  ["Opus 4.8", "claude-opus-4-8"],
+  ["Sonnet 5", "claude-sonnet-5"],
+  ["Sonnet 4.5", "claude-sonnet-4-5"],
+  ["Haiku 4.5", "claude-haiku-4-5-20251001"]
 ];
-const KIRO_POOLS: PoolTemplate[] = KIRO_MODELS.map(([displayName, modelId, reasoningClass]) => ({
+const KIRO_POOLS: PoolTemplate[] = KIRO_MODELS.map(([displayName, modelId]) => ({
   id: `kiro-${modelId}`,
   toolId: "kiro",
   displayName,
@@ -249,7 +248,6 @@ const KIRO_POOLS: PoolTemplate[] = KIRO_MODELS.map(([displayName, modelId, reaso
   modelEnv: {},
   capabilities: ["author", "reviewer", "code", "plan", "review"],
   features: ["large-context"],
-  reasoningClass,
   effortSettings: { kind: "unknown" },
   tier: "paid",
   usage: { kind: "unavailable" },

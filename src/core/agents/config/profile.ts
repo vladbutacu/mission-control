@@ -52,7 +52,6 @@ export function withProfile(pool: ModelPoolConfig, raw: unknown): ModelPoolConfi
     delete pool.cost;
     delete pool.quotaGroup;
     delete pool.identity;
-    delete pool.reasoningClass;
     delete pool.features;
     delete pool.effortSettings;
   }

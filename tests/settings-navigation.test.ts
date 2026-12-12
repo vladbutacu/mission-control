@@ -1,8 +1,8 @@
 import { h } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SettingsSectionPills, SettingsTabBar } from "../src/ui/features/settings/chrome.tsx";
-import { CATALOG_TABS, locateSection, SETTINGS_TABS, settingsHref, TAB_SECTIONS } from "../src/ui/features/settings/sections.ts";
+import { SettingsRail } from "../src/ui/features/settings/chrome.tsx";
+import { CATALOG_TABS, locateSection, RAIL_GROUPS, railLabel, SETTINGS_TABS, settingsHref, TAB_SECTIONS } from "../src/ui/features/settings/sections.ts";
 
 const OLD_IDS = [
   "agents", "tools", "monitoring", "projects", "workspace", "connectors",
@@ -55,17 +55,29 @@ describe("settings navigation", () => {
     expect(CATALOG_TABS).toEqual(new Set(["workflows", "skills", "connectors"]));
   });
 
-  it("marks exactly the selected tab and section with aria-current=page", () => {
-    for (const tab of SETTINGS_TABS) {
-      const html = renderToString(h(SettingsTabBar, { active: tab.id }));
-      expect(html.match(/aria-current="page"/g)).toHaveLength(1);
-      expect(html).toContain(`href="${settingsHref(tab.route)}"`);
+  it("lists every page once in the rail, and no label repeats", () => {
+    const items = RAIL_GROUPS.flatMap((group) => group.items);
+    const pages = items.map((item) => JSON.stringify(locateSection(item.route)));
+    expect(new Set(pages).size).toBe(pages.length);
+    for (const id of OLD_IDS) {
+      const there = JSON.stringify(locateSection(id));
+      expect(pages, id).toContain(there);
     }
-    const pills = renderToString(h(SettingsSectionPills, { tab: "agents", active: "tools" }));
-    expect(pills.match(/aria-current="page"/g)).toHaveLength(1);
-    expect(pills).toContain('href="#/settings?section=tools"');
-    expect(pills).toMatch(/aria-current="page"[^>]*>Tools &amp; models<\/a>/);
-    expect(renderToString(h(SettingsSectionPills, { tab: "skills", active: "" }))).toBe("");
+    const labels = items.map((item) => item.label);
+    expect(new Set(labels).size).toBe(labels.length);
+    expect(RAIL_GROUPS.map((group) => group.label)).toEqual(["Agents", "Library", "Workspace", "System"]);
+  });
+
+  it("marks exactly the page on screen with aria-current=page and titles it from the rail", () => {
+    for (const item of RAIL_GROUPS.flatMap((group) => group.items)) {
+      const html = renderToString(h(SettingsRail, { active: item.route }));
+      expect(html.match(/aria-current="page"/g), item.route).toHaveLength(1);
+      expect(html).toContain(`href="${settingsHref(item.route)}"`);
+      expect(railLabel(item.route)).toBe(item.label);
+    }
+    const tools = renderToString(h(SettingsRail, { active: "tools" }));
+    expect(tools).toMatch(/aria-current="page"[^>]*>Tools &amp; models<\/a>/);
+    expect(railLabel("monitoring")).toBe("Defaults");
   });
 
   it("opens every section id from its URL", async () => {
