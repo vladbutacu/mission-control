@@ -1,6 +1,6 @@
 import { Router } from "express";
 
-import { ensureHarnessRepository } from "../../core/bootstrap/repository.ts";
+import { ensureRepositoryReady } from "../../core/bootstrap/repository.ts";
 import {
   loadAgentConfig,
   removeModelPool,
@@ -121,7 +121,7 @@ export function createAgentConfigRouter(options: ServerOptions): Router {
   router.get(
     "/agent-config",
     asyncRoute(async (_req, res) => {
-      await ensureHarnessRepository(options.root);
+      await ensureRepositoryReady(options.root);
       const [config, usage] = await Promise.all([
         loadAgentConfig(options.root),
         loadUsageSnapshots(options.root)
@@ -137,7 +137,7 @@ export function createAgentConfigRouter(options: ServerOptions): Router {
   router.post(
     "/agent-config/probe",
     asyncRoute(async (req, res) => {
-      await ensureHarnessRepository(options.root);
+      await ensureRepositoryReady(options.root);
       const config = await loadAgentConfig(options.root);
       const toolId =
         typeof (req.body as { toolId?: unknown })?.toolId === "string"

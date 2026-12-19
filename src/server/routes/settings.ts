@@ -2,138 +2,34 @@ import { agentKitInstallation, isAgentKitSkill } from "../../core/catalog/agentk
 import path from "node:path";
 import { Router } from "express";
 
-import { listAutonomyJobs } from "../../autonomy/jobs.ts";
-import { attachAutonomyJobRuntime } from "../../autonomy/runtime.ts";
-import { listProjects } from "../../core/projects/registry.ts";
-import { listProjectJobs } from "../../core/projects/scoped-autonomy.ts";
 import {
   adoptAmbiguousLegacyOverride,
   clearStageAgentOverride,
   isRegisteredModelPool,
-  loadStageAgentOverrides,
   setStageAgentOverride,
   unregisteredModelPoolMessage
 } from "../../core/agents/stage-agents.ts";
 import {
   adoptAmbiguousLegacyModelPoolOverride,
   clearStageModelPoolOverride,
-  loadStageModelPoolOverrides,
   setStageModelPoolOverride
 } from "../../core/agents/stage-model-pools.ts";
 import { loadAgentConfig } from "../../core/agents/config/store.ts";
-import { loadAllMergedExtensions } from "../../core/agents/extensions/launch.ts";
-import { loadUsageSnapshots } from "../../core/agents/config/usage-store.ts";
-import { getIntakeSession } from "../../core/intake/intake.ts";
-import { ensureHarnessRepository } from "../../core/bootstrap/repository.ts";
 import { loadHarnessSettings, updateHarnessSettings, type HarnessSettings } from "../../core/settings.ts";
 import { completeTargets } from "../../core/paths/targets.ts";
 import { containedPath } from "../../core/paths/contained.ts";
-import { DEFAULT_WORKFLOW_ID, listWorkflowSummaries, loadWorkflow, toWorkflowMetadata } from "../../core/workflows/index.ts";
-import { loadConnectorsState } from "../../connectors/connections.ts";
-import { listAllMemoryPages } from "../../memory/store.ts";
-import { editorSummaries } from "../../core/editors/registry.ts";
-import { listAllRuns } from "../../core/tasks/runs.ts";
-import { listTasks } from "../../core/tasks/tasks.ts";
-import { listInflightTaskIds } from "../../runtime/sessions.ts";
-import { listInteractiveWaits } from "../../terminal/interactive-control.ts";
+import { DEFAULT_WORKFLOW_ID } from "../../core/workflows/index.ts";
 import { asyncRoute, param, type ServerOptions } from "./helpers.ts";
 import { saveAiPreference, saveJobTier } from "./ai-preferences.ts";
 import { createRouteRateLimiter } from "../rate-limit.ts";
-import { getBackupSchedule } from "../../core/backup/schedule.ts";
+import { registerStateRoutes } from "./state.ts";
+import { emitStateChange } from "../../core/infra/state-bus.ts";
 
 export function createSettingsRouter(options: ServerOptions): Router {
   const router = Router();
   const kernelLimiter = createRouteRateLimiter(60);
 
-  router.get(
-    "/state",
-    asyncRoute(async (_req, res) => {
-      await ensureHarnessRepository(options.root);
-      const [tasks, runs, memoryPages, autonomyJobList, workflows, intakeSession, settings, agentConfig, agentUsageSnapshots, agentExtensions, backupSchedule] =
-        await Promise.all([
-          listTasks(options.root),
-          listAllRuns(options.root),
-          listAllMemoryPages(options.root),
-          listAutonomyJobs(options.root),
-          listWorkflowSummaries(options.root),
-          getIntakeSession(options.root),
-          loadHarnessSettings(options.root),
-          loadAgentConfig(options.root),
-          loadUsageSnapshots(options.root),
-          loadAllMergedExtensions(options.root, { testMode: options.testMode === true }),
-          getBackupSchedule(options.root)
-        ]);
-      const agents = agentConfig.tools.map((tool) => ({
-        id: tool.id,
-        displayName: tool.displayName,
-        supportsEffort: tool.supportsEffort
-      }));
-      const autonomyJobs = await attachAutonomyJobRuntime(options.root, autonomyJobList);
-
-      // Add scope metadata to harness jobs
-      const harnessJobs = autonomyJobs.map((job) => ({
-        ...job,
-        scope: "harness" as const
-      }));
-
-      // Load project jobs with scope metadata
-      const projects = await listProjects(options.root);
-      const projectJobsArrays = await Promise.all(
-        projects.map(async (project) => {
-          const jobs = await listProjectJobs(options.root, project.id);
-          return jobs.map((job) => ({
-            ...job,
-            scope: "project" as const,
-            scopeId: project.id,
-            scopeLabel: project.name
-          }));
-        })
-      );
-      const projectJobs = projectJobsArrays.flat();
-
-      // Combine harness and project jobs
-      const autonomyJobsWithScope = [...harnessJobs, ...projectJobs];
-      const defaultWorkflow = await loadWorkflow(options.root, DEFAULT_WORKFLOW_ID);
-      res.json({
-        root: options.root,
-        connectors: await loadConnectorsState(options.root),
-        tasks,
-        runs,
-        memoryPages,
-        autonomyJobs: autonomyJobsWithScope,
-        projects,
-        workflows,
-        workflow: await toWorkflowMetadata(options.root, defaultWorkflow),
-        ...(await (async () => {
-          const [stageAgents, stageModelPools] = await Promise.all([
-            loadStageAgentOverrides(options.root),
-            loadStageModelPoolOverrides(options.root)
-          ]);
-          return {
-            stageAgentOverrides: stageAgents.overrides,
-            stageModelPoolOverrides: stageModelPools.overrides,
-            ...(stageAgents.ambiguousLegacy
-              ? { ambiguousStageAgentOverrides: stageAgents.ambiguousLegacy }
-              : {}),
-            ...(stageModelPools.ambiguousLegacy
-              ? { ambiguousStageModelPoolOverrides: stageModelPools.ambiguousLegacy }
-              : {})
-          };
-        })()),
-        inflightTaskIds: listInflightTaskIds(),
-        interactiveSessions: listInteractiveWaits(),
-        editors: editorSummaries(),
-        activityThresholds: settings.activityThresholds,
-        intakeSession,
-        settings,
-        agents,
-        agentConfig,
-        agentUsageSnapshots,
-        agentExtensions,
-        backupSchedule
-      });
-    })
-  );
+  registerStateRoutes(router, options);
 
   router.post(
     "/settings/stage-agents/:stage",
@@ -259,7 +155,9 @@ export function createSettingsRouter(options: ServerOptions): Router {
           return;
         }
       }
-      res.json(await updateHarnessSettings(options.root, body));
+      const settings = await updateHarnessSettings(options.root, body);
+      emitStateChange(["settings"]);
+      res.json(settings);
     })
   );
 

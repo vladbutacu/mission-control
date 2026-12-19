@@ -27,7 +27,9 @@ describe("connectors API", () => {
   it("lists providers with token-first capabilities", async () => {
     const app = createServer({ root, testMode: true, vault });
     const state = await request(app).get("/api/state").expect(200);
-    expect(state.body.connectors.providers).toHaveLength(3);
+    expect(state.body.connectors.providers.map((provider: { id: string }) => provider.id)).toEqual([
+      "github", "gitlab", "clickup", "gmail", "google-calendar"
+    ]);
     expect(state.body.connectors.connections).toEqual([]);
   });
 
@@ -36,7 +38,7 @@ describe("connectors API", () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = async (input) => {
       if (String(input).includes("api.github.com/user")) {
-        return new Response(JSON.stringify({ login: "octocat" }), {
+        return new Response(JSON.stringify({ id: 21, login: "octocat" }), {
           status: 200,
           headers: { "Content-Type": "application/json" }
         });
@@ -72,7 +74,7 @@ describe("connectors API", () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = async (input) => {
       if (String(input).includes("api.github.com/user")) {
-        return new Response(JSON.stringify({ login: "octocat" }), {
+        return new Response(JSON.stringify({ id: 21, login: "octocat" }), {
           status: 200,
           headers: { "Content-Type": "application/json" }
         });

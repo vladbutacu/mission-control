@@ -79,6 +79,7 @@ jobs:
           pr-title: "chore(release): version packages"
         env:
           NPM_CONFIG_PROVENANCE: "true"
+          HARNESS_GOOGLE_CLIENT_ID: ${{ vars.HARNESS_GOOGLE_CLIENT_ID }}
 
       # Pushes made with GITHUB_TOKEN do not start workflows, so the Version
       # Packages PR would never get its required checks. workflow_dispatch is

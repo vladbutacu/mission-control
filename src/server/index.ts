@@ -9,8 +9,10 @@ import { runMacApp } from "./macos-app.ts";
 import { createStartupGate, startListening } from "./listen.ts";
 import { DEFAULT_HARNESS_ROOT, ensureHarnessRepository } from "../core/bootstrap/repository.ts";
 import { ensureLoginShellEnvironment } from "../core/agents/resolver.ts";
+import { reconcileTaskConditions } from "../core/agents/provider-conditions.ts";
 import { attachTerminalWebSocketServer } from "../terminal/ws-server.ts";
 import { disposeAllTerminalSessions, getTerminalSessionManager } from "../terminal/manager.ts";
+import { createGoogleConnectors } from "../connectors/google/index.ts";
 import { getConnectorVault } from "../connectors/vault/index.ts";
 import { loadAgentConfig } from "../core/agents/config/store.ts";
 import { loadAllWorkflows } from "../core/workflows/index.ts";
@@ -22,6 +24,8 @@ import {
 } from "../core/bootstrap/reconciliation.ts";
 import { acquireStateWriteLease, runInStateWriteContext } from "../core/backup/archive.ts";
 import { runBackupCommand } from "./backup-cli.ts";
+import { runJobsCommand } from "./jobs-cli.ts";
+import { runMemoryCommand } from "./memory-cli.ts";
 import { recoverInterruptedIntake } from "../core/intake/recovery.ts";
 
 // CLI control commands run before any server boot. `stop` runs in a separate
@@ -34,9 +38,10 @@ if (command === "stop" || command === "shutdown") {
 }
 
 const root = process.env["HARNESS_ROOT"] ?? DEFAULT_HARNESS_ROOT;
-if (command === "backup") {
+if (command === "backup" || command === "memory" || command === "jobs") {
   try {
-    console.log(await runBackupCommand(process.argv.slice(3), root));
+    const execute = { memory: runMemoryCommand, backup: runBackupCommand, jobs: runJobsCommand }[command];
+    console.log(await execute(process.argv.slice(3), root));
     process.exit(0);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
@@ -78,7 +83,7 @@ ensureLoginShellEnvironment(root);
 await ensureHarnessRepository(root);
 // Materialize the connector vault with the resolved root so a file backend
 // (the default off macOS) stores tokens under the right harness root.
-getConnectorVault(root);
+const google = createGoogleConnectors(root, getConnectorVault(root));
 const agentConfig = await loadAgentConfig(root);
 await loadAllWorkflows(root);
 try {
@@ -91,6 +96,7 @@ try {
 }
 
 const reconciled = await reconcileInterruptedTasks(root);
+await reconcileTaskConditions(root).catch(error => console.warn("Could not retire deleted task warnings", error));
 if (reconciled.reconciled > 0) {
   console.log(`Reconciled ${reconciled.reconciled} interrupted task(s) from previous session.`);
 }
@@ -100,7 +106,14 @@ if (stuckPushed.reconciled > 0) {
   console.log(`Reconciled ${stuckPushed.reconciled} stalled post-push task(s).`);
 }
 
-const app = createServer({ root, staticDir, packageRoot, shutdown: requestWebShutdown });
+const samConfig = process.env["HARNESS_SAM_CONFIG"];
+const external = process.env["HARNESS_SAM_SIMULATION"] === "1" || process.env["HARNESS_SAM_VIEWER_ORIGIN"];
+if (samConfig && external) {
+  throw Error("Choose either configured Sam or the sample viewer.");
+}
+const sam = external ? undefined :
+  await (await import("../assistant/personal/settings.ts")).openAssistantSettings(root, google, samConfig);
+const app = createServer({ root, google, staticDir, packageRoot, shutdown: requestWebShutdown, ...(sam && { sam }) });
 
 const uiIndex = path.join(staticDir, "index.html");
 if (!existsSync(uiIndex)) {
@@ -115,17 +128,23 @@ if (!existsSync(uiIndex)) {
 // before the daemon starts or server.json is written, so it can never overwrite
 // the running server's pid/token and strand it beyond `mission-control stop`.
 const startupGate = createStartupGate(app);
-const server = await startListening(startupGate.app, port, host);
+const server = await startListening(startupGate.app, port, host).catch(async error => {
+  await sam?.stop();
+  throw error;
+});
 try {
   const previousServer = await readRunningServerInfo(root);
   if (previousServer) {
     throw new Error("Mission Control is already running with this state root.");
   }
   await recoverInterruptedIntake(root);
+  const address = server.address();
+  if (sam && address && typeof address === "object") sam.pairDashboard("http://" + host + ":" + address.port);
   startupGate.finish(true);
 } catch (error) {
   startupGate.finish(false);
   server.close();
+  await sam?.stop();
   throw error;
 }
 
@@ -141,12 +160,6 @@ try {
   );
 }
 
-console.log(`Mission Control running at http://${host}:${port}`);
-console.log(`UI served at: http://${host}:${port}`);
-console.log(`Mission Control root: ${root}`);
-console.log(`Daemon: in-process (every ${intervalMs}ms, autonomy=${autonomy ? "on" : "off"})`);
-console.log(`Stop with Ctrl+C or: mission-control stop`);
-
 // Register the live server + daemon with the shared shutdown path (used by the
 // signal handlers below) and record our pid/port so `mission-control stop` can
 // reach us.
@@ -156,6 +169,8 @@ setShutdownTarget({
   daemon: daemonHandle,
   onShutdown: async () => {
     disposeAllTerminalSessions();
+    google.close();
+    await sam?.stop();
     await removeServerInfo(root);
   }
 });
@@ -173,3 +188,9 @@ const shutdown = (signal: NodeJS.Signals): void => {
 process.on("SIGINT", () => shutdown("SIGINT"));
 process.on("SIGTERM", () => shutdown("SIGTERM"));
 process.on("SIGHUP", () => shutdown("SIGHUP"));
+
+console.log(`Mission Control running at http://${host}:${port}`);
+console.log(`UI served at: http://${host}:${port}`);
+console.log(`Mission Control root: ${root}`);
+console.log(`Daemon: in-process (every ${intervalMs}ms, autonomy=${autonomy ? "on" : "off"})`);
+console.log(`Stop with Ctrl+C or: mission-control stop`);

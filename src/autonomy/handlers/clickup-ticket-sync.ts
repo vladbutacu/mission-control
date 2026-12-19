@@ -1,4 +1,7 @@
-import { getProviderAccessToken } from "../../connectors/connections.ts";
+import { checkCommit, commitAttempt } from "../../core/infra/commit.ts";
+import {
+  EnrollmentChanged, syncEnrollment, syncOwners, type ClickUpSyncDeps, type ClickUpSyncOptions
+} from "./clickup-enrollments.ts";
 import {
   ClickUpApiError,
   ClickUpRateLimitError,
@@ -8,7 +11,6 @@ import {
   listClickUpTaskComments,
   listClickUpTasks,
   updateClickUpTaskStatus,
-  type ClickUpRetryOptions,
   type ClickUpTaskComment,
   type ClickUpTaskSummary
 } from "../../connectors/providers/clickup-client.ts";
@@ -18,8 +20,8 @@ import {
 } from "../../connectors/providers/clickup-markers.ts";
 import {
   getClickUpSyncState,
+  reconcileComment,
   projectAssignmentForList,
-  listSubscribedClickUpListIds,
   updateClickUpSyncState,
   type ClickUpSyncedTask,
   type ClickUpSyncState
@@ -35,15 +37,6 @@ import type { AutonomyRunResult } from "../job-types.ts";
 import type { AutonomyJobContext } from "../registry.ts";
 import type { HarnessTask, PmStatus } from "../../core/types.ts";
 
-type FetchLike = typeof fetch;
-
-interface ClickUpSyncOptions {
-  token?: string;
-  fetchImpl?: FetchLike;
-  integrationUserId?: string;
-  retry?: ClickUpRetryOptions;
-}
-
 interface SyncStats {
   lists: number;
   tasks: number;
@@ -55,76 +48,81 @@ interface SyncStats {
   commentFetchFailures: number;
 }
 
-export async function runClickUpTicketSync(
-  root: string,
-  options?: AutonomyJobContext | ClickUpSyncOptions
-): Promise<AutonomyRunResult> {
-  const syncOptions = isClickUpSyncOptions(options) ? options : {};
-  try {
-    const token = syncOptions.token ?? await getProviderAccessToken(root, "clickup");
-    if (!token) {
-      return blocked("ClickUp sync blocked: no connected ClickUp token.");
-    }
-    const listIds = await listSubscribedClickUpListIds(root);
-    if (listIds.length === 0) {
-      return completed("ClickUp sync completed: no subscribed lists.", emptyStats());
-    }
+class ClickUpReadFailure extends Error {}
 
-    const stats = emptyStats();
-    for (const listId of listIds) {
-      await syncList(root, { token, listId, ...optionalSyncDeps(syncOptions) }, stats);
-    }
-    return completed(
-      `ClickUp sync completed: lists ${stats.lists}, tasks ${stats.tasks}, created ${stats.created}, comments ${stats.comments}, outbound ${stats.outbound}.`,
-      stats
-    );
+async function providerRead<T>(request: Promise<T>): Promise<T> {
+  try {
+    return await request;
   } catch (error) {
-    if (error instanceof ClickUpRateLimitError) {
-      return blocked("ClickUp sync rate limited by ClickUp; retry on the next polling interval.");
+    if (error instanceof ClickUpApiError || isTransientNetworkError(error)) {
+      throw new ClickUpReadFailure("ClickUp read failed.", { cause: error });
     }
     throw error;
   }
 }
 
-function isClickUpSyncOptions(options: AutonomyJobContext | ClickUpSyncOptions | undefined): options is ClickUpSyncOptions {
-  return Boolean(
-    options && ("token" in options || "fetchImpl" in options || "integrationUserId" in options || "retry" in options)
+export async function runClickUpTicketSync(
+  root: string,
+  options?: AutonomyJobContext | ClickUpSyncOptions
+): Promise<AutonomyRunResult> {
+  const syncOptions = isClickUpSyncOptions(options) ? options : {};
+  const owners = await syncOwners(root, syncOptions);
+  if (!owners.length) return blocked("ClickUp sync blocked: no connected ClickUp token.");
+  const stats = emptyStats();
+  let failure: string | undefined;
+  for (const id of owners) {
+    try {
+      await syncEnrollment(root, id, syncOptions, deps => syncList(root, deps, stats));
+    } catch (caught) {
+      const error = caught instanceof ClickUpReadFailure ? caught.cause : caught;
+      if (error instanceof EnrollmentChanged) {
+        failure = "ClickUp enrollment unavailable or changed.";
+      } else if (error instanceof ClickUpRateLimitError) {
+        failure = "ClickUp sync rate limited by ClickUp; retry on the next polling interval.";
+      } else if (caught instanceof ClickUpReadFailure && (commitAttempt() || owners.length > 1)) {
+        failure = "ClickUp could not read one or more accounts. Sync will retry on the next polling interval.";
+      } else if ((commitAttempt() || owners.length > 1) && isRejection(error)) {
+        failure = `ClickUp rejected the request (HTTP ${error.status}).`;
+      } else {
+        throw error;
+      }
+    }
+  }
+  if (failure) return blocked(failure);
+  if (!stats.lists) return completed("ClickUp sync completed: no subscribed lists.", stats);
+  return completed(
+    `ClickUp sync completed: lists ${stats.lists}, tasks ${stats.tasks}, created ${stats.created}, comments ${stats.comments}, outbound ${stats.outbound}.`,
+    stats
   );
 }
 
-function optionalSyncDeps(
-  options: ClickUpSyncOptions
-): { fetchImpl?: FetchLike; integrationUserId?: string; retry?: ClickUpRetryOptions } {
-  return {
-    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
-    ...(options.integrationUserId ? { integrationUserId: options.integrationUserId } : {}),
-    ...(options.retry ? { retry: options.retry } : {})
-  };
+function isRejection(error: unknown): error is ClickUpApiError {
+  return error instanceof ClickUpApiError && error.status >= 400 && error.status < 500 && error.status !== 408;
+}
+
+function isClickUpSyncOptions(options: AutonomyJobContext | ClickUpSyncOptions | undefined): options is ClickUpSyncOptions {
+  return Boolean(
+    options && ("token" in options || "vault" in options || "fetchImpl" in options || "integrationUserId" in options || "retry" in options)
+  );
 }
 
 function emptyStats(): SyncStats {
   return { lists: 0, tasks: 0, created: 0, comments: 0, outbound: 0, commentFetchFailures: 0 };
 }
 
-interface ClickUpSyncDeps {
-  token: string;
-  fetchImpl?: FetchLike;
-  integrationUserId?: string;
-  retry?: ClickUpRetryOptions;
-}
-
 async function syncList(
   root: string,
-  options: ClickUpSyncDeps & { listId: string },
+  options: ClickUpSyncDeps,
   stats: SyncStats
 ): Promise<void> {
-  const before = await getClickUpSyncState(root);
-  const tasks = await listClickUpTasks({
+  const before = await getClickUpSyncState(root, options.connectionId);
+  const tasks = await providerRead(listClickUpTasks({
     token: options.token,
     listId: options.listId,
-    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+    fetchImpl: options.fetchImpl,
     ...(options.retry ? { retry: options.retry } : {})
-  });
+  }));
+  await options.assertCurrent();
   stats.lists += 1;
   stats.tasks += tasks.length;
   let maxUpdated = before.listCursors[options.listId] ?? "0";
@@ -134,15 +132,16 @@ async function syncList(
     }
     await syncClickUpTask(root, options, task, stats);
   }
+  await options.assertCurrent();
   await updateClickUpSyncState(root, (state) => ({
     ...state,
     listCursors: { ...state.listCursors, [options.listId]: maxUpdated }
-  }));
+  }), options.connectionId);
 }
 
 async function syncClickUpTask(
   root: string,
-  options: ClickUpSyncDeps & { listId: string },
+  options: ClickUpSyncDeps,
   task: ClickUpTaskSummary,
   stats: SyncStats
 ): Promise<void> {
@@ -151,7 +150,7 @@ async function syncClickUpTask(
     comments = await listClickUpTaskComments({
       token: options.token,
       taskId: task.id,
-      ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+      fetchImpl: options.fetchImpl,
       ...(options.retry ? { retry: options.retry } : {})
     });
   } catch (error) {
@@ -159,6 +158,7 @@ async function syncClickUpTask(
     // whole list. After the client exhausts its retries, defer this one task to
     // the next polling interval and keep syncing the rest. Durable failures
     // (auth, malformed request) are not transient and still propagate.
+    if (error instanceof ClickUpApiError) throw new ClickUpReadFailure("ClickUp comments unavailable.", { cause: error });
     if (!isTransientNetworkError(error)) throw error;
     stats.commentFetchFailures += 1;
     console.warn(
@@ -168,10 +168,14 @@ async function syncClickUpTask(
     );
     return;
   }
-  const state = await getClickUpSyncState(root);
+  await options.assertCurrent();
+  const state = await getClickUpSyncState(root, options.connectionId);
   const existing = state.tasks[task.id];
   const previous = existing ? await getTask(root, existing.harnessTaskId) : undefined;
-  if (existing && !previous) return;
+  if (existing && (!previous || existing.listId !== options.listId)) return;
+  const ref = previous?.upstream;
+  if (ref && (ref.provider !== "clickup" || ref.id !== task.id ||
+      (ref.connectionId !== undefined && ref.connectionId !== options.connectionId))) return;
   const retiredAt = previous?.upstream?.closedAt ?? (previous?.resolution === "cancelled" ? previous.completedAt : undefined);
   const triggerComment = comments.find((comment) =>
     (!retiredAt || Number(comment.date) > Date.parse(retiredAt)) &&
@@ -179,9 +183,9 @@ async function syncClickUpTask(
   );
   if (retiredAt && !triggerComment) return;
   if (existing && !retiredAt) {
-    const added = await importNewTriggeredComments(root, existing, comments, options.integrationUserId);
+    const added = await importNewTriggeredComments(root, existing, comments, options);
     stats.comments += added;
-    const outbound = await pushOutbound(root, options.token, task.id, existing, options.fetchImpl);
+    const outbound = await pushOutbound(root, options, task.id, existing);
     stats.outbound += outbound;
     await syncTaskAttachments(root, options, task.id, existing.harnessTaskId);
     return;
@@ -195,13 +199,15 @@ async function syncClickUpTask(
   const attachmentIds = importedAttachments.map((attachment) => attachment.id);
 
   const url = task.url ?? `https://app.clickup.com/t/${encodeURIComponent(task.id)}`;
+  const assignment = await projectAssignmentForList(root, options.listId, options.connectionId);
+  await options.assertCurrent();
   const created = await pickupLinkedIssue(root, {
     title: task.name,
     description: buildHarnessTaskDescription(task, description, triggerComment),
     source: "clickup",
-    upstream: { provider: "clickup", id: task.id, url },
+    upstream: { provider: "clickup", id: task.id, url, connectionId: options.connectionId },
     links: [{ label: `ClickUp ${task.id}`, url }],
-    ...(await projectAssignmentForList(root, options.listId)),
+    ...assignment,
     ...(attachmentIds.length ? { attachmentIds } : {})
   }, { restartClosed: Boolean(retiredAt && triggerComment) });
   await updateClickUpSyncState(root, (current) => ({
@@ -218,7 +224,7 @@ async function syncClickUpTask(
         triggerSource
       }
     }
-  }));
+  }), options.connectionId);
   stats.created += 1;
 }
 
@@ -238,7 +244,7 @@ async function importNewTriggeredComments(
   root: string,
   synced: ClickUpSyncedTask,
   comments: ClickUpTaskComment[],
-  integrationUserId?: string
+  options: ClickUpSyncDeps
 ): Promise<number> {
   let imported = 0;
   let cursor = synced.lastProcessedCommentAt ?? "0";
@@ -247,9 +253,10 @@ async function importNewTriggeredComments(
     if (
       !commentContainsHarnessTrigger(
         { text: comment.text, ...(comment.authorId ? { authorId: comment.authorId } : {}) },
-        integrationUserId
+        options.integrationUserId
       )
     ) continue;
+    await options.assertCurrent();
     await addTaskMessage(root, synced.harnessTaskId, {
       author: "operator",
       body: `ClickUp comment ${comment.id}:\n\n${comment.text}`
@@ -258,20 +265,14 @@ async function importNewTriggeredComments(
     cursor = comment.date;
   }
   if (cursor !== (synced.lastProcessedCommentAt ?? "0")) {
-    await updateClickUpSyncState(root, updateSyncedTask(synced.clickUpTaskId, { lastProcessedCommentAt: cursor }));
+    await updateClickUpSyncState(root, updateSyncedTask(synced.clickUpTaskId, { lastProcessedCommentAt: cursor }), options.connectionId);
   }
   return imported;
 }
 
-/**
- * A transient transport failure on a non-idempotent outbound comment POST must
- * not abort the whole sync. The POST is deliberately single-attempt (no retry,
- * so a read-timeout after ClickUp accepted it cannot duplicate the comment), so
- * defer it: leave the posted flag false and let the next polling interval retry.
- * Durable failures (auth, malformed request) are not transient and still throw.
- */
+// A claimed job must retain an uncertain outcome if ClickUp accepted the POST but lost the reply.
 function deferTransientCommentPost(error: unknown, clickUpTaskId: string, kind: "pickup" | "completion"): void {
-  if (!isTransientNetworkError(error)) throw error;
+  if (commitAttempt() || !isTransientNetworkError(error)) throw error;
   console.warn(
     `harness:clickup-sync task ${clickUpTaskId} ${kind} comment post failed transiently ` +
       `(${describeNetworkError(error)}); deferring to next interval.`,
@@ -281,77 +282,18 @@ function deferTransientCommentPost(error: unknown, clickUpTaskId: string, kind: 
 
 async function pushOutbound(
   root: string,
-  token: string,
+  options: ClickUpSyncDeps,
   clickUpTaskId: string,
-  synced: ClickUpSyncedTask,
-  fetchImpl?: FetchLike
+  synced: ClickUpSyncedTask
 ): Promise<number> {
+  const { token, fetchImpl, connectionId } = options;
   const task = await getTask(root, synced.harnessTaskId);
   if (!task) return 0;
   if (task.resolution === "cancelled" || task.upstream?.closedAt) return 0;
 
   const current = normalizeSyncedTask(synced);
   const pmStatus = await outboundPmStatus(root, task);
-  const patch: Partial<ClickUpSyncedTask> = {};
-  let wrote = false;
-  let stateChanged = false;
-
-  const clickUpStatus = statusToClickUp(pmStatus);
-  if (
-    clickUpStatus &&
-    clickUpStatus !== current.lastPostedStatus &&
-    clickUpStatus !== current.lastRejectedStatus
-  ) {
-    try {
-      await updateClickUpTaskStatus({
-        token,
-        taskId: clickUpTaskId,
-        status: clickUpStatus,
-        ...(fetchImpl ? { fetchImpl } : {})
-      });
-      patch.lastPostedStatus = clickUpStatus;
-      wrote = true;
-      stateChanged = true;
-    } catch (error) {
-      if (!(error instanceof ClickUpApiError) || error.status !== 400) throw error;
-      patch.lastRejectedStatus = clickUpStatus;
-      stateChanged = true;
-    }
-  }
-
-  if (!current.pickedUpCommentPosted && task.startedAt) {
-    try {
-      await createClickUpComment({
-        token,
-        taskId: clickUpTaskId,
-        text: "Mission Control picked up this ticket.",
-        ...(fetchImpl ? { fetchImpl } : {})
-      });
-      patch.pickedUpCommentPosted = true;
-      wrote = true;
-      stateChanged = true;
-    } catch (error) {
-      deferTransientCommentPost(error, clickUpTaskId, "pickup");
-    }
-  }
-
-  if (!current.completedCommentPosted && task.resolution === "completed") {
-    try {
-      await createClickUpComment({
-        token,
-        taskId: clickUpTaskId,
-        text: completionComment(task),
-        ...(fetchImpl ? { fetchImpl } : {})
-      });
-      patch.completedCommentPosted = true;
-      wrote = true;
-      stateChanged = true;
-    } catch (error) {
-      deferTransientCommentPost(error, clickUpTaskId, "completion");
-    }
-  }
-
-  if (stateChanged || synced.lastOutboundFingerprint) {
+  async function persist(patch: Partial<ClickUpSyncedTask>) {
     await updateClickUpSyncState(root, (state) => {
       const existing = state.tasks[clickUpTaskId];
       if (!existing) return state;
@@ -364,8 +306,67 @@ async function pushOutbound(
         merged.pickedUpCommentPosted = true;
       }
       return { ...state, tasks: { ...state.tasks, [clickUpTaskId]: merged } };
-    });
+    }, connectionId);
   }
+
+  const statusPatch: Partial<ClickUpSyncedTask> = {};
+  let wrote = false;
+
+  const clickUpStatus = statusToClickUp(pmStatus);
+  if (
+    clickUpStatus &&
+    clickUpStatus !== current.lastPostedStatus &&
+    clickUpStatus !== current.lastRejectedStatus
+  ) {
+    await checkCommit();
+    try {
+      await updateClickUpTaskStatus({
+        token,
+        taskId: clickUpTaskId,
+        status: clickUpStatus,
+        fetchImpl
+      });
+      statusPatch.lastPostedStatus = clickUpStatus;
+      wrote = true;
+    } catch (error) {
+      if (!(error instanceof ClickUpApiError) || error.status !== 400) throw error;
+      statusPatch.lastRejectedStatus = clickUpStatus;
+    }
+  }
+
+  if (Object.keys(statusPatch).length || synced.lastOutboundFingerprint) await persist(statusPatch);
+
+  async function post(kind: "pickup" | "completion", text: string) {
+    const attempt = commitAttempt();
+    if (attempt) {
+      await updateClickUpSyncState(root, state => {
+        if (state.pendingComment || state.tasks[clickUpTaskId]?.harnessTaskId !== synced.harnessTaskId) {
+          throw Error("ClickUp comment needs review before posting.");
+        }
+        return { ...state, pendingComment: { attempt, clickUpTaskId, harnessTaskId: synced.harnessTaskId, kind } };
+      }, connectionId);
+    }
+    await checkCommit();
+    try {
+      await createClickUpComment({ token, taskId: clickUpTaskId, text, fetchImpl });
+    } catch (error) {
+      if (attempt && (error instanceof EnrollmentChanged || error instanceof ClickUpRateLimitError || isRejection(error))) {
+        await reconcileComment(root, attempt, "retry");
+      }
+      return deferTransientCommentPost(error, clickUpTaskId, kind);
+    }
+    if (attempt) await reconcileComment(root, attempt, "committed");
+    else await persist(kind === "pickup" ? { pickedUpCommentPosted: true } : { completedCommentPosted: true });
+    wrote = true;
+  }
+
+  if (!current.pickedUpCommentPosted && task.startedAt) {
+    await post("pickup", "Mission Control picked up this ticket.");
+  }
+  if (!current.completedCommentPosted && task.resolution === "completed") {
+    await post("completion", completionComment(task));
+  }
+
   return wrote ? 1 : 0;
 }
 

@@ -198,6 +198,14 @@
   white-space: nowrap;
 }
 
+.queue-tool {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .queue-row {
   display: grid;
   grid-template-columns: 28px minmax(10ch, 1fr) fit-content(34ch) auto 16px;

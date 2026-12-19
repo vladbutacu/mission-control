@@ -1,6 +1,6 @@
 import { reviewRequestsForTask } from "../../../core/tasks/review-identity.ts";
 import type { ProviderConditionEntry, ProviderConditionSnapshot } from "../../../core/agents/provider-conditions.ts";
-import { api } from "@ui/data/api.js";
+import { fetchWarningPage, readWarnings } from "./tool-conditions.js";
 import { notificationIcon } from "./notification-icons.js";
 import type { HarnessTask } from "@ui/app/types.js";
 
@@ -26,7 +26,7 @@ export interface BrowserNotificationEnvironment {
   focus(): void;
   subscribePermission?(listener: (permission: BrowserNotificationPermission) => void): () => void;
   runExclusive?(key: string, operation: () => Promise<void>): Promise<void>;
-  listProviderConditions?(): Promise<ProviderConditionSnapshot | null>;
+  listProviderConditions?(cursor: string | null): Promise<ProviderConditionSnapshot | null>;
 }
 
 export interface BrowserNotificationState {
@@ -78,7 +78,7 @@ export function notificationRequestsFor(tasks: HarnessTask[], conditions: Provid
     title: request.summary,
     body: request.taskTitle
   })));
-  const providerConditions = conditions.filter((entry) => !entry.read).map((entry) => ({
+  const providerConditions = conditions.filter((entry) => entry.state === "open" && !entry.read && !entry.dismissed).map((entry) => ({
     id: entry.id,
     ...(entry.scope.taskId ? { taskId: entry.scope.taskId } : {}),
     ...(!entry.scope.taskId ? { target: "settings" as const } : {}),
@@ -179,7 +179,7 @@ export function createBrowserNotificationController(
       let conditions: ProviderConditionEntry[] = [];
       if (environment.listProviderConditions) {
         try {
-          conditions = (await environment.listProviderConditions())?.entries ?? [];
+          conditions = await readWarnings(environment.listProviderConditions);
         } catch {
           // A provider warning fetch must not block review notifications.
         }
@@ -229,7 +229,7 @@ function browserEnvironment(): BrowserNotificationEnvironment {
       });
     },
     focus: () => { if (typeof window !== "undefined") window.focus(); },
-    listProviderConditions: () => api<ProviderConditionSnapshot>("/api/provider-conditions"),
+    listProviderConditions: fetchWarningPage,
     subscribePermission(listener) {
       let active = true;
       if (typeof navigator === "undefined") return () => undefined;

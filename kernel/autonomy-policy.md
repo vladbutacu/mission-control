@@ -7,7 +7,8 @@ Tasks move queued → approved before any agent runs. Approved tasks may execute
 Background jobs may:
 
 - Refresh generated state (memory index, quality grades).
-- Draft proposals (`propose_rule`, `propose_skill`, `propose_hook`, `gbrain_propose`).
+- Draft proposals (`propose_rule`, `propose_skill`, `propose_hook`).
+- Save authorized project notes directly with project_memory_capture.
 - Append items to the tech-debt ledger (`tech_debt_capture`) for `tech-debt-sweep` to queue as synthetic tasks.
 - Queue synthetic remediation for failing quality-gate checks via `quality-gate-sweep`.
 

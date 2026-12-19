@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { loadAgentConfig, saveAgentConfig } from "../src/core/agents/config/store.ts";
 import { listProviderConditions } from "../src/core/agents/provider-conditions.ts";
-import { createTask, getTask, updateTask } from "../src/core/tasks/tasks.ts";
+import { createTask, deleteTask, getTask, updateTask } from "../src/core/tasks/tasks.ts";
 import { processNextApprovedTask } from "../src/daemon/processor.ts";
 import { DeterministicAgentRunner } from "./helpers/deterministic-runner.ts";
 import { createWorkflowDaemonRoot } from "./helpers/workflow-daemon-helpers.ts";
@@ -70,7 +70,7 @@ describe("provider dispatch warnings", () => {
     expect(conditions.entries.some((entry) => entry.scope.toolId === "kiro")).toBe(false);
   });
 
-  it("persists a task-scoped condition when an actual stage dispatch is blocked", async () => {
+  it("keeps a blocked stage warning until its task is deleted and retains the history", async () => {
     const config = await loadAgentConfig(root);
     await saveAgentConfig(root, {
       ...config,
@@ -102,5 +102,9 @@ describe("provider dispatch warnings", () => {
       severity: "critical",
       state: "open"
     }));
+    const warning = conditions.entries.find(entry => entry.reason === "stage-blocked")!;
+    await deleteTask(root, task.id);
+    expect((await listProviderConditions(root)).entries.find(entry => entry.id === warning.id))
+      .toMatchObject({ state: "resolved", summary: warning.summary });
   });
 });

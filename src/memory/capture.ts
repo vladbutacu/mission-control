@@ -2,19 +2,6 @@ import type { CreateProposalInput, HarnessProposal } from "../core/types.ts";
 import type { MemoryPage } from "./store.ts";
 import { captureMemoryPage } from "./store.ts";
 
-function memorySlugFromTargetPath(targetPath: string): string {
-  const normalized = targetPath.trim().replace(/\\/g, "/");
-  const prefix = "data/memory/pages/";
-  if (!normalized.startsWith(prefix)) {
-    throw new Error("Memory targetPath must be under data/memory/pages/.");
-  }
-  const slug = normalized.slice(prefix.length).replace(/\.md$/i, "");
-  if (!slug || slug.includes("..")) {
-    throw new Error("Memory slug must be a safe relative path.");
-  }
-  return slug;
-}
-
 function parseMemoryProposalContent(content: string): { type: string; tags: string[]; body: string } {
   if (!content.startsWith("---\n")) {
     return { type: "note", tags: [], body: content.trim() };
@@ -61,11 +48,11 @@ function memoryProposalRecord(
   page: MemoryPage
 ): HarnessProposal {
   return {
-    id: `memory:${page.slug}`,
+    id: `memory:${page.id}`,
     kind: "memory",
     title: page.title,
     rationale: input.rationale,
-    targetPath: input.targetPath.trim(),
+    targetPath: page.slug,
     content: input.content,
     status: "approved",
     createdAt: page.updatedAt,
@@ -74,16 +61,15 @@ function memoryProposalRecord(
   };
 }
 
-/**
- * Write memory directly to the local wiki. Personal memory never creates tasks,
- * worktrees, or PRs — it stays under gitignored data/memory/pages/.
- */
 export async function captureMemoryProposal(
   root: string,
   projectId: string,
   input: CreateProposalInput
 ): Promise<HarnessProposal> {
-  const slug = memorySlugFromTargetPath(input.targetPath);
+  const slug = input.targetPath.trim();
+  if (slug.endsWith(".md") || slug.split("/").some(part => !part || part === "." || part === "..")) {
+    throw Error("Use a project note alias instead of a file path.");
+  }
   const parsed = parseMemoryProposalContent(input.content);
   const page = await captureMemoryPage(root, projectId, {
     slug,
@@ -117,7 +103,7 @@ export async function captureMemoryFromAgent(
   return memoryProposalRecord(
     {
       rationale: input.rationale ?? "",
-      targetPath: `data/memory/pages/${input.slug}.md`,
+      targetPath: input.slug,
       content: input.content
     },
     page

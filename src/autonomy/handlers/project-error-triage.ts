@@ -1,3 +1,4 @@
+import { belongsToProject } from "../../core/projects/task-scope.ts";
 import path from "node:path";
 
 import { listTasks } from "../../core/tasks/tasks.ts";
@@ -27,7 +28,7 @@ export async function runProjectErrorTriage(
   const allTasks = await listTasks(root);
   const blockedTasks = allTasks.filter(
     (t) =>
-      (t.repoPath === project.repoPath || t.targets.some((tgt) => tgt.path.startsWith(project.repoPath))) &&
+      belongsToProject(t, project) &&
       t.blockedReason &&
       !reviewedIds.has(t.id)
   );
@@ -56,7 +57,7 @@ export async function runProjectErrorTriage(
 1. Study the blocked/recent tasks below. Use \`read_task\`, \`read_run\` to investigate.
 2. Look for recurring failures in this project context.
 3. When the same failure is likely to recur, capture tech debt via \`tech_debt_capture(projectId: "${project.id}")\`.
-4. Do NOT use \`propose_rule\`, \`propose_skill\`, \`propose_hook\`, or \`gbrain_propose\`.
+4. Do NOT use \`propose_rule\`, \`propose_skill\`, \`propose_hook\`, or \`project_memory_capture\`.
 5. Do NOT read or write the platform operational-errors ledger.
 
 ## Blocked project tasks

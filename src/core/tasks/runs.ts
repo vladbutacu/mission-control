@@ -7,7 +7,7 @@ import path from "node:path";
 
 import { readJsonFile, updateJsonFile } from "../infra/fs.ts";
 import { emitStateChange, type StateScope } from "../infra/state-bus.ts";
-import { ensureHarnessRepository } from "../bootstrap/repository.ts";
+import { ensureRepositoryReady } from "../bootstrap/repository.ts";
 import { listProjects, projectDir } from "../projects/registry.ts";
 import { EntityNotFoundError } from "./errors.ts";
 import { isRunId } from "./run-id.ts";
@@ -21,7 +21,7 @@ import type { HarnessRun, SkillRevision } from "../types.ts";
  * `data/state/runs.json`. Run artifacts and the live event stream stay flat
  * under `data/runs/<runId>/` because `runId` is globally unique.
  */
-function runsPathFor(root: string, projectId?: string): string {
+export function runsPathFor(root: string, projectId?: string): string {
   return projectId
     ? path.join(projectDir(root, projectId), "runs.json")
     : path.join(root, "data", "state", "runs.json");
@@ -39,7 +39,7 @@ function runStateScopes(taskId: string): StateScope[] {
 
 /** Runs for a single bucket: a project's runs, or the maintenance bucket when `projectId` is omitted. */
 export async function listRuns(root: string, projectId?: string): Promise<HarnessRun[]> {
-  await ensureHarnessRepository(root);
+  await ensureRepositoryReady(root);
   return readJsonFile<HarnessRun[]>(root, runsPathFor(root, projectId), []);
 }
 
@@ -54,7 +54,7 @@ export async function listAllRuns(root: string): Promise<HarnessRun[]> {
 }
 
 export async function createRun(root: string, input: Omit<HarnessRun, "id">): Promise<HarnessRun> {
-  await ensureHarnessRepository(root);
+  await ensureRepositoryReady(root);
   const run: HarnessRun = { id: crypto.randomUUID(), ...input };
   const file = runsPathFor(root, run.projectId);
   const write = () => updateJsonFile<HarnessRun[]>(root, file, [], runs => [run, ...runs]);
@@ -65,7 +65,7 @@ export async function createRun(root: string, input: Omit<HarnessRun, "id">): Pr
 }
 
 export async function claimRunForTask(root: string, input: Omit<HarnessRun, "id">): Promise<HarnessRun | null> {
-  await ensureHarnessRepository(root);
+  await ensureRepositoryReady(root);
   const run: HarnessRun = { id: crypto.randomUUID(), ...input };
   const persisted = await withAgentKitActivation(root, async () => {
     const prepared = input.preparedSkill;

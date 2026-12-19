@@ -5,7 +5,7 @@ description: Map of the per-turn loop. Loads other skills on demand instead of i
 
 # Harness Turn Loop
 
-Read the ticket, operator notes and applicable kernel sections. Use the prepared working directory. Search relevant project memory through `gbrain_search`. Load the needed skill with `read_skill`.
+Read the ticket, operator notes and applicable kernel sections. Use the prepared working directory. Search relevant project memory through `project_memory_search`. Load the needed skill with `read_skill`.
 
 | Task situation | Skill |
 | --- | --- |

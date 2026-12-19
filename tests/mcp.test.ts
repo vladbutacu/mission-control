@@ -7,8 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 import { builtinAgentConfigBundle } from "../src/core/agents/config/templates.ts";
-import { captureMemoryPage } from "../src/memory/store.ts";
-import { buildMemoryIndex } from "../src/memory/index.ts";
+import { openProjectSession } from "../src/mcp/project-session.ts";
+import { executeProjectOperation } from "../src/memory/project-operations.ts";
+import { withProjectNotes } from "../src/memory/project-store.ts";
+import { retiredName, retiredLaunch } from "./helpers/retired-client.ts";
+import { enroll } from "./helpers/mcp-project-fixture.ts";
 
 const { execFileMock } = vi.hoisted(() => ({
   execFileMock: vi.fn()
@@ -115,12 +118,12 @@ describe("mcp launcher", { concurrent: false }, () => {
     await rm(harnessRoot, { recursive: true, force: true });
   });
 
-  it("resolveGbrainLauncher points at gbrain-server via tsx or node --import", async () => {
-    const { resolveGbrainLauncher } = await import("../src/mcp/launcher.ts");
-    const launch = resolveGbrainLauncher();
+  it("resolveMissionControlLauncher points at mission-control-server via tsx or node --import", async () => {
+    const { resolveMissionControlLauncher } = await import("../src/mcp/launcher.ts");
+    const launch = resolveMissionControlLauncher();
     const serverArg = launch.args[launch.args.length - 1];
 
-    expect(serverArg).toMatch(/gbrain-server\.(ts|js)$/);
+    expect(serverArg).toMatch(/mission-control-server\.(ts|js)$/);
     if (launch.command.includes("tsx")) {
       expect(launch.args).toHaveLength(1);
     } else {
@@ -130,37 +133,37 @@ describe("mcp launcher", { concurrent: false }, () => {
 
   it("grokMcpArgFlags wraps node flags as --args=...", async () => {
     const { grokMcpArgFlags } = await import("../src/mcp/launcher.ts");
-    expect(grokMcpArgFlags(["--import", "tsx", "/tmp/gbrain-server.ts"])).toEqual([
+    expect(grokMcpArgFlags(["--import", "tsx", "/tmp/mission-control-server.ts"])).toEqual([
       "--args=--import",
       "--args",
       "tsx",
       "--args",
-      "/tmp/gbrain-server.ts"
+      "/tmp/mission-control-server.ts"
     ]);
   });
 
   it("grokMcpEntryMatchesHarness requires command, args, and HARNESS_ROOT alignment", async () => {
-    const { grokMcpEntryMatchesHarness, resolveGbrainLauncher } = await import("../src/mcp/launcher.ts");
-    const launch = resolveGbrainLauncher();
+    const { grokMcpEntryMatchesHarness, resolveMissionControlLauncher } = await import("../src/mcp/launcher.ts");
+    const launch = resolveMissionControlLauncher();
 
     expect(
       grokMcpEntryMatchesHarness(
-        { name: "gbrain", command: launch.command, args: launch.args, env: { HARNESS_ROOT: harnessRoot } },
+        { name: "mission-control", command: launch.command, args: launch.args, env: { HARNESS_ROOT: harnessRoot } },
         harnessRoot
       )
     ).toBe(true);
 
     expect(
       grokMcpEntryMatchesHarness(
-        { name: "gbrain", command: launch.command, args: launch.args, env: { HARNESS_ROOT: "/other" } },
+        { name: "mission-control", command: launch.command, args: launch.args, env: { HARNESS_ROOT: "/other" } },
         harnessRoot
       )
     ).toBe(false);
   });
 
   it("writeMcpConfig emits codex TOML overrides and env", async () => {
-    const { writeMcpConfig, resolveGbrainLauncher } = await import("../src/mcp/launcher.ts");
-    const launch = resolveGbrainLauncher();
+    const { writeMcpConfig, resolveMissionControlLauncher } = await import("../src/mcp/launcher.ts");
+    const launch = resolveMissionControlLauncher();
     const result = await writeMcpConfig({
       tool: toolFor("codex"),
       harnessRoot,
@@ -170,15 +173,15 @@ describe("mcp launcher", { concurrent: false }, () => {
 
     expect(result.env).toEqual({ HARNESS_ROOT: harnessRoot, HARNESS_RUN_ID: "run-1" });
     expect(result.cliArgs[0]).toBe("-c");
-    expect(result.cliArgs[1]).toBe(`mcp_servers.gbrain.command=${JSON.stringify(launch.command)}`);
+    expect(result.cliArgs[1]).toBe(`mcp_servers.mission-control.command=${JSON.stringify(launch.command)}`);
     expect(result.cliArgs[3]).toBe(
-      `mcp_servers.gbrain.args=[${[...launch.args, harnessRoot, "run-1"].map((arg) => JSON.stringify(arg)).join(", ")}]`
+      `mcp_servers.mission-control.args=[${[...launch.args, harnessRoot, "run-1"].map((arg) => JSON.stringify(arg)).join(", ")}]`
     );
   });
 
   it("writeMcpConfig writes claude mcp-config.json under the run dir", async () => {
-    const { writeMcpConfig, resolveGbrainLauncher } = await import("../src/mcp/launcher.ts");
-    const launch = resolveGbrainLauncher();
+    const { writeMcpConfig, resolveMissionControlLauncher } = await import("../src/mcp/launcher.ts");
+    const launch = resolveMissionControlLauncher();
     const runDir = path.join(harnessRoot, "data", "runs", "run-claude");
     const result = await writeMcpConfig({
       tool: toolFor("claude"),
@@ -193,7 +196,7 @@ describe("mcp launcher", { concurrent: false }, () => {
     expect(result.env).toEqual({ HARNESS_ROOT: harnessRoot, HARNESS_RUN_ID: "run-claude" });
 
     const config = JSON.parse(await readFile(configPath, "utf8"));
-    expect(config.mcpServers.gbrain).toEqual({
+    expect(config.mcpServers["mission-control"]).toEqual({
       command: launch.command,
       args: launch.args,
       env: { HARNESS_ROOT: harnessRoot, HARNESS_RUN_ID: "run-claude" }
@@ -201,8 +204,8 @@ describe("mcp launcher", { concurrent: false }, () => {
   });
 
   it("writeMcpConfig for grok delegates to ensureGrokMcp and returns env only", async () => {
-    const { writeMcpConfig, resolveGbrainLauncher } = await import("../src/mcp/launcher.ts");
-    const launch = resolveGbrainLauncher();
+    const { writeMcpConfig, resolveMissionControlLauncher } = await import("../src/mcp/launcher.ts");
+    const launch = resolveMissionControlLauncher();
 
     execFileMock.mockImplementation((...args: unknown[]) => {
       const callback = args[args.length - 1] as (err: Error | null, stdout?: string, stderr?: string) => void;
@@ -212,7 +215,7 @@ describe("mcp launcher", { concurrent: false }, () => {
           null,
           JSON.stringify([
             {
-              name: "gbrain",
+              name: "mission-control",
               command: launch.command,
               args: launch.args,
               env: { HARNESS_ROOT: harnessRoot }
@@ -238,9 +241,9 @@ describe("mcp launcher", { concurrent: false }, () => {
     expect((execFileMock.mock.calls[0]?.[1] as string[] | undefined) ?? []).toContain("list");
   });
 
-  it("ensureGrokMcp skips mcp add when a matching gbrain entry exists", async () => {
-    const { ensureGrokMcp, resolveGbrainLauncher } = await import("../src/mcp/launcher.ts");
-    const launch = resolveGbrainLauncher();
+  it.each([{}, { enabled: true, scope: "user" }])("reuses a matching Grok registration %j", async (metadata) => {
+    const { ensureGrokMcp, resolveMissionControlLauncher } = await import("../src/mcp/launcher.ts");
+    const launch = resolveMissionControlLauncher();
 
     execFileMock.mockImplementation((...args: unknown[]) => {
       const callback = args[args.length - 1] as (err: Error | null, stdout?: string, stderr?: string) => void;
@@ -250,7 +253,8 @@ describe("mcp launcher", { concurrent: false }, () => {
           null,
           JSON.stringify([
             {
-              name: "gbrain",
+              ...metadata,
+              name: "mission-control",
               command: launch.command,
               args: launch.args,
               env: { HARNESS_ROOT: harnessRoot }
@@ -268,60 +272,96 @@ describe("mcp launcher", { concurrent: false }, () => {
     expect(execCmdArgs(execFileMock.mock.calls[0] ?? [])).toContain("list");
   });
 
-  it("ensureGrokMcp calls mcp add when the gbrain entry is missing or mismatched", async () => {
-    const { ensureGrokMcp, resolveGbrainLauncher, grokMcpArgFlags } = await import("../src/mcp/launcher.ts");
-    const launch = resolveGbrainLauncher();
-    const addCalls: string[][] = [];
-
-    execFileMock.mockImplementation((...args: unknown[]) => {
-      const callback = args[args.length - 1] as (err: Error | null, stdout?: string, stderr?: string) => void;
-      const cmdArgs = execCmdArgs(args);
-      if (cmdArgs.includes("list")) {
-        callback(null, JSON.stringify([]), "");
-        return;
-      }
-      if (cmdArgs.includes("add")) {
-        addCalls.push(cmdArgs);
-        callback(null, "", "");
-        return;
-      }
-      callback(new Error(`unexpected execFile call: ${cmdArgs.join(" ")}`), "", "");
-    });
-
-    await ensureGrokMcp(harnessRoot, "agent");
-
-    expect(addCalls).toHaveLength(1);
-    expect(addCalls[0]).toEqual([
-      "mcp",
-      "add",
-      "gbrain",
-      "--command",
-      launch.command,
-      ...grokMcpArgFlags(launch.args),
-      "--env",
-      `HARNESS_ROOT=${harnessRoot}`
-    ]);
+  it("does not mutate an uncertain, conflicting or retired global registry", async () => {
+    const { ensureGrokMcp, resolveMissionControlLauncher } = await import("../src/mcp/launcher.ts");
+    const launch = resolveMissionControlLauncher();
+    const env = { HARNESS_ROOT: harnessRoot };
+    const entry = { name: "mission-control", ...launch, env };
+    for (const stdout of [
+      "invalid", "null", '{"servers":null}', '[{}]', '{"mcpServers":{"mission-control":{}}}',
+      '{"mission-control":{},"mission-control":{}}',
+      JSON.stringify([entry, entry]),
+      JSON.stringify([{ name: retiredName, ...retiredLaunch({ command: process.execPath, args: ["/prior/dist/mission-control-server.js"] }), env }]),
+      JSON.stringify([{ ...entry, scope: "user", enabled: false }]),
+      JSON.stringify([{ ...entry, scope: "project", enabled: true }]),
+      JSON.stringify([{ ...entry, scope: "user", enabled: true, blocked_reason: "disabled" }]),
+      JSON.stringify([{ name: "other", ...retiredLaunch(launch), env }]),
+      JSON.stringify([{ name: "other", ...launch, env }]),
+      JSON.stringify([{ name: "other", command: "" }]),
+      JSON.stringify([{ ...entry, command: "external" }]),
+      JSON.stringify([{ ...entry, env: { ...env, HARNESS_RUN_ID: "stale" } }]),
+      JSON.stringify([{ ...entry, args: [...entry.args, "extra"] }]),
+      JSON.stringify({ "mission-control": { ...entry, name: "other" } }),
+      JSON.stringify([{ name: retiredName, ...retiredLaunch(launch), env }])
+    ]) {
+      execFileMock.mockReset().mockImplementation((...args: unknown[]) => {
+        const callback = args.at(-1) as (error: Error | null, stdout: string) => void;
+        callback(null, stdout);
+      });
+      await expect(ensureGrokMcp(harnessRoot, "agent")).rejects.toThrow();
+      expect(execFileMock).toHaveBeenCalledTimes(1);
+    }
   });
+
+  it.each(["[]", JSON.stringify({ [retiredName]: { command: "external" } })])(
+    "ensureGrokMcp adds only the missing mission-control entry to %s", async (registry) => {
+      const { ensureGrokMcp, resolveMissionControlLauncher, grokMcpArgFlags } = await import("../src/mcp/launcher.ts");
+      const launch = resolveMissionControlLauncher();
+      const addCalls: string[][] = [];
+
+      execFileMock.mockImplementation((...args: unknown[]) => {
+        const callback = args[args.length - 1] as (err: Error | null, stdout?: string, stderr?: string) => void;
+        const cmdArgs = execCmdArgs(args);
+        if (cmdArgs.includes("list")) {
+          callback(null, registry, "");
+          return;
+        }
+        if (cmdArgs.includes("add")) {
+          addCalls.push(cmdArgs);
+          callback(null, "", "");
+          return;
+        }
+        callback(new Error(`unexpected execFile call: ${cmdArgs.join(" ")}`), "", "");
+      });
+
+      await ensureGrokMcp(harnessRoot, "agent");
+
+      expect(addCalls).toHaveLength(1);
+      expect(addCalls[0]).toEqual([
+        "mcp",
+        "add",
+        "mission-control",
+        "--command",
+        launch.command,
+        ...grokMcpArgFlags(launch.args),
+        "--env",
+        `HARNESS_ROOT=${harnessRoot}`
+      ]);
+    }
+  );
 });
 
-describe("gbrain MCP server", () => {
+describe("Mission Control MCP server", () => {
   let harnessRoot: string;
   let child: ChildProcessWithoutNullStreams | undefined;
+  let session: Awaited<ReturnType<typeof openProjectSession>> | undefined;
 
   beforeEach(async () => {
-    harnessRoot = await mkdtemp(path.join(tmpdir(), "harness-gbrain-server-"));
+    harnessRoot = await mkdtemp(path.join(tmpdir(), "harness-mission-control-server-"));
     await ensureHarnessRepository(harnessRoot);
   });
 
   afterEach(async () => {
     child?.kill("SIGTERM");
     child = undefined;
+    await session?.close();
+    session = undefined;
     await rm(harnessRoot, { recursive: true, force: true });
   });
 
   async function startServer(env: Record<string, string> = {}): Promise<ChildProcessWithoutNullStreams> {
-    const { resolveGbrainLauncher } = await import("../src/mcp/launcher.ts");
-    const launch = resolveGbrainLauncher();
+    const { resolveMissionControlLauncher } = await import("../src/mcp/launcher.ts");
+    const launch = resolveMissionControlLauncher();
     const proc = spawn(launch.command, launch.args, {
       cwd: path.resolve(path.dirname(launch.args[launch.args.length - 1] ?? ""), "../.."),
       env: {
@@ -336,7 +376,7 @@ describe("gbrain MCP server", () => {
     return proc;
   }
 
-  it("initialize and tools/list expose the expected gbrain tools", async () => {
+  it("initialize and tools/list expose the expected project tools", async () => {
     const proc = await startServer();
 
     const init = await mcpRequest(proc, {
@@ -350,14 +390,14 @@ describe("gbrain MCP server", () => {
       }
     });
     expect(init.error).toBeUndefined();
-    expect((init.result as { serverInfo?: { name: string } })?.serverInfo?.name).toBe("gbrain");
+    expect((init.result as { serverInfo?: { name: string } })?.serverInfo?.name).toBe("mission-control");
 
     const listed = await mcpRequest(proc, { jsonrpc: "2.0", id: 2, method: "tools/list" });
     const names = ((listed.result as { tools?: Array<{ name: string }> })?.tools ?? []).map((tool) => tool.name);
     expect(names).toEqual(
       expect.arrayContaining([
-        "gbrain_search",
-        "gbrain_list",
+        "project_memory_search",
+        "project_memory_list",
         "list_hooks",
         "propose_skill",
         "list_skills"
@@ -381,85 +421,51 @@ describe("gbrain MCP server", () => {
     expect(parseToolText(response.result)).toEqual([]);
   });
 
-  it("gbrain_list returns an empty array on an empty memory store", async () => {
-    const proc = await startServer();
+  async function projectServer(populate: boolean) {
+    const runId = "mcp-test-run";
+    const gateway = await enroll(harnessRoot, "proj-gateway");
+    if (populate) {
+      const dashboard = await enroll(harnessRoot, "proj-dashboard");
+      for (const [store, title] of [[gateway, "Gateway"], [dashboard, "Dashboard"]] as const) {
+        await withProjectNotes(store, notes => {
+          const content = title + " plans the orchard delivery";
+          executeProjectOperation(notes, store.scope, runId, "project_memory_capture", {
+            slug: "overview", title, type: "project", tags: ["delivery"], content, rationale: ""
+          }, Date.now());
+          notes.setMetadata("project-evidence", JSON.stringify([
+            { id: "task:overview", sourceType: "task", title, content }
+          ]));
+        });
+      }
+    }
+    session = await openProjectSession({ root: harnessRoot, runId, store: gateway, current: async () => gateway });
+    const proc = await startServer(session.env);
     await mcpRequest(proc, { jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+    return proc;
+  }
 
-    const response = await mcpRequest(proc, {
-      jsonrpc: "2.0",
-      id: 2,
-      method: "tools/call",
-      params: { name: "gbrain_list", arguments: {} }
+  it("lists no notes for a new enrolled project", async () => {
+    const response = await mcpRequest(await projectServer(false), {
+      jsonrpc: "2.0", id: 2, method: "tools/call",
+      params: { name: "project_memory_list", arguments: {} }
     });
-
     expect(response.error).toBeUndefined();
     expect(parseToolText(response.result)).toEqual([]);
   });
 
-  it("gbrain_search is limited to the configured project memory scope", async () => {
-    await captureMemoryPage(harnessRoot, "proj-gateway", {
-      slug: "overview",
-      type: "project",
-      title: "Gateway",
-      tags: ["auth"],
-      content: "Gateway uses opaque refresh token rotation."
-    });
-    await captureMemoryPage(harnessRoot, "proj-dashboard", {
-      slug: "overview",
-      type: "project",
-      title: "Dashboard",
-      tags: ["auth"],
-      content: "Dashboard uses opaque refresh token rotation."
-    });
-
-    const proc = await startServer({ HARNESS_PROJECT_ID: "proj-gateway" });
-    await mcpRequest(proc, { jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
-
-    const response = await mcpRequest(proc, {
-      jsonrpc: "2.0",
-      id: 2,
-      method: "tools/call",
-      params: { name: "gbrain_search", arguments: { query: "opaque refresh token rotation" } }
-    });
-
-    expect(response.error).toBeUndefined();
-    const payload = parseToolText(response.result) as Array<{ title: string }>;
-    expect(payload.map((hit) => hit.title)).toContain("Gateway");
-    expect(payload.map((hit) => hit.title)).not.toContain("Dashboard");
-  });
-
-  it("gbrain_index_search does not return indexed memory from another project scope", async () => {
-    await captureMemoryPage(harnessRoot, "proj-gateway", {
-      slug: "overview",
-      type: "project",
-      title: "Gateway",
-      tags: ["auth"],
-      content: "Gateway uses qzxw refresh token rotation."
-    });
-    await captureMemoryPage(harnessRoot, "proj-dashboard", {
-      slug: "overview",
-      type: "project",
-      title: "Dashboard",
-      tags: ["auth"],
-      content: "Dashboard uses qzxw refresh token rotation."
-    });
-    await buildMemoryIndex(harnessRoot, "proj-gateway");
-
-    const proc = await startServer({ HARNESS_PROJECT_ID: "proj-gateway" });
-    await mcpRequest(proc, { jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
-
-    const response = await mcpRequest(proc, {
-      jsonrpc: "2.0",
-      id: 2,
-      method: "tools/call",
-      params: { name: "gbrain_index_search", arguments: { query: "qzxw refresh token rotation" } }
-    });
-
-    expect(response.error).toBeUndefined();
-    const payload = parseToolText(response.result) as Array<{ id: string }>;
-    expect(payload.map((hit) => hit.id)).toContain("memory:overview");
-    expect(payload.every((hit) => hit.id === "memory:overview")).toBe(true);
-  });
+  it.each(["project_memory_search", "project_evidence_search"])(
+    "%s searches only the enrolled project even with identical aliases and content", async name => {
+      const proc = await projectServer(true);
+      const response = await mcpRequest(proc, {
+        jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: { query: "orchard delivery" } }
+      });
+      expect(response.error).toBeUndefined();
+      const hits = parseToolText(response.result);
+      expect(hits).toEqual([expect.objectContaining({ title: "Gateway", projectId: "proj-gateway", id: expect.any(String) })]);
+      expect(JSON.stringify(hits)).not.toContain("Dashboard");
+      expect(JSON.stringify(hits)).not.toContain("proj-dashboard");
+    }
+  );
 
   it("returns JSON-RPC errors for unknown tools and invalid propose_skill names", async () => {
     const proc = await startServer();

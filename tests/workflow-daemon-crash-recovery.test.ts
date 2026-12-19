@@ -38,7 +38,7 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
 async function configureProviders(root: string, logFile: string): Promise<void> {
   const bundle = await loadAgentConfig(root);
   const template = bundle.tools.find(({ id }) => id === "codex")!;
-  const pool = bundle.pools.find(({ toolId }) => toolId === "codex")!;
+  const { profile: _profile, identity: _identity, ...pool } = bundle.pools.find(({ toolId }) => toolId === "codex")!;
   const roles = ["author", "reviewer"] as const;
   const script = fileURLToPath(new URL("./helpers/workflow-daemon-provider.mjs", import.meta.url));
   const command = path.join(root, "fixture-provider");
@@ -55,12 +55,17 @@ async function configureProviders(root: string, logFile: string): Promise<void> 
   }));
   const pools: ModelPoolConfig[] = roles.map((role) => ({
     ...pool, id: "local-" + role + "-pool", toolId: "local-" + role, builtin: false,
-    provider: "local", modelArgs: [], usageSource: "none"
+    modelArgs: [], usageSource: "none"
   }));
-  await saveAgentConfig(root, {
+  const saved = await saveAgentConfig(root, {
     ...bundle, tools: [...bundle.tools.map((tool) => ({ ...tool, enabled: false })), ...tools],
     pools: [...bundle.pools, ...pools]
   });
+  for (const { id } of pools) {
+    expect(saved.pools.find((candidate) => candidate.id === id)).toMatchObject({
+      identity: { provider: "local" }, intelligence: "advanced"
+    });
+  }
   const bugfix = workflowFilePath(root, "bugfix");
   await writeFile(bugfix, (await readFile(bugfix, "utf8"))
     .replaceAll("claude", "local-author").replaceAll("codex", "local-reviewer")
@@ -205,7 +210,7 @@ describe.skipIf(process.platform === "win32")("daemon crash recovery through for
       await configureProviders(root, logFile);
       await connectWithToken(root, "github", "fixture-token", {
         vault: new FileConnectorVault(root),
-        fetchImpl: async () => Response.json({ login: "fixture" })
+        fetchImpl: async () => Response.json({ id: 21, login: "fixture" })
       });
       forge = await startForge(remote);
 
@@ -240,6 +245,8 @@ describe.skipIf(process.platform === "win32")("daemon crash recovery through for
       const reviewedDaemon = start();
       expect((await approve(await reviewedDaemon.listening)).status).toBe(409);
       await vi.waitFor(async () => {
+        // getTask takes the daemon's locks. Wait for the local forge before reading task state.
+        expect(forge?.pulls[0]?.draft, output).toBe(false);
         expect((await getTask(root, reviewed.id))?.forgeReview?.status, output).toBe("ready");
       }, { timeout: 18_000 });
       expect((await getTask(root, reviewed.id))?.workflowRun?.planDecision)

@@ -15,33 +15,23 @@ function serializeToken(token: ConnectorTokenPayload): string {
   return JSON.stringify(token);
 }
 
-function parseToken(raw: string): ConnectorTokenPayload | null {
+export async function readKeychainToken(result: Promise<{ stdout: string }>): Promise<ConnectorTokenPayload | null> {
   try {
-    const parsed = JSON.parse(raw) as ConnectorTokenPayload;
-    if (typeof parsed.accessToken !== "string" || !parsed.accessToken) {
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
+    const { stdout } = await result;
+    const token = JSON.parse(stdout) as ConnectorTokenPayload;
+    if (typeof token.accessToken === "string" && token.accessToken) return token;
+  } catch (error) {
+    // The security CLI returns the low byte of errSecItemNotFound (-25300).
+    if ((error as { code?: unknown } | null)?.code === 44) return null;
   }
+  throw Error("Could not read the connector credential from Keychain.");
 }
 
 export class KeychainConnectorVault implements ConnectorVault {
-  async get(connectionId: string): Promise<ConnectorTokenPayload | null> {
-    try {
-      const { stdout } = await execFileAsync("security", [
-        "find-generic-password",
-        "-a",
-        accountFor(connectionId),
-        "-s",
-        SERVICE,
-        "-w"
-      ]);
-      return parseToken(stdout.trim());
-    } catch {
-      return null;
-    }
+  get(connectionId: string): Promise<ConnectorTokenPayload | null> {
+    return readKeychainToken(execFileAsync("security", [
+      "find-generic-password", "-a", accountFor(connectionId), "-s", SERVICE, "-w"
+    ]));
   }
 
   async set(connectionId: string, token: ConnectorTokenPayload): Promise<void> {
@@ -67,8 +57,10 @@ export class KeychainConnectorVault implements ConnectorVault {
         "-s",
         SERVICE
       ]);
-    } catch {
-      // Missing entries are fine during disconnect.
+    } catch (error) {
+      if ((error as { code?: unknown } | null)?.code !== 44) {
+        throw Error("Could not delete the connector credential from Keychain.");
+      }
     }
   }
 }

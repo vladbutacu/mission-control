@@ -1,0 +1,21 @@
+.sam.gate {
+  align-items: center;
+  overflow: auto;
+  padding: 8vh 6%;
+}
+.sam.gate > :first-child { width: min(100%, 22rem); margin: auto; }
+.sam.gate h1 { display: flex; align-items: center; gap: 12px; margin: 0 0 24px; }
+.sam.gate .gate-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  width: 100%;
+  margin-top: 20px;
+  background: var(--action);
+  color: var(--accent-ink);
+  border-radius: 9px;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.sam.gate .gate-action:hover:not(:disabled) { background: var(--action); filter: brightness(1.07); }

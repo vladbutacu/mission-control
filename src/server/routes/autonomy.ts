@@ -1,3 +1,4 @@
+import { manualRequest } from "../../autonomy/job-claims.ts";
 import { Router } from "express";
 
 import { runAutonomyJob, setAutonomyJobRunMode, setAutonomyJobStatus } from "../../autonomy/jobs.ts";
@@ -10,7 +11,12 @@ export function createAutonomyRouter(options: ServerOptions): Router {
   router.post(
     "/autonomy/jobs/:id/run",
     asyncRoute(async (req, res) => {
-      res.json(await runAutonomyJob(options.root, param(req.params["id"], "id")));
+      const invocation = manualRequest(req.body?.requestId);
+      if (!invocation) {
+        res.status(400).json({ error: "Invalid job request ID." });
+        return;
+      }
+      res.json(await runAutonomyJob(options.root, param(req.params["id"], "id"), invocation));
     })
   );
 

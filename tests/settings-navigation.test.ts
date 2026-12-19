@@ -6,7 +6,7 @@ import { CATALOG_TABS, locateSection, RAIL_GROUPS, railLabel, SETTINGS_TABS, set
 
 const OLD_IDS = [
   "agents", "tools", "monitoring", "projects", "workspace", "connectors",
-  "skills", "workflows", "maintenance", "appearance", "about", "plugins"
+  "skills", "workflows", "maintenance", "appearance", "about", "plugins", "assistant"
 ] as const;
 
 function stubBrowser(): { hash: { value: string } } {

@@ -1,16 +1,15 @@
 # Memory Policy
 
-The harness has one durable memory store: `data/memory/pages/`. Generated indexes live under `data/state/memory-index/`. The agent-callable surface is the `gbrain` MCP server.
+Use Mission Control MCP only within the current project and run. Keep personal information, credentials and raw conversations out of project notes.
 
 ## Rules
 
-- Search memory before relying on training data when prior preferences, decisions, projects, or entities might apply.
-- `data/memory/pages/` is personal and gitignored — it never goes through task tickets, worktrees, or PRs.
-- The harness auto-captures durable wiki pages from operator corrections, explicit agent lessons, project/task context, and completed outcomes. Agents may also write memory directly with `gbrain_propose` when they articulate something new during a turn.
-- Promote a memory only when it is repeatable, generalizable, stable, and time-saving. Raw observations stay in run artifacts.
+- Search project memory before relying on prior decisions or project preferences.
+- Save only authorized, stable lessons that will help future work. Keep raw observations in run artifacts.
+- `project_memory_capture` writes directly to the project. It does not approve changes to policy, skills or hooks.
 
 ## Lookup chain
 
-1. `gbrain_search(query)` — most precise, fastest.
-2. `gbrain_index_search(query)` — wider net (artifacts + proposals).
-3. External sources only when the harness has nothing relevant.
+1. Search notes with `project_memory_search`. Browse aliases with `project_memory_list` and read a note by ID or exact alias with `project_memory_read`.
+2. Search project tasks, proposals and runs with `project_evidence_search`.
+3. Use external sources only when the harness has nothing relevant.

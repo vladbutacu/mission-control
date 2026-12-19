@@ -1,5 +1,7 @@
+import { Fragment } from "preact";
 import type {
   ConnectorConnection,
+  ProjectSelection,
   ConnectorProviderStatus,
   ConnectorResourceOption
 } from "../../../core/types.ts";
@@ -10,14 +12,8 @@ import { IssueDiscoveryPanel, LegacyPullRequestPlans } from "./issue-discovery-p
 import { ClickUpListControl } from "./clickup-list-control.js";
 import { ClickUpTicketSyncPanel } from "./clickup-ticket-sync-panel.js";
 import { ConnectSection, ConnectionSection } from "./connection-section.js";
+import { AccountPicker, accountName, ProjectAssignments } from "./account-picker.js";
 import { ConnectorLogo } from "./connector-logo.js";
-
-export function connectionForProvider(
-  connections: ConnectorConnection[],
-  providerId: ConnectorProviderStatus["id"]
-): ConnectorConnection | undefined {
-  return connections.find((connection) => connection.providerId === providerId && connection.status !== "disconnected");
-}
 
 export function subscribedListCount(connection?: ConnectorConnection): number {
   if (!connection) return 0;
@@ -32,7 +28,7 @@ function SpinningIcon({ name, size = 16, spinning = false }: { name: string; siz
   return <span dangerouslySetInnerHTML={{ __html: icon(name, size, spinning ? "icon icon-spin" : "icon") }} />;
 }
 
-function StatusBadge({ connection }: { connection?: ConnectorConnection }) {
+function StatusBadge({ connection }: { connection?: Pick<ConnectorConnection, "status" | "lastError"> }) {
   if (!connection) {
     return (
       <span class="catalog-badge is-off">
@@ -57,26 +53,27 @@ function StatusBadge({ connection }: { connection?: ConnectorConnection }) {
   );
 }
 
+type CatalogAccount = { providerId: ConnectorProviderStatus["id"]; accountLabel?: string };
+
 function CatalogItem({
   provider,
-  connection,
+  accounts = [],
   selected,
   onSelect
 }: {
   provider: ConnectorProviderStatus;
-  connection?: ConnectorConnection;
+  accounts?: CatalogAccount[];
   selected: boolean;
   onSelect: (id: string) => void;
 }) {
-  const connected = connection?.status === "connected";
-  const errored = connection?.status === "error";
-  const sub = connected || errored ? connection?.accountLabel ?? "Connected" : "Not connected";
-  const statusClass = errored ? "is-err" : connected ? "is-ok" : "is-off";
+  const connected = accounts.length > 0;
+  const sub = accounts.length > 1 ? `${accounts.length} accounts` : accounts[0]?.accountLabel ?? (connected ? "Connected" : "Not connected");
+  const statusClass = connected ? "is-ok" : "is-off";
 
   return (
     <button
       type="button"
-      class={`catalog-item${selected ? " is-selected" : ""}${connection ? "" : " is-available"}`}
+      class={`catalog-item${selected ? " is-selected" : ""}${connected ? "" : " is-available"}`}
       data-provider-id={provider.id}
       aria-pressed={selected}
       onClick={() => onSelect(provider.id)}
@@ -88,7 +85,7 @@ function CatalogItem({
         <span class="catalog-item-name">{provider.displayName}</span>
         <span class="catalog-item-sub">{sub}</span>
       </span>
-      {connection ? (
+      {connected ? (
         <span class={`catalog-item-status ${statusClass}`} aria-hidden="true" />
       ) : (
         <span class="catalog-item-add">Add</span>
@@ -107,10 +104,9 @@ export function Catalog({
   onSelect
 }: {
   providers: ConnectorProviderStatus[];
-  connections: ConnectorConnection[];
+  connections: CatalogAccount[];
   selectedId: string;
   query: string;
-  /** "2 connected · polling 3 lists" */
   health: string;
   onQuery: (value: string) => void;
   onSelect: (id: string) => void;
@@ -123,13 +119,13 @@ export function Catalog({
   const available: ConnectorProviderStatus[] = [];
   for (const provider of providers) {
     if (!matches(provider)) continue;
-    if (connectionForProvider(connections, provider.id)) connected.push(provider);
+    if (connections.some(row => row.providerId === provider.id)) connected.push(provider);
     else available.push(provider);
   }
 
   return (
-    <aside class="catalog-rail">
-      <CatalogListHead title="Connectors" total={providers.length} {...(q ? { shown: connected.length + available.length } : {})}>
+    <aside class="catalog-rail connector-rail">
+      <CatalogListHead title="Providers" total={providers.length} {...(q ? { shown: connected.length + available.length } : {})}>
         <span class="catalog-health-line">
           <span class="catalog-health-dot" aria-hidden="true" />
           {health}
@@ -157,12 +153,12 @@ export function Catalog({
             Connected <span class="catalog-group-count">{connected.length}</span>
           </div>
           {connected.map((provider) => {
-            const conn = connectionForProvider(connections, provider.id);
+            const accounts = connections.filter(row => row.providerId === provider.id);
             return (
               <CatalogItem
                 key={provider.id}
                 provider={provider}
-                {...(conn ? { connection: conn } : {})}
+                accounts={accounts}
                 selected={selectedId === provider.id}
                 onSelect={onSelect}
               />
@@ -199,7 +195,7 @@ export function Catalog({
   );
 }
 
-function IdentityHeader({ provider, connection }: { provider: ConnectorProviderStatus; connection?: ConnectorConnection }) {
+export function IdentityHeader({ provider, connection, choosing }: { choosing: boolean; provider: ConnectorProviderStatus; connection?: Pick<ConnectorConnection, "status" | "lastError"> }) {
   return (
     <header class="catalog-id-head">
       <span class="catalog-id-logo">
@@ -208,7 +204,7 @@ function IdentityHeader({ provider, connection }: { provider: ConnectorProviderS
       <div class="catalog-id-text">
         <div class="catalog-id-title-row">
           <h2 class="catalog-id-title">{provider.displayName}</h2>
-          <StatusBadge {...(connection ? { connection } : {})} />
+          {!choosing ? <StatusBadge {...(connection ? { connection } : {})} /> : null}
         </div>
         {connection?.status === "error" ? (
           <p class="catalog-id-account">Connection error: {connection.lastError ?? "reconnect to resume sync."}</p>
@@ -220,8 +216,10 @@ function IdentityHeader({ provider, connection }: { provider: ConnectorProviderS
 
 export interface DetailHandlers {
   onConnectToken: (providerId: string, token: string) => Promise<void>;
+  onVerifyGh?: (verification: { connectionId: string; verifySubject: string }) => Promise<void>;
   onConnectGh: () => Promise<void>;
   onDisconnect: (connectionId: string) => Promise<void>;
+  onProjects?: (connectionId: string, ids: string[], expectedProjectIds: ProjectSelection) => Promise<void>;
   onSync: (connectionId: string) => void;
   onListChange: (
     connectionId: string,
@@ -234,6 +232,7 @@ export interface DetailHandlers {
 export function DetailPanel({
   provider,
   connection,
+  picker,
   resources,
   projects,
   syncing,
@@ -241,25 +240,33 @@ export function DetailPanel({
 }: {
   provider: ConnectorProviderStatus;
   connection?: ConnectorConnection;
+  picker?: Parameters<typeof AccountPicker>[0] & { accounts: ConnectorConnection[] };
   resources: ConnectorResourceOption[];
   projects: ProjectSummary[];
   syncing: boolean;
   handlers: DetailHandlers;
 }) {
-  const connected = !!connection && connection.status !== "disconnected";
+  const connected = !!connection && connection.status === "connected";
   const isClickUp = provider.id === "clickup";
 
   return (
     <div class="catalog-detail-inner">
-      <IdentityHeader provider={provider} {...(connection ? { connection } : {})} />
+      <IdentityHeader provider={provider} choosing={!!picker && !connection} {...(connection ? { connection } : {})} />
+      {picker ? <AccountPicker {...picker} /> : null}
       {connected && connection ? (
-        <>
+        <Fragment key={connection.id}>
           <ConnectionSection
             provider={provider}
             connection={connection}
+            name={accountName(connection, picker?.accounts ?? [])}
             onConnectToken={handlers.onConnectToken}
+            {...(handlers.onVerifyGh && { onVerifyGh: handlers.onVerifyGh })}
             onDisconnect={handlers.onDisconnect}
-          />
+          >
+            {!isClickUp && picker && handlers.onProjects ? (
+              <ProjectAssignments connection={connection} accounts={picker.accounts} projects={projects} onSave={handlers.onProjects} />
+            ) : null}
+          </ConnectionSection>
           {isClickUp ? (
             <>
               <ClickUpTicketSyncPanel />
@@ -283,10 +290,10 @@ export function DetailPanel({
               </section>
             </>
           ) : null}
-          <IssueDiscoveryPanel key={connection.id} connectionId={connection.id} provider={provider.id}
+          <IssueDiscoveryPanel key={connection.id} connectionId={connection.id} provider={connection.providerId}
             disabled={connection.status !== "connected" || (isClickUp && subscribedListCount(connection) === 0)} />
-        </>
-      ) : (
+        </Fragment>
+      ) : picker && picker.selected !== null ? null : (
         <ConnectSection provider={provider} onConnectToken={handlers.onConnectToken} onConnectGh={handlers.onConnectGh} />
       )}
       {provider.id === "github" ? <LegacyPullRequestPlans /> : null}

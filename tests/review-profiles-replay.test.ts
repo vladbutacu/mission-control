@@ -1,5 +1,6 @@
 import { rm } from "node:fs/promises";
 
+import { removeReplayRoot } from "../src/core/baseline/replay-cleanup.ts";
 import { createReplayTemplateRoot, replayEvalCase } from "../src/core/baseline/replay.ts";
 import { loadEvalCorpus } from "../src/core/evals/load.ts";
 import { inventoryWorkflows } from "../src/core/inventory/workflows.ts";
@@ -44,7 +45,7 @@ describe("review profile replay", () => {
       ]);
     } finally {
       resetWorkflowCache(templateRoot);
-      await rm(templateRoot, { recursive: true, force: true });
+      await removeReplayRoot(templateRoot);
     }
   }, 60_000);
 });

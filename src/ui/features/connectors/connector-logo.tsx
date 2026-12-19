@@ -1,6 +1,31 @@
 import type { ConnectorProviderStatus } from "../../../core/types.ts";
 
 export function ConnectorLogo({ providerId }: { providerId: ConnectorProviderStatus["id"] }) {
+  if (providerId === "gmail" || providerId === "google-calendar") {
+    return (
+      <span class="connector-logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" focusable="false">
+          {providerId === "gmail" ? (
+            <>
+              <path fill="#4285f4" d="M1 7h5v14H3a2 2 0 0 1-2-2Z" />
+              <path fill="#34a853" d="M18 7h5v12a2 2 0 0 1-2 2h-3Z" />
+              <path fill="#ea4335" d="M1 8V6a2.5 2.5 0 0 1 4-2l7 5.25L19 4a2.5 2.5 0 0 1 4 2v2l-11 8.25Z" />
+            </>
+          ) : (
+            <>
+              <rect x="1" y="1" width="22" height="22" rx="3" fill="#4285f4" />
+              <path fill="#fff" d="M5 5h14v14H5Z" />
+              <path fill="#fbbc04" d="M19 5h4v14h-4Z" />
+              <path fill="#34a853" d="M5 19h14v4H5Z" />
+              <path fill="#ea4335" d="M19 19h4l-4 4Z" />
+              <text x="12" y="16" text-anchor="middle" fill="#2864d4" font-size="10" font-weight="600">31</text>
+            </>
+          )}
+        </svg>
+      </span>
+    );
+  }
+
   if (providerId === "github") {
     return (
       <span class="connector-logo" aria-label="GitHub logo" title="GitHub">

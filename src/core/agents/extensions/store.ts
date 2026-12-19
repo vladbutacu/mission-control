@@ -1,7 +1,7 @@
 import path from "node:path";
 
 import { readJsonFile, updateJsonFile, writeJsonFile } from "../../infra/fs.ts";
-import { ensureHarnessRepository } from "../../bootstrap/repository.ts";
+import { ensureRepositoryReady } from "../../bootstrap/repository.ts";
 import { normalizeExtension, normalizeRegistry } from "./normalize.ts";
 import type { ExtensionRegistry, ToolExtension } from "./types.ts";
 
@@ -12,7 +12,7 @@ function registryPath(root: string): string {
 const EMPTY: ExtensionRegistry = { extensions: [] };
 
 export async function loadExtensionRegistry(root: string): Promise<ExtensionRegistry> {
-  await ensureHarnessRepository(root);
+  await ensureRepositoryReady(root);
   const stored = await readJsonFile<unknown>(root, registryPath(root), null);
   if (!stored) {
     await writeJsonFile(root, registryPath(root), EMPTY);
@@ -25,7 +25,7 @@ async function mutateRegistry(
   root: string,
   mutator: (registry: ExtensionRegistry) => ExtensionRegistry
 ): Promise<ExtensionRegistry> {
-  await ensureHarnessRepository(root);
+  await ensureRepositoryReady(root);
   await loadExtensionRegistry(root);
   return updateJsonFile<ExtensionRegistry>(root, registryPath(root), EMPTY, (current) =>
     normalizeRegistry(mutator(normalizeRegistry(current)))

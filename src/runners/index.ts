@@ -41,15 +41,17 @@ function resolveInteractive(
 function realRunner(
   agent: ToolId,
   launch: RunnerLaunchContext,
-  options: CreateRunnerOptions = {}
+  options: CreateRunnerOptions = {},
+  reviewRoute = false
 ): AgentRunner {
+  const reviewer = reviewRoute || options.stepContext?.reviewer || options.stepContext?.stepKind === "review";
   if (launch.tool.adapter === "acp") {
-    return new AcpAgentRunner(agent, launch);
+    return new AcpAgentRunner(agent, launch, reviewer);
   }
   if (resolveInteractive(launch, options)) {
-    return new InteractiveAgentRunner(agent, launch);
+    return new InteractiveAgentRunner(agent, launch, reviewer);
   }
-  return new HeadlessAgentRunner(agent, launch);
+  return new HeadlessAgentRunner(agent, launch, reviewer);
 }
 
 export function createAgentRunner(
@@ -76,6 +78,9 @@ export async function createRunnerForRouting(
   const launch = await resolveLaunchByIds(root, routing.toolId, routing.modelPoolId, routing.request ?? { role: options.stepContext?.reviewer ? "reviewer" : "author" });
   if (!launch) {
     throw new Error(`No eligible model pool "${routing.modelPoolId}" for tool "${routing.toolId}".`);
+  }
+  if (routing.request?.role === "reviewer" || routing.request?.review) {
+    return realRunner(routing.toolId, launch, options, true);
   }
   return realRunner(routing.toolId, launch, options);
 }

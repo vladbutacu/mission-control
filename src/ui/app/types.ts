@@ -201,10 +201,10 @@ export interface AutonomyJob {
 }
 
 export interface MemoryPage {
-  id?: string;
-  projectId?: string;
+  id: string;
+  revision?: number;
+  projectId: string;
   slug?: string;
-  path?: string;
   title: string;
   type?: string;
   sourceType?: string;

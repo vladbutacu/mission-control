@@ -1,5 +1,5 @@
 import { execSync } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -11,11 +11,11 @@ import {
   shouldAutoCaptureTask
 } from "../src/memory/auto-capture.ts";
 import { PROPOSAL_SECTION_MARKER } from "../src/core/proposals/ticket.ts";
-import { captureMemoryPage, listMemoryPages } from "../src/memory/store.ts";
+import { captureMemoryPage, getMemoryPage, listMemoryPages } from "../src/memory/store.ts";
 import { addTaskMessage, createTask } from "../src/core/tasks/tasks.ts";
 import { createRun } from "../src/core/tasks/runs.ts";
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
-import { onboardProject, projectDir } from "../src/core/projects/registry.ts";
+import { onboardProject } from "../src/core/projects/registry.ts";
 import type { HarnessTask } from "../src/core/types.ts";
 
 describe("auto memory capture", () => {
@@ -33,10 +33,6 @@ describe("auto memory capture", () => {
   afterEach(async () => {
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
-
-  function overviewPath(): string {
-    return path.join(projectDir(root, projectId), "memory", "pages", "overview.md");
-  }
 
   it("captures explicit agent lessons directly into the wiki", async () => {
     const run = await createRun(root, {
@@ -113,6 +109,29 @@ describe("auto memory capture", () => {
     expect(await listMemoryPages(root, projectId)).toHaveLength(1);
   });
 
+  it("deduplicates a retried Markdown correction", async () => {
+    const body = "Remember to always check the report totals before publication.\n\n---\n\nUse cantaloupe.";
+    const task = fakeTask();
+    const first = await captureFromOperatorMessage(root, task, body);
+    expect(first?.content).toContain(body);
+    await captureFromOperatorMessage(root, task, body);
+    const saved = await getMemoryPage(root, projectId, "corrections/test-task");
+    expect(saved.content.split(body).length - 1).toBe(1);
+    expect(saved.revision).toBe(first?.revision);
+  });
+
+  it("keeps corrections with the same opening while deduplicating retries", async () => {
+    const prefix = "Remember to always verify the expected number of rows before publishing the weekly report. Use ";
+    const task = fakeTask();
+    const first = await captureFromOperatorMessage(root, task, prefix + "blueberry");
+    await captureFromOperatorMessage(root, task, prefix + "cantaloupe");
+    expect(await captureFromOperatorMessage(root, task, prefix + "blueberry")).toBeNull();
+    const current = await getMemoryPage(root, projectId, first!.slug);
+    expect(current.content).toContain("blueberry");
+    expect(current.content).toContain("cantaloupe");
+    expect(current.revision).toBe(2);
+  });
+
   it("captures operator corrections and preferences", async () => {
     const page = await captureFromOperatorMessage(
       root,
@@ -162,7 +181,7 @@ describe("auto memory capture", () => {
 
     await captureTaskCompletion(root, task, summary);
 
-    const file = await readFile(overviewPath(), "utf8");
+    const file = (await getMemoryPage(root, projectId, "overview")).content;
     expect(file).toContain("Completed: Gateway auth refresh");
     expect(file).toContain("refresh-cookie rotation");
   });
@@ -199,7 +218,7 @@ describe("auto memory capture", () => {
     const reviewReply = `Reviewing the pushed branch.\n\`\`\`json\n{"decision": "approve", "summary": "Looks good."}\n\`\`\``;
 
     await expect(captureTaskCompletion(root, task, reviewReply)).resolves.toBeNull();
-    const file = await readFile(overviewPath(), "utf8");
+    const file = (await getMemoryPage(root, projectId, "overview")).content;
     expect(file).not.toContain("approve");
   });
 

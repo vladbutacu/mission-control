@@ -95,6 +95,15 @@ export function createDemoBackend(clock: () => number = Date.now): DemoBackend {
   return {
     handle(req) {
       try {
+        if (req.method === "GET" && req.path === "/api/state/shell") {
+          return ok({ theme: state.settings?.theme ?? "dark", projects: structuredClone(state.projects ?? []) });
+        }
+        if (req.method === "GET" && req.path === "/api/state/preferences") {
+          return ok({ root: state.root, settings: structuredClone(state.settings) });
+        }
+        if (req.method === "GET" && req.path === "/api/state/scopes") {
+          return ok({ snapshot: "demo", part: 0, data: structuredClone(state), next: null });
+        }
         if (req.method === "GET" && req.path === "/api/state") return ok(structuredClone(state));
         return handleTask(ctx, req) ?? handleSystem(ctx, req) ?? fail(req.method === "GET" ? 404 : 400, req.method === "GET" ? "Not found in the demo." : "This action is not available in the demo.");
       } catch (error) {

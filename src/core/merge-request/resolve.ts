@@ -1,4 +1,5 @@
-import { getProviderAccessToken } from "../../connectors/connections.ts";
+import { getConnectorAccessToken } from "../../connectors/connections.ts";
+import { resolveProjectEnrollment, type ForgeTask } from "../../connectors/project-enrollment.ts";
 import type { ConnectorVault } from "../../connectors/vault/types.ts";
 import { parseRemoteRepoRef, readOriginRemote } from "../../connectors/repo-bind.ts";
 import { createGithubMergeRequestProvider } from "./github.ts";
@@ -27,17 +28,43 @@ export function createMergeRequestProvider(
   return createGitlabMergeRequestProvider(fetchImpl);
 }
 
+export interface ForgeAccess {
+  task?: ForgeTask;
+  vault?: ConnectorVault;
+  fetchImpl?: FetchLike;
+}
+
 export async function resolveMergeRequestAuth(
   root: string,
   providerId: MergeRequestProviderId,
-  options?: { vault?: ConnectorVault }
-): Promise<string> {
-  const token = await getProviderAccessToken(root, providerId, options);
-  if (!token) {
+  repo: RemoteRepoIdentity,
+  options: ForgeAccess
+) {
+  const resolve = () => resolveProjectEnrollment(root, providerId, repo, options.task);
+  const owner = await resolve();
+  const access = (id: string) => getConnectorAccessToken(id, {
+    root,
+    ...(options.vault ? { vault: options.vault } : {}),
+    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {})
+  });
+  const token = owner && await access(owner.id);
+  if (!owner || !token) {
     const label = providerId === "github" ? "GitHub" : "GitLab";
     throw new Error(
       `Connect ${label} in Settings → Connectors with a token that can create merge requests.`
     );
   }
-  return token;
+
+  // A provider can perform a lookup and then a write. Never switch accounts between them.
+  const fetchImpl: FetchLike = async (input, init) => {
+    if (init?.method && init.method !== "GET" && await access(owner.id) !== token) {
+      throw new Error("Forge enrollment changed during the request.");
+    }
+    const current = await resolve();
+    if (current?.id !== owner.id || current.identity?.generation !== owner.identity?.generation) {
+      throw new Error("Forge enrollment changed during the request.");
+    }
+    return (options.fetchImpl ?? fetch)(input, init);
+  };
+  return { token, fetchImpl };
 }

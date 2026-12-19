@@ -103,6 +103,10 @@
   padding: 4px 6px;
 }
 
+.term-host .xterm-scrollable-element > .scrollbar {
+  display: none;
+}
+
 .term-host .xterm-viewport {
   overflow-y: auto !important;
 }

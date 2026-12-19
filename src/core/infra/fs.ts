@@ -1,6 +1,8 @@
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { link, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { guardedCommit } from "./commit.ts";
 import { containedPath } from "../paths/contained.ts";
 
 interface FileLockOptions {
@@ -119,12 +121,7 @@ async function tryClearStaleLock(root: string, lockPath: string, staleMs: number
     const stale = Date.now() - meta.acquiredAt > staleMs || !(await isPidAlive(meta.pid));
     return stale ? removeLockIfUnchanged(root, safeLock, raw, staleMs) : false;
   }
-  // The lock file exists but its metadata could not be parsed. This happens in the
-  // brief window after a holder creates the file (O_EXCL) but before its content is
-  // fully written — the file reads back empty. Clearing it now would steal a live
-  // holder's lock and break mutual exclusion (causing lost updates). Only treat it
-  // as clearable when the file is genuinely gone, or has stayed unreadable past the
-  // stale window (a holder that crashed mid-write).
+  // Another writer may still be filling a newly created lock. Never steal it while fresh.
   let ageMs: number;
   try {
     ageMs = Date.now() - (await stat(safeLock)).mtimeMs;
@@ -134,25 +131,36 @@ async function tryClearStaleLock(root: string, lockPath: string, staleMs: number
   return ageMs > staleMs ? removeLockIfUnchanged(root, safeLock, raw, staleMs) : false;
 }
 
+async function tryPublishLock(root: string, safeLock: string, owner: string): Promise<boolean> {
+  const staged = pathWithin(root, path.join(path.dirname(safeLock), `.lock-${randomUUID()}.tmp`));
+  const meta = { pid: process.pid, acquiredAt: Date.now(), owner };
+  try {
+    await writeFile(staged, `${JSON.stringify(meta)}\n`, { flag: "wx" });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") await unlink(staged).catch(() => undefined);
+    throw error;
+  }
+  try {
+    // A crash before this exclusive link leaves no lock. After it, readers can identify the holder.
+    await link(staged, safeLock);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    return false;
+  } finally {
+    // Once published, cleanup must not turn a successful acquisition into an abandoned lock.
+    await unlink(staged).catch(() => undefined);
+  }
+}
+
 async function acquireFileLock(root: string, lockPath: string, options: Required<FileLockOptions>): Promise<string> {
   const safeLock = pathWithin(root, lockPath);
   const owner = `${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}`;
   for (let attempt = 0; attempt < options.maxAttempts; attempt++) {
-    try {
-      await ensureDir(root, path.dirname(safeLock));
-      const meta = { pid: process.pid, acquiredAt: Date.now(), owner };
-      await writeFile(safeLock, `${JSON.stringify(meta)}\n`, { flag: "wx" });
-      return owner;
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code;
-      if (code !== "EEXIST") {
-        throw err;
-      }
-      if (await tryClearStaleLock(root, safeLock, options.staleMs)) {
-        continue;
-      }
-      await sleep(options.retryDelayMs);
-    }
+    await ensureDir(root, path.dirname(safeLock));
+    if (await tryPublishLock(root, safeLock, owner)) return owner;
+    if (await tryClearStaleLock(root, safeLock, options.staleMs)) continue;
+    await sleep(options.retryDelayMs);
   }
   throw new Error(`Timed out acquiring lock for ${safeLock}`);
 }
@@ -173,10 +181,26 @@ export async function ensureDir(root: string, dir: string): Promise<void> {
 export async function writeFileIfMissing(root: string, filePath: string, content: string): Promise<void> {
   const file = pathWithin(root, filePath);
   try {
-    await readFile(file, "utf8");
-  } catch {
-    await ensureDir(root, path.dirname(file));
-    await writeFile(file, content, "utf8");
+    if (!(await stat(file)).isFile()) throw new Error(`Expected a regular file at ${file}`);
+    return;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+
+  const parent = path.dirname(file);
+  await ensureDir(root, parent);
+  const staging = await mkdtemp(path.join(parent, ".init-"));
+  try {
+    const staged = path.join(staging, "content");
+    await writeFile(staged, content, { flag: "wx" });
+    // A hard link publishes complete bytes atomically without replacing a concurrent creator.
+    try {
+      await link(staged, file);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST" || !(await stat(file)).isFile()) throw error;
+    }
+  } finally {
+    await rm(staging, { recursive: true, force: true });
   }
 }
 
@@ -244,7 +268,12 @@ export async function writeJsonFile<T>(root: string, filePath: string, data: T):
   const unique = `${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}`;
   const tempPath = pathWithin(root, `${file}.${unique}.tmp`);
   await writeFile(tempPath, `${JSON.stringify(data, null, 2)}\n`, "utf8");
-  await rename(tempPath, file);
+  try {
+    await guardedCommit(() => rename(tempPath, file));
+  } catch (error) {
+    await rm(tempPath, { force: true }).catch(() => undefined);
+    throw error;
+  }
 }
 
 export async function updateJsonFile<T>(

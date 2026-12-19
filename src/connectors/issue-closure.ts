@@ -1,5 +1,8 @@
+import { checkCommit } from "../core/infra/commit.ts";
 import { withIssueClosureLock } from "../core/tasks/execution-state.ts";
-import { getProviderAccessToken } from "./connections.ts";
+import { isDeepStrictEqual } from "node:util";
+import { getConnectorAccessToken } from "./connections.ts";
+import { resolveIssueConnection } from "./store.ts";
 import { readIssueState, closeIssue } from "./issue-closure-provider.ts";
 import { adoptLegacyIssueLinks } from "./legacy-issue-links.ts";
 import type { ConnectorVault } from "./vault/types.ts";
@@ -8,12 +11,13 @@ import { EntityNotFoundError } from "../core/tasks/errors.ts";
 import { listAllRuns } from "../core/tasks/runs.ts";
 import { isMergePending } from "../core/tasks/status.ts";
 import { getTask, listTasks, updateTask } from "../core/tasks/store.ts";
-import type { ConnectorProviderId, HarnessTask, UpstreamIssue } from "../core/types.ts";
+import type { HarnessTask, UpstreamIssue } from "../core/types.ts";
 import { abortInflightTurn, listInflightTaskIds } from "../runtime/sessions.ts";
 
 function sameSource(current: HarnessTask, source: UpstreamIssue): boolean {
   const link = current.upstream;
-  return link?.provider === source.provider && link.project === source.project && link.id === source.id;
+  return link?.provider === source.provider && link.project === source.project && link.id === source.id &&
+    link.connectionId === source.connectionId && link.url === source.url;
 }
 
 async function applyClosure(root: string, task: HarnessTask, source: UpstreamIssue): Promise<void> {
@@ -59,18 +63,25 @@ async function clearIssueError(root: string, taskId: string, source: UpstreamIss
 }
 
 async function reconcileTicket(
-  root: string, task: HarnessTask, tokens: Map<ConnectorProviderId, string | null>, options: ReconcileOptions
+  root: string, task: HarnessTask, options: ReconcileOptions
 ): Promise<boolean> {
   const source = task.upstream!;
   if (source.closedAt) {
     await applyClosure(root, task, source);
     return true;
   }
-  if (!tokens.has(source.provider)) tokens.set(source.provider, await getProviderAccessToken(root, source.provider, options));
-  const token = tokens.get(source.provider);
+  const selected = await resolveIssueConnection(root, source.provider, source.connectionId);
+  if (!selected) throw new Error(`Select a connected ${source.provider} account to sync this ticket.`);
+  const token = await getConnectorAccessToken(selected.id, { root, ...options });
   if (!token) throw new Error(`Connect ${source.provider} to sync this ticket`);
+  async function checkOwner() {
+    const current = await resolveIssueConnection(root, source.provider, source.connectionId);
+    if (!isDeepStrictEqual(current, selected)) throw new Error("This ticket’s account changed during sync.");
+  }
   const fetchImpl = options.fetchImpl ?? fetch;
+  await checkOwner();
   const remote = await readIssueState(source, token, fetchImpl);
+  await checkOwner();
   if (!remote.closed) {
     if (task.resolution !== "completed" || isMergePending(task)) {
       await clearIssueError(root, task.id, source);
@@ -80,7 +91,10 @@ async function reconcileTicket(
       const current = await getTask(root, task.id);
       if (!current || !sameSource(current, source) || current.resolution !== "completed" ||
           current.upstream?.closedAt || isMergePending(current)) return false;
-      await closeIssue(source, remote, token, fetchImpl);
+      await closeIssue(source, remote, token, fetchImpl, async () => {
+        await checkOwner();
+        await checkCommit();
+      });
       await applyClosure(root, current, source);
       return true;
     });
@@ -104,12 +118,11 @@ async function recordIssueError(root: string, task: HarnessTask, error: unknown)
 export async function reconcileLinkedIssues(root: string, options: ReconcileOptions = {}): Promise<AutonomyRunResult> {
   await adoptLegacyIssueLinks(root);
   const tasks = (await listTasks(root)).filter(needsReconciliation);
-  const tokens = new Map<ConnectorProviderId, string | null>();
   let failed = 0;
   let closed = 0;
   for (const task of tasks) {
     try {
-      if (await reconcileTicket(root, task, tokens, options)) closed++;
+      if (await reconcileTicket(root, task, options)) closed++;
     } catch (error) {
       if (error instanceof EntityNotFoundError) continue;
       failed++;

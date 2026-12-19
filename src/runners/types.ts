@@ -38,7 +38,7 @@ export interface AgentTurnRequest {
    * agent event so the daemon can drive a real heartbeat and detect stalls.
    */
   onActivity?: (activity: AgentActivity) => void;
-  /** Harness root, used to wire the gbrain MCP server. */
+  /** Harness root, used to wire Mission Control MCP. */
   harnessRoot?: string;
   /** Run id, used for per-run MCP config files and audit logs. */
   runId?: string;

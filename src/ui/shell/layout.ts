@@ -1,3 +1,4 @@
+import { openSam, syncSamRail } from "./sam-rail.js";
 import { missionControlLogo } from "@ui/shared/brand.js";
 import { $, escapeHtml } from "@ui/shell/dom.js";
 import { icon } from "@ui/shell/icons.js";
@@ -97,6 +98,13 @@ interface RailItem {
   filter?: string;
 }
 
+let previousRail = "";
+
+function focusKey(button: HTMLElement): string {
+  const { tip: _tip, ...attributes } = button.dataset;
+  return JSON.stringify(attributes);
+}
+
 export function renderRail(): void {
   const rail = $("#appRail");
   if (!rail) return;
@@ -106,12 +114,14 @@ export function renderRail(): void {
     { view: "metrics", label: "Metrics", iconName: "activity" }
   ];
 
+  if (ui.assistantEnabled || ui.view === "assistant") taskItems.push({ view: "assistant", label: "Assistant", iconName: "reply" });
+
   const settingsItem: RailItem = { view: "settings", label: "Settings", iconName: "settings" };
 
-  rail.innerHTML = `
-    <div class="rail-section">
-      ${taskItems.map(railItemHtml).join("")}
-    </div>
+  const divider = '<div class="sam-divider" aria-hidden="true"></div>';
+  const header = taskItems.map(item => (item.view === "assistant" ? divider : "") + railItemHtml(item)).join("");
+  const markup = `
+    ${taskItems.some(item => item.view === "assistant") ? divider : ""}
     ${projectRailHtml()}
     <div class="rail-spacer"></div>
     <div class="rail-section rail-section-footer">
@@ -119,9 +129,33 @@ export function renderRail(): void {
     </div>
   `;
 
+  if (previousRail !== header + markup || !rail.firstElementChild) {
+    const focused = document.activeElement;
+    const key = focused instanceof HTMLElement && rail.contains(focused) ? focusKey(focused) : null;
+    previousRail = header + markup;
+    if (!rail.firstElementChild) rail.innerHTML = '<div class="rail-section"></div><div class="rail-rest"></div>';
+    rail.firstElementChild!.innerHTML = header;
+    rail.lastElementChild!.innerHTML = markup;
+    bindRail(rail);
+    if (key) {
+      const match = Array.from(rail.querySelectorAll("button")).find(button => focusKey(button) === key);
+      match?.focus({ preventScroll: true });
+    }
+  }
+
+  const target = ui.view === "task" ? "home" : ui.view;
+  rail.querySelectorAll<HTMLElement>(".rail-link").forEach(link => {
+    link.classList.toggle("active", link.dataset["view"] === target &&
+      (target === "project" ? link.dataset["projectId"] === ui.taskId : !link.dataset["filter"]));
+  });
+  syncSamRail(rail);
+}
+
+function bindRail(rail: HTMLElement): void {
   rail.querySelectorAll<HTMLElement>(".rail-link").forEach((link) => {
     link.addEventListener("click", () => {
       const view = link.dataset["view"] as ViewName;
+      if (view === "assistant" && ui.viewerOrigin && new URLSearchParams(window.location.search).get("simulation") !== "1") return openSam("today");
       const filter = link.dataset["filter"] as TaskFilter | undefined;
       if (view === "tasks" && filter) {
         navigate("tasks", null, { filter });
@@ -177,23 +211,6 @@ export function renderRail(): void {
     });
   });
 
-  const targetView: string = ui.view === "task" ? "home" : ui.view;
-
-  rail.querySelectorAll<HTMLElement>(".rail-link").forEach((link) => {
-    const view = link.dataset["view"];
-    if (view !== targetView) return;
-
-    if (targetView === "project") {
-      if (link.dataset["projectId"] === ui.taskId) {
-        link.classList.add("active");
-      }
-      return;
-    }
-
-    if (!link.dataset["filter"]) {
-      link.classList.add("active");
-    }
-  });
 }
 
 function projectRailHtml(): string {
@@ -232,7 +249,7 @@ function projectRailHtml(): string {
           ${
             visible.length
               ? visible.map(projectTicketHtml).join("")
-              : `<span class="rail-project-empty">No open tickets</span>`
+              : `<span class="rail-project-empty">${ui.tasksReady ? "No open tickets" : "Loading tickets…"}</span>`
           }
           ${railExpandToggleHtml(project.id, overflow, isExpanded, open.length)}
         </div>

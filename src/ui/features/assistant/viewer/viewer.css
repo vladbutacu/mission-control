@@ -1,0 +1,253 @@
+.private { height: 100dvh; }
+.private .flow { min-width: 0; }
+.private input {
+  display: block;
+  width: 100%;
+  min-height: 46px;
+  margin: 10px 0;
+  border: 1px solid var(--ink-muted);
+  border-radius: 9px;
+  background: var(--bg-elev);
+  padding: 8px 12px;
+  font-size: 1rem;
+}
+.private input::placeholder { color: var(--ink-muted); opacity: 1; }
+.private .reading p { white-space: pre-wrap; }
+.private .exchange p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.private #sample-context { display: block; margin-top: 2px; text-wrap: balance; }
+.private .answer :is(.thinking, .queued) { color: var(--ink-muted); }
+.private .edit-retry p { margin: 4px 0; max-height: 5em; overflow: auto; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: no-preference) {
+  .private .answer:has(.thinking) .sun { animation: sam-thinking 10s linear infinite; }
+  @keyframes sam-thinking { to { transform: rotate(1turn); } }
+}
+.private .thread .exchange:last-child { margin-bottom: 0; }
+.private .chat-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
+.private .chat-tools .source-manager { margin: 0; }
+.private .chat-tools .source-manager > button { padding-inline: 3px; }
+.private .thread .chat-tools { margin-top: 8px; border-bottom: 1px solid var(--hairline); }
+.private .thread .source-manager > button { color: var(--ink-muted); }
+.private .question + .byline { margin-top: 20px; }
+.private .reading .effect { margin-top: 6px; color: var(--ink-muted); }
+.private .memory-evidence {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  list-style: none;
+  margin: 10px 0 16px;
+  padding: 0;
+}
+.private .memory-evidence small { display: block; margin-bottom: 2px; }
+.private .memory-review .edit-dialog-body { min-width: 0; overflow-wrap: anywhere; }
+.private .memory-review .source-actions button { min-height: 44px; }
+.private .memory-actions .memory-review { margin: 0; }
+.private .memory-actions:empty { display: none; }
+.private .composer .message-input input { margin: 0; }
+.private .composer [role=alert] { display: block; margin: 0 0 6px; }
+.private .composer .retry { max-width: 100%; }
+.private .composer .retry span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+@supports selector(form:has(input:focus-visible)) {
+  .private .composer form:has(input:focus-visible) { outline: 2px solid var(--action); outline-offset: -1px; }
+  .private .composer .message-input input:focus-visible { outline: none; }
+}
+.private .memory-review .memory-change { margin: 8px 0; font-size: 1.125rem; font-weight: 600; }
+.private .memory-review > button { border: 1px solid currentColor; -webkit-tap-highlight-color: transparent; }
+.private .memory-review > button:is(:active, [aria-disabled=true]) { background-color: var(--accent-soft); }
+.private .byline .ic { color: var(--action); }
+.private .top strong { padding: 0 12px; font-size: 1rem; }
+.private.loading { align-items: center; justify-content: center; gap: 12px; }
+.private.gate label { font-weight: 600; }
+.private .monitor { border-bottom: 0; }
+.private .calendar-day { margin-top: 18px; }
+.private .calendar-day .line { grid-template-columns: 3.25rem minmax(0, 1fr); padding: 10px 0; }
+.private .calendar-day .line > time { white-space: nowrap; padding-top: 2px; }
+.private .calendar-day .line > span { overflow-wrap: anywhere; }
+.private .calendar-day small { margin-top: 3px; }
+.private .review-plan {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  padding: 18px 0;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--hairline);
+}
+.private .review-plan h3 { font-size: 1.0625rem; }
+.private .review-plan p { margin: 6px 0; font-variant-numeric: tabular-nums; }
+.private .check-status { display: block; overflow-wrap: anywhere; }
+.private .brief .check-status { margin-top: 18px; }
+.private .check-status strong { color: var(--gold); display: block; margin-top: 6px; }
+.private .check-actions .edit-dialog-body { min-width: 0; overflow-wrap: anywhere; }
+.private .check-actions .edit-dialog-body h3 { margin: 5px 0 12px; }
+.private .check-actions > button { border: 1px solid var(--hairline); }
+.private .check-link { min-height: 44px; padding: 0; color: var(--action); }
+.private .check-due { margin-top: 16px; }
+.private .check-original { border-left: 2px solid var(--hairline); padding-left: 14px; }
+.private .check-original h3 { font-size: 1rem; }
+.private .check-actions button { -webkit-tap-highlight-color: transparent; }
+.private .check-actions button:active { background-color: var(--accent-soft); }
+.private .reading .check-actions { margin-top: 18px; }
+.private .check-actions .edit-dialog-body p { line-height: 1.5; }
+.private aside > [role=status] { margin-top: 18px; }
+.private .queue li:last-child { border-bottom: 0; }
+.private.gate [role=alert] { color: var(--gold); margin-top: 10px; }
+@media (max-width: 850px) {
+  .private .top { justify-content: space-between; }
+}
+/* Even a 0.01ms transition can leave inherited text a frame behind its background. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-property: none !important;
+  }
+}
+.private .source-manager { margin-top: 12px; }
+.private .source-manager button { min-height: 44px; padding: 8px 12px; color: var(--ink); }
+.private .source-manager > button { color: var(--action); }
+.private .source-manager dialog {
+  width: min(32rem, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: 0;
+  color: var(--ink);
+  background: var(--bg-elev);
+  border: 1px solid var(--hairline);
+  border-radius: 18px;
+}
+.private .source-manager dialog::backdrop { background: rgb(0 0 0 / 56%); }
+.private .source-manager .edit-dialog-panel { padding: 18px; display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.private .source-manager :is(.edit-dialog-head, .source-actions, .edit-dialog-footer-actions, .edit-row-btn) {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.private .source-manager :is(.source-actions, .edit-dialog-footer-actions) { flex-wrap: wrap; margin-top: 12px; }
+.private .source-manager .edit-dialog-close { min-width: 44px; margin-right: -10px; color: var(--ink-muted); }
+.private .source-manager .edit-dialog-title { font-size: 1.25rem; letter-spacing: -.025em; }
+.private .source-manager .edit-dialog-footer { display: none; }
+.private .source-manager .edit-row + .edit-row { border-top: 1px solid var(--hairline); }
+.private .source-manager .edit-row-btn {
+  width: 100%; text-align: left; padding: 16px 4px; font-size: 1rem;
+}
+.private .source-manager .source-receipt { display: grid; gap: 4px; padding: 16px 4px; line-height: 1.5; }
+.private .source-manager .source-receipt .edit-row-label { font-size: 1rem; color: var(--ink); }
+.private .source-manager .source-receipt:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+.private .source-manager .edit-row-main { min-width: 0; display: grid; gap: 4px; }
+.private .source-manager :is(.edit-row-label, h3) { overflow-wrap: anywhere; white-space: normal; font-weight: 650; }
+.private .source-manager :is(.edit-row-hint, [role=status]) { color: var(--ink-muted); font-size: .9375rem; }
+.private .source-manager .edit-row-hint { font-weight: 400; }
+.private .source-manager h3 { font-size: 1.0625rem; margin-bottom: 4px; outline: none; }
+.private .source-manager .source-actions button { white-space: normal; color: var(--ink-muted); }
+.private .source-manager .source-nav { border-top: 1px solid var(--hairline); padding-top: 8px; }
+.private .source-manager { --remove: #ff998d; --remove-ink: #300903; }
+[data-theme="light"] .private .source-manager { --remove: #a33120; --remove-ink: #fff; }
+.private .source-manager .source-actions .danger { color: var(--remove); }
+.private .source-manager .source-actions .apply {
+  color: var(--accent-ink);
+  background: var(--action);
+  padding-inline: 18px;
+}
+.private .source-manager .source-actions .apply.danger { background: var(--remove); color: var(--remove-ink); }
+.private .source-manager .source-actions .apply:hover:not(:disabled) { filter: brightness(1.06); }
+.private .source-list p { margin: 18px 0; line-height: 1.5; }
+.private .source-manager .source-choices {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+.private .source-manager .source-choices button {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  background: transparent;
+  color: var(--ink);
+  padding: 14px 0;
+  border-radius: 0;
+}
+.private .source-manager .source-choices button + button { border-top: 1px solid var(--hairline); }
+.private .source-manager .source-choices button:focus-visible { outline: 2px solid var(--action); outline-offset: -2px; }
+.private .decision .reason { margin: 6px 0; color: var(--ink-muted); line-height: 1.5; }
+.private .decision-sources summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--action);
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.private .decision-sources summary::after { content: "+"; }
+.private .decision-sources[open] summary::after { content: "−"; }
+.private .decision-sources summary:focus-visible { outline: 2px solid var(--action); }
+.private .decision-sources :is(ul, ol) { padding: 0; margin: 0; list-style: none; }
+.private .decision-sources section, .private .activity-log li { line-height: 1.5; margin: 6px 0 16px; }
+.private .decision :is(h3, .edit-row-label) { font-size: 1rem; font-weight: 650; }
+.private .decision-move, .private .decision-draft {
+  margin-top: 6px;
+  padding-bottom: 12px;
+  border-block: 1px solid var(--hairline);
+  line-height: 1.5;
+}
+.private .decision-move { padding-top: 12px; }
+.private .decision-move b { display: block; margin-top: 8px; }
+.private .decision-draft .draft-edit { margin-top: 0; }
+.private .decision-draft .edit-row-btn { padding: 6px 0; gap: 4px; }
+.private .decision-draft .edit-row-value { margin-left: auto; color: var(--action); }
+.private .decision .draft-copy { margin-top: 8px; line-height: 1.5; }
+.private .decision dialog .draft-copy {
+  margin: 12px 0;
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid var(--ink-muted);
+}
+.private .draft-edit textarea {
+  background: var(--bg-elev);
+  color: var(--ink);
+  width: 100%;
+  margin-block: 12px;
+  padding: 12px;
+  border: 1px solid var(--ink-muted);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+.private .decision-actions { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+
+.private .notice-link {
+  flex: none;
+  min-height: 44px;
+  white-space: normal;
+  width: 100%;
+  color: var(--action);
+  background: var(--accent-soft);
+  border-radius: 0;
+  padding: 8px 16px;
+  font-weight: 600;
+}
+.private .notice-link:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
+.private .notice-log { margin-top: 16px; border-top: 1px solid var(--hairline); }
+.private .notice-log summary { min-height: 44px; padding: 12px 0; cursor: pointer; font-weight: 600; }
+.private .notice-log > div { padding: 8px 0; }
+.private .notice-log small, .private .briefing-label { display: block; margin-top: 6px; }
+.private .queue .summary-label { margin: 20px 0 6px; }
+
+.private .records dialog {
+  overflow-wrap: anywhere;
+  text-align: left;
+  line-height: 1.5;
+}
+.private .records button { max-width: 100%; white-space: normal; -webkit-tap-highlight-color: transparent; }
+.private .records button:not(.apply):active { background: var(--accent-soft); }
+@media (hover: none) {
+  .private .records button:not(.apply, :active):hover { background: transparent; }
+}
+.private .records button:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+.private .records .edit-dialog-head-text { min-width: 0; }
+.private .records .edit-dialog-close { flex: none; }
+.private .records .edit-row-btn { flex-wrap: wrap; }
+.private .records .edit-row-value { color: var(--action); }
+.private .records .memory-evidence li { border-top: 1px solid var(--hairline); padding-top: 12px; }
+.private .records dialog p { margin: 8px 0; white-space: pre-wrap; }
+.private .records dialog small { display: block; color: var(--ink-muted); }
+.private .records .check-link { display: block; text-align: left; color: var(--action); padding-inline: 0; }

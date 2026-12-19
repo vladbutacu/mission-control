@@ -125,6 +125,7 @@ export function BackupSchedulePanel() {
               />
             </label>
           </div>
+          <p class="muted">Restoring notes requires the original project enrollment and unchanged notes. Use <code>--without-project-notes</code> to recover other data.</p>
           <div class="form-actions">
             <button type="submit" class="btn btn-primary" disabled={busy}>
               {busy ? "Saving…" : "Save schedule"}

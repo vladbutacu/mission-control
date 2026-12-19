@@ -47,6 +47,37 @@ describe.each(IMPLEMENTATIONS)("fs protocol crash conformance: $name", (impl: Fs
     }
   });
 
+  it("publishes no lock when a writer dies before writing owner metadata", async () => {
+    const { rel, abs, lock } = fresh();
+    const ready = path.join(root, `${rel}.ready`);
+    const args = { root, file: rel, key: "n" };
+    const victim = runDriver(impl, "update", args, { FS_PROTOCOL_HANG_LOCK_WRITE: ready });
+    try {
+      await waitForFile(ready);
+    } finally {
+      victim.child.kill("SIGKILL");
+      await victim.result;
+    }
+    expect(victim.child.signalCode).toBe("SIGKILL");
+    await expect.soft(readFile(lock, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+
+    const started = Date.now();
+    const next = await runDriver(impl, "update", args).result;
+    expect(next).toMatchObject({ ok: true });
+    expect(Date.now() - started).toBeLessThan(10_000);
+    expect(JSON.parse(await readFile(abs, "utf8"))).toEqual({ n: 1 });
+  });
+
+  it("propagates a failed lock publication without retrying, entering or leaving files behind", async () => {
+    const { rel, abs, dir } = fresh();
+    const before = (await readdir(dir)).sort();
+    const result = await runDriver(impl, "withLock", {
+      root, file: rel, logFile: `${abs}.log`
+    }, { FS_PROTOCOL_FAIL_LOCK_LINK: "1" }).result;
+    expect(result).toMatchObject({ ok: false, code: "INJECTED_FAILURE" });
+    expect((await readdir(dir)).sort()).toEqual(before);
+  });
+
   it("recovers after a holder is killed inside the update: record intact, dead holder's lock reclaimed at once", async () => {
     const { rel, abs, lock } = fresh();
     await mkdir(path.dirname(abs), { recursive: true });

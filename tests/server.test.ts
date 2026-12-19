@@ -1,6 +1,7 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import express from "express";
 import request from "supertest";
 import { describe, expect, it, beforeEach, afterEach } from "vitest";
 
@@ -42,6 +43,29 @@ describe("server routes", () => {
   afterEach(async () => {
     abortAllInflightTurns();
     await rm(root, { recursive: true, force: true });
+  });
+
+  it("refreshes the dashboard after an upgrade with the same HTML size and package timestamp", async () => {
+    const index = path.join(root, "index.html");
+    const packed = new Date("1985-10-26T08:15:00Z");
+    await writeFile(index, '<script type="module" src="/old.js"></script>');
+    await utimes(index, packed, packed);
+    const cached = await request(express().use(express.static(root))).get("/").expect(200);
+
+    const page = '<script type="module" src="/new.js"></script>';
+    await writeFile(path.join(root, "new.js"), "export {};");
+    await writeFile(index, page);
+    await utimes(index, packed, packed);
+    const api = request(createServer({ root, staticDir: root, testMode: true }));
+    for (const url of ["/", "/index.html"]) {
+      await api.get(url)
+        .set("If-None-Match", cached.headers["etag"]!)
+        .set("If-Modified-Since", cached.headers["last-modified"]!)
+        .expect(200, page)
+        .expect("Cache-Control", "no-store");
+    }
+    const script = await api.get("/new.js").expect(200).expect("Content-Type", /javascript/);
+    await api.get("/new.js").set("If-None-Match", script.headers["etag"]!).expect(304);
   });
 
   async function withSseServer(

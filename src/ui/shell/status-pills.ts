@@ -12,6 +12,7 @@ import { isRunningMenuOpen, toggleRunningMenu, updateRunningMenu } from "@ui/she
  * live in `.w` and in the accessible name.
  */
 export function statusPillsHtml(): string {
+  if (!ui.tasksReady) return '<span class="status-pill" role="status">Loading tasks…</span>';
   const tasks = ui.data?.tasks ?? [];
   const running = runningTasks(tasks).length;
   const need = needsYouCount(tasks, openToolConditions().length);

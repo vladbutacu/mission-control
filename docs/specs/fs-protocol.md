@@ -6,8 +6,6 @@ order: 1
 
 # File lock and atomic write protocol
 
-Status: describes today's behaviour of `src/core/infra/fs.ts` (commit c99e789). It changes no behaviour.
-
 Mission Control keeps its state in JSON files under the harness root. Several processes write them: the Node server, the daemon, CLI commands. Writers agree on one lock file and one write method. This page states both.
 
 The key words MUST and MAY are used in their usual sense. `fs.ts` is the normative source. Where this page and `fs.ts` disagree, `fs.ts` wins and this page has a bug.
@@ -45,9 +43,9 @@ The key order is `pid`, `acquiredAt`, `owner`, with no spaces and one trailing n
 Repeat up to `maxAttempts` times (default 100):
 
 1. Create the parent directory if it is missing.
-2. Create the lock file with the exclusive flag (`wx`, which is `O_CREAT | O_EXCL`) and write the metadata. Success: the caller is the holder.
-3. On any error other than `EEXIST`, fail with that error.
-4. On `EEXIST`, run the stale rule below. If it removed the lock, go to step 1 at once, without sleeping. Otherwise sleep `retryDelayMs` (default 25) and go to step 1.
+2. Write the metadata to a unique `.lock-<uuid>.tmp` file in the same directory with the exclusive flag (`wx`). A staging error fails the attempt.
+3. Use a hard link to publish the complete file at `<record>.lock`. Only a successful link grants ownership. Remove the temporary name after the attempt. A cleanup failure leaves an unused temporary file.
+4. If the link failed with `EEXIST`, run the stale rule below. If it removed the lock, retry at once. Otherwise sleep `retryDelayMs` (default 25) before retrying. Propagate any other link error.
 
 After the last attempt, fail with `Timed out acquiring lock for <lock path>`. With the defaults a waiter gives up after about 2.5 s. A lock that is alive and fresh is never taken, so a waiter can time out long before a lock turns stale.
 
@@ -81,7 +79,7 @@ A holder that works longer than 30 s inside the lock loses it to the next waiter
 
 ### The empty-lock window
 
-Between the exclusive create and the metadata write, the lock file exists and reads back empty. This is why unreadable and fresh means keep. Removing it would take a live holder's lock and lose updates. An implementation that creates and then writes has the same window and MUST use the same rule. An implementation MAY close the window by writing the metadata to a temp file and moving it into place with a link or a rename that fails when the target exists. Readers still follow the unreadable rule.
+The TypeScript writer publishes only complete metadata. Another writer may create the lock before writing its contents. Readers MUST leave a fresh unreadable lock in place because removing it could let two writers enter at once.
 
 ### Release
 
@@ -154,11 +152,12 @@ Every other caller of `updateJsonFile`, `withFileLock` or `readJsonFileLocked` u
 
 | Event | Result |
 | --- | --- |
+| Process killed while staging ownership, before the link | No new lock appears. The temporary file may remain. A subsequent writer can acquire the lock immediately if it is free. |
 | Process killed (SIGKILL, crash, OOM) while holding the lock | The record is intact: the old file, or the new one. The lock file stays. The next waiter removes it at once if the pid is dead, or after 30 s. |
 | Process killed after the temp write and before the rename | The record is unchanged. The temp file stays on disk. |
 | Power loss or kernel crash | Not survived. Neither the temp file nor the directory is synced, so the record can come back empty, old, or half-written. |
 
-The suite checks the first two rows. Nothing checks power loss.
+The suite checks the three process interruptions. Power loss remains untested.
 
 ## Lock formats in the repository
 
@@ -166,7 +165,7 @@ Only `fs.ts` is normative. The others are out of scope until their domain moves 
 
 | Lock | File | Content | Create | Stale rule | Release |
 | --- | --- | --- | --- | --- | --- |
-| `fs.ts` (normative) | `<record>.lock` | `{pid, acquiredAt, owner}` | `wx`, default mode | Age over 30 s, or pid dead; unreadable and mtime over 30 s | Remove if `owner` matches |
+| `fs.ts` (normative) | `<record>.lock` | `{pid, acquiredAt, owner}` | Exclusive hard link to the staged file | Age over 30 s, dead pid, or unreadable with mtime over 30 s | Remove if `owner` matches |
 | Backup exclusive, `backup/coordination.ts` | `data/state/.backup-exclusive.lock` | `{pid, owner, startedAt}` (ISO string) | `wx`, mode 0600 | Pid dead, or unreadable and mtime over 30 s; removal runs under a loopback-port gate (`backup/lock-reclaim.ts`) and only if the content is unchanged | Remove if the file text contains `owner` |
 | Backup writer lease, `backup/coordination.ts` | `data/state/.backup-writers/<pid>-<uuid>.json` | `{pid, operation, startedAt}` | `wx`, mode 0600 | Swept when the pid is dead, or unreadable and mtime over 30 s | Remove |
 | Backup schedule, `backup/schedule.ts` | `data/state/.backup-schedule.lock` | `{pid, owner}` | `wx`, mode 0600 | Pid dead, or unreadable and mtime over 30 s; same gate | Remove if `owner` matches |
@@ -195,7 +194,7 @@ Items 1 and 2 are fixed and kept here so the numbers of the others stay stable.
 npx vitest run tests/fs-protocol-infra.test.ts tests/fs-protocol-crash-infra.test.ts
 ```
 
-Both files are in the default `npm test`. Together they take about 5 s.
+Both files run in `npm run test:integration`.
 
 Each implementation is a driver: a program started as `<driver> <command>`, with the JSON arguments on stdin, that prints one JSON line, `{"ok":true,"result":...}` or `{"ok":false,"error":"...","code":"..."}`. Commands:
 
@@ -207,7 +206,12 @@ Each implementation is a driver: a program started as `<driver> <command>`, with
 | `readLocked` | `root, file, fallback?, holdMs?, gateFile?, readyFile?` | `readJsonFileLocked`: take the lock, read, create `readyFile`, wait for `gateFile` or `holdMs`, release. Returns the record. |
 | `nestedLock` | `root, file, lockOptions?` | Take the lock, then ask for the same lock again. Must fail with `LOCK_TIMEOUT`. |
 
-The TypeScript driver is `tests/helpers/fs-protocol-driver.mjs`. Its fault hooks use two environment variables: `FS_PROTOCOL_HANG_RENAME=<file>` stops the writer at the rename, and `FS_PROTOCOL_GATE_RM=<file>` stops a waiter that holds the reclaim guard, just before it removes the stale lock.
+The TypeScript driver in `tests/helpers/fs-protocol-driver.mjs` exposes four fault hooks.
+
+- `FS_PROTOCOL_HANG_LOCK_WRITE=<file>` pauses after exclusive creation and before writing owner metadata.
+- `FS_PROTOCOL_FAIL_LOCK_LINK=1` fails the first lock publication with `EIO`. A retry would succeed.
+- `FS_PROTOCOL_HANG_RENAME=<file>` pauses at the record rename.
+- `FS_PROTOCOL_GATE_RM=<file>` pauses a waiter that holds the reclaim guard just before it removes the stale lock.
 
 Tests use `mkdtemp` and `ensureHarnessRepository`, never the ambient `HARNESS_ROOT`.
 
@@ -219,7 +223,7 @@ The suite matches errors by `code`, not by message text. The driver maps its own
 | --- | --- | --- |
 | `LOCK_TIMEOUT` | Acquire used all its attempts. | `Timed out acquiring lock for <lock path>` |
 | `PATH_OUTSIDE_ROOT` | A record path escapes the root. | `Path must stay inside <root>: <path>` |
-| `INJECTED_FAILURE` | `failUpdater` or `failHook` fired. Test-only. | `injected failure` |
+| `INJECTED_FAILURE` | The driver injected a failure in publication, the updater or the hook. | `lock publication failed` or `injected failure` |
 | `IO_ERROR` | Any other failure, for example a disk error. | the system error |
 
 `lockOptions` takes `maxAttempts`, `retryDelayMs` and `staleMs` (milliseconds; defaults 100, 25, 30000). No production caller sets them; they exist so tests can wait less. A driver that cannot take them MUST still honour the defaults, and the cases that need short waits then run slower.

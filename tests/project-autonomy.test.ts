@@ -249,3 +249,14 @@ describe("project autonomy", () => {
     expect(history[0]?.summary).toMatch(/agent exploded/);
   });
 });
+
+it("isolates unassigned sibling paths and prefers explicit project assignment", async () => {
+  const { belongsToProject } = await import("../src/core/projects/task-scope.ts");
+  const project = { id: "api", repoPath: "/repos/api" };
+  const sibling = { targets: [{ path: "/repos/api-private" }] };
+  expect(belongsToProject(sibling, project)).toBe(false);
+  expect(belongsToProject({ ...sibling, projectId: "api" }, project)).toBe(true);
+  expect(belongsToProject({ ...sibling, projectId: "other", repoPath: "/repos/api" }, project)).toBe(false);
+  expect(belongsToProject({ targets: [{ path: "/repos/api/src" }] }, project)).toBe(true);
+  expect(belongsToProject({ targets: [{ path: "/repos/api/../other" }] }, project)).toBe(false);
+});

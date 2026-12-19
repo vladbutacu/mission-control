@@ -1,15 +1,15 @@
+import { belongsToProject } from "./task-scope.ts";
 import path from "node:path";
 
-import { readJsonFile, writeJsonFile, readTextFile } from "../infra/fs.ts";
+import { updateJsonFile, readTextFile } from "../infra/fs.ts";
 import { getProject, projectDir, listProjects as listAllProjects } from "./registry.ts";
 import type { ProjectRecord } from "./registry.ts";
-import { nextRunFor, withDefaults, parseSchedule } from "../../autonomy/job-schedule.ts";
+import { withDefaults, parseSchedule } from "../../autonomy/job-schedule.ts";
 import type { AutonomyJob, AutonomyJobStatus, AutonomyRunMode } from "../../autonomy/job-types.ts";
-import type { AutonomyJobContext, AutonomyJobHandler } from "../../autonomy/registry.ts";
-import { markAutonomyJobRunning, clearAutonomyJobRunning } from "../../autonomy/runtime.ts";
+import type { AutonomyJobHandler } from "../../autonomy/registry.ts";
+import { availableJob, runClaimedJob, type JobInvocation } from "../../autonomy/job-claims.ts";
 import { runAutonomyAgentTurn } from "../../autonomy/agent-run.ts";
 import { listTasks } from "../tasks/tasks.ts";
-import { emitStateChange } from "../../core/infra/state-bus.ts";
 import { runProjectQualityGateSweep } from "../../autonomy/handlers/project-quality.ts";
 import { runProjectTechDebtSweep } from "../../autonomy/handlers/project-tech-debt-sweep.ts";
 import { runProjectEvolutionReview } from "../../autonomy/handlers/project-evolution-review.ts";
@@ -19,7 +19,7 @@ import { runProjectMemoryIndexRefresh } from "../../autonomy/handlers/project-me
 import { runProjectDocGardening } from "../../autonomy/handlers/project-doc-gardening.ts";
 import { runGuidanceSweep } from "../../autonomy/handlers/guidance-sweep.ts";
 import { validateProjectJobDefinition, type ProjectJobDefinition } from "./job-schema.ts";
-import { autonomyRunsPath } from "../../autonomy/job-types.ts";
+import { listJobs, recordRun, updateJob } from "../../autonomy/job-metadata.ts";
 import type { AutonomyRunResult } from "../../autonomy/job-types.ts";
 import type { AgentRunner } from "../../runners/types.ts";
 
@@ -72,7 +72,7 @@ export const PROJECT_JOB_DEFAULTS: AutonomyJob[] = [
   {
     id: "memory-index-refresh",
     title: "Memory index refresh",
-    description: "Rebuild the project's gbrain search index (wiki pages, tasks, runs, run logs, target files).",
+    description: "Refresh search for project notes, tasks, proposals and runs.",
     schedule: "every-1h",
     status: "active",
     runMode: "manual",
@@ -132,7 +132,7 @@ async function applicableProjectJobDefaults(project: ProjectRecord): Promise<Aut
   return PROJECT_JOB_DEFAULTS;
 }
 
-function projectJobsPath(root: string, projectId: string): string {
+export function projectJobsPath(root: string, projectId: string): string {
   return path.join(projectDir(root, projectId), "autonomy-jobs.json");
 }
 
@@ -146,25 +146,34 @@ export async function listProjectJobs(root: string, projectId: string): Promise<
     throw new Error(`Project not found: ${projectId}`);
   }
   const filePath = projectJobsPath(root, projectId);
-  const stored = await readJsonFile<AutonomyJob[]>(root, filePath, []);
+  return listJobs(root, filePath, await projectReconciler(project));
+}
+
+async function projectReconciler(project: ProjectRecord) {
   const defaults = await applicableProjectJobDefaults(project);
+  return (stored: AutonomyJob[]) => reconcileProjectJobs(stored, defaults);
+}
+
+function reconcileProjectJobs(stored: AutonomyJob[], defaults: AutonomyJob[]) {
 
   // Stored jobs (defaults previously seeded + any custom jobs an operator/agent
   // defined) are preserved verbatim; only missing defaults are added.
   const byId = new Map<string, AutonomyJob>();
   for (const job of stored) byId.set(job.id, withDefaults(job));
-  let changed = false;
+  let changed = stored.some(job => !job.nextRunAt && parseSchedule(job.schedule) !== null);
   for (const def of defaults) {
     if (!byId.has(def.id)) {
       byId.set(def.id, withDefaults(def));
       changed = true;
     }
   }
-  const merged = [...byId.values()];
-  if (changed) {
-    await writeJsonFile(root, filePath, merged);
-  }
-  return merged;
+  return { jobs: [...byId.values()], changed };
+}
+
+async function changeProjectJob(root: string, projectId: string, id: string, change: (job: AutonomyJob) => AutonomyJob) {
+  const project = await getProject(root, projectId);
+  if (!project) throw new Error(`Project not found: ${projectId}`);
+  return updateJob(root, projectJobsPath(root, projectId), await projectReconciler(project), id, change, `Job not found: ${id}`);
 }
 
 export async function setProjectJobRunMode(
@@ -176,14 +185,7 @@ export async function setProjectJobRunMode(
   if (runMode !== "manual" && runMode !== "automatic") {
     throw new Error("runMode must be manual or automatic.");
   }
-  const jobs = await listProjectJobs(root, projectId);
-  const index = jobs.findIndex((j) => j.id === jobName);
-  if (index === -1) {
-    throw new Error(`Job not found: ${jobName}`);
-  }
-  jobs[index] = { ...jobs[index]!, runMode };
-  await writeJsonFile(root, projectJobsPath(root, projectId), jobs);
-  return jobs[index]!;
+  return changeProjectJob(root, projectId, jobName, (job) => ({ ...job, runMode }));
 }
 
 const PROJECT_JOB_HANDLERS: Record<string, AutonomyJobHandler> = {
@@ -201,74 +203,33 @@ export async function runProjectJob(
   root: string,
   projectId: string,
   jobName: string,
-  options?: { runner?: AgentRunner }
+  options: JobInvocation & { runner?: AgentRunner } = {}
 ): Promise<AutonomyRunResult> {
-  const project = await getProject(root, projectId);
-  if (!project) throw new Error(`Project not found: ${projectId}`);
-  if (project.status !== "active") throw new Error(`Project is not active: ${projectId}`);
-
-  const jobs = await listProjectJobs(root, projectId);
-  const job = jobs.find((j) => j.id === jobName);
-  if (!job) throw new Error(`Job not found: ${jobName}`);
-  if (job.status !== "active") throw new Error(`Job is not active: ${jobName}`);
-
-  const compositeId = scopedJobId(projectId, jobName);
-  markAutonomyJobRunning(compositeId);
-  emitStateChange(["autonomy"]);
-  try {
-    const handler = PROJECT_JOB_HANDLERS[jobName];
-    const context: AutonomyJobContext = { project };
-    let result: AutonomyRunResult;
-    try {
-      result = handler
-        ? await handler(root, context)
-        : job.instructions
-          ? await runCustomProjectJob(root, project, job, options?.runner)
-          : {
-              jobId: jobName,
-              status: "blocked" as const,
-              summary: "Unknown project job: no handler or instructions",
-              proposalsCreated: 0
-            };
-    } catch (error) {
-      // A handler/agent throw (e.g. a transient connector failure) must not skip
-      // run recording or escape to the daemon tick's onError. Convert it to a
-      // blocked run so the failure stays visible in run history. Mirrors
-      // runAutonomyJob (autonomy/jobs.ts).
-      const message = error instanceof Error ? error.message : String(error);
-      result = {
-        jobId: jobName,
-        status: "blocked",
-        summary: `Project job ${jobName} failed: ${message}`,
-        proposalsCreated: 0
+  let project: ProjectRecord;
+  return runClaimedJob({
+    root, file: projectJobsPath(root, projectId), lineage: scopedJobId(projectId, jobName), invocation: options,
+    async current() {
+      const selected = await getProject(root, projectId);
+      if (!selected) throw new Error(`Project not found: ${projectId}`);
+      if (selected.status !== "active") throw new Error(`Project is not active: ${projectId}`);
+      project = selected;
+      const job = (await listProjectJobs(root, projectId)).find(candidate => candidate.id === jobName);
+      if (!job) throw new Error(`Job not found: ${jobName}`);
+      if (job.status !== "active") throw new Error(`Job is not active: ${jobName}`);
+      return job;
+    },
+    async execute(job) {
+      const handler = PROJECT_JOB_HANDLERS[jobName];
+      if (handler) return handler(root, { project });
+      if (job.instructions) return runCustomProjectJob(root, project, job, options.runner);
+      return {
+        jobId: jobName, status: "blocked", summary: "Unknown project job: no handler or instructions", proposalsCreated: 0
       };
+    },
+    async record(result) {
+      await changeProjectJob(root, projectId, jobName, current => recordRun(current, result));
     }
-
-    // Update job run metadata
-    const updatedJobs = await listProjectJobs(root, projectId);
-    const nowISO = new Date().toISOString();
-    const nextJobs = updatedJobs.map((j) =>
-      j.id === jobName
-        ? {
-            ...j,
-            lastRunAt: nowISO,
-            lastSummary: result.summary,
-            nextRunAt: nextRunFor(j.schedule, nowISO)
-          }
-        : j
-    );
-    await writeJsonFile(root, projectJobsPath(root, projectId), nextJobs);
-
-    // Append to harness-wide run history
-    const history = await readJsonFile<AutonomyRunResult[]>(root, autonomyRunsPath(root), []);
-    history.unshift({ ...result, jobId: compositeId });
-    await writeJsonFile(root, autonomyRunsPath(root), history.slice(0, 200));
-
-    return result;
-  } finally {
-    clearAutonomyJobRunning(compositeId);
-    emitStateChange(["autonomy"]);
-  }
+  });
 }
 
 export type DefineProjectJobResult = { ok: true; job: AutonomyJob } | { ok: false; errors: string[] };
@@ -297,31 +258,25 @@ export async function defineProjectJob(
   }
 
   const filePath = projectJobsPath(root, projectId);
-  const stored = await readJsonFile<AutonomyJob[]>(root, filePath, []);
-  const existing = stored.find((j) => j.id === definition.id);
-  const materialized: AutonomyJob = withDefaults({
-    id: definition.id,
-    title: definition.title,
-    description: definition.description,
-    schedule: definition.schedule,
-    runMode: definition.runMode,
-    approvalPolicy: definition.approvalPolicy,
-    status: existing?.status ?? "active",
-    ...(definition.instructions ? { instructions: definition.instructions } : {}),
-    ...(existing?.lastRunAt ? { lastRunAt: existing.lastRunAt } : {}),
-    ...(existing?.lastSummary ? { lastSummary: existing.lastSummary } : {})
+  const jobs = await updateJsonFile<AutonomyJob[]>(root, filePath, [], (stored) => {
+    const index = stored.findIndex((job) => job.id === definition.id);
+    const existing = stored[index];
+    const materialized = withDefaults({
+      ...definition,
+      status: existing?.status ?? "active",
+      ...(existing?.lastRunAt ? { lastRunAt: existing.lastRunAt } : {}),
+      ...(existing?.lastSummary !== undefined ? { lastSummary: existing.lastSummary } : {})
+    });
+    if (index >= 0) stored[index] = materialized;
+    else stored.push(materialized);
+    return stored;
   });
-
-  const index = stored.findIndex((j) => j.id === definition.id);
-  if (index >= 0) stored[index] = materialized;
-  else stored.push(materialized);
-  await writeJsonFile(root, filePath, stored);
-  return { ok: true, job: materialized };
+  return { ok: true, job: jobs.find((job) => job.id === definition.id)! };
 }
 
 async function buildCustomProjectJobContext(root: string, project: ProjectRecord): Promise<string> {
   const tasks = (await listTasks(root)).filter(
-    (t) => t.repoPath === project.repoPath || t.targets.some((tgt) => tgt.path.startsWith(project.repoPath))
+    (t) => belongsToProject(t, project)
   );
   const lines = tasks
     .slice(0, 8)
@@ -332,7 +287,7 @@ async function buildCustomProjectJobContext(root: string, project: ProjectRecord
     "Recent project tasks:",
     lines.length ? lines.join("\n") : "- none",
     "",
-    "Investigate with list_tasks, read_task, list_runs, read_run, gbrain_search. File fixes via tech_debt_capture(projectId) or normal tasks. Do not edit project files directly."
+    "Investigate with list_tasks, read_task, list_runs, read_run, project_memory_search. File fixes via tech_debt_capture(projectId) or normal tasks. Do not edit project files directly."
   ].join("\n");
 }
 
@@ -369,19 +324,16 @@ async function runCustomProjectJob(
 
 export async function pickDueProjectJob(
   root: string
-): Promise<{ projectId: string; jobName: string } | null> {
+): Promise<{ projectId: string; jobName: string; scheduledAt: string } | null> {
   const projects = await listAllProjects(root);
   for (const project of projects) {
     if (project.status !== "active") continue;
     const jobs = await listProjectJobs(root, project.id);
     for (const job of jobs) {
       if (job.status !== "active" || job.runMode !== "automatic") continue;
-      if (!job.nextRunAt) {
-        if (parseSchedule(job.schedule) !== null) return { projectId: project.id, jobName: job.id };
-        continue;
-      }
-      if (Date.parse(job.nextRunAt) <= Date.now()) {
-        return { projectId: project.id, jobName: job.id };
+      if (job.nextRunAt && Date.parse(job.nextRunAt) <= Date.now() &&
+          await availableJob(root, scopedJobId(project.id, job.id), job.nextRunAt)) {
+        return { projectId: project.id, jobName: job.id, scheduledAt: job.nextRunAt };
       }
     }
   }

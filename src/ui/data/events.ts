@@ -1,5 +1,5 @@
 import type { StateScope } from "@ui/app/scopes.js";
-import { includesScope } from "@ui/app/scopes.js";
+import { includesScope, isStateScope } from "@ui/app/scopes.js";
 import { pollActiveTails } from "@ui/features/runs/tail/poll.js";
 
 type StateChangeHandler = (scopes: StateScope[]) => void;
@@ -41,16 +41,17 @@ function scheduleReconnect(): void {
 }
 
 function handleStateChanged(event: Event): void {
+  let scopes: unknown;
   try {
-    const payload = JSON.parse((event as MessageEvent).data) as { scopes?: StateScope[] };
-    const scopes = payload.scopes ?? ["all"];
-    if (includesScope(scopes, "all") || includesScope(scopes, "runs")) {
-      pollActiveTails();
-    }
-    handler?.(scopes);
+    scopes = JSON.parse((event as MessageEvent).data)?.scopes;
   } catch {
-    handler?.(["all"]);
+    return;
   }
+  if (!Array.isArray(scopes)) return;
+  const valid = scopes.filter(isStateScope);
+  if (!valid.length) return;
+  if (includesScope(valid, "runs")) pollActiveTails();
+  handler?.(valid);
 }
 
 function openSource(): void {
@@ -63,18 +64,22 @@ function openSource(): void {
   source = next;
 
   next.addEventListener("open", () => {
-    const wasDisconnected = hadConnectedOnce && !connected;
+    if (source !== next) return;
+    const wasDisconnected = !connected && (hadConnectedOnce || reconnectAttempt > 0);
     reconnectAttempt = 0;
     setConnected(true);
     hadConnectedOnce = true;
     if (wasDisconnected) handler?.(["all"]);
   });
 
-  next.addEventListener("state-changed", handleStateChanged);
+  next.addEventListener("state-changed", (event) => {
+    if (source === next) handleStateChanged(event);
+  });
 
   next.addEventListener("error", () => {
+    if (source !== next) return;
     next.close();
-    if (source === next) source = null;
+    source = null;
     scheduleReconnect();
   });
 }

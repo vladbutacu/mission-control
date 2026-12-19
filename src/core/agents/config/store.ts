@@ -2,7 +2,7 @@ import { classifyConfiguredModels } from "../catalog-assessment.ts";
 import path from "node:path";
 
 import { readJsonFile, updateJsonFile, writeJsonFile } from "../../infra/fs.ts";
-import { ensureHarnessRepository } from "../../bootstrap/repository.ts";
+import { ensureRepositoryReady } from "../../bootstrap/repository.ts";
 import { normalizeBundle } from "./normalize.ts";
 import { builtinAgentConfigBundle } from "./templates.ts";
 import type {
@@ -25,7 +25,7 @@ function configPath(root: string): string {
  * missing from the stored config.
  */
 export async function loadAgentConfig(root: string): Promise<AgentConfigBundle> {
-  await ensureHarnessRepository(root);
+  await ensureRepositoryReady(root);
   const stored = await readJsonFile<Partial<AgentConfigBundle> | null>(root, configPath(root), null);
   if (!stored || !Array.isArray(stored.tools) || stored.tools.length === 0) {
     const seeded = normalizeBundle(builtinAgentConfigBundle());
@@ -120,7 +120,7 @@ async function mutate(
   root: string,
   mutator: (bundle: AgentConfigBundle) => AgentConfigBundle
 ): Promise<AgentConfigBundle> {
-  await ensureHarnessRepository(root);
+  await ensureRepositoryReady(root);
   // Ensure the file exists (seeds on first run) so updateJsonFile has a baseline.
   await loadAgentConfig(root);
   return updateJsonFile<AgentConfigBundle>(root, 
@@ -132,7 +132,7 @@ async function mutate(
 
 export async function saveAgentConfig(root: string, bundle: AgentConfigBundle): Promise<AgentConfigBundle> {
   const normalized = normalizeBundle(bundle);
-  await ensureHarnessRepository(root);
+  await ensureRepositoryReady(root);
   await writeJsonFile(root, configPath(root), normalized);
   return normalized;
 }

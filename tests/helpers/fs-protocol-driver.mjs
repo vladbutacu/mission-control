@@ -5,6 +5,8 @@
 //
 // Commands: withLock, writeJson, update, readLocked, nestedLock. Args are listed beside each handler.
 // Fault injection (env, used for deterministic crash and race tests):
+//   FS_PROTOCOL_HANG_LOCK_WRITE=<ready file>  stop after exclusive creation, before writing owner metadata.
+//   FS_PROTOCOL_FAIL_LOCK_LINK=1         fail the first lock publication with EIO.
 //   FS_PROTOCOL_HANG_RENAME=<ready file>  rename() writes the ready file, then never returns.
 //   FS_PROTOCOL_GATE_RM=<gate file>       the first rm() of a *.lock writes <gate>.waiting, then waits for the gate file.
 import fs from "node:fs/promises";
@@ -25,6 +27,38 @@ async function waitFor(file, timeoutMs = 10_000) {
   }
 }
 
+if (process.env.FS_PROTOCOL_HANG_LOCK_WRITE) {
+  const ready = process.env.FS_PROTOCOL_HANG_LOCK_WRITE;
+  const realWriteFile = fs.writeFile;
+  fs.writeFile = async (target, data, options) => {
+    if (options?.flag === "wx" && typeof data === "string" && data.startsWith("{")) {
+      const meta = JSON.parse(data);
+      if (meta.pid === process.pid && typeof meta.acquiredAt === "number" && typeof meta.owner === "string") {
+        const handle = await fs.open(target, "wx");
+        try {
+          await realWriteFile(ready, "ready");
+          setInterval(() => {}, 1_000);
+          await new Promise(() => {});
+        } finally {
+          await handle.close();
+        }
+      }
+    }
+    return realWriteFile(target, data, options);
+  };
+}
+const publicationError = Object.assign(new Error("lock publication failed"), { code: "EIO" });
+if (process.env.FS_PROTOCOL_FAIL_LOCK_LINK === "1") {
+  const realLink = fs.link;
+  let failed = false;
+  fs.link = async (source, target) => {
+    if (!failed && String(target).endsWith(".lock")) {
+      failed = true;
+      throw publicationError;
+    }
+    return realLink(source, target);
+  };
+}
 if (process.env.FS_PROTOCOL_HANG_RENAME) {
   const ready = process.env.FS_PROTOCOL_HANG_RENAME;
   fs.rename = async () => {
@@ -56,12 +90,13 @@ function codeOf(error) {
   const message = error instanceof Error ? error.message : String(error);
   if (message.startsWith("Timed out acquiring lock")) return "LOCK_TIMEOUT";
   if (message.startsWith("Path must stay inside")) return "PATH_OUTSIDE_ROOT";
-  if (message === "injected failure") return "INJECTED_FAILURE";
+  if (error === publicationError || message === "injected failure") return "INJECTED_FAILURE";
   return "IO_ERROR";
 }
 
 const [command] = process.argv.slice(2);
 let rawArgs = "";
+process.stdin.setEncoding("utf8");
 for await (const chunk of process.stdin) rawArgs += chunk;
 const args = JSON.parse(rawArgs || "{}");
 

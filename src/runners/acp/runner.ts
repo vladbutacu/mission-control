@@ -1,8 +1,10 @@
+import { projectToolActivity } from "../../shared/project-tool-names.ts";
+import { turnEnvironment, withTurnSession } from "../project-session.ts";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 
-import { resolveGbrainLauncher } from "../../mcp/launcher.ts";
+import { resolveMissionControlLauncher } from "../../mcp/launcher.ts";
 import type { AgentToolConfig, ModelPoolConfig } from "../../core/agents/config/types.ts";
 import type { ToolId } from "../../core/types.ts";
 import { containedPath } from "../../core/paths/contained.ts";
@@ -37,7 +39,10 @@ export class AcpAgentRunner implements AgentRunner {
   private sessionId: string | undefined;
   private aborted = false;
 
-  constructor(agent: ToolId, launch: AcpLaunchContext) {
+  private readonly reviewer: boolean;
+
+  constructor(agent: ToolId, launch: AcpLaunchContext, reviewer = false) {
+    this.reviewer = reviewer;
     this.agent = agent;
     this.tool = launch.tool;
     this.pool = launch.pool;
@@ -54,6 +59,10 @@ export class AcpAgentRunner implements AgentRunner {
 
   async runTurn(request: AgentTurnRequest): Promise<AgentTurnResult> {
     this.aborted = false;
+    return withTurnSession(request, this.agent, this.reviewer, ticket => this.launchTurn(request, ticket));
+  }
+
+  private async launchTurn(request: AgentTurnRequest, ticket: string | undefined): Promise<AgentTurnResult> {
     this.sessionId = undefined;
     const failure = launchModeFailure(this.tool, request.mode ?? "execute");
     if (failure) {
@@ -76,7 +85,7 @@ export class AcpAgentRunner implements AgentRunner {
 
     const child = spawn(plan.command, args, {
       cwd: request.cwd,
-      env: plan.env,
+      env: turnEnvironment(plan.env),
       stdio: ["pipe", "pipe", "pipe"],
       detached: processGroup
     });
@@ -126,7 +135,7 @@ export class AcpAgentRunner implements AgentRunner {
         clientCapabilities: { fs: { readTextFile: true, writeTextFile: true } }
       });
 
-      const sessionParams: Json = { cwd: request.cwd, mcpServers: gbrainMcpServers(request) };
+      const sessionParams: Json = { cwd: request.cwd, mcpServers: missionControlMcpServers(request, ticket) };
       if (request.sessionId) {
         this.sessionId = request.sessionId;
         await connection.request("session/load", { ...sessionParams, sessionId: request.sessionId });
@@ -209,7 +218,7 @@ export class AcpAgentRunner implements AgentRunner {
       if (this.aborted) return { outcome: { outcome: "cancelled" } };
 
       // Plan mode is read-only, not no-tools: scoping turns must still call the
-      // harness read tools (read_skill, gbrain_read, ...) and inspect the repo.
+      // harness read tools (read_skill, project_memory_read, ...) and inspect the repo.
       // Unknown tools are unsafe in read-only turns unless their identity is known to be read-only.
       const decision = planMode && !isKnownReadToolCall(params) ? "reject" : "allow";
       const optionId = pickOption(params, decision);
@@ -264,17 +273,14 @@ function isKnownReadToolCall(params: Record<string, unknown>): boolean {
   const details = toolCall as Record<string, unknown>;
   const kind = typeof details["kind"] === "string" ? details["kind"].toLowerCase() : undefined;
   if (kind && MUTATING_KINDS.has(kind)) return false;
-  if (kind === "read") return true;
   const title = typeof details["title"] === "string" ? details["title"].trim().toLowerCase() : "";
-  return READ_ONLY_TOOL_NAMES.has(title);
+  const projectTool = projectToolActivity(title);
+  if (projectTool) return projectTool.read;
+  return kind === "read" || READ_ONLY_TOOL_NAMES.has(title);
 }
 
 const MUTATING_KINDS = new Set(["edit", "delete", "move", "execute"]);
 const READ_ONLY_TOOL_NAMES = new Set([
-  "gbrain_search",
-  "gbrain_index_search",
-  "gbrain_read",
-  "gbrain_list",
   "kernel_read",
   "list_skills",
   "read_skill",
@@ -313,23 +319,19 @@ function hasOptionKind(option: unknown, kind?: string, prefix?: string): boolean
   return false;
 }
 
-/**
- * Build the ACP `mcpServers` entry for the harness gbrain server so Kiro turns
- * get the same memory/proposal tools as the other agents. Returns [] unless the
- * turn carries a harness root + run id (the gbrain server keys off both).
- */
-function gbrainMcpServers(request: AgentTurnRequest): Json[] {
+function missionControlMcpServers(request: AgentTurnRequest, ticket: string | undefined): Json[] {
   if (!request.harnessRoot || !request.runId) return [];
-  const { command, args } = resolveGbrainLauncher();
+  const { command, args } = resolveMissionControlLauncher();
   const projectId = request.task.projectId;
   return [
     {
-      name: "gbrain",
+      name: "mission-control",
       command,
       args,
       env: [
         { name: "HARNESS_ROOT", value: request.harnessRoot },
         { name: "HARNESS_RUN_ID", value: request.runId },
+        ...(ticket ? [{ name: "HARNESS_PROJECT_SESSION", value: ticket }] : []),
         ...(projectId ? [{ name: "HARNESS_PROJECT_ID", value: projectId }] : [])
       ]
     }

@@ -19,6 +19,7 @@ export const SETTINGS_TABS: ReadonlyArray<{ id: SettingsTabId; label: string; ro
 /** Sections inside a tab (pills under the tab bar). Tabs without an entry have a single view. */
 export const TAB_SECTIONS = {
   agents: [
+    { id: "assistant", label: "Assistant", route: "assistant" },
     { id: "defaults", label: "Defaults & exceptions", route: "agents" },
     { id: "tools", label: "Tools & models", route: "tools" }
   ],
@@ -35,7 +36,7 @@ export const TAB_SECTIONS = {
 
 /** The Settings rail, in order. One level: each item opens one page. */
 export const RAIL_GROUPS: ReadonlyArray<{ label: string; items: ReadonlyArray<{ route: SettingsSection; label: string }> }> = [
-  { label: "Agents", items: [{ route: "agents", label: "Defaults" }, { route: "tools", label: "Tools & models" }] },
+  { label: "Agents", items: [{ route: "agents", label: "Defaults" }, { route: "tools", label: "Tools & models" }, { route: "assistant", label: "Assistant" }] },
   {
     label: "Library",
     items: [
@@ -54,6 +55,7 @@ export type SettingsLocation = { tab: SettingsTabId; section: string };
 
 /** Where each existing section id lives now. Every old id stays reachable. */
 const LOCATIONS: Record<SettingsSection, SettingsLocation> = {
+  assistant: { tab: "agents", section: "assistant" },
   agents: { tab: "agents", section: "defaults" },
   tools: { tab: "agents", section: "tools" },
   monitoring: { tab: "agents", section: "defaults" },

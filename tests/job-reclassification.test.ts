@@ -162,7 +162,14 @@ describe("autonomy job reclassification", () => {
         import("node:fs/promises").then((fs) =>
           fs.access(path.join(projectDir(root, projectId), "memory-index", "documents.json"))
         )
-      ).resolves.toBeUndefined();
+      ).rejects.toMatchObject({ code: "ENOENT" });
+      const { currentProjectStore } = await import("../src/memory/project-access.ts");
+      const { withProjectNotes } = await import("../src/memory/project-store.ts");
+      const store = await currentProjectStore(root, projectId);
+      await withProjectNotes(store!, notes => {
+        expect(notes.read("overview/api", Date.now())?.assertion.title).toBe("API overview");
+        expect(JSON.parse(notes.getMetadata("project-evidence")!)).toEqual(expect.any(Array));
+      });
     });
 
     it("doc-gardening context scans the project's own docs + per-project memory", async () => {
@@ -183,7 +190,9 @@ describe("autonomy job reclassification", () => {
       const prompt = buildProjectDocGardeningPrompt(project, "ctx");
       expect(prompt).toContain("Acme App");
       expect(prompt).toContain(`tech_debt_capture(projectId: "${projectId}")`);
-      expect(prompt).toContain(`gbrain_propose(projectId: "${projectId}")`);
+      expect(prompt).toContain("project_memory_read");
+      expect(prompt).toContain("project_memory_capture");
+      expect(prompt).toContain("expectedRevision");
       // The kernel proposal tools must be explicitly forbidden, not invoked.
       expect(prompt).toContain("Do NOT use `propose_rule`");
     });

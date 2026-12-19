@@ -48,5 +48,8 @@ Run these from a source checkout.
 | --- | --- |
 | `npm start` | Build the UI and start with real agents. |
 | `npm run build` | Build the browser UI. |
-| `npm test` | Run the Vitest suite. |
-| `npm run check` | Run the full local quality gate: lint, typecheck, tests, knip, UI build and server build. |
+| `npm test` | Run unit tests. Pass exact test paths after `--` to select files from either suite. |
+| `npm run test:related -- src/path.ts` | Select tests from both suites through their imports. |
+| `npm run test:integration` | Run integration tests, including storage, server and Git workflows. |
+| `npm run test:all` | Run both suites sequentially. |
+| `npm run check` | Run lint, type checks, unit tests, knip and both builds. |

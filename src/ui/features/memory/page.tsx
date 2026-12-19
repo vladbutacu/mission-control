@@ -1,239 +1,208 @@
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api } from "@ui/data/api.js";
-import { withPending } from "@ui/shell/dom.js";
 import { icon } from "@ui/shell/icons.js";
 import { ui, relativeTime } from "@ui/app/state.js";
 import { confirm } from "@ui/overlays/confirm.js";
 import { toast } from "@ui/overlays/toast.js";
 import type { MemoryPage } from "@ui/app/types.js";
-import { isMemoryPage, pageSlug, withoutPage } from "@ui/features/memory/match.js";
+import { EditDialog } from "@ui/shared/components/edit-dialog.js";
+import { isMemoryPage, noteUrl, sameNote, type Note } from "./match.js";
+import { CaptureNote } from "./note-dialog.js";
 
-function Icon({ name, size = 16 }: { name: string; size?: number }) {
-  return <span dangerouslySetInnerHTML={{ __html: icon(name, size) }} />;
+function Icon({ name }: { name: string }) {
+  return <span aria-hidden="true" dangerouslySetInnerHTML={{ __html: icon(name, 16) }} />;
 }
 
-function MemoryPageRow({
-  page,
-  projectId,
-  onRemoved
-}: {
-  page: MemoryPage;
-  projectId: string;
-  onRemoved: (slug: string) => void;
-}) {
-  const slug = pageSlug(page);
-  const scope = page.projectId ?? projectId;
-  // Index-search rows can also surface tasks/runs/files, which have no memory
-  // page to open or delete. Only memory-backed rows get those affordances.
-  const canManage = isMemoryPage(page);
+const evidenceTypes = new Map([
+  ["task", "Task"], ["proposal", "Proposal"], ["run", "Run"], ["run-artifact", "Run artifact"]
+]);
 
-  async function handleOpen(): Promise<void> {
-    if (!canManage) return;
-    const loaded = await api<MemoryPage>(
-      `/api/memory/pages/${encodeURIComponent(slug)}?projectId=${encodeURIComponent(scope)}`
-    );
-    if (loaded) {
-      document.dispatchEvent(new CustomEvent("harness:open-memory", { detail: loaded }));
+function summary(page: MemoryPage) {
+  const type = evidenceTypes.get(page.sourceType ?? "") ?? page.type ?? "Note";
+  const text = page.snippet ?? page.content?.slice(0, 200) ?? "";
+  const excerpt = page.tags?.includes("auto")
+    ? text.split("_Auto-captured ")[0]!.replace(/^## Context\s+/, "").replace(/^## /, "").replaceAll("**", "")
+    : text;
+  return (
+    <>
+      <strong>{page.title}</strong>
+      <span>{excerpt}</span>
+      <small>{[
+        type.charAt(0).toUpperCase() + type.slice(1), page.updatedAt && relativeTime(page.updatedAt)
+      ].filter(Boolean).join(" · ")}</small>
+    </>
+  );
+}
+
+export function MemoryPanel({ projectId }: { projectId: string }) {
+  return <ProjectMemory key={projectId} projectId={projectId} />;
+}
+
+function ProjectMemory({ projectId }: { projectId: string }) {
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<MemoryPage[] | null>(null);
+  const [pending, setPending] = useState("");
+  const [preview, setPreview] = useState<Note | null>(null);
+  const [capture, setCapture] = useState(false);
+  const [removed, setRemoved] = useState(new Map<string, number>());
+  const field = useRef<HTMLInputElement>(null);
+  const request = useRef(0);
+
+  const notes = (ui.data?.memoryPages ?? []).filter(isMemoryPage)
+    .filter(note => note.projectId === projectId && removed.get(note.id) !== note.revision);
+  const current = new Map(notes.map(note => [note.id, note]));
+  const versions = JSON.stringify(notes.map(({ id, revision, slug }) => [id, revision, slug]));
+
+  function reset(value = "") {
+    request.current++;
+    setPending("");
+    setResults(null);
+    setPreview(null);
+    setQuery(value);
+  }
+
+  useLayoutEffect(() => {
+    reset(query);
+    return () => { request.current++; };
+  }, [versions]);
+
+  async function perform(label: string, operation: () => Promise<() => void>) {
+    const active = ++request.current;
+    setPending(label);
+    try {
+      const apply = await operation();
+      if (active === request.current) apply();
+    } catch (error) {
+      if (active === request.current) {
+        toast(error instanceof Error ? error.message : "Could not load project memory.", { tone: "error" });
+      }
+    } finally {
+      if (active === request.current) setPending("");
     }
   }
 
-  async function handleRemove(): Promise<void> {
+  function search() {
+    if (!query.trim()) return reset();
+    setResults(null);
+    void perform("Searching…", async () => {
+      const params = new URLSearchParams({ projectId, q: query.trim() });
+      const hits = await api<MemoryPage[]>(`/api/memory/index/search?${params}`);
+      return () => setResults((hits ?? []).filter(hit => hit.projectId === projectId &&
+        (evidenceTypes.has(hit.sourceType ?? "") || sameNote(hit, current.get(hit.id)))));
+    });
+  }
+
+  function rebuild() {
+    void perform("Rebuilding index…", async () => {
+      await api("/api/memory/index/rebuild", { method: "POST", body: JSON.stringify({ projectId }) });
+      return () => {
+        reset();
+        toast("Search index rebuilt.", { tone: "success" });
+        document.dispatchEvent(new CustomEvent("harness:refresh"));
+      };
+    });
+  }
+
+  function open(note: Note) {
+    void perform("Opening note…", async () => {
+      const loaded = await api<MemoryPage>(noteUrl(note));
+      if (!loaded || !sameNote(loaded, note)) throw new Error("This note changed. Refresh and try again.");
+      return () => setPreview(loaded);
+    });
+  }
+
+  async function remove(note: Note) {
+    const active = ++request.current;
+    setPending("");
     const ok = await confirm({
       title: "Remove memory?",
-      message: `Remove "${page.title}" (${slug}). This is irreversible.`,
+      message: `Remove “${note.title}” (${note.slug})? This is irreversible.`,
       confirmLabel: "Remove",
       tone: "danger"
     });
-    if (!ok) return;
+    if (!ok || active !== request.current) return;
     try {
-      await api(`/api/memory/pages/${encodeURIComponent(slug)}?projectId=${encodeURIComponent(scope)}`, {
-        method: "DELETE"
-      });
-      toast(`Memory "${page.title}" removed.`, { tone: "success" });
-      onRemoved(slug);
+      await api(noteUrl(note), { method: "DELETE" });
+      setRemoved(prev => new Map(prev).set(note.id, note.revision));
+      if (active === request.current) reset();
+      toast("Memory removed.", { tone: "success" });
       document.dispatchEvent(new CustomEvent("harness:refresh"));
     } catch (err) {
       toast(err instanceof Error ? err.message : "Failed to remove memory.", { tone: "error" });
     }
   }
 
-  return (
-    <div
-      class="task-row"
-      data-open-page={slug}
-      onClick={canManage ? () => void handleOpen() : undefined}
-    >
-      <span />
-      <div class="body">
-        <div class="title-line">
-          <span class="title">{page.title}</span>
-        </div>
-        <div class="description">{page.snippet ?? page.content?.slice(0, 200) ?? ""}</div>
-        <div class="meta-line" style="margin-top:6px">
-          <span class="chip mono">{slug}</span>
-          {page.type ? <span>{page.type}</span> : null}
-          {(page.tags ?? []).map((tag) => (
-            <span class="chip" key={tag}>
-              {tag}
-            </span>
-          ))}
-          {page.updatedAt ? <span>{relativeTime(page.updatedAt)}</span> : null}
-          {page.score ? <span>score {page.score}</span> : null}
-        </div>
-      </div>
-      <span />
-      <div class="row-actions">
-        {canManage ? (
-          <button
-            class="btn btn-icon btn-ghost"
-            type="button"
-            title="Remove memory"
-            aria-label={`Remove memory ${slug}`}
-            onClick={(event) => {
-              event.stopPropagation();
-              void handleRemove();
-            }}
-          >
-            <Icon name="trash" size={14} />
-          </button>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-/**
- * Memory wiki for a single project. Pages live under that project's state dir
- * and both the default listing and search are scoped to the project so nothing
- * from another project leaks into the tab.
- */
-export function MemoryPanel({ projectId }: { projectId: string }) {
-  const [query, setQuery] = useState("");
-  const [searchResults, setSearchResults] = useState<MemoryPage[] | null>(null);
-  const [searchPending, setSearchPending] = useState(false);
-
-  const allPages = ui.data?.memoryPages ?? [];
-  const scopedPages = allPages.filter((page) => page.projectId === projectId);
-  const pages = searchResults ?? scopedPages;
-
-  // While a search is active, rendered rows come from local searchResults rather
-  // than ui.data.memoryPages, so the global refresh alone can't remove a deleted
-  // page. Drop it locally so the list reflects deletion immediately.
-  function handleRemoved(slug: string): void {
-    setSearchResults((prev) => (prev ? withoutPage(prev, slug) : prev));
-  }
-
-  async function runSearch(value?: string): Promise<void> {
-    const trimmed = (value ?? query).trim();
-    if (!trimmed) {
-      setSearchResults(null);
-      setSearchPending(false);
-      return;
-    }
-    setSearchPending(true);
-    const results = await api<MemoryPage[]>(
-      `/api/memory/index/search?projectId=${encodeURIComponent(projectId)}&q=${encodeURIComponent(trimmed)}`
-    );
-    setSearchResults(results ?? []);
-    setSearchPending(false);
-  }
-
-  function handleClear(): void {
-    setSearchResults(null);
-    setQuery("");
-  }
-
-  async function handleRebuildIndex(): Promise<void> {
-    const r = await api<{ documents: unknown[] }>("/api/memory/index/rebuild", {
-      method: "POST",
-      body: JSON.stringify({ projectId, targetPaths: [] })
-    });
-    if (r) {
-      toast(`Rebuilt index: ${r.documents.length} document(s).`, { tone: "success" });
-      setSearchResults(null);
-      document.dispatchEvent(new CustomEvent("harness:refresh"));
-    }
-  }
-
-  function handleCapture(): void {
-    document.dispatchEvent(
-      new CustomEvent("harness:capture-memory", { detail: { projectId } })
-    );
-  }
-
+  const pages = results ?? notes;
   return (
     <section class="project-panel project-panel-memory">
       <div class="project-section-head">
-        <div>
-          <h2>Project memory</h2>
-          <span class="muted">Local only</span>
+        <h2>Notes</h2>
+        <div class="memory-actions">
+          <button class="btn btn-ghost btn-icon" type="button" aria-label="Rebuild index" title="Rebuild index"
+            disabled={pending === "Rebuilding index…"} onClick={rebuild}>
+            <Icon name="refresh" />
+          </button>
+          <button class="btn btn-primary" type="button" onClick={() => {
+            request.current++;
+            setPending("");
+            setCapture(true);
+          }}>
+            <Icon name="plus" /> Capture
+          </button>
         </div>
-        <div class="view-actions">
-          <button
-            class="btn"
-            type="button"
-            onClick={(e) =>
-              void withPending(e.currentTarget as HTMLButtonElement, handleRebuildIndex)
+      </div>
+      <div class="memory-search" role="search">
+        <input ref={field} class="input" id="memSearch" placeholder="Search project"
+          aria-label="Search notes and project activity" value={query}
+          onInput={e => reset(e.currentTarget.value)}
+          onKeyDown={e => {
+            if (e.key === "Enter" && !e.isComposing) {
+              e.preventDefault();
+              search();
             }
-          >
-            <Icon name="refresh" size={14} />
-            <span>Rebuild index</span>
+            if (e.key === "Escape") reset();
+          }} />
+        {query && (
+          <button class="btn btn-ghost btn-icon" type="button" aria-label="Clear search" title="Clear search"
+            onClick={() => { reset(); field.current?.focus(); }}>
+            <Icon name="x" />
           </button>
-          <button class="btn btn-primary" type="button" onClick={handleCapture}>
-            <Icon name="plus" size={14} />
-            <span>Capture</span>
-          </button>
-        </div>
-      </div>
-      <div class="row">
-        <div class="field" style="flex:1;min-width:240px">
-          <input
-            class="input"
-            id="memSearch"
-            placeholder="Search memory… ('python testing')"
-            value={query}
-            onInput={(e) => setQuery((e.currentTarget as HTMLInputElement).value)}
-            onKeyDown={(event) => {
-              const e = event as KeyboardEvent;
-              if (e.key === "Enter") {
-                e.preventDefault();
-                void runSearch();
-              }
-            }}
-          />
-        </div>
-        <button
-          class="btn"
-          type="button"
-          onClick={(e) => void withPending(e.currentTarget as HTMLButtonElement, () => runSearch())}
-        >
-          <Icon name="search" size={14} />
-          <span>Search</span>
+        )}
+        <button class="btn btn-icon" type="button" aria-label="Search" title="Search" onClick={search}>
+          <Icon name="search" />
         </button>
-        {searchResults ? (
-          <button class="btn btn-ghost" type="button" onClick={handleClear}>
-            <Icon name="x" size={14} />
-            <span>Clear</span>
-          </button>
-        ) : null}
       </div>
-      {searchPending ? <p class="muted">Searching…</p> : null}
-      {pages.length === 0 ? (
-        <div class="empty-state">
-          <h3>No memory yet</h3>
-          <p>No pages captured for this project yet.</p>
-        </div>
-      ) : null}
-      <div class="task-list">
-        {pages.map((page) => (
-          <MemoryPageRow
-            key={page.slug ?? page.path ?? page.title}
-            page={page}
-            projectId={projectId}
-            onRemoved={handleRemoved}
-          />
+      <div role="status" class="muted">{pending || (!pages.length
+        ? results ? "No matches in this project." : "No notes yet."
+        : results ? `${pages.length} ${pages.length === 1 ? "match" : "matches"}` : "")}</div>
+      <div>
+        {pages.map(page => (
+          <div class="memory-row" key={JSON.stringify([page.sourceType, page.id])}>
+            {isMemoryPage(page) ? (
+              <>
+                <button class="memory-summary" type="button" data-open-page={page.slug}
+                  aria-label={`Open ${page.title}`} onClick={() => open(page)}>
+                  {summary(page)}
+                </button>
+                <button class="btn btn-icon btn-ghost" type="button" aria-label={`Remove memory ${page.title}`}
+                  title="Remove memory" onClick={() => void remove(page)}>
+                  <Icon name="trash" />
+                </button>
+              </>
+            ) : <div class="memory-summary">{summary(page)}</div>}
+          </div>
         ))}
       </div>
+      {capture && <CaptureNote projectId={projectId} onSaved={() => reset()} onClose={() => setCapture(false)} />}
+      {preview && sameNote(preview, current.get(preview.id)) && (
+        <EditDialog open readOnly title={preview.title} onClose={() => setPreview(null)}>
+          <div class="memory-note">
+            <span class="muted">{[preview.type, ...(preview.tags ?? []).filter(tag =>
+              tag !== preview.type && tag !== "auto")].filter(Boolean).join(" · ")}</span>
+            <div class="message-body">{preview.content}</div>
+          </div>
+        </EditDialog>
+      )}
     </section>
   );
 }

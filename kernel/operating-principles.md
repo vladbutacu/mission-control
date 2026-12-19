@@ -4,9 +4,9 @@ The harness repository is the system of record. Generated bootstraps and indexes
 
 ## Core rules
 
-- One source of truth: kernel + skills + memory in this repo. Don't duplicate policy elsewhere.
+- One source of truth: kernel + skills in this repo and notes in project memory. Don't duplicate policy elsewhere.
 - Approved tasks may execute autonomously inside scope. Stop for: durable harness changes, destructive operations, credential changes, external publication, or unclear scope expansion.
-- Never apply rule, skill, or hook changes silently. Use proposal tickets (`propose_rule`, `propose_skill`, `propose_hook`). Personal memory writes locally via `gbrain_propose` to gitignored `data/memory/pages/` (no task/worktree).
+- Never apply rule, skill, or hook changes silently. Use proposal tickets (`propose_rule`, `propose_skill`, `propose_hook`). Save authorized project notes directly with `project_memory_capture`.
 - Every change should be small enough to reason about; prefer iteration over a single big push.
 - Don't store secrets in this harness. Use existing CLIs, keychains, or env var names.
 

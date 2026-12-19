@@ -1,5 +1,5 @@
-import type { RepoHost } from "../../connectors/repo-bind.ts";
-import type { ConnectorVault } from "../../connectors/vault/types.ts";
+import { parseRemoteRepoRef } from "../../connectors/repo-bind.ts";
+import type { ForgeAccess } from "./resolve.ts";
 import { hostToProviderId, resolveMergeRequestAuth, resolveRemoteRepo } from "./resolve.ts";
 import type { MergeRequestProviderId, RemoteRepoIdentity } from "./types.ts";
 
@@ -8,8 +8,6 @@ export interface MergeRequestLink {
   url: string;
   number: number;
 }
-
-type FetchLike = typeof fetch;
 
 export type MergeRequestState = "open" | "merged" | "closed";
 
@@ -25,12 +23,7 @@ export type MergeRequestStateResult =
   | { state: MergeRequestState }
   | { state: null; reason: MergeStateFailureReason; detail?: string };
 
-/**
- * Derive the repo identity from a stored merge-request URL by taking the host
- * and the first two path segments (owner/repo). Works for GitHub
- * `.../pull/N` and GitLab `.../-/merge_requests/N`, which `parseRemoteRepoRef`
- * cannot consume because it treats the whole pathname as the slug.
- */
+/** GitLab namespaces can have several groups before the repository. */
 export function parseMergeRequestUrl(url: string): RemoteRepoIdentity | null {
   let parsed: URL;
   try {
@@ -38,14 +31,10 @@ export function parseMergeRequestUrl(url: string): RemoteRepoIdentity | null {
   } catch {
     return null;
   }
-  const hostname = parsed.hostname.toLowerCase();
-  if (hostname !== "github.com" && hostname !== "gitlab.com") return null;
-  const segments = parsed.pathname.split("/").filter(Boolean);
-  const owner = segments[0];
-  const rawRepo = segments[1];
-  if (!owner || !rawRepo) return null;
-  const slug = `${owner}/${rawRepo.replace(/\.git$/i, "")}`;
-  return { host: hostname as RepoHost, slug };
+  const match = parsed.hostname === "gitlab.com"
+    ? /^(\/[^/]+(?:\/[^/]+)+)\/-\/merge_requests\/\d+(?:\/|$)/.exec(parsed.pathname)
+    : /^(\/[^/]+\/[^/]+)\/pull\/\d+(?:\/|$)/.exec(parsed.pathname);
+  return match?.[1] ? parseRemoteRepoRef(parsed.origin + match[1]) : null;
 }
 
 /** Human-readable description of a merge-state failure for sweep summaries. */
@@ -73,14 +62,12 @@ interface GitlabMergeRequestStatus {
   state: string;
 }
 
-export async function getMergeRequestState(options: {
+export async function getMergeRequestState(options: ForgeAccess & {
   root: string;
   repoPath: string;
   url?: string;
   provider: MergeRequestProviderId;
   number: number;
-  fetchImpl?: FetchLike;
-  vault?: ConnectorVault;
 }): Promise<MergeRequestStateResult> {
   // Prefer the stored merge-request URL for identity: it survives checkout
   // moves, worktrees, and runs on other machines. Fall back to the local remote
@@ -102,15 +89,12 @@ export async function getMergeRequestState(options: {
   }
 
   let token: string;
+  let fetchImpl: typeof fetch;
   try {
-    token = await resolveMergeRequestAuth(options.root, providerId, {
-      ...(options.vault !== undefined ? { vault: options.vault } : {})
-    });
+    ({ token, fetchImpl } = await resolveMergeRequestAuth(options.root, providerId, repo, options));
   } catch {
     return { state: null, reason: "auth_missing", detail: providerId === "github" ? "GitHub" : "GitLab" };
   }
-
-  const fetchImpl = options.fetchImpl ?? fetch;
 
   try {
     if (providerId === "github") {
@@ -172,21 +156,16 @@ interface GitlabMergeRequestLink {
 /**
  * Discover an open or merged PR/MR for a task branch when workflow metadata is missing.
  */
-export async function findMergeRequestByBranch(options: {
+export async function findMergeRequestByBranch(options: ForgeAccess & {
   root: string;
   repoPath: string;
   branch: string;
-  fetchImpl?: FetchLike;
-  vault?: ConnectorVault;
 }): Promise<MergeRequestLink | null> {
   const repo = await resolveRemoteRepo(options.repoPath);
   if (!repo) return null;
 
   const providerId = hostToProviderId(repo.host);
-  const token = await resolveMergeRequestAuth(options.root, providerId, {
-    ...(options.vault !== undefined ? { vault: options.vault } : {})
-  });
-  const fetchImpl = options.fetchImpl ?? fetch;
+  const { token, fetchImpl } = await resolveMergeRequestAuth(options.root, providerId, repo, options);
 
   if (providerId === "github") {
     const [owner, name] = repo.slug.split("/");

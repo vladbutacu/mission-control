@@ -132,10 +132,15 @@ describe("browser notifications", () => {
       lastSeenAt: "2026-12-01T00:00:00.000Z",
       read: false
     } as ProviderConditionEntry;
+    expect(notificationRequestsFor([], [
+      { ...condition, state: "resolved" }, { ...condition, dismissed: true }
+    ])).toEqual([]);
     const snapshot: ProviderConditionSnapshot = {
       entries: [condition], unreadCount: 1, totalCount: 1, pageSize: 50, nextCursor: null
     };
-    const runtime = environment({ listProviderConditions: async () => snapshot });
+    const first = Array.from({ length: 50 }, (_, i) => ({ ...condition, id: "seen-" + i, read: true }));
+    const runtime = environment({ listProviderConditions: async cursor => cursor === "next"
+      ? snapshot : { ...snapshot, entries: first, totalCount: 51, nextCursor: "next" } });
     const openSettings = vi.fn();
     const controller = createBrowserNotificationController(runtime.env, vi.fn(), openSettings);
     await controller.enable();

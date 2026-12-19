@@ -156,9 +156,8 @@ function draw(): void {
 
   const sections = groupedList(list);
 
-  d.innerHTML = `
-    <input class="palette-input" id="paletteInput" placeholder="Search tasks, memory, actions… Press ? for shortcuts" value="${escapeHtml(query)}" />
-    <div class="palette-list">
+  const results = d.querySelector<HTMLElement>(".palette-list")!;
+  results.innerHTML = `
       ${
         list.length === 0
           ? `<div class="palette-empty">No matches.</div>`
@@ -169,7 +168,7 @@ function draw(): void {
                   ${entries
                     .map(
                       (item) => `
-                        <div class="palette-item ${item === list[active] ? "active" : ""}" data-id="${item.id}">
+                        <div class="palette-item ${item === list[active] ? "active" : ""}" data-id="${escapeHtml(item.id)}">
                           <span>${escapeHtml(item.label)}</span>
                           ${item.meta ? `<span class="meta">${escapeHtml(item.meta)}</span>` : ""}
                         </div>
@@ -180,9 +179,29 @@ function draw(): void {
               )
               .join("")
       }
-    </div>
   `;
 
+  d.querySelectorAll<HTMLElement>(".palette-item").forEach((row) => {
+    row.addEventListener("click", () => {
+      const item = list.find((i) => i.id === row.dataset["id"]);
+      if (!item) return;
+      d.close();
+      Promise.resolve(item.perform());
+    });
+  });
+}
+
+export function openPalette(): void {
+  items = build();
+  query = "";
+  active = 0;
+  const d = dlg();
+  bindDialogDismiss(d);
+  d.innerHTML = `
+    <input class="palette-input" id="paletteInput" placeholder="Search tasks, memory, actions… Press ? for shortcuts" />
+    <div class="palette-list"></div>
+  `;
+  d.showModal();
   const input = $("#paletteInput") as HTMLInputElement;
   input.focus();
   input.setSelectionRange(query.length, query.length);
@@ -211,22 +230,14 @@ function draw(): void {
       d.close();
     }
   });
-  d.querySelectorAll<HTMLElement>(".palette-item").forEach((row) => {
-    row.addEventListener("click", () => {
-      const item = list.find((i) => i.id === row.dataset["id"]);
-      if (!item) return;
-      d.close();
-      Promise.resolve(item.perform());
-    });
-  });
+  draw();
 }
 
-export function openPalette(): void {
+
+export function refreshPalette(): void {
+  if (!dlg()?.open) return;
+  const selected = filtered()[active]?.id;
   items = build();
-  query = "";
-  active = 0;
-  const d = dlg();
-  bindDialogDismiss(d);
-  d.showModal();
+  active = Math.max(0, filtered().findIndex(item => item.id === selected));
   draw();
 }

@@ -56,6 +56,7 @@ export function navigate(
   taskId: string | null = null,
   options?: NavigateOptions
 ): void {
+  if (view === "assistant" && !ui.assistantEnabled) return;
   const previousView = ui.view;
 
   // System destinations live inside Settings; keep deep links / palette working.
@@ -144,7 +145,7 @@ export function parseHash(): { query: URLSearchParams } {
   const query = new URLSearchParams(queryPart);
   const head = parts[0];
 
-  const viewName = parseViewName(head);
+  const viewName = head === "assistant" ? "assistant" : parseViewName(head);
   const taskId = viewName === "task" || viewName === "project" ? parts[1] ?? null : null;
 
   if (isSystemSettingsView(viewName)) {

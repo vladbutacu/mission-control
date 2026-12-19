@@ -21,8 +21,8 @@ export interface McpToolDefinition {
 export interface McpToolContext {
   root: string;
   runId: string;
-  /** Project the current turn belongs to; scopes all memory tools. */
   projectId?: string;
+  projectSession?: string;
 }
 
 export type McpToolHandler = (

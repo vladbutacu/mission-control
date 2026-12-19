@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { isQueueCondition } from "../../shared/provider-conditions.ts";
 import { readJsonFile, updateJsonFile } from "../infra/fs.ts";
 import { redactSecrets } from "../inventory/redact.ts";
 import type { ModelPoolId, ToolId } from "../types.ts";
@@ -67,6 +68,7 @@ export interface ProviderConditionEntry extends ProviderConditionObservation {
   firstSeenAt: string;
   lastSeenAt: string;
   resolvedAt?: string;
+  dismissed?: boolean;
   read: boolean;
 }
 
@@ -222,31 +224,64 @@ export async function resolveProviderCondition(
   return resolved;
 }
 
-/** Tool disablement is deliberate recovery for all warnings owned by that tool. */
-export async function resolveProviderConditionsForTool(
+async function resolveMatching(
   root: string,
-  toolId: ToolId,
-  evidenceAt = new Date().toISOString(),
-  reasons?: ProviderConditionReason[]
+  matches: (episode: StoredProviderCondition) => boolean,
+  evidenceAt: string
 ): Promise<number> {
   let resolved = 0;
   await updateJsonFile<ProviderConditionStore>(root, CONDITIONS_PATH, { version: 1, episodes: [] }, (store) => ({
     version: 1,
     episodes: store.episodes.map((episode) => {
-      if (episode.scope.toolId !== toolId || episode.state !== "open" || episode.lastSeenAt > evidenceAt ||
-          episode.reason === "stage-blocked" ||
-          (reasons && !reasons.includes(episode.reason))) return episode;
+      if (episode.state !== "open" || !matches(episode)) return episode;
       resolved += 1;
-      return { ...episode, state: "resolved", resolvedAt: evidenceAt, lastSeenAt: evidenceAt };
+      const lastSeenAt = episode.lastSeenAt > evidenceAt ? episode.lastSeenAt : evidenceAt;
+      return { ...episode, state: "resolved", resolvedAt: evidenceAt, lastSeenAt };
     })
   }));
   return resolved;
 }
 
+export function resolveProviderConditionsForTool(
+  root: string,
+  toolId: ToolId,
+  evidenceAt = new Date().toISOString(),
+  reasons?: ProviderConditionReason[]
+): Promise<number> {
+  return resolveMatching(root, episode => episode.lastSeenAt <= evidenceAt && episode.scope.toolId === toolId && episode.reason !== "stage-blocked" &&
+    (!reasons || reasons.includes(episode.reason)), evidenceAt);
+}
+
+/** A deleted task can never run the stage that would clear its warning. */
+export async function reconcileTaskConditions(root: string): Promise<void> {
+  const store = await readJsonFile<ProviderConditionStore>(root, CONDITIONS_PATH, { version: 1, episodes: [] });
+  const stages = store.episodes.filter(e => e.state === "open" && e.scope.kind === "stage" && e.scope.taskId);
+  if (!stages.length) return;
+  const tasks = await readJsonFile<{ id: string }[] | null>(root, "data/state/tasks.json", null);
+  if (!Array.isArray(tasks) || !tasks.every(task => typeof task?.id === "string")) return;
+  const present = new Set(tasks.map(task => task.id));
+  const orphaned = new Set(stages.filter(e => !present.has(e.scope.taskId!)).map(e => e.id));
+  if (orphaned.size) await resolveMatching(root, e => orphaned.has(e.id), new Date().toISOString());
+}
+
+/** Dismissal only affects attention. Routing still uses the open condition until recovery. */
+export async function dismissProviderCondition(root: string, id: string, lastSeenAt: string): Promise<boolean> {
+  let dismissed = false;
+  await updateJsonFile<ProviderConditionStore>(root, CONDITIONS_PATH, { version: 1, episodes: [] }, store => {
+    const episode = store.episodes.find(e => e.id === id && e.state === "open" && e.lastSeenAt === lastSeenAt);
+    if (episode) {
+      episode.dismissed = true;
+      dismissed = true;
+    }
+    return store;
+  });
+  return dismissed;
+}
+
 /** Return a bounded, newest-first page of provider condition episodes. */
 export async function listProviderConditions(
   root: string,
-  options: { pageSize?: number; cursor?: string } = {}
+  options: { pageSize?: number; cursor?: string; queue?: boolean } = {}
 ): Promise<ProviderConditionSnapshot> {
   const requested = options.pageSize ?? DEFAULT_PAGE_SIZE;
   const pageSize = Number.isFinite(requested) ? Math.max(1, Math.min(MAX_PAGE_SIZE, Math.floor(requested))) : DEFAULT_PAGE_SIZE;
@@ -254,7 +289,7 @@ export async function listProviderConditions(
     readJsonFile<ProviderConditionStore>(root, CONDITIONS_PATH, { version: 1, episodes: [] }),
     readJsonFile<ProviderConditionReadStore>(root, READS_PATH, { version: 1, readAtByEventId: {} })
   ]);
-  const episodes = store.episodes.sort(compareEntries);
+  const episodes = (options.queue ? store.episodes.filter(isQueueCondition) : store.episodes).sort(compareEntries);
   const cursor = decodeCursor(options.cursor);
   const cursorIndex = cursor ? episodes.findIndex((entry) => entry.id === cursor.id && entry.lastSeenAt === cursor.lastSeenAt) : -1;
   const afterMissingCursor = cursor ? episodes.findIndex((entry) => isAfterCursor(entry, cursor)) : -1;
@@ -264,7 +299,7 @@ export async function listProviderConditions(
   const hasMore = pageStart + page.length < episodes.length;
   return {
     entries: page.map((entry) => ({ ...entry, read: Boolean(reads.readAtByEventId[entry.id]) })),
-    unreadCount: episodes.filter((entry) => !reads.readAtByEventId[entry.id]).length,
+    unreadCount: episodes.filter(entry => !entry.dismissed && !reads.readAtByEventId[entry.id]).length,
     totalCount: episodes.length,
     pageSize,
     nextCursor: hasMore && page.length ? encodeCursor(page.at(-1)!) : null

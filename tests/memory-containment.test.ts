@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 import { onboardProject, projectDir } from "../src/core/projects/registry.ts";
 import { createRun } from "../src/core/tasks/runs.ts";
-import { buildMemoryIndex, removeMemoryDocument } from "../src/memory/index.ts";
+import { buildMemoryIndex, searchMemoryIndex } from "../src/memory/index.ts";
 import {
   captureMemoryPage,
   deleteMemoryPage,
@@ -69,7 +69,8 @@ describe("memory page containment", () => {
   });
 
   it("refuses to touch the memory index for a project id that escapes the projects dir", async () => {
-    await expect(removeMemoryDocument(root, "../../outside", "any")).rejects.toThrow();
+    await expect(buildMemoryIndex(root, "../../outside")).rejects.toThrow();
+    await expect(searchMemoryIndex(root, "../../outside", "any")).rejects.toThrow();
   });
 
   it("does not index a run artifact whose name escapes the run directory", async () => {

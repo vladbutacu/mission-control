@@ -326,6 +326,15 @@ describe("ClickUp polling sync", () => {
       source: "clickup",
       links: []
     });
+    await saveConnection(root, {
+      id: "conn-clickup",
+      providerId: "clickup",
+      status: "connected",
+      authMethod: "token",
+      accountLabel: "Workspace",
+      connectedAt: new Date().toISOString(),
+      config: { clickup: { subscribedListIds: ["list-1"] } }
+    });
     await updateClickUpSyncState(root, (state) => ({
       ...state,
       tasks: {
@@ -340,15 +349,6 @@ describe("ClickUp polling sync", () => {
         }
       }
     }));
-    await saveConnection(root, {
-      id: "conn-clickup",
-      providerId: "clickup",
-      status: "connected",
-      authMethod: "token",
-      accountLabel: "Workspace",
-      connectedAt: new Date().toISOString(),
-      config: { clickup: { subscribedListIds: ["list-1"] } }
-    });
 
     const fetchImpl = async (input: string | URL | Request) => {
       const url = String(input);
@@ -647,7 +647,7 @@ describe("ClickUp polling sync", () => {
       filename: "brief.pdf",
       source: "clickup",
       sourceUrl: "https://clickup.example/brief.pdf",
-      sourceKey: "clickup:cu-att:att-1"
+      sourceKey: "clickup:conn-clickup:cu-att:att-1"
     });
 
     // Re-syncing the now-managed task must not re-download or duplicate.

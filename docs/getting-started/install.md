@@ -35,6 +35,20 @@ npx @vladbutacu/mission-control
 
 The published package runs compiled JavaScript.
 
+## Upgrade project notes
+
+If startup asks you to upgrade, stop the running app and any open coding sessions. Keep the same state directory. Review the project and note counts with this command.
+
+```sh
+mission-control memory upgrade
+```
+
+Check the counts before running the printed `--confirm` command. The command keeps the originals in project history. If a note changes before you confirm, review the new counts and command.
+
+**Earlier versions cannot use the upgraded installation.** Before the switch, `mission-control memory upgrade --cancel` discards preparation and keeps the originals active. If the switch was interrupted, run the same approved command again to finish. Keep the state directory and its temporary sibling together.
+
+After upgrading, restart your coding session. Mission Control updates its own generated client settings. Check any custom policy or external MCP registration that still names an older server. Use the usual proposal review for local policy changes. If Grok reports a conflict, verify which installation owns the entry before removing it.
+
 ## Run as a macOS app
 
 Stop any running Mission Control server, then run this in Terminal.

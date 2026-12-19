@@ -1,4 +1,6 @@
-import { useEffect, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
+import { queries } from "@ui/data/queries.js";
+import { useQuery } from "@ui/data/use-query.js";
 import { apiWithHeaders } from "@ui/data/api.js";
 import { confirm } from "@ui/overlays/confirm.js";
 import { isNewerAgentKitVersion } from "../../../core/plugins/version.js";
@@ -16,7 +18,7 @@ export interface AgentKitPluginState {
 }
 
 type AgentKitAction = "install" | "update" | "connect" | "uninstall" | "disconnect" | "cleanup";
-type BusyAction = "load" | "check" | AgentKitAction | null;
+type BusyAction = "check" | AgentKitAction | null;
 
 export function pluginRemovalMessage(state: AgentKitPluginState): string {
   const workflows = state.affectedWorkflows.map((workflow) => workflow.name);
@@ -47,32 +49,26 @@ function Fact({ label, value, note }: { label: string; value: string; note?: str
   );
 }
 
+const pluginKey = ["settings", "plugins", "agentkit"] as const;
+
+async function getState(path = "/api/plugins/agentkit", options?: RequestInit): Promise<AgentKitPluginState> {
+  const result = await apiWithHeaders<AgentKitPluginState>(path, options);
+  if (!result.data) throw new Error("The plugin service returned no state.");
+  return result.data;
+}
+
+function setState(value: AgentKitPluginState) {
+  void queries.cancelQueries({ queryKey: pluginKey });
+  queries.setQueryData(pluginKey, value);
+}
+
 export function PluginsPanel() {
-  const [state, setState] = useState<AgentKitPluginState | null>(null);
-  const [busy, setBusy] = useState<BusyAction>("load");
+  const { data: state, error: loadError, isFetching, refetch } = useQuery({
+    queryKey: pluginKey,
+    queryFn: ({ signal }) => getState(undefined, { signal }),
+  });
+  const [busy, setBusy] = useState<BusyAction>(null);
   const [error, setError] = useState<string | null>(null);
-
-  async function getState(path = "/api/plugins/agentkit", options?: RequestInit): Promise<AgentKitPluginState> {
-    const result = await apiWithHeaders<AgentKitPluginState>(path, options);
-    if (!result.data) throw new Error("The plugin service returned no state.");
-    return result.data;
-  }
-
-  async function load(): Promise<void> {
-    setBusy("load");
-    try {
-      setState(await getState());
-      setError(null);
-    } catch (failure) {
-      setError(errorMessage(failure));
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  useEffect(() => {
-    void load();
-  }, []);
 
   async function checkForUpdates(): Promise<void> {
     setBusy("check");
@@ -102,17 +98,10 @@ export function PluginsPanel() {
       setError(null);
     } catch (failure) {
       const message = errorMessage(failure);
-      setState((current) => {
-        if (!current) return current;
-        const refreshed = { ...current };
-        delete refreshed.release;
-        return refreshed;
-      });
-      try {
-        setState(await getState());
-      } catch {
-        // Keep the failed release choice cleared if the status refresh also fails.
-      }
+      const refreshed = { ...state };
+      delete refreshed.release;
+      setState(refreshed);
+      await refetch();
       setError(message);
     } finally {
       setBusy(null);
@@ -139,7 +128,7 @@ export function PluginsPanel() {
   const sharedConnected = state?.mode === "shared" && Boolean(state.installedVersion);
   const canInstall = Boolean(release && state && (state.mode === "disconnected" || (state.mode === "shared" && !state.installedVersion)));
   const cleanupPending = Boolean(state?.cleanupPending);
-  const isBusy = busy !== null;
+  const isBusy = busy !== null || isFetching;
 
   return (
     <section class="settings-plugin-panel" aria-labelledby="settings-plugin-title">
@@ -151,11 +140,11 @@ export function PluginsPanel() {
       </header>
 
       {error ? <p class="settings-plugin-error" role="alert">{error}</p> : null}
+      {loadError && <p class="settings-plugin-error" role="alert">
+        {loadError.message} <button class="btn btn-sm" type="button" disabled={isBusy} onClick={() => void refetch()}>Retry</button>
+      </p>}
       {!state ? (
-        <div class="card">
-          <p class="settings-muted" role={error ? undefined : "status"}>{error ? "Plugin status is unavailable." : "Loading AgentKit status…"}</p>
-          {error ? <button class="btn btn-sm" type="button" disabled={isBusy} onClick={() => void load()}>Retry</button> : null}
-        </div>
+        <div class="card" aria-busy={isFetching}><p class="card-title">AgentKit</p></div>
       ) : (
         <article class="card settings-plugin-card">
           <header class="settings-plugin-card-head">

@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { onboardProject } from "../src/core/projects/registry.ts";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -54,6 +56,11 @@ class GatedRunner implements AgentRunner {
   }
 }
 
+async function enrollForBackup(root: string) {
+  execFileSync("git", ["init", "-q", "orchard"], { cwd: root });
+  return (await onboardProject(root, { repoPath: path.join(root, "orchard") })).id;
+}
+
 describe("state backup and restore", () => {
   let base: string;
   let source: string;
@@ -106,7 +113,8 @@ describe("state backup and restore", () => {
     await mkdir(path.join(source, "data", "runs", run.id), { recursive: true });
     await writeFile(path.join(source, "data", "runs", run.id, "summary.md"), "Restored run summary\n");
     await updateHarnessSettings(source, { theme: "light" });
-    await captureMemoryPage(source, "proj-example", {
+    const projectId = await enrollForBackup(source);
+    await captureMemoryPage(source, projectId, {
       slug: "recovery/decision",
       title: "Recovery decision",
       type: "decision",
@@ -131,7 +139,7 @@ describe("state backup and restore", () => {
 
     const manifest = await createStateBackup(source, archive);
     const restored = path.join(base, "restored");
-    await restoreStateBackup(archive, restored);
+    await restoreStateBackup(archive, restored, source);
 
     expect(manifest.version).toBe(1);
     expect(manifest.files.some((file) => file.path === `data/runs/${run.id}/summary.md`)).toBe(true);
@@ -140,7 +148,7 @@ describe("state backup and restore", () => {
     expect((await listAllRuns(restored)).map(({ id }) => id)).toContain(run.id);
     expect(await readFile(path.join(restored, "data", "runs", run.id, "summary.md"), "utf8")).toBe("Restored run summary\n");
     expect((await loadHarnessSettings(restored)).theme).toBe("light");
-    expect((await getMemoryPage(restored, "proj-example", "recovery/decision")).content).toContain("operator's recovery notes");
+    expect((await getMemoryPage(restored, projectId, "recovery/decision")).content).toContain("operator's recovery notes");
     expect((await listReviewInbox(restored)).entries[0]).toMatchObject({ id: `${task.id}:plan:1`, outcome: "pending" });
     expect((await listOperationalHistory(restored, { taskId: task.id })).entries).toContainEqual(
       expect.objectContaining({ id: "history:restore-check", action: "plan_approved", actor: "operator" })
@@ -250,6 +258,7 @@ describe("state backup and restore", () => {
   });
 
   it("keeps a detached memory capture inside its parent turn lease", async () => {
+    const projectId = await enrollForBackup(source);
     let writeEntered!: () => void;
     let finishWrite!: () => void;
     const entered = new Promise<void>((resolve) => { writeEntered = resolve; });
@@ -261,7 +270,7 @@ describe("state backup and restore", () => {
       capture = withStateWriteLease(source, "memory capture", async () => {
         writeEntered();
         await writeGate;
-        return captureMemoryPage(source, "proj-lease", {
+        return captureMemoryPage(source, projectId, {
           slug: "lease-test",
           title: "Lease test",
           type: "decision",
@@ -278,7 +287,10 @@ describe("state backup and restore", () => {
     await capture;
     await draining;
     const manifest = await createStateBackup(source, archive);
-    expect(manifest.files.some((file) => file.path.endsWith("memory/pages/lease-test.md"))).toBe(true);
+    expect(manifest.files.some((file) => file.path === "data/state/projects/" + projectId + "/notes.db")).toBe(true);
+    const target = path.join(base, "lease-restored");
+    await restoreStateBackup(archive, target, source);
+    expect((await getMemoryPage(target, projectId, "lease-test")).content).toContain("before the snapshot.");
   });
 
   it("keeps the snapshot excluded until a fire-and-forget agent turn finishes writing", async () => {

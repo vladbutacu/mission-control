@@ -53,7 +53,7 @@ describe("memory recall", () => {
     expect(buildMemoryRecallQuery(task)).toContain("short-lived JWTs");
   });
 
-  it("returns ranked wiki pages for a task scoped to its project", async () => {
+  it("returns ranked project notes for a task scoped to its project", async () => {
     await captureMemoryPage(root, projectId, {
       slug: "overview",
       type: "project",
@@ -135,6 +135,8 @@ describe("memory recall", () => {
     const section = formatMemoryRecallSection([
       {
         projectId: "proj-x",
+        id: "note-x",
+        revision: 3,
         slug: "preferences/testing",
         type: "preference",
         title: "Testing Preferences",
@@ -145,13 +147,16 @@ describe("memory recall", () => {
       }
     ]);
 
-    expect(section).toContain("## Recalled memory (harness wiki)");
+    expect(section).toContain("## Relevant project notes");
     expect(section).toContain("preferences/testing");
     expect(section).toContain("Makefile targets");
-    expect(section).toContain("gbrain_read");
+    expect(section).toContain("project_memory_read");
+    expect(section).toContain("id: note-x");
+    expect(section).toContain("revision: 3");
+    expect(section).not.toContain("data/memory");
   });
 
-  it("injects recalled wiki pages into daemon turn prompts", async () => {
+  it("injects recalled project notes into daemon turn prompts", async () => {
     const config = await loadAgentConfig(root);
     await saveAgentConfig(root, {
       ...config,
@@ -177,7 +182,7 @@ describe("memory recall", () => {
 
     const task = await createTask(root, {
       title: "Harness memory recall",
-      description: "Ensure wiki pages surface on task turns.",
+      description: "Ensure project notes surface on task turns.",
       workflowId: "bugfix",
       source: "manual",
       links: [],
@@ -192,11 +197,11 @@ describe("memory recall", () => {
     });
 
     const prompt = await readFile(path.join(root, "data", "runs", result!.runId, "prompt.md"), "utf8");
-    expect(prompt).toContain("## Recalled memory (harness wiki)");
+    expect(prompt).toContain("## Relevant project notes");
     expect(prompt).toContain("durable wiki");
   });
 
-  it("returns an empty section when no wiki pages match", async () => {
+  it("returns an empty section when no project notes match", async () => {
     const task = await createTask(root, {
       title: "Unrelated task",
       description: "Nothing in memory should match this.",

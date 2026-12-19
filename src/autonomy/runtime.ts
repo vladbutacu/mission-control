@@ -1,3 +1,4 @@
+import type { HarnessRun } from "../core/types.ts";
 import { listAllRuns } from "../core/tasks/runs.ts";
 import type { AutonomyJob } from "./job-types.ts";
 
@@ -18,9 +19,10 @@ export type AutonomyJobWithRuntime = AutonomyJob & {
 
 export async function attachAutonomyJobRuntime(
   root: string,
-  jobs: AutonomyJob[]
+  jobs: AutonomyJob[],
+  snapshot?: readonly HarnessRun[]
 ): Promise<AutonomyJobWithRuntime[]> {
-  const runs = await listAllRuns(root);
+  const runs = snapshot ?? await listAllRuns(root);
   const runningRunByJobId = new Map<string, string>();
   for (const run of runs) {
     if (run.status !== "running" || !run.taskId?.startsWith("autonomy:")) continue;

@@ -22,15 +22,15 @@ The HTTP API binds to `127.0.0.1` only. Requests are accepted only when the Host
 
 ## MCP tools
 
-The MCP server lists these tools from `TOOL_DEFS` in `src/mcp/tool-registry.ts`. Each tool returns one text content block that holds pretty-printed JSON. "Project context" means the turn runs inside a project; without it, the search and list tools return an empty array and the read and write tools throw.
+The `mission-control` server publishes the tools in `src/mcp/tool-registry.ts` over standard input and output. Each result contains one text block with formatted JSON. The five project memory tools require a current session for the enrolled project and run. If that session expires or closes, all five report an error. Other tools keep their own access requirements.
 
 | Tool | What it does | Inputs (type, required) | Output |
 | --- | --- | --- | --- |
-| `gbrain_search` | Full-text search over the project's durable memory pages. | `query` string, required; `limit` number, optional (default 8) | Array of `{ slug, title, score, snippet }` |
-| `gbrain_index_search` | Searches the wider memory index: pages, run artifacts and proposals. | `query` string, required | Array of index hits |
-| `gbrain_read` | Reads one memory page. | `slug` string, required | `{ slug, title, type, tags, content }` |
-| `gbrain_list` | Lists memory pages, optionally by slug prefix. | `prefix` string, optional; `limit` number, optional (default 50) | Array of `{ slug, title, tags }` |
-| `gbrain_propose` | Writes a durable memory page at once under `data/memory/pages/`. | `slug`, `title`, `content`, `rationale` strings, required; `tags` string array, `type` string (default `note`), optional | `{ slug, title, status, targetPath, captured: true }` |
+| `project_memory_search` | Finds current project notes. | Required `query` string, optional positive integer `limit` (default 8) | Note summaries with IDs, revisions, aliases and snippets |
+| `project_evidence_search` | Searches indexed project tasks, proposals and runs. | Required `query` string, optional positive integer `limit` (default 8) | Ranked evidence with source type, ID, title, score and snippet |
+| `project_memory_read` | Reads the current note by ID or exact alias. A mismatched revision fails. | Required `id` string, optional positive integer `revision` | Note summary, content and provenance |
+| `project_memory_list` | Lists current notes, newest first. | Optional alias `prefix` string and positive integer `limit` (default 50) | Note summaries with ID, project ID, revision, aliases, title, type and tags |
+| `project_memory_capture` | Saves a project note. To revise one, supply its ID, an existing alias and its current revision. | Required strings `slug`, `title`, `content`, `rationale`. Optional `type` string and `tags` string array. Updates require `id` string and positive integer `expectedRevision`. | Saved ID, project ID, revision, aliases, title and capture status |
 | `list_runs` | Lists runs, newest first from the store. | `taskId` string, optional; `limit` number, optional (default 50) | Array of `{ id, taskId, agent, status, startedAt, completedAt, blockedReason }` |
 | `read_run` | Reads one artifact of a run. | `runId` string, required; `file` string, optional: `prompt.md`, `log.txt` or `summary.md` (default `summary.md`) | `{ runId, file, content }` |
 | `list_tasks` | Lists tasks with their derived legacy status. | `status` string, optional; `limit` number, optional (default 50) | Array of `{ id, title, status, agent, turnCount, branch, runId }` |
@@ -50,15 +50,20 @@ For `on_turn_start` hooks, set `required: true` to block startup when the hook f
 
 ## HTTP API
 
-Every route below is served under `/api`, except the browser devtools probe in the first table. The method and path columns are the registered route; `Input` lists path parameters, query parameters and body fields. Responses are JSON unless the row says otherwise. Where a response is a domain object, its shape is defined in `src/core/types.ts`.
+The dashboard and browser devtools probe use paths outside `/api`. The `Input` column lists path parameters, query parameters and body fields. Responses are JSON unless the row says otherwise. Where a response is a domain object, its shape is defined in `src/core/types.ts`.
 
 ### Application and state
 
 | Method | Path | Input | Response | Errors |
 | --- | --- | --- | --- | --- |
+| GET | `/` | none | Current dashboard HTML with `Cache-Control: no-store` | 404 if the UI is missing |
+| GET | `/index.html` | none | Same dashboard HTML as `/` | 404 if the UI is missing |
 | GET | `/api/events` | none | Server-Sent Events stream of state changes (`text/event-stream`) | 403 |
 | GET | `/.well-known/appspecific/com.chrome.devtools.json` | none | 204 with no body; answers the browser devtools probe | — |
 | GET | `/api/state` | none | Aggregate snapshot: root, connectors, tasks, runs, memory pages, autonomy jobs, projects, workflows, stage overrides, in-flight task ids, interactive sessions, editors, settings, agent config, usage snapshots, extensions, backup schedule. Field values depend on the local store | 400 |
+| GET | `/api/state/preferences` | none | Workspace root and saved settings. No caching. | 400 |
+| GET | `/api/state/shell` | none | Theme and registered projects. Uses the same Assistant availability headers and host restrictions as `/api/state`. No caching. | 400 |
+| GET | `/api/state/scopes` | Repeat `scope` for `chrome`, `tasks`, `runs`, `memory`, `intake`, `autonomy`, `settings` or `connectors`. Optional `limit` from 1 to 200 per array (default 100). For later pages send only `cursor` from the last response | `snapshot`, zero-based `part`, selected `data` and `next` cursor or null. Snapshots last up to 60 seconds | 409 snapshot unavailable, restart the query. 422 invalid query |
 | GET | `/api/backups/schedule` | none | Scheduled backup configuration and status | 400 |
 | PUT | `/api/backups/schedule` | body: `enabled` boolean, `destination` path string, `intervalHours` integer from 1 to 8760, `retentionCount` integer from 1 to 30. All fields required | Updated schedule configuration | 400 invalid field values |
 | GET | `/api/version` | none | Version status fields and `lastUpdate` | 400 |
@@ -138,12 +143,12 @@ Every route below is served under `/api`, except the browser devtools probe in t
 
 | Method | Path | Input | Response | Errors |
 | --- | --- | --- | --- | --- |
-| GET | `/api/memory/pages` | query `projectId`, required | Array of memory pages | 400 missing projectId |
-| POST | `/api/memory/pages` | body `projectId`, required, plus the memory page fields | 201 with the captured page | 400 missing projectId |
-| POST | `/api/memory/index/rebuild` | body `projectId`, required; `targetPaths` string array, optional | Index rebuild result | 400 missing projectId |
-| GET | `/api/memory/index/search` | query `projectId`, required; `q` string, optional | Index search hits | 400 missing projectId |
-| GET | `/api/memory/pages/{slug}` | path `slug` (may contain `/`); query `projectId`, required | Memory page | 400 missing projectId or slug |
-| DELETE | `/api/memory/pages/{slug}` | path `slug`; query `projectId`, required | 204 with no body | 400 missing projectId or slug; 404 page not found |
+| GET | `/api/memory/pages` | Query `projectId` | Project note summaries with IDs and revisions | 400 missing project ID |
+| POST | `/api/memory/pages` | Body `projectId`, `slug`, `type`, `title`, `content`, optional `tags`. Updates require `id` and `expectedRevision`. | 201 with the saved note | 400 missing project ID, 409 duplicate name or stale edit |
+| POST | `/api/memory/index/rebuild` | Body `projectId` | Index of current notes and project activity | 400 missing project ID or custom paths |
+| GET | `/api/memory/index/search` | Query `projectId` and optional `q` | Matching notes and project activity with excerpts | 400 missing project ID |
+| GET | `/api/memory/pages/{slug}` | Path `slug` can include a slash. Query `projectId` and optionally both `id` and `revision`. | Current note | 400 invalid reference, 404 missing note, 409 stale reference |
+| DELETE | `/api/memory/pages/{slug}` | Path `slug`. Query `projectId`, `id` and the reviewed `revision`. | 204 with no body | 400 invalid reference, 404 missing note, 409 stale reference |
 
 ### Projects
 
@@ -237,8 +242,9 @@ Every route below is served under `/api`, except the browser devtools probe in t
 
 | Method | Path | Input | Response | Errors |
 | --- | --- | --- | --- | --- |
-| GET | `/api/provider-conditions` | query `pageSize` (1 to 100, default 50) and opaque `cursor`, optional | Provider condition page with unread and total counts and continuation cursor | 400 invalid page size or cursor |
+| GET | `/api/provider-conditions` | optional `pageSize` (1 to 100, default 50) and opaque `cursor`. Set `queue=1` for current warnings on Home. | Provider condition page with unread and total counts and continuation cursor. Dismissed warnings stay in history. | 400 invalid cursor |
 | POST | `/api/provider-conditions/read` | body `episodeIds` string array, at most 100 entries | `{ marked }` | 400 invalid episodeIds |
+| POST | `/api/provider-conditions/dismiss` | body `id` and `lastSeenAt` from the displayed warning | `{ dismissed: true }` hides that warning from Home and desktop alerts. Tool availability stays unchanged. | 400 invalid input, 409 if the warning changed or closed |
 
 ### Terminal
 
@@ -269,6 +275,21 @@ Every route below is served under `/api`, except the browser devtools probe in t
 | POST | `/api/connectors/:connectionId/issues/start` | body `key` from discovery | Linked local task | 400 |
 | GET | `/api/connectors/legacy-pr-plans` | none | Dismissible GitHub PR imports | 400 |
 | POST | `/api/connectors/legacy-pr-plans/dismiss` | body `ids` array from preview | Number dismissed locally | 400 |
+
+### Gmail and Google Calendar
+
+Google connections grant read-only access. Sharing with Sam and background monitoring are separate choices. Changes require the dashboard’s own origin (403 otherwise). POST and PATCH require JSON (415 otherwise).
+
+| Method | Path | Input | Response | Errors |
+| --- | --- | --- | --- | --- |
+| GET | `/api/connectors/google` | None | Client availability, accounts, shared calendars, monitoring status and Sam’s destination when configured | 400 if settings are unavailable |
+| POST | `/api/connectors/google/client` | Desktop client JSON with `installed.client_id` and `installed.client_secret` | 204 | 400 if configuration fails |
+| POST | `/api/connectors/google/:provider/connect` | `gmail` or `google-calendar` and an empty JSON object | Sign-in attempt `id` and Google authorization `url` | 400 if the provider is unknown or sign-in cannot start |
+| GET | `/api/connectors/google/pending/:id` | Sign-in attempt ID | `pending`, `connected`, `cancelled` or `failed`, with `accountId` when connected | 400 for an unknown attempt |
+| DELETE | `/api/connectors/google/pending/:id` | Pending sign-in attempt ID | 204 | 400 if the attempt is no longer pending |
+| GET | `/api/connectors/google/accounts/:id/calendars` | Calendar connection ID | Available calendars with `id`, `label` and `primary` | 400 if the account or calendar list is unavailable |
+| PATCH | `/api/connectors/google/accounts/:id` | `share` boolean, Sam’s `target` ID when sharing, `calendarIds` for Calendar and optional `monitor` boolean | 204 | 400 for an invalid account, destination or selection |
+| DELETE | `/api/connectors/google/accounts/:id` | Connection ID | `revocation` is `local` when another connection shares the grant, otherwise `revoked` or `unconfirmed` | 400 if disconnection fails |
 
 ### Intake
 

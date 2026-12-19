@@ -6,7 +6,7 @@ import {
   isProposalTicket,
   parseProposalFields
 } from "./ticket.ts";
-import { ensureHarnessRepository } from "../bootstrap/repository.ts";
+import { ensureRepositoryReady } from "../bootstrap/repository.ts";
 import { createTask, listTasks } from "../tasks/tasks.ts";
 import type { CreateProposalInput, HarnessProposal, HarnessTask, ProposalKind } from "../types.ts";
 
@@ -52,7 +52,7 @@ export function proposalTaskToRecord(task: HarnessTask): HarnessProposal {
 }
 
 export async function listProposalTasks(root: string): Promise<HarnessTask[]> {
-  await ensureHarnessRepository(root);
+  await ensureRepositoryReady(root);
   return (await listTasks(root)).filter(isProposalTicket);
 }
 

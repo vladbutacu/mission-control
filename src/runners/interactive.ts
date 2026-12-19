@@ -1,3 +1,4 @@
+import { turnEnvironment, withTurnSession } from "./project-session.ts";
 import { dependencyEnvironment } from "../core/worktrees/dependency-runtime.ts";
 import { appendFile } from "node:fs/promises";
 import path from "node:path";
@@ -42,7 +43,10 @@ export class InteractiveAgentRunner implements AgentRunner {
   private currentSessionId: string | null = null;
   private aborted = false;
 
-  constructor(agent: ToolId, launch: RunnerLaunchContext) {
+  private readonly reviewer: boolean;
+
+  constructor(agent: ToolId, launch: RunnerLaunchContext, reviewer = false) {
+    this.reviewer = reviewer;
     this.agent = agent;
     this.tool = launch.tool;
     this.pool = launch.pool;
@@ -68,6 +72,10 @@ export class InteractiveAgentRunner implements AgentRunner {
       ...(request.runId !== undefined ? { runId: request.runId } : {})
     });
 
+    return withTurnSession(request, this.agent, this.reviewer, ticket => this.launchTurn(request, ticket, outcomePromise));
+  }
+
+  private async launchTurn(request: AgentTurnRequest, ticket: string | undefined, outcomePromise: ReturnType<typeof beginInteractiveWait>): Promise<AgentTurnResult> {
     const effort = request.task.effort;
     const promptFile = request.runDir ? path.join(request.runDir, "prompt.md") : undefined;
     const launch = buildInteractiveLaunch(this.tool, this.pool, request.cwd, {
@@ -87,7 +95,6 @@ export class InteractiveAgentRunner implements AgentRunner {
       );
     }
 
-    // MCP / extension flags (same path as headless) so interactive sessions see gbrain etc.
     let prefixArgs: string[] = [];
     let extraEnv: Record<string, string> = {};
     if (request.harnessRoot && request.runId && request.runDir) {
@@ -106,8 +113,17 @@ export class InteractiveAgentRunner implements AgentRunner {
         });
         prefixArgs = mcp.cliArgs;
         extraEnv = mcp.env;
-      } catch {
-        /* MCP optional for interactive; agent still runs without it */
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : "Could not configure interactive tools.";
+        if (!this.aborted) {
+          completeInteractiveTurn(request.task.id, { kind: "blocked", note: reason });
+        }
+        this.currentTaskId = null;
+        return {
+          reply: "", exitCode: 1, command: launch.command, rawLog: "", interactive: true,
+          blockedReason: this.aborted ? "Stopped by operator" : reason,
+          operatorOutcome: this.aborted ? "aborted" : "blocked"
+        };
       }
     }
 
@@ -133,7 +149,7 @@ export class InteractiveAgentRunner implements AgentRunner {
         command: launch.command,
         args: spawnArgs,
         cwd: request.cwd,
-        env,
+        env: turnEnvironment(env, ticket),
         cols: 120,
         rows: 36,
         taskId: request.task.id,

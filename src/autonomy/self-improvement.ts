@@ -132,9 +132,9 @@ Spend this turn reviewing how the harness has been operating and draft concrete,
 
 ## Mandate
 
-1. Investigate with MCP tools: \`list_tasks\`, \`read_task\`, \`list_runs\`, \`read_run\`, \`gbrain_search\`, \`kernel_read\`, \`read_skill\`. Harness changes filed via \`propose_*\` appear as normal tasks (\`source: manual\`).
+1. Investigate with MCP tools: \`list_tasks\`, \`read_task\`, \`list_runs\`, \`read_run\`, \`project_memory_search\`, \`kernel_read\`, \`read_skill\`. Harness changes filed via \`propose_*\` appear as normal tasks (\`source: manual\`).
 2. Look for workflow bugs, operator friction, stale guidance, missing automation, and storage hygiene issues (orphaned worktrees, tasks stuck on wrong steps).
-3. Submit repo-backed harness changes via \`propose_rule\`, \`propose_skill\`, or \`propose_hook\`. Use \`gbrain_propose\` for personal memory (writes locally to gitignored \`data/memory/pages/\`, no task/worktree). Never edit \`kernel/\`, \`skills/\`, \`hooks/\`, or memory files directly. Do NOT file duplicate \`propose_*\` tickets for a target path that already has an active proposal ticket in the snapshot below.
+3. Submit repo-backed harness changes via \`propose_rule\`, \`propose_skill\`, or \`propose_hook\`. Save only authorized project lessons with \`project_memory_capture\` in a current project session. Never edit \`kernel/\`, \`skills/\`, \`hooks/\`, or memory files directly. Do NOT file duplicate \`propose_*\` tickets for a target path that already has an active proposal ticket in the snapshot below.
 4. When a fix needs a full implementation pass, use \`tech_debt_capture\` so \`tech-debt-sweep\` can queue a synthetic task.
 
 ## Focus this run

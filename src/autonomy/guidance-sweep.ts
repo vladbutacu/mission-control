@@ -30,7 +30,7 @@ export async function buildGuidanceSweepContext(repoPath: string): Promise<strin
   }
 
   return [
-    "Known stale phrases to watch for (non-exhaustive):",
+    "Check for outdated memory guidance",
     ...STALE_GUIDANCE.map((phrase) => `- ${phrase}`),
     "",
     "Kernel and README excerpts:",
@@ -46,7 +46,7 @@ Compare harness kernel docs and README against how the daemon, MCP tools, and UI
 
 ## Mandate
 
-1. Read the excerpts below, then verify with MCP: \`kernel_read\`, \`gbrain_search\`, \`read_skill\`, \`list_tasks\`, \`list_runs\`.
+1. Read the excerpts below, then verify with MCP: \`kernel_read\`, \`project_memory_search\`, \`read_skill\`, \`list_tasks\`, \`list_runs\`.
 2. Inspect relevant \`src/\` code when guidance claims specific daemon or workflow behavior.
 3. File harness fixes via \`propose_rule\`, \`propose_skill\`, or \`propose_hook\`. Do NOT edit \`kernel/\`, \`skills/\`, or \`hooks/\` directly.
 4. Do NOT file duplicate \`propose_*\` tickets for a target that already has an active proposal ticket.

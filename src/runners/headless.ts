@@ -1,3 +1,4 @@
+import { turnEnvironment, withTurnSession } from "./project-session.ts";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import path from "node:path";
 import { extractSessionIdFromStreamEvent, parseAgentOutput } from "../core/agents/output.ts";
@@ -70,7 +71,10 @@ export class HeadlessAgentRunner implements AgentRunner {
   /** onEvent sink for the active turn, used to surface operator messages. */
   private currentOnEvent: ((event: RunEventInput) => void) | undefined = undefined;
 
-  constructor(agent: ToolId, launch: RunnerLaunchContext) {
+  private readonly reviewer: boolean;
+
+  constructor(agent: ToolId, launch: RunnerLaunchContext, reviewer = false) {
+    this.reviewer = reviewer;
     this.agent = agent;
     this.tool = launch.tool;
     this.pool = launch.pool;
@@ -132,6 +136,10 @@ export class HeadlessAgentRunner implements AgentRunner {
 
   async runTurn(request: AgentTurnRequest): Promise<AgentTurnResult> {
     this.aborted = false;
+    return withTurnSession(request, this.agent, this.reviewer, ticket => this.launchTurn(request, ticket));
+  }
+
+  private async launchTurn(request: AgentTurnRequest, ticket: string | undefined): Promise<AgentTurnResult> {
     const processGroup = Boolean(request.onProcessSpawn) && process.platform !== "win32";
     this.trackedProcessGroup = processGroup;
     const probe = await probeAgentRuntime(this.tool, { cwd: request.cwd });
@@ -187,7 +195,7 @@ export class HeadlessAgentRunner implements AgentRunner {
     return new Promise<AgentTurnResult>((resolve) => {
       const child = spawn(plan.command, args, {
         cwd: request.cwd,
-        env: plan.env,
+        env: turnEnvironment(plan.env, ticket),
         stdio: ["pipe", "pipe", "pipe"],
         detached: processGroup
       });

@@ -33,21 +33,23 @@ describe("harness proposals", () => {
       projectId,
       title: "Prefer Make targets",
       rationale: "This preference appeared in multiple repository instructions.",
-      targetPath: "data/memory/pages/preferences/make-targets.md",
+      targetPath: "preferences/make-targets",
       content: "- Prefer Makefile targets over direct tool commands when a project provides them.\n"
     });
 
     expect(proposal).toMatchObject({
       kind: "memory",
       status: "approved",
-      targetPath: "data/memory/pages/preferences/make-targets.md"
+      targetPath: "preferences/make-targets"
     });
     expect((await listTasks(root)).some((entry) => entry.title === "Prefer Make targets")).toBe(false);
     const pagePath = path.join(projectDir(root, projectId), "memory", "pages", "preferences", "make-targets.md");
-    await expect(readFile(pagePath, "utf8")).resolves.toContain("Prefer Makefile targets");
-    await expect(readFile(pagePath, "utf8")).resolves.toContain(
-      "This preference appeared in multiple repository instructions."
-    );
+    await expect(readFile(pagePath, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+    const { getMemoryPage } = await import("../src/memory/store.ts");
+    const page = await getMemoryPage(root, projectId, "preferences/make-targets");
+    expect(page.content).toContain("Prefer Makefile targets");
+    expect(page.content).toContain("This preference appeared in multiple repository instructions.");
+    expect(proposal.id).toBe("memory:" + page.id);
   });
 
   it("creates a normal task ticket indistinguishable from operator intake", async () => {

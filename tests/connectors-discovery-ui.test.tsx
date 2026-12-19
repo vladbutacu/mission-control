@@ -49,7 +49,10 @@ function button(label: string) {
 
 it("discovers without starting work, then starts only the chosen issue and opens its ticket", async () => {
   fetchMock.mockImplementation(async (input, init) => {
-    if (String(input).endsWith("/import")) return Response.json([issue]);
+    if (String(input).endsWith("/issues?coverage=1")) return Response.json({ items: [], coverage: null });
+    if (String(input).endsWith("/import?coverage=1")) return Response.json({
+      items: [issue], coverage: { complete: true, reason: "complete", continuation: null, nextPage: null, issueLimit: false }
+    });
     if (String(input).endsWith("/start")) {
       expect(JSON.parse(String(init?.body))).toEqual({ key: issue.key });
       return Response.json({ id: "local-1" });

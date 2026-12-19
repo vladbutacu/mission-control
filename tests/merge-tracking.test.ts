@@ -2,6 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { listConnections } from "../src/connectors/store.ts";
 import { connectWithToken } from "../src/connectors/connections.ts";
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 import { createTask, getTask, updateTask } from "../src/core/tasks/tasks.ts";
@@ -60,7 +61,7 @@ function stubProviderFetch(
   const segment = provider === "github" ? "/pulls/" : "/merge_requests/";
   const fetchMock = vi.fn(async (url: string) => {
     if (url === accountUrl) {
-      return jsonResponse(provider === "github" ? { login: "octocat" } : { username: "octouser" });
+      return jsonResponse(provider === "github" ? { id: 21, login: "octocat" } : { id: 32, username: "octouser" });
     }
     const idx = String(url).indexOf(segment);
     if (idx >= 0) {
@@ -111,11 +112,25 @@ describe("merge-state refresh", () => {
   it("preserves local cancellation of a linked issue after its PR merges", async () => {
     stubProviderFetch("github", { 7: { body: { state: "closed", merged: true } } });
     const task = await setup("github", 7, "https://github.com/acme/repo.git");
+    const [owner] = await listConnections(root);
+    const cancelled = await updateTask(root, task.id, current => ({
+      ...current, resolution: "cancelled",
+      upstream: { connectionId: owner!.id, provider: "github", project: "acme/repo", id: "1", url: "https://github.com/acme/repo/issues/1" }
+    }));
+    expect((await refreshTaskMergeState(root, cancelled)).outcome).toBe("merged");
+    expect((await getTask(root, task.id))?.resolution).toBe("cancelled");
+  });
+
+  it("does not poll for an unowned linked issue using a newly enrolled account", async () => {
+    const provider = stubProviderFetch("github", { 7: { body: { state: "closed", merged: true } } });
+    const task = await setup("github", 7, "https://github.com/acme/repo.git");
+    provider.mockClear();
     const cancelled = await updateTask(root, task.id, current => ({
       ...current, resolution: "cancelled",
       upstream: { provider: "github", project: "acme/repo", id: "1", url: "https://github.com/acme/repo/issues/1" }
     }));
-    expect((await refreshTaskMergeState(root, cancelled)).outcome).toBe("merged");
+    expect((await refreshTaskMergeState(root, cancelled)).outcome).toBe("unknown");
+    expect(provider).not.toHaveBeenCalled();
     expect((await getTask(root, task.id))?.resolution).toBe("cancelled");
   });
 

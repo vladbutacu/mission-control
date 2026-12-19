@@ -12,7 +12,7 @@ const KERNEL_SUMMARY = `## Mission Control contract (compressed)
 - Repo is system of record. Kernel rules live under \`kernel/\`; load full text with \`kernel_read(section)\`.
 - Approved tasks may execute autonomously inside scope. Stop for: durable Mission Control changes, destructive ops, credential changes, external publication, unclear scope expansion.
 - Never edit \`kernel/\`, \`skills/\`, or \`hooks/\` directly. Use \`propose_rule\`, \`propose_skill\`, or \`propose_hook\` for repo-backed Mission Control changes.
-- Personal memory lives locally in gitignored \`data/memory/pages/\`. Mission Control auto-captures operator corrections, lessons, project context, and completion summaries; use \`gbrain_propose\` to add durable pages directly (no task/worktree). Use \`gbrain_search\` / \`gbrain_read\` for deeper lookup when needed.
+- In a project session, use \`project_memory_search\` and \`project_memory_read\` to check notes. Use \`project_evidence_search\` for tasks, proposals and runs. Mission Control saves project corrections and completion summaries. Only use \`project_memory_capture\` for authorized project notes. Keep personal information out of project memory.
 - Follow the step’s repository handoff instructions. Never run \`gh\`/\`glab\` or forge APIs to create/check PRs. The Mission Control \`create_merge_request\` workflow step opens PRs/MRs after push.
 - Mechanical checks (\`.harness/checks.yml\`) and repository hooks are part of your author loop; fix failures before submission.
 - Follow the workflow's review and publication order. Use the supplied author handoff and reviewer verdict formats.

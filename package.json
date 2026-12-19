@@ -50,12 +50,15 @@
     }
   },
   "scripts": {
-    "build": "vite build -c vite.config.client.ts",
+    "assistant:eval": "node .agents/skills/assistant-evaluation/scripts/run.mjs",
+    "evidence:verify": "node .agents/skills/evidence-verification/scripts/cli.mjs",
+    "build": "vite build -c vite.config.client.ts && vite build -c vite.config.client.ts --mode viewer",
     "build:server": "node scripts/build-server.mjs",
     "site:build": "node scripts/site-build.mjs",
     "run:server": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/server/index.ts",
     "start": "node scripts/check-node.mjs && npm run build && npm run run:server",
     "test": "vitest run",
+    "test:related": "vitest related --run",
     "test:coverage": "vitest run --coverage",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:all": "npm test && npm run test:integration",
@@ -74,16 +77,23 @@
     "release": "changeset publish"
   },
   "dependencies": {
+    "@earendil-works/pi-agent-core": "1.9.0",
+    "@journeyapps/sqlcipher": "6.0.0",
+    "@a2ui/web_core": "0.18.0",
+    "@tanstack/query-core": "5.108.9",
     "@types/ws": "^8.18.2",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
+    "echarts": "6.1.0",
     "express": "^5.3.0",
     "express-rate-limit": "8.7.5",
     "marked": "^18.4.0",
     "node-pty": "^1.1.0",
+    "parse5": "8.1.1",
     "preact": "^11.2.0",
     "ws": "^8.23.1",
-    "yaml": "^2.9.1"
+    "yaml": "^2.9.1",
+    "zod": "3.25.76"
   },
   "devDependencies": {
     "@changesets/cli": "^3.1.0",

@@ -33,7 +33,7 @@ export async function buildErrorTriageContext(root: string): Promise<string> {
   return [
     `Open operational errors: ${errors.length}`,
     "",
-    "Investigate each error with MCP tools (`read_task`, `read_run`, `list_runs`, `gbrain_search`).",
+    "Investigate each error with MCP tools (`read_task`, `read_run`, `list_runs`, `project_memory_search`).",
     "",
     ...lines
   ].join("\n");

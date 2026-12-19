@@ -1,8 +1,11 @@
 import type {
+  ConnectorConnection,
+  ProjectSelection,
   ConnectorResourceOption,
   ConnectorsState
 } from "../../../core/types.ts";
 import { useEffect, useMemo, useState } from "preact/hooks";
+import { GoogleDetail, useGoogleSettings, isGoogle } from "./google-detail.js";
 import { api } from "@ui/data/api.js";
 import { parseHash } from "@ui/app/router.js";
 import { ui } from "@ui/app/state.js";
@@ -10,7 +13,6 @@ import { toast, errorToast } from "@ui/overlays/toast.js";
 import {
   Catalog,
   DetailPanel,
-  connectionForProvider,
   subscribedListCount
 } from "./connector-view-components.js";
 
@@ -22,57 +24,93 @@ function connectorsState(): ConnectorsState {
   return raw as ConnectorsState;
 }
 
+function connectorTarget() {
+  const { query } = parseHash();
+  return { provider: query.get("provider") ?? "", account: query.get("account") };
+}
+
 function ConnectorsView({ state }: { state: ConnectorsState }) {
-  const [clickUpResources, setClickUpResources] = useState<ConnectorResourceOption[]>([]);
-  const [syncingClickUpConnectionId, setSyncingClickUpConnectionId] = useState<string | null>(null);
+  const [synced, setSynced] = useState(new Map<string, { account: ConnectorConnection; resources: ConnectorResourceOption[] }>());
+  const [syncingClickUpConnectionIds, setSyncingClickUpConnectionIds] = useState<Set<string>>(new Set());
+  const active = state.connections.filter(row => row.status === "connected");
+  const [choices, setChoices] = useState<Record<string, string | null>>(() =>
+    Object.fromEntries(state.providers.map(provider => {
+      const accounts = active.filter(row => row.providerId === provider.id);
+      return [provider.id, accounts.length === 1 ? accounts[0]?.id ?? "" : ""];
+    }))
+  );
+  function choose(provider: string, id: string | null) {
+    setChoices(previous => ({ ...previous, [provider]: id }));
+  }
+  const [announcement, setAnnouncement] = useState("");
   const [query, setQuery] = useState("");
-  const [selectedId, setSelectedId] = useState<string>("");
+  const [target, setTarget] = useState(connectorTarget);
+  const selectedId = target.provider;
+  function setSelectedId(provider: string) { setTarget({ provider, account: null }); }
 
   const providers = state.providers;
+  const google = useGoogleSettings(providers.some(provider => isGoogle(provider.id)));
+  const catalogAccounts = [...active, ...(google.settings?.accounts ?? []).map(account => ({
+    providerId: account.providerId, accountLabel: account.email
+  }))];
 
   // Default selection: first connected provider, else first provider.
   useEffect(() => {
-    if (selectedId && providers.some((p) => p.id === selectedId)) return;
-    const firstConnected = providers.find((p) => connectionForProvider(state.connections, p.id));
+    if (!providers.length || providers.some((p) => p.id === selectedId)) return;
+    const firstConnected = providers.find((p) => state.connections.some(row => row.providerId === p.id && row.status === "connected"));
     setSelectedId(firstConnected?.id ?? providers[0]?.id ?? "");
   }, [providers, state.connections, selectedId]);
 
   useEffect(() => {
+    function selectFromHash() {
+      const next = connectorTarget();
+      if (next.provider) setTarget(next);
+    }
+    window.addEventListener("hashchange", selectFromHash);
     const { query: hashQuery } = parseHash();
     const connected = hashQuery.get("connected");
     if (connected) {
       toast(`${connected} connected.`, { tone: "success" });
       window.location.hash = "#/settings?section=connectors";
     }
+    return () => window.removeEventListener("hashchange", selectFromHash);
   }, []);
 
-  useEffect(() => {
-    const clickUpConnection = connectionForProvider(state.connections, "clickup");
-    setClickUpResources(clickUpConnection?.config.clickup?.cachedResources ?? []);
-  }, [state.connections]);
-
   async function handleConnectToken(providerId: string, token: string): Promise<void> {
-    await api(`/api/connectors/${providerId}/connect`, {
+    const result = await api<ConnectorConnection>(`/api/connectors/${providerId}/connect`, {
       method: "POST",
-      body: JSON.stringify({ method: "token", token })
+      body: JSON.stringify({ method: "token", token, ...(selectedConnection ? { connectionId: selectedConnection.id } : { enroll: true }) })
     });
+    if (!selectedConnection && result?.id) choose(providerId, result.id);
     toast(`${providerId} connected.`, { tone: "success" });
     document.dispatchEvent(new CustomEvent("harness:refresh"));
   }
 
-  async function handleConnectGh(): Promise<void> {
-    await api("/api/connectors/github/connect", {
+  async function handleConnectGh(verification?: { connectionId: string; verifySubject: string }): Promise<void> {
+    const result = await api<ConnectorConnection>("/api/connectors/github/connect", {
       method: "POST",
-      body: JSON.stringify({ method: "gh" })
+      body: JSON.stringify({ method: "gh", ...(verification ?? { enroll: true }) })
     });
+    if (result?.id) choose("github", result.id);
     toast("GitHub connected via CLI.", { tone: "success" });
     document.dispatchEvent(new CustomEvent("harness:refresh"));
   }
 
   // The connection dialog asks first (inline confirm) and shows any error itself.
   async function handleDisconnect(connectionId: string): Promise<void> {
-    await api(`/api/connectors/${connectionId}`, { method: "DELETE" });
-    toast("Connector disconnected.");
+    setAnnouncement("");
+    await api(`/api/connectors/${encodeURIComponent(connectionId)}`, { method: "DELETE" });
+    if (selectedProvider) choose(selectedProvider.id, "");
+    setAnnouncement("Account disconnected.");
+    document.dispatchEvent(new CustomEvent("harness:refresh"));
+  }
+
+  async function handleProjects(connectionId: string, projectIds: string[], expectedProjectIds: ProjectSelection) {
+    setAnnouncement("");
+    await api(`/api/connectors/${encodeURIComponent(connectionId)}`, {
+      method: "PATCH", body: JSON.stringify({ config: { projectIds }, expectedProjectIds })
+    });
+    setAnnouncement("Projects saved.");
     document.dispatchEvent(new CustomEvent("harness:refresh"));
   }
 
@@ -83,9 +121,9 @@ function ConnectorsView({ state }: { state: ConnectorsState }) {
     projectBindings: Record<string, string>
   ): Promise<void> {
     const first = resources[0];
-    const clickUpConnection = connectionForProvider(state.connections, "clickup");
-    const currentClickUp = clickUpConnection?.config.clickup ?? {};
-    await api(`/api/connectors/${connectionId}`, {
+    if (selectedConnection?.id !== connectionId) throw new Error("Choose a ClickUp account.");
+    const currentClickUp = selectedConnection.config.clickup ?? {};
+    await api(`/api/connectors/${encodeURIComponent(connectionId)}`, {
       method: "PATCH",
       body: JSON.stringify({
         config: {
@@ -104,17 +142,21 @@ function ConnectorsView({ state }: { state: ConnectorsState }) {
   }
 
   async function handleSyncClickUpLists(connectionId: string): Promise<void> {
-    if (syncingClickUpConnectionId) return;
-    setSyncingClickUpConnectionId(connectionId);
+    if (syncingClickUpConnectionIds.has(connectionId) || selectedConnection?.id !== connectionId) return;
+    setSyncingClickUpConnectionIds(previous => new Set(previous).add(connectionId));
     try {
-      const resources = await api<ConnectorResourceOption[]>(`/api/connectors/${connectionId}/resources?refresh=1`);
-      setClickUpResources(resources ?? []);
+      const resources = await api<ConnectorResourceOption[]>(`/api/connectors/${encodeURIComponent(connectionId)}/resources?refresh=1`);
+      setSynced(previous => new Map(previous).set(connectionId, { account: selectedConnection, resources: resources ?? [] }));
       toast("ClickUp lists synced.", { tone: "success" });
       document.dispatchEvent(new CustomEvent("harness:refresh"));
     } catch (err) {
       errorToast((err as Error).message);
     } finally {
-      setSyncingClickUpConnectionId(null);
+      setSyncingClickUpConnectionIds(previous => {
+        const next = new Set(previous);
+        next.delete(connectionId);
+        return next;
+      });
     }
   }
 
@@ -122,21 +164,28 @@ function ConnectorsView({ state }: { state: ConnectorsState }) {
     () => providers.find((p) => p.id === selectedId) ?? providers[0],
     [providers, selectedId]
   );
-  const selectedConnection = selectedProvider
-    ? connectionForProvider(state.connections, selectedProvider.id)
-    : undefined;
+  const accounts = active.filter(row => row.providerId === selectedProvider?.id);
+  const choice = selectedProvider ? choices[selectedProvider.id] : undefined;
+  const selectedConnection = accounts.find(row => row.id === choice);
+  const refreshed = selectedConnection && synced.get(selectedConnection.id);
+  const clickUpResources = refreshed && refreshed.account === selectedConnection
+    ? refreshed.resources : selectedConnection?.config.clickup?.cachedResources ?? [];
 
-  const connectedCount = providers.filter((p) => connectionForProvider(state.connections, p.id)).length;
-  const polledLists = subscribedListCount(connectionForProvider(state.connections, "clickup"));
-
-  const health = `${connectedCount} connected${polledLists ? ` · polling ${polledLists} ${polledLists === 1 ? "list" : "lists"}` : ""}`;
+  const count = new Set(catalogAccounts.map(row => row.providerId)).size;
+  const polledLists = active.reduce((sum, row) => sum + subscribedListCount(row), 0);
+  const health = [
+    `${count} provider${count === 1 ? "" : "s"}`,
+    `${catalogAccounts.length} account${catalogAccounts.length === 1 ? "" : "s"}`,
+    ...(polledLists ? [`polling ${polledLists} ${polledLists === 1 ? "list" : "lists"}`] : [])
+  ].join(" · ");
 
   return (
     <div class="settings-embedded-panel catalog-view">
+      <span class="sr-only" role="status">{announcement}</span>
       <div class="catalog-shell">
         <Catalog
           providers={providers}
-          connections={state.connections}
+          connections={catalogAccounts}
           selectedId={selectedProvider?.id ?? ""}
           query={query}
           health={health}
@@ -144,17 +193,27 @@ function ConnectorsView({ state }: { state: ConnectorsState }) {
           onSelect={setSelectedId}
         />
         <main class="catalog-detail">
-          {selectedProvider ? (
+          {selectedProvider && isGoogle(selectedProvider.id) ? (
+            <GoogleDetail key={selectedProvider.id + "/" + (target.account ?? "")}
+              provider={selectedProvider} google={google} linked={selectedProvider.id === selectedId ? target.account : null} />
+          ) : selectedProvider ? (
             <DetailPanel
               key={selectedProvider.id}
               provider={selectedProvider}
               {...(selectedConnection ? { connection: selectedConnection } : {})}
+              {...(accounts.length ? { picker: {
+                accounts,
+                selected: choice === null ? null : selectedConnection?.id ?? "",
+                onSelect: (id: string | null) => choose(selectedProvider.id, id)
+              } } : {})}
               resources={clickUpResources}
               projects={ui.data?.projects ?? []}
-              syncing={selectedConnection?.id === syncingClickUpConnectionId}
+              syncing={!!selectedConnection && syncingClickUpConnectionIds.has(selectedConnection.id)}
               handlers={{
                 onConnectToken: handleConnectToken,
+                onVerifyGh: handleConnectGh,
                 onConnectGh: () => handleConnectGh().catch((err: unknown) => errorToast((err as Error).message)),
+                onProjects: handleProjects,
                 onDisconnect: handleDisconnect,
                 onSync: (connectionId) => void handleSyncClickUpLists(connectionId),
                 onListChange: handleClickUpListChange

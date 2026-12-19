@@ -1,4 +1,4 @@
-import type { ConnectorVault } from "../../connectors/vault/types.ts";
+import type { ForgeAccess } from "./resolve.ts";
 import type { MergeRequestInput, MergeRequestProviderId, MergeRequestResult } from "./types.ts";
 import {
   createMergeRequestProvider,
@@ -7,22 +7,18 @@ import {
   resolveRemoteRepo
 } from "./resolve.ts";
 
-type FetchLike = typeof fetch;
-
 export type { MergeRequestResult } from "./types.ts";
 export { hostToProviderId } from "./resolve.ts";
 export { readOriginRemote } from "../../connectors/repo-bind.ts";
 export { composeMergeRequestContent } from "./compose.ts";
 
-export async function createMergeRequestForRepo(options: {
+export async function createMergeRequestForRepo(options: ForgeAccess & {
   root: string;
   repoPath: string;
   sourceBranch: string;
   targetBranch: string;
   title: string;
   description: string;
-  fetchImpl?: FetchLike;
-  vault?: ConnectorVault;
 }): Promise<MergeRequestResult> {
   const repo = await resolveRemoteRepo(options.repoPath);
   if (!repo) {
@@ -30,10 +26,8 @@ export async function createMergeRequestForRepo(options: {
   }
 
   const providerId = hostToProviderId(repo.host);
-  const token = await resolveMergeRequestAuth(options.root, providerId, {
-    ...(options.vault !== undefined ? { vault: options.vault } : {})
-  });
-  const provider = createMergeRequestProvider(providerId, options.fetchImpl);
+  const { token, fetchImpl } = await resolveMergeRequestAuth(options.root, providerId, repo, options);
+  const provider = createMergeRequestProvider(providerId, fetchImpl);
 
   const input: MergeRequestInput = {
     repo,
@@ -51,15 +45,13 @@ export async function createMergeRequestForRepo(options: {
  * handoff (after review acceptance); never at creation time. Throws on forge
  * API failure so the caller can surface it without blocking task completion.
  */
-export async function markMergeRequestReadyForRepo(options: {
+export async function markMergeRequestReadyForRepo(options: ForgeAccess & {
   root: string;
   repoPath: string;
   provider: MergeRequestProviderId;
   number: number;
   expectedHeadRevision?: string;
   expectedUrl?: string;
-  fetchImpl?: FetchLike;
-  vault?: ConnectorVault;
 }): Promise<void> {
   const repo = await resolveRemoteRepo(options.repoPath);
   if (!repo) {
@@ -73,10 +65,8 @@ export async function markMergeRequestReadyForRepo(options: {
     );
   }
 
-  const token = await resolveMergeRequestAuth(options.root, providerId, {
-    ...(options.vault !== undefined ? { vault: options.vault } : {})
-  });
-  const provider = createMergeRequestProvider(providerId, options.fetchImpl);
+  const { token, fetchImpl } = await resolveMergeRequestAuth(options.root, providerId, repo, options);
+  const provider = createMergeRequestProvider(providerId, fetchImpl);
 
   return provider.markReady({
     repo,

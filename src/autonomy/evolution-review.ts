@@ -87,9 +87,9 @@ Your job is to find **cross-run patterns** — recurring bugs, failure modes, op
 
 ## Mandate
 
-1. Study the run snapshots below, then investigate deeper with MCP: \`read_run\`, \`read_task\`, \`list_runs\`, \`gbrain_search\`, \`kernel_read\`, \`read_skill\`.
+1. Study the run snapshots below, then investigate deeper with MCP: \`read_run\`, \`read_task\`, \`list_runs\`, \`project_memory_search\`, \`kernel_read\`, \`read_skill\`.
 2. Look for patterns that repeat across runs (same root cause, same confusion, same missing skill, same daemon edge case) — not one-off task outcomes.
-3. Submit harness improvements via \`propose_skill\` (playbooks/checklists), \`propose_rule\` (kernel policy), or \`propose_hook\`. Use \`gbrain_propose\` for operator-facing lessons that belong in personal memory, not repo-backed harness files.
+3. Submit harness improvements via \`propose_skill\` (playbooks/checklists), \`propose_rule\` (kernel policy), or \`propose_hook\`. Save authorized project lessons with \`project_memory_capture\` only when this run has a project session.
 4. Do NOT file duplicate \`propose_*\` tickets for a target that already has an active proposal. For substantial implementation work, use \`tech_debt_capture\` instead.
 5. Do NOT edit harness files directly.
 6. Group skill observations by source, release version and body SHA-256. A prepared prompt identifies its bound skill. A recorded read identifies the version returned by the tool. Neither measures task quality. Label skill improvement proposals as hypotheses until a matched comparison verifies better outcomes. Cite run IDs and aggregate measurements, and omit transcripts and repository source. Keep AgentKit changes for upstream review or propose a local alternative.

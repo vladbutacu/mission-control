@@ -39,7 +39,7 @@ describe("per-project harness memory", () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  it("captures memory pages under the project's state dir", async () => {
+  it("captures memory in a project store and leaves no page file", async () => {
     const page = await captureMemoryPage(root, projectA, {
       slug: "overview",
       type: "project",
@@ -51,7 +51,8 @@ describe("per-project harness memory", () => {
     expect(page.projectId).toBe(projectA);
     await expect(
       readFile(path.join(projectDir(root, projectA), "memory", "pages", "overview.md"), "utf8")
-    ).resolves.toContain("Alpha is the active project.");
+    ).rejects.toMatchObject({ code: "ENOENT" });
+    expect((await getMemoryPage(root, projectA, "overview")).content).toContain("Alpha is the active project.");
   });
 
   it("lists, reads, and searches only the scoped project's pages", async () => {
@@ -119,7 +120,7 @@ describe("per-project harness memory", () => {
         type: "decision",
         title: "Storage",
         tags: ["agents"],
-        content: "The harness owns embedded gbrain memory."
+        content: "The harness owns embedded project memory."
       })
       .expect(201);
 
@@ -133,14 +134,14 @@ describe("per-project harness memory", () => {
     await request(app).post("/api/memory/index/rebuild").send({ projectId: projectA, targetPaths: [] }).expect(200);
     const search = await request(app)
       .get("/api/memory/index/search")
-      .query({ projectId: projectA, q: "embedded gbrain" })
+      .query({ projectId: projectA, q: "embedded project" })
       .expect(200);
-    expect(search.body[0]).toMatchObject({ sourceType: "memory", id: "memory:decisions/storage" });
+    expect(search.body[0]).toMatchObject({ sourceType: "memory", id: list.body[0].id, slug: "decisions/storage", revision: list.body[0].revision });
 
     const page = await request(app)
       .get(`/api/memory/pages/decisions%2Fstorage?projectId=${projectA}`)
       .expect(200);
-    expect(page.body.content).toContain("embedded gbrain memory");
+    expect(page.body.content).toContain("embedded project memory");
   });
 
   it("requires projectId on memory routes", async () => {
@@ -151,19 +152,19 @@ describe("per-project harness memory", () => {
   it("deletes a memory page through the API", async () => {
     const app = createServer({ root });
 
-    await request(app)
+    const { body: saved } = await request(app)
       .post("/api/memory/pages")
       .send({ projectId: projectA, slug: "cleanup", type: "note", title: "Cleanup", tags: [], content: "Disposable." })
       .expect(201);
 
-    await request(app).delete(`/api/memory/pages/cleanup?projectId=${projectA}`).expect(204);
+    await request(app).delete("/api/memory/pages/cleanup").query({ projectId: projectA, id: saved.id, revision: saved.revision }).expect(204);
 
     const list = await request(app).get(`/api/memory/pages?projectId=${projectA}`).expect(200);
     expect(list.body.map((p: { slug: string }) => p.slug)).not.toContain("cleanup");
-    await request(app).delete(`/api/memory/pages/cleanup?projectId=${projectA}`).expect(404);
+    await request(app).delete("/api/memory/pages/cleanup").query({ projectId: projectA, id: saved.id, revision: saved.revision }).expect(404);
   });
 
-  it("captures gbrain_propose memory locally without queueing a task", async () => {
+  it("captures a project note locally without queueing a task", async () => {
     const { captureMemoryFromAgent } = await import("../src/memory/capture.ts");
     const { listTasks } = await import("../src/core/tasks/tasks.ts");
 

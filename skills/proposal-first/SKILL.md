@@ -13,4 +13,4 @@ Check current skills, kernel rules and open tickets before proposing a recurring
 | Operator-owned skill | `propose_skill({name, description, body, rationale})` |
 | Hook | `propose_hook({targetPath, title, rationale, content})` |
 
-For authorized project-local memory use `gbrain_propose({slug, title, content, type, rationale})`. It writes immediately.
+For authorized project-local memory use `project_memory_capture({slug, title, content, type, rationale})`. It writes immediately.

@@ -94,6 +94,14 @@ export function EditDialog({
   useEffect(() => {
     const dlg = ref.current;
     if (!dlg) return;
+    const restoreFocus = () => {
+      const target = opener.current;
+      opener.current = null;
+      // A native close can arrive after the user has already moved to another control.
+      if (target?.isConnected && (document.activeElement === document.body || dlg.contains(document.activeElement))) {
+        target.focus();
+      }
+    };
     const onNativeClose = () => {
       // The browser can close a native dialog without a cancelable `cancel` event: on a second
       // Esc with no key or click in between, or on the first Esc when the page has had no user
@@ -105,14 +113,13 @@ export function EditDialog({
         return;
       }
       if (wantOpen.current) latest.current.onClose();
-      const target = opener.current;
-      opener.current = null;
-      if (target?.isConnected) target.focus();
+      restoreFocus();
     };
     dlg.addEventListener("close", onNativeClose);
     return () => {
       dlg.removeEventListener("close", onNativeClose);
       if (dlg.open) dlg.close();
+      restoreFocus();
     };
   }, []);
 

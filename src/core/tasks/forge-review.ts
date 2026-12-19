@@ -163,7 +163,7 @@ export async function refreshTaskForgeReview(
     return { taskId: task.id, status: "skipped", routed: false };
   }
   const snapshot = await getMergeRequestReviewSnapshot({
-    root,
+    root, task,
     repoPath: task.repoPath,
     url: task.mergeRequest.url,
     provider: task.mergeRequest.provider,

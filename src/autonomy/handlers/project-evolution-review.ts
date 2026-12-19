@@ -1,3 +1,4 @@
+import { belongsToProject } from "../../core/projects/task-scope.ts";
 import path from "node:path";
 
 import { listRuns } from "../../core/tasks/runs.ts";
@@ -27,7 +28,7 @@ export async function runProjectEvolutionReview(
 
   const allRuns = await listRuns(root, project.id);
   const projectTasks = (await listTasks(root)).filter(
-    (t) => t.repoPath === project.repoPath || t.targets.some((tgt) => tgt.path.startsWith(project.repoPath))
+    (t) => belongsToProject(t, project)
   );
   const projectTaskIds = new Set(projectTasks.map((t) => t.id));
 
@@ -58,7 +59,7 @@ export async function runProjectEvolutionReview(
 1. Study the run snapshots below. Use \`read_task\`, \`read_run\`, \`list_runs\` to investigate.
 2. Look for recurring friction in this project's workflows and codebase.
 3. Queue fixes via \`tech_debt_capture(projectId: "${project.id}")\`.
-4. Do NOT use \`propose_rule\`, \`propose_skill\`, \`propose_hook\`, or \`gbrain_propose\`.
+4. Do NOT use \`propose_rule\`, \`propose_skill\`, \`propose_hook\`, or \`project_memory_capture\`.
 5. Do NOT edit project files directly.
 
 ## Project runs

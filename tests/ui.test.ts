@@ -4,6 +4,55 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+it("applies private viewer theme colors together under reduced motion", () => {
+  const css = readFileSync("src/ui/features/assistant/viewer/viewer.css", "utf8");
+  expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\*,\s*\*::before,\s*\*::after \{\s*transition-property: none !important;/);
+});
+
+it("keeps follow-up decisions and schedule controls readable on narrow screens", () => {
+  const css = readFileSync("src/ui/features/assistant/viewer/viewer.css", "utf8");
+  expect(css).toMatch(/\.private \.review-plan \{[^}]*grid-template-columns: minmax\(0, 1fr\);/);
+  expect(css).toMatch(/\.private \.check-actions \.edit-dialog-body \{[^}]*overflow-wrap: anywhere;/);
+  expect(css).toMatch(/\.private \.check-link \{[^}]*min-height: 44px;/);
+});
+
+it("keeps memory citations and confirmation on one readable track at phone width", () => {
+  const css = readFileSync("src/ui/features/assistant/viewer/viewer.css", "utf8");
+  expect(css).toMatch(/\.private \.memory-evidence \{[^}]*grid-template-columns: minmax\(0, 1fr\);/);
+  expect(css).toMatch(/\.private \.memory-review \.edit-dialog-body \{[^}]*overflow-wrap: anywhere;/);
+  expect(css).toMatch(/\.private \.memory-review \.source-actions button \{[^}]*min-height: 44px;/);
+  expect(css).toMatch(/\.private \.memory-actions \.memory-review \{[^}]*margin: 0;/);
+});
+
+it("keeps the private calendar date and time readable beside long event names", () => {
+  const css = readFileSync("src/ui/features/assistant/viewer/viewer.css", "utf8");
+  expect(css).toMatch(/\.private \.calendar-day \{[^}]*margin-top: 18px;/);
+  expect(css).toMatch(/\.private \.calendar-day \.line \{[^}]*grid-template-columns: 3\.25rem minmax\(0, 1fr\);/);
+  expect(css).toMatch(/\.private \.calendar-day \.line > time \{[^}]*white-space: nowrap;/);
+  expect(css).toMatch(/\.private \.calendar-day \.line > span \{[^}]*overflow-wrap: anywhere;/);
+});
+
+it("keeps Assistant mobile navigation in three tracks above the shared flex rule", () => {
+  const css = readFileSync("src/ui/features/assistant/assistant.css", "utf8");
+  const personal = readFileSync("src/ui/features/assistant/viewer/personal.css", "utf8");
+  expect(personal).not.toMatch(/\.sam\.personal > nav\s*\{[^}]*grid-template-columns/);
+  expect(css).toContain(".sam :where(button,");
+  expect(css).toMatch(/@media \(max-width: 850px\)[\s\S]*\.sam nav \{ display: grid; grid-template-columns: repeat\(3, minmax\(min-content, 1fr\)\)/);
+  const mobile = css.split("@media (max-width: 850px)")[1]?.split("\n}")[0];
+  const button = mobile?.split(".sam nav button {")[1]?.split("}")[0];
+  expect(button).toContain("min-height: 48px;");
+  expect(button).toContain("font-size: 0.8125rem;");
+  expect(button).toContain("overflow-wrap: normal;");
+});
+
+it("keeps the Inbox destination and dated source captions legible at phone widths", () => {
+  const css = readFileSync("src/ui/features/assistant/assistant.css", "utf8");
+  expect(css).toMatch(/\.sam \.brief-route \{[^}]*flex-wrap: wrap;/);
+  const mobile = css.split("@media (max-width: 850px)")[1]?.split("\n}")[0];
+  expect(mobile).toContain(".sam .facts span { display: contents; }");
+  expect(mobile).toContain(".sam .facts small { order: 1; width: 100%; }");
+});
+
 it("keeps long conversation summaries within the ticket column", () => {
   const css = readFileSync("src/ui/styles/task-detail.css", "utf8");
   for (const selector of [".tk-thread-in", ".tk-thread .thread"]) {
@@ -1465,7 +1514,8 @@ describe("ui slice 1 safety and theme", () => {
     expect(tree).toContain("Active runs will stop before their tickets are deleted.");
     expect(tree).toContain("Clean all runs?");
     // Disconnect asks inline in the connection dialog (EditDialog destructive confirm).
-    expect(tree).toContain("Imported bindings stay, but live sync stops until you reconnect.");
+    expect(tree).toContain("Existing links will stop syncing. Reconnecting creates a new account connection.");
+    expect(tree).not.toContain("Imported bindings stay, but live sync stops until you reconnect.");
     expect(tree).toContain("Dismiss imported PR plans?");
     expect(tree).toContain("/pm-status");
   });
@@ -2533,4 +2583,142 @@ describe("catalog search, retry and reflow", () => {
     // Tools & models fills a wide screen with a second column from 1500px.
     expect(css).toMatch(/@media \(min-width: 1500px\)[\s\S]*\.v4-td-body\s*\{[^}]*grid-template-columns:\s*minmax\(0, 3fr\) minmax\(0, 2fr\)/);
   });
+});
+
+it("keeps account controls adaptive and project choices touch sized", () => {
+  const component = readFileSync("src/ui/styles/index.css", "utf8");
+  expect(component).toContain('@import "./connector-accounts.css"');
+  const css = readFileSync("src/ui/styles/connector-accounts.css", "utf8");
+  const rule = (selector: string) => css.split(selector + " {")[1]?.split("}")[0];
+  expect(rule(".connector-account-picker")).toContain("flex-wrap: wrap");
+  expect(rule(".connector-account-picker")).toContain("margin-bottom:");
+  expect(rule(".connector-account-picker .select")).toContain("flex: 1 1 9rem");
+  expect(rule(".connector-account-picker .btn")).toContain("white-space: nowrap");
+  for (const selector of [".connector-account-picker .select", ".connector-account-picker .btn", ".connector-project-choice"]) {
+    expect(rule(selector)).toContain("min-height: 44px");
+  }
+  expect(rule(".connector-project-choice")).toContain("overflow-wrap: anywhere");
+  expect(css).toMatch(/@media \(max-width: 1080px\)\s*\{\s*\.settings-embedded-panel > \.catalog-shell > \.catalog-rail\.connector-rail\s*\{[^}]*max-height:\s*min\(58svh, 400px\)/);
+});
+
+it("keeps the Assistant provider value before the trailing action on narrow screens", () => {
+  const css = readFileSync("src/ui/features/settings/assistant.css", "utf8");
+  expect(css).toMatch(/\.assistant-settings \.edit-row-btn \.edit-row-value\s*\{[^}]*order:\s*0;[^}]*text-align:\s*right/);
+  expect(css).toMatch(/\.assistant-settings button\.edit-row-btn\s*\{[^}]*flex-wrap:\s*nowrap/);
+});
+
+it("keeps memory controls in a single row with touch targets and long notes within the panel", () => {
+  const styles = readFileSync("src/ui/styles/index.css", "utf8");
+  expect(styles.indexOf('import "./memory.css"')).toBeGreaterThan(styles.indexOf('import "./responsive.css"'));
+  const css = readFileSync("src/ui/styles/memory.css", "utf8");
+  expect(css).toContain("grid-template-columns: minmax(0, 1fr) auto");
+  expect(css).toContain("overflow-wrap: anywhere");
+  expect(css).toContain("min-height: 44px");
+});
+
+it("contains project tabs and keeps note dialog controls usable on touch screens", () => {
+  const css = readFileSync("src/ui/styles/memory.css", "utf8");
+  expect(css).toMatch(/@media \(max-width: 768px\), \(pointer: coarse\)[\s\S]*\.project-panel-memory :is\(\.input, \.btn\)\s*\{[^}]*min-height:\s*44px/);
+  expect(css).toMatch(/\.project-tabs\s*\{[^}]*overflow-x:\s*auto/);
+  expect(css).toMatch(/\.memory-summary span\s*\{[^}]*line-clamp:\s*2/);
+  expect(css).toMatch(/\.edit-dialog-close\s*\{[^}]*min-width:\s*44px[^}]*min-height:\s*44px/);
+});
+
+it("keeps the light project note action and its dialog on the darker teal", () => {
+  const css = readFileSync("src/ui/styles/memory.css", "utf8");
+  expect(css).toMatch(/\[data-theme="light"\].*\.project-panel-memory.*\.memory-options.*\.btn-primary\s*\{[^}]*--accent:\s*var\(--accent-hover\)/);
+});
+
+it("fits Sam inside the normal workspace without hiding the rail and keeps retry at least 44px tall", () => {
+  const styles = readFileSync("src/ui/features/assistant/assistant.css", "utf8");
+  expect(styles).toMatch(/\.sam-frame\s*\{[^}]*width: 100%;[^}]*height: 100%;[^}]*border: 0;/);
+  expect(styles).not.toMatch(/\.app-shell:has\(\.sam-frame\)\s+\.app-rail/);
+  const entry = readFileSync("src/ui/features/assistant/viewer/entry.tsx", "utf8");
+  expect(entry).toContain('class="gate-action"');
+  const css = readFileSync("src/ui/features/assistant/gate.css", "utf8");
+  expect(css).toMatch(/\.sam\.gate \.gate-action\s*\{[^}]*min-height: 44px;/);
+});
+
+it("keeps the private viewer input border and hint at full theme contrast", () => {
+  const css = readFileSync("src/ui/features/assistant/viewer/viewer.css", "utf8");
+  expect(css).toMatch(/\.private input \{[^}]*border: 1px solid var\(--ink-muted\);/);
+  expect(css).toMatch(/\.private input::placeholder \{[^}]*color: var\(--ink-muted\); opacity: 1;/);
+});
+
+it("bounds the private source dialog and wraps account names at phone widths", () => {
+  const css = readFileSync("src/ui/features/assistant/viewer/viewer.css", "utf8");
+  expect(css).toMatch(/\.private \.source-manager dialog \{[^}]*width: min\(32rem, calc\(100vw - 24px\)\);[^}]*max-height: calc\(100dvh - 24px\);/);
+  expect(css).toMatch(/\.source-manager :is\(\.edit-row-label, h3\) \{ overflow-wrap: anywhere; white-space: normal;/);
+  expect(css).toMatch(/\.source-manager button \{ min-height: 44px;/);
+});
+
+it("keeps Google permission choices in one full-width column with visible keyboard focus", () => {
+  const css = readFileSync("src/ui/features/assistant/viewer/viewer.css", "utf8");
+  expect(css).toMatch(/\.private \.source-manager \.source-choices \{[^}]*display: grid;[^}]*grid-template-columns: minmax\(0, 1fr\);/);
+  expect(css).toMatch(/\.source-choices button \{[^}]*width: 100%;[^}]*justify-content: flex-start;[^}]*text-align: left;[^}]*background: transparent;/);
+  expect(css).toContain(".source-choices button + button { border-top: 1px solid var(--hairline);");
+  expect(css).toMatch(/\.source-choices button:focus-visible \{[^}]*outline: 2px solid/);
+});
+
+it("keeps the in-app reminder in normal flow and reachable when text wraps", () => {
+  const css = readFileSync("src/ui/features/assistant/viewer/viewer.css", "utf8");
+  expect(css).toMatch(/\.private \.notice-link \{[^}]*flex: none;[^}]*min-height: 44px;[^}]*white-space: normal;/);
+  expect(css).toMatch(/\.private \.notice-link:focus-visible \{[^}]*outline: 2px solid/);
+  expect(css).toMatch(/\.private \.notice-log summary \{[^}]*min-height: 44px;/);
+});
+
+it("wraps memory evidence and confirmation controls inside the private dialog", () => {
+  const css = readFileSync("src/ui/features/assistant/viewer/viewer.css", "utf8");
+  expect(css).toMatch(/\.private \.records dialog \{[^}]*overflow-wrap: anywhere;/);
+  expect(css).toMatch(/\.private \.records button \{[^}]*max-width: 100%;[^}]*white-space: normal;/);
+});
+
+it("wraps multiline sample chat messages on narrow screens", () => {
+  const css = readFileSync("src/ui/features/assistant/viewer/viewer.css", "utf8");
+  expect(css).toMatch(/\.private \.exchange p \{[^}]*white-space: pre-wrap;[^}]*overflow-wrap: anywhere;/);
+});
+
+it("keeps the Assistant dividers and private list out of the phone icon rail", () => {
+  const css = readFileSync("src/ui/shell/sam-rail.css", "utf8");
+  expect(css).toMatch(/\.sam-divider\s*\{[^}]*border-top: 1px solid var\(--hairline\)/);
+  expect(css).toMatch(/@media \(max-width: 720px\)[^{]*\{[^}]*\.sam-divider[^}]*display: none/);
+});
+
+it("hides scrollbars across the dashboard and chat without clipping scrollable content", () => {
+  const theme = readFileSync("src/ui/theme.css", "utf8");
+  expect(theme).toMatch(/\*\s*\{\s*scrollbar-width: none;/);
+  expect(theme).toMatch(/::-webkit-scrollbar\s*\{\s*display: none;/);
+  for (const file of ["styles/memory", "features/assistant/assistant", "features/assistant/viewer/personal"]) {
+    expect(readFileSync("src/ui/" + file + ".css", "utf8")).not.toMatch(/scrollbar-width:\s*(thin|auto)/);
+  }
+  expect(readFileSync("src/ui/features/assistant/assistant.css", "utf8")).toMatch(/\.sam \.flow, \.sam aside \{[^}]*overflow: auto/);
+});
+
+it("fits the memory graph below the controls while allowing independent detail scrolling", () => {
+  const css = readFileSync("src/ui/features/assistant/viewer/personal.css", "utf8");
+  expect(css).toMatch(/\.personal-memory:has\(> \.memory-explorer\) \{[^}]*height: 100%/);
+  expect(css).toMatch(/\.memory-explorer \{[^}]*flex: 1;[^}]*min-height: 0/);
+  expect(css).toMatch(/\.memory-panel \{[^}]*overflow: auto/);
+  expect(css).not.toMatch(/\.memory-(canvas|panel) \{[^}]*dvh/);
+});
+
+it("keeps personal memory search and long records usable at phone width", () => {
+  const css = readFileSync("src/ui/features/assistant/viewer/personal.css", "utf8");
+  expect(css).toMatch(/\.personal \.memory-tools \{[^}]*flex-wrap: wrap;/);
+  expect(css).toMatch(/\.personal \.memory-tools :is\(input, select\) \{[^}]*min-width: 0;[^}]*min-height: 44px;/);
+  expect(css).toMatch(/\.personal \.personal-memory \.edit-row\.has-aside \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto;/);
+  expect(css).toMatch(/\.personal \.personal-memory \.edit-row-label \{[^}]*overflow-wrap: anywhere;/);
+});
+
+it("gives the conversation title and status the hidden delete button’s space on desktop", () => {
+  const css = readFileSync("src/ui/features/assistant/viewer/recent-chats.css", "utf8");
+  expect(css).toMatch(/@media \(hover: hover\) and \(pointer: fine\)\s*\{[^@]*\.recent-row:not\(:hover, :focus-within\) > button:first-child\s*\{[^}]*grid-column: 1 \/ -1;/);
+});
+
+it("keeps memory details beside the graph only when both fit", () => {
+  const css = readFileSync("src/ui/features/assistant/viewer/personal.css", "utf8");
+  expect(css).not.toContain(".graph-picker");
+  expect(css).toMatch(/\.graph-keys button:focus-visible \{[^}]*clip-path: none/);
+  expect(css).toMatch(/\.memory-explorer \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto/);
+  expect(css).toMatch(/@container memory \(max-width: 700px\) \{\s*\.personal \.memory-panel \{[^}]*position: absolute/);
 });

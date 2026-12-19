@@ -10,6 +10,7 @@ import {
   listProviderConditions,
   markProviderConditionsRead,
   observeProviderCondition,
+  reconcileTaskConditions,
   resolveProviderCondition,
   unavailableToolsForRouting
 } from "../src/core/agents/provider-conditions.ts";
@@ -75,6 +76,61 @@ describe("provider condition episodes", () => {
       totalCount: 1,
       entries: [{ scope: { kind: "tool", toolId: "claude" }, state: "open" }]
     });
+  });
+
+  it("retires warnings for tasks already deleted before startup without touching other warnings", async () => {
+    const time = "2026-12-02T19:00:00.000Z";
+    await observeProviderCondition(root, observation(time));
+    for (const taskId of ["active", "deleted"]) {
+      await observeProviderCondition(root, {
+        ...observation(taskId === "deleted" ? "2099-01-01T00:00:00.000Z" : time),
+        scope: { kind: "stage", toolId: "claude", taskId, stageId: "implement" },
+        reason: "stage-blocked"
+      });
+    }
+    await writeJsonFile(root, "data/state/tasks.json", [{ id: "active" }]);
+    await reconcileTaskConditions(root);
+    const { entries } = await listProviderConditions(root);
+    expect(entries).toHaveLength(3);
+    expect(entries.filter(entry => entry.state === "resolved").map(entry => entry.scope.taskId)).toEqual(["deleted"]);
+  });
+
+  it("dismisses only the displayed warning, preserves routing and shows a later recurrence", async () => {
+    const app = request(createServer({ root, testMode: true }));
+    const warning = {
+      ...observation("2026-12-02T19:00:00.000Z"),
+      scope: { kind: "tool", toolId: "claude" },
+      reason: "authentication-failed",
+      summary: "Claude needs sign-in."
+    } as const;
+    const first = await observeProviderCondition(root, warning);
+    const current = await observeProviderCondition(root, { ...warning, evidenceAt: "2026-12-02T19:05:00.000Z" });
+    const dismiss = (lastSeenAt: string) => app.post("/api/provider-conditions/dismiss").send({ id: first.id, lastSeenAt });
+    await dismiss(first.lastSeenAt).expect(409);
+    expect((await listProviderConditions(root)).entries[0]?.dismissed).toBeFalsy();
+    await dismiss(current.lastSeenAt).expect(200, { dismissed: true });
+    expect(await listProviderConditions(root)).toMatchObject({
+      unreadCount: 0, entries: [{ id: first.id, state: "open", read: false, dismissed: true }]
+    });
+    expect(await unavailableToolsForRouting(root)).toContain("claude");
+    await resolveProviderCondition(root, warning.scope, warning.reason, "2026-12-02T19:10:00.000Z");
+    await observeProviderCondition(root, { ...warning, evidenceAt: "2026-12-02T19:15:00.000Z" });
+    const next = await listProviderConditions(root);
+    expect(next.unreadCount).toBe(1);
+    expect(next.entries[0]!.id).not.toBe(first.id);
+    expect(next.entries[0]!.dismissed).toBeFalsy();
+  });
+
+  it("pages active warnings before old history can crowd them out of Home", async () => {
+    const active = await observeProviderCondition(root, observation("2026-12-01T19:00:00.000Z"));
+    const newer = await observeProviderCondition(root, {
+      ...observation("2026-12-02T19:00:00.000Z"),
+      scope: { kind: "tool", toolId: "opencode" },
+      reason: "missing-executable"
+    });
+    await resolveProviderCondition(root, newer.scope, newer.reason, "2026-12-02T19:05:00.000Z");
+    const response = await request(createServer({ root, testMode: true })).get("/api/provider-conditions?queue=1&pageSize=1").expect(200);
+    expect(response.body).toMatchObject({ entries: [{ id: active.id }], totalCount: 1, nextCursor: null });
   });
 
   it("excludes only tools with an open authentication failure from routing", async () => {

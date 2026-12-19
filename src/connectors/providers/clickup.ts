@@ -20,7 +20,7 @@ function authHeaders(token: string): Record<string, string> {
 export async function fetchClickUpAccount(
   token: string,
   fetchImpl: FetchLike = fetch
-): Promise<{ accountLabel: string }> {
+): Promise<{ id: unknown; accountLabel: string; teams: ClickUpTeam[] }> {
   const response = await fetchImpl("https://api.clickup.com/api/v2/team", {
     headers: authHeaders(token)
   });
@@ -28,8 +28,11 @@ export async function fetchClickUpAccount(
     throw new Error(`ClickUp account lookup failed with status ${response.status}`);
   }
   const data = (await response.json()) as { teams?: ClickUpTeam[] };
+  const profile = await fetchImpl("https://api.clickup.com/api/v2/user", { headers: authHeaders(token) });
+  if (!profile.ok) throw new Error(`ClickUp user lookup failed with status ${profile.status}`);
+  const { user } = await profile.json() as { user?: { id?: unknown } };
   const firstTeam = data.teams?.[0];
-  return { accountLabel: firstTeam?.name ?? "ClickUp workspace" };
+  return { id: user?.id, accountLabel: firstTeam?.name ?? "ClickUp workspace", teams: data.teams ?? [] };
 }
 
 export async function fetchClickUpResources(

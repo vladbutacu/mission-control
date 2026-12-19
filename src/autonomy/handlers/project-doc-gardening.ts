@@ -47,14 +47,14 @@ export async function buildProjectDocGardeningContext(
 
   return [
     `Project: ${project.name} (${project.repoPath})`,
-    `Repo docs scanned: ${docSections.length}; memory pages scanned: ${memorySections.length}`,
+    `Repo docs scanned: ${docSections.length}; project notes scanned: ${memorySections.length}`,
     "",
     "Use filesystem tools and MCP to verify references against the project's current code.",
     "",
     "## Repo documentation",
     docSections.length ? docSections.join("\n\n") : "- none",
     "",
-    "## Project memory pages",
+    "## Project notes",
     memorySections.length ? memorySections.join("\n\n") : "- none"
   ].join("\n");
 }
@@ -66,9 +66,9 @@ Find documentation drift in this project's own docs and memory — broken file r
 
 ## Mandate
 
-1. Review the excerpts below; verify suspect references with filesystem reads and MCP (\`gbrain_search\`, \`read_task\`, \`read_run\`).
+1. Review the excerpts below; verify suspect references with filesystem reads and MCP (\`project_memory_search\`, \`read_task\`, \`read_run\`).
 2. For doc-file fixes that need an implementation pass, capture them with \`tech_debt_capture(projectId: "${project.id}")\` so the project's tech-debt sweep can queue a task.
-3. For the project's own memory wiki pages, file corrections with \`gbrain_propose(projectId: "${project.id}")\`.
+3. For project note corrections, use \`project_memory_read\` to verify the current note. Pass its id, slug and expectedRevision to \`project_memory_capture\` with the corrected title, content and rationale.
 4. Do NOT edit project files directly. Do NOT use \`propose_rule\`, \`propose_skill\`, or \`propose_hook\` — those target the harness kernel, not this project.
 5. Prefer concrete, actionable findings over vague "could be clearer" notes.
 

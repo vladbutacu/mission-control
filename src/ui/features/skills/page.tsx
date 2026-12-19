@@ -1,7 +1,7 @@
 import { groupSkillsByCategory } from "../../../core/catalog/skill-categories.ts";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "@ui/data/api.js";
-import { $ } from "@ui/shell/dom.js";
+import { useQuery } from "@ui/data/use-query.js";
 import {
   CatalogEmpty,
   CatalogListHead,
@@ -16,15 +16,6 @@ import { NewSkillDialog } from "./new-skill-dialog.js";
 
 const KERNEL_GROUP_ID = "__kernel";
 const SEARCH_FIELDS = "skill names and descriptions, and kernel section names";
-
-let cached: SkillsResponse | null = null;
-
-document.addEventListener("harness:refresh", () => {
-  cached = null;
-});
-document.addEventListener("harness:refresh-render", () => {
-  if ($("#skillsView")) cached = null;
-});
 
 function filterSkills(skills: SkillSummary[], query: string, textMatches: ReadonlySet<string>): SkillSummary[] {
   const q = query.trim().toLowerCase();
@@ -244,52 +235,20 @@ function SkillsView({ data, onCreated }: { data: SkillsResponse; onCreated: (nam
 }
 
 export function SkillsPanel() {
-  const [data, setData] = useState<SkillsResponse | null>(cached);
-  const [error, setError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    if (data) return;
-    let cancelled = false;
-    setError(null);
-    void api<SkillsResponse>("/api/skills")
-      .then((res) => {
-        if (cancelled) return;
-        if (!res) {
-          setError("The server returned nothing.");
-          return;
-        }
-        cached = res;
-        setData(res);
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [data, attempt]);
-
-  if (error) {
-    return (
-      <div class="settings-embedded-panel catalog-view">
-        <CatalogNotice title="Could not load skills." message={error} onRetry={() => setAttempt((n) => n + 1)} />
-      </div>
-    );
-  }
-  if (!data) return <p class="muted">Loading skills…</p>;
-  return (
-    <SkillsView
-      data={data}
-      onCreated={() => {
-        // Reload the list so the new skill appears; selection was already set by the view.
-        void api<SkillsResponse>("/api/skills").then((res) => {
-          if (res) {
-            cached = res;
-            setData(res);
-          }
-        });
-      }}
-    />
-  );
+  const { data, error, refetch } = useQuery({
+    queryKey: ["settings", "skills"],
+    queryFn: async ({ signal }) => {
+      const result = await api<SkillsResponse>("/api/skills", { signal });
+      if (!result) throw new Error("The server returned nothing.");
+      return result;
+    },
+  });
+  const refresh = () => { void refetch(); };
+  return <>
+    {error && <CatalogNotice title="Could not load skills." message={error.message} onRetry={refresh} />}
+    {data ? <SkillsView data={data} onCreated={refresh} /> : !error &&
+      <div class="settings-embedded-panel catalog-view" aria-busy="true">
+        <progress aria-label="Loading skills" />
+      </div>}
+  </>;
 }

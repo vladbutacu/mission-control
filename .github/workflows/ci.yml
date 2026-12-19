@@ -36,12 +36,8 @@ jobs:
       - run: npm run build:server
 
   test:
-    name: Tests (${{ matrix.shard }}/3)
+    name: Unit tests and offline tooling
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,22 +51,75 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
-      - name: Run test shard
-        run: npm test -- --shard="$SHARD/3"
+      - run: node --test .agents/skills/isolated-test-gate/tests/*.mjs .agents/skills/assistant-evaluation/tests/*.mjs .agents/skills/evidence-verification/tests/*.mjs
+      - name: Unit tests
+        run: |
+          node .agents/skills/isolated-test-gate/scripts/run.mjs unit
+          echo "Unit tests took ${SECONDS}s (target under 60s)." >> "$GITHUB_STEP_SUMMARY"
+          if (( SECONDS >= 60 )); then echo "::warning::Unit suite exceeded its 60s target"; fi
+
+  integration:
+    name: Integration tests (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup Node 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Integration tests
         env:
           SHARD: ${{ matrix.shard }}
+        run: |
+          node .agents/skills/isolated-test-gate/scripts/run.mjs integration "$SHARD/4"
+          echo "Integration shard $SHARD took ${SECONDS}s (15-minute limit)." >> "$GITHUB_STEP_SUMMARY"
+
+  packed:
+    name: Packed installation (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup Node 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - run: npm run test:packed
 
   check:
     name: check
     runs-on: ubuntu-latest
-    needs: [quality, test]
+    needs: [quality, test, integration, packed, node26-from-source]
     if: ${{ always() }}
     steps:
-      - name: Require all quality checks and test shards to pass
+      - name: Require all release checks to pass
         env:
           QUALITY: ${{ needs.quality.result }}
           TESTS: ${{ needs.test.result }}
-        run: test "$QUALITY" = success && test "$TESTS" = success
+          INTEGRATION: ${{ needs.integration.result }}
+          PACKED: ${{ needs.packed.result }}
+          SOURCE: ${{ needs.node26-from-source.result }}
+        run: |
+          for result in "$QUALITY" "$TESTS" "$INTEGRATION" "$PACKED" "$SOURCE"; do
+            test "$result" = success || exit 1
+          done
 
   node26-from-source:
     # Guards issue #52: src/ must stay strip-only TypeScript so the server

@@ -124,6 +124,13 @@ export async function runMacApp(
       const value = process.env[key];
       if (value !== undefined) env[key] = value;
     }
+    const sam = process.env["HARNESS_SAM_CONFIG"];
+    if (sam) {
+      env["HARNESS_SAM_CONFIG"] = path.resolve(sam);
+      await access(env["HARNESS_SAM_CONFIG"], constants.R_OK);
+      const pi = process.env["PI_CODING_AGENT_DIR"];
+      if (pi) env["PI_CODING_AGENT_DIR"] = path.resolve(pi);
+    }
     const environment = Object.entries(env).map(([key, value]) => `<key>${key}</key>${string(value)}`).join("");
     const launcher = `#!/bin/sh
 if message=$(${quote(node)} ${quote(entry)} app open 2>&1); then exit 0; fi

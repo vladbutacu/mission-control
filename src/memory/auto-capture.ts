@@ -1,6 +1,6 @@
 import { isProposalTicket } from "../core/proposals/ticket.ts";
 import type { HarnessRun, HarnessTask } from "../core/types.ts";
-import { captureMemoryPage, getMemoryPage, searchMemoryPages, type MemoryPage } from "./store.ts";
+import { updateProjectPage, searchMemoryPages, type MemoryPage } from "./store.ts";
 
 const DEDUP_SCORE_THRESHOLD = 3;
 const MAX_LESSON_LENGTH = 1000;
@@ -87,6 +87,14 @@ function withAttribution(content: string, source: string): string {
   return `${content.trim()}\n\n_Auto-captured ${new Date().toISOString()} from ${source}_`;
 }
 
+const entryBreak = "\n\n---\n\n";
+
+function hasCapture(body: string, content: string, source: string) {
+  const marker = entryBreak + content + "\n\n_Auto-captured ";
+  return (entryBreak + body).split(marker).slice(1)
+    .some(tail => tail.split("\n", 1)[0]?.endsWith(" from " + source + "_"));
+}
+
 async function autoCaptureMemoryPage(
   root: string,
   projectId: string,
@@ -116,25 +124,16 @@ async function autoCaptureMemoryPage(
     }
   }
 
-  let body = content;
-  if (input.append) {
-    try {
-      const page = await getMemoryPage(root, projectId, input.slug);
-      if (page.content.includes(content.slice(0, Math.min(80, content.length)))) {
-        return null;
-      }
-      body = `${page.content.trim()}\n\n---\n\n${content}`;
-    } catch {
-      /* create fresh page */
-    }
-  }
-
-  return captureMemoryPage(root, projectId, {
-    slug: input.slug,
-    type: input.type,
-    title: input.title,
-    tags: input.tags ?? ["auto"],
-    content: withAttribution(body, input.source)
+  return updateProjectPage(root, projectId, input.slug, previous => {
+    if (previous && (!input.append || hasCapture(previous.content, content, input.source))) return null;
+    const addition = withAttribution(content, input.source);
+    return {
+      slug: input.slug,
+      type: previous?.type ?? input.type,
+      title: previous?.title ?? input.title,
+      tags: [...new Set([...(previous?.tags ?? []), ...(input.tags ?? ["auto"])])],
+      content: previous ? previous.content + entryBreak + addition : addition
+    };
   });
 }
 
@@ -186,7 +185,6 @@ export async function captureFromOperatorMessage(
     tags: ["auto", "correction"],
     content: trimmed,
     source: `operator on task ${task.id}`,
-    dedupeQuery: trimmed.slice(0, 80),
     append: true
   });
 }
@@ -194,24 +192,19 @@ export async function captureFromOperatorMessage(
 export async function captureProjectContextFromTask(root: string, task: HarnessTask): Promise<MemoryPage | null> {
   if (!task.projectId || !shouldAutoCaptureTask(task)) return null;
 
-  try {
-    await getMemoryPage(root, task.projectId, PROJECT_OVERVIEW_SLUG);
-    return null;
-  } catch {
-    const description = task.description.trim().slice(0, 1500);
-    if (!description) return null;
+  const description = task.description.trim().slice(0, 1500);
+  if (!description) return null;
 
-    return autoCaptureMemoryPage(root, task.projectId, {
-      slug: PROJECT_OVERVIEW_SLUG,
-      type: "project",
-      title: "Project overview",
-      tags: ["auto", "project"],
-      content: `## Context\n\nReferenced by task **${task.title}**.\n\n${description}`,
-      source: `task ${task.id} created`,
-      dedupeQuery: PROJECT_OVERVIEW_SLUG,
-      dedupeThreshold: 1
-    });
-  }
+  return autoCaptureMemoryPage(root, task.projectId, {
+    slug: PROJECT_OVERVIEW_SLUG,
+    type: "project",
+    title: "Project overview",
+    tags: ["auto", "project"],
+    content: `## Context\n\nReferenced by task **${task.title}**.\n\n${description}`,
+    source: `task ${task.id} created`,
+    dedupeQuery: PROJECT_OVERVIEW_SLUG,
+    dedupeThreshold: 1
+  });
 }
 
 export async function captureTaskCompletion(
@@ -232,7 +225,6 @@ export async function captureTaskCompletion(
     tags: ["auto", "outcome"],
     content: `## Completed: ${task.title}\n\n${summary}`,
     source: `task ${task.id} completed`,
-    dedupeQuery: summary.slice(0, 100),
     append: true
   });
 }

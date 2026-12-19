@@ -3,7 +3,7 @@ import { intelligenceOf, type RoutingTask } from "./assessment.ts";
 import path from "node:path";
 
 import { readJsonFile, writeJsonFile } from "../infra/fs.ts";
-import { ensureHarnessRepository } from "../bootstrap/repository.ts";
+import { ensureRepositoryReady } from "../bootstrap/repository.ts";
 import { loadHarnessSettings } from "../settings.ts";
 import { loadAgentConfig } from "./config/store.ts";
 import { loadUsageSnapshots } from "./config/usage-store.ts";
@@ -107,7 +107,7 @@ async function migrateLegacyStageOverrides(
 }
 
 export async function loadStageAgentOverrides(root: string): Promise<StageAgentOverrides> {
-  await ensureHarnessRepository(root);
+  await ensureRepositoryReady(root);
   const raw = await readJsonFile<StageAgentOverrides>(root, stageAgentsPath(root), { overrides: {} });
   const { config, migrated } = await migrateLegacyStageOverrides(root, raw);
   if (migrated) {

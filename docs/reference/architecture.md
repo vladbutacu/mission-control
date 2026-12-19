@@ -17,7 +17,7 @@ src/
 ├── core/         # Projects, tasks, settings, agent configuration, workflows, checks, shared types
 ├── daemon/       # Task turn processing and workflow advancement
 ├── mcp/          # MCP tools exposed to agents
-├── memory/       # Local gbrain memory search, indexing, and capture
+├── memory/       # Project notes, revision history and activity search
 ├── runners/      # Interactive (PTY), headless, and ACP runner implementations
 ├── runtime/      # Live sessions, steering and task execution
 ├── server/       # HTTP routes, WebSocket terminal attach, app server

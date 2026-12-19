@@ -1,0 +1,63 @@
+body:has(.sam-recent) { margin: 0; background: var(--bg-elev); overflow: hidden; }
+.sam-recent { display: grid; gap: 2px; grid-template-columns: minmax(0,1fr); background: var(--bg-elev); }
+.sam-recent button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 33px;
+  padding: 6px 12px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-md);
+  color: var(--ink-muted);
+  font: 500 13px/1.45 Inter, system-ui, sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+.sam-recent .ic { display: flex; flex: none; }
+.sam-recent svg { width: 14px; height: 14px; }
+.sam-recent > button:first-child { color: var(--accent); font-weight: 600; }
+.sam-recent .more-chats { padding-left: 35px; gap: 4px; }
+.sam-recent .more-chats .ic { order: 2; }
+.sam-recent .recent-toggle {
+  justify-content: space-between;
+  margin-top: 6px;
+  font-size: 10px;
+  letter-spacing: .08em;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+.sam-recent .subject {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat-choice .chat-heading { display: flex; align-items: center; gap: 8px; width: 100%; }
+:is(.sam-recent, .chat-heading) :is(.draft, .chat-status) {
+  margin-left: auto;
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+:is(.sam-recent, .chat-heading) .draft { color: var(--a-warn); }
+.chat-status .ic { display: flex; }
+.chat-status .ic svg { width: 14px; height: 14px; }
+.chat-status[data-status="thinking"] { color: var(--accent); }
+.chat-status[data-status="failed"] { color: var(--status-blocked); }
+.sam-recent button:hover { color: var(--ink-strong); background: var(--surface); }
+.sam-recent button[aria-current] { color: var(--ink-strong); background: var(--surface-2); box-shadow: inset 2px 0 var(--accent); }
+.sam-recent button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (pointer: coarse) { .sam-recent button { min-height: 44px; } }
+
+.sam-recent .recent-list { max-height: 290px; overflow-y: auto; }
+.recent-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.sam-recent .remove-chat { justify-content: center; padding: 0; width: 32px; }
+.sam-recent .remove-chat:is(:hover, :focus-visible) { color: var(--remove, #fa8072); }
+@media (hover: hover) and (pointer: fine) {
+  .recent-row { grid-template-columns: minmax(0, 1fr) 32px; }
+  .recent-row:not(:hover, :focus-within) > button:first-child { grid-column: 1 / -1; grid-row: 1; }
+  .recent-row:not(:hover, :focus-within) .remove-chat { grid-column: 2; grid-row: 1; opacity: 0; pointer-events: none; }
+}
+@media (pointer: coarse) { .sam-recent .remove-chat { width: 44px; } }

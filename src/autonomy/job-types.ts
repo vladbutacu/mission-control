@@ -79,9 +79,9 @@ export const DEFAULT_JOBS: AutonomyJob[] = [
 ];
 
 export const STALE_GUIDANCE = [
-  "Do not rely on a standalone gbrain CLI",
-  "gbrain serve --http --port 8105",
-  "Brain-first lookup chain"
+  "A separate command-line client or server for project notes",
+  "A fixed port for memory lookup",
+  "Instructions to edit note files by hand"
 ];
 
 export function jobsPath(root: string): string {

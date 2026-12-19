@@ -1,0 +1,22 @@
+.personal-schedule :is(.reminder-row, .personal-routine) > div:first-child { flex: 1 1 9rem; }
+.personal-schedule .schedule-tools { display: flex; align-items: flex-start; margin-inline-start: auto; }
+.personal .schedule-tools .edit-row-btn { color: var(--action); }
+.personal .schedule-tools :is(.edit-row-main, .edit-row-chevron) { display: none; }
+.personal .schedule-tools summary {
+  display: grid; place-items: center; cursor: pointer; margin-left: auto;
+  width: 44px; height: 44px; color: var(--ink-muted); list-style: none;
+}
+.personal .schedule-tools summary::-webkit-details-marker { display: none; }
+.personal .schedule-tools details button { color: var(--ink-muted); }
+.personal .schedule-editor.source-manager { margin: 0; }
+.personal .schedule-editor.source-manager .edit-dialog-footer { display: flex; justify-content: flex-end; }
+.personal .schedule-editor .btn-primary { color: var(--action); background: var(--accent-soft); }
+.personal .schedule-editor fieldset { border: 0; min-width: 0; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.personal .schedule-editor .edit-field { min-width: 0; }
+.personal .schedule-editor :is(input, select) {
+  display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box;
+  min-height: 44px; margin: 4px 0 0; padding: 8px; border: 1px solid var(--ink-muted); border-radius: 9px;
+  color: var(--ink); background: var(--bg-elev); font-size: 1rem;
+}
+.personal .schedule-editor .edit-field-hint { margin-top: 4px; font-size: .875rem; }
+.personal .schedule-editor [role="alert"] { color: var(--remove); }

@@ -5,6 +5,7 @@ dist/
 *.log
 # Local browser-tooling artifacts (Playwright MCP snapshots/screenshots).
 .playwright-mcp/
+.playwright-cli/
 tmp/
 # npm pack output.
 *.tgz

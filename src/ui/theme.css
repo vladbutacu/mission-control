@@ -216,24 +216,12 @@ textarea {
   color: var(--ink-strong);
 }
 
-/* scrollbars (webkit) */
+* {
+  scrollbar-width: none;
+}
+
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background: var(--hairline-strong);
-  border-radius: var(--r-pill);
-  border: 2px solid var(--bg);
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: var(--ink-faint);
+  display: none;
 }
 
 /* utility classes */

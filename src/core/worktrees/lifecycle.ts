@@ -1,3 +1,4 @@
+import { checkCommit } from "../infra/commit.ts";
 import { execFile } from "node:child_process";
 import { access, readdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
@@ -66,6 +67,7 @@ async function resolveMainRepoFromWorktree(worktreeDir: string): Promise<string 
 }
 
 async function removeWorktreeAt(worktreeDir: string): Promise<void> {
+  await checkCommit();
   const repoPath = await resolveMainRepoFromWorktree(worktreeDir);
   if (repoPath) {
     try {
@@ -106,6 +108,7 @@ async function cleanupTaskWorktreeAfterMerge(
     return { taskId: task.id, cleaned: false, reason: "worktree already absent" };
   }
 
+  await checkCommit();
   await cleanupWorkspace(task, { harnessRoot: root });
   const timestamp = new Date().toISOString();
   await updateTask(root, task.id, (current) => {
@@ -158,7 +161,7 @@ async function backfillMergeRequest(
   }
 
   const found = await findMergeRequestByBranch({
-    root,
+    root, task,
     repoPath: task.repoPath,
     branch: task.branch
   });
@@ -238,7 +241,7 @@ export async function cleanupMergedTaskWorktrees(
     let result: Awaited<ReturnType<typeof getMergeRequestState>>;
     try {
       result = await getMergeRequestState({
-        root,
+        root, task: taskWithMr,
         repoPath: taskWithMr.repoPath!,
         ...(taskWithMr.mergeRequest.url ? { url: taskWithMr.mergeRequest.url } : {}),
         provider: taskWithMr.mergeRequest.provider,

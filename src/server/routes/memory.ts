@@ -1,8 +1,7 @@
-import { Router } from "express";
+import { Router, type ErrorRequestHandler } from "express";
 
-import { buildMemoryIndex, removeMemoryDocument, searchMemoryIndex } from "../../memory/index.ts";
-import { captureMemoryPage, deleteMemoryPage, getMemoryPage, listMemoryPages } from "../../memory/store.ts";
-import { loadHarnessSettings } from "../../core/settings.ts";
+import { buildMemoryIndex, searchMemoryIndex } from "../../memory/index.ts";
+import { captureMemoryPage, deleteMemoryPage, getMemoryPage, listMemoryPages, NoteConflict, NoteMissing } from "../../memory/store.ts";
 import type { MemoryPageInput } from "../../memory/store.ts";
 import { asyncRoute, type ServerOptions } from "./helpers.ts";
 
@@ -10,6 +9,19 @@ import { asyncRoute, type ServerOptions } from "./helpers.ts";
 function memoryProjectId(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
+
+function noteReference(query: Record<string, unknown>) {
+  const { id, revision } = query;
+  if (typeof id !== "string" || !id || typeof revision !== "string" || !/^[1-9]\d*$/.test(revision) ||
+    !Number.isSafeInteger(Number(revision))) return undefined;
+  return { id, revision: Number(revision) };
+}
+
+const noteError: ErrorRequestHandler = (error, _req, res, next) => {
+  if (error instanceof NoteConflict) res.status(409).json({ error: error.message });
+  else if (error instanceof NoteMissing) res.status(404).json({ error: "Project note not found." });
+  else next(error);
+};
 
 export function createMemoryRouter(options: ServerOptions): Router {
   const router = Router();
@@ -48,13 +60,11 @@ export function createMemoryRouter(options: ServerOptions): Router {
         res.status(400).json({ error: "projectId is required." });
         return;
       }
-      const settings = await loadHarnessSettings(options.root);
-      res.json(
-        await buildMemoryIndex(options.root, projectId, {
-          homeRoot: options.homeRoot ?? settings.projectsRoot ?? process.env["HOME"],
-          targetPaths: Array.isArray(body.targetPaths) ? body.targetPaths : []
-        })
-      );
+      if (body.targetPaths !== undefined && (!Array.isArray(body.targetPaths) || body.targetPaths.length)) {
+        res.status(400).json({ error: "Only project evidence can be indexed." });
+        return;
+      }
+      res.json(await buildMemoryIndex(options.root, projectId));
     })
   );
 
@@ -80,7 +90,14 @@ export function createMemoryRouter(options: ServerOptions): Router {
         res.status(400).json({ error: "projectId and slug are required." });
         return;
       }
-      res.json(await getMemoryPage(options.root, projectId, decodeURIComponent(encodedSlug)));
+      const expected = noteReference(req.query);
+      if (!expected && ("id" in req.query || "revision" in req.query)) {
+        res.status(400).json({ error: "Supply a project note ID and revision." });
+        return;
+      }
+      const page = await getMemoryPage(options.root, projectId, encodedSlug);
+      if (expected && (expected.id !== page.id || expected.revision !== page.revision)) throw new NoteConflict();
+      res.json(page);
     })
   );
 
@@ -93,16 +110,20 @@ export function createMemoryRouter(options: ServerOptions): Router {
         res.status(400).json({ error: "projectId and slug are required." });
         return;
       }
-      const slug = decodeURIComponent(encodedSlug);
-      const removed = await deleteMemoryPage(options.root, projectId, slug);
+      const expected = noteReference(req.query);
+      if (!expected) {
+        res.status(400).json({ error: "Supply the reviewed note ID and revision." });
+        return;
+      }
+      const removed = await deleteMemoryPage(options.root, projectId, encodedSlug, expected);
       if (!removed) {
         res.status(404).json({ error: "Memory page not found" });
         return;
       }
-      await removeMemoryDocument(options.root, projectId, slug);
       res.status(204).end();
     })
   );
 
+  router.use(noteError);
   return router;
 }

@@ -1,0 +1,116 @@
+import { useRef, useState } from "preact/hooks";
+import type { PersonalAction, PersonalProfile, PersonalProposal } from "../../../../assistant/personal/contract.ts";
+import { EditDialog, EditField } from "../../../shared/components/edit-dialog.js";
+import { ReminderTime } from "./personal-routines.js";
+
+type Preview = Extract<PersonalProposal, { kind: "google" }>;
+type Receipt = NonNullable<PersonalProfile["receipt"]>;
+
+function outcome(kind: Receipt["kind"]) {
+  return kind === "mail" ? "Sam couldn’t verify whether the email was sent. Check Sent mail before sending again."
+    : "Sam couldn’t verify whether the event moved. Check your calendar before making another change.";
+}
+
+export function GoogleReceipt({ receipt, timeZone }: { receipt: Receipt; timeZone: string }) {
+  const verified = receipt.kind === "mail" ? "Email sent." : "Event moved.";
+  const stale = receipt.kind === "mail" ? "Email preview expired." : "Event preview expired.";
+  return <p role="status">
+    {receipt.state === "verified" ? verified : receipt.state === "stale" ? stale : outcome(receipt.kind)}
+    <small><ReminderTime due={receipt.at} timeZone={timeZone} /></small>
+  </p>;
+}
+
+function Details({ change, timeZone }: { change: Preview["change"]; timeZone: string }) {
+  if (change.kind === "mail") return <>
+    <small>From · <bdi>{change.account}</bdi></small>
+    <small>To · <bdi>{change.to}</bdi></small>
+    <p><bdi><b>{change.subject}</b></bdi></p>
+    <p dir="auto">{change.body}</p>
+  </>;
+  const date = new Intl.DateTimeFormat(undefined, {
+    timeZone, year: "numeric", month: "short", day: "numeric", hour: "numeric",
+    minute: "2-digit", second: "2-digit", timeZoneName: "longOffset",
+  });
+  const instant = (iso: string) => <time dateTime={iso}>{date.format(Date.parse(iso))}</time>;
+  return <>
+    <b>{change.title}</b>
+    <small>{change.account} · {change.calendar} · {timeZone}</small>
+    <small>Event ID · {change.event}</small>
+    <p>Current · {instant(change.from)} to {instant(change.until)}</p>
+    <p>Proposed · {instant(change.start)} to {instant(change.end)}</p>
+  </>;
+}
+
+type Props = { proposal: Preview; act: PersonalAction; timeZone: string };
+
+export function GoogleReview({ proposal, act, timeZone }: Props) {
+  const { change } = proposal;
+  const [editing, edit] = useState(false);
+  const [dirty, mark] = useState(false);
+  const [busy, wait] = useState(false);
+  const [error, fail] = useState("");
+  const locked = useRef(false);
+  const fields = useRef<HTMLDivElement>(null);
+  const mail = change.kind === "mail";
+  async function submit(action: "confirm" | "cancel" | "revise") {
+    if (locked.current || (action === "confirm" && !proposal.allowed)) return;
+    locked.current = true;
+    wait(true);
+    fail("");
+    try {
+      if (action === "revise") {
+        const values = Array.from(fields.current!.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea"),
+          field => [field.name, field.value] as const);
+        await act(action, proposal.ref, JSON.stringify(Object.fromEntries(values)));
+      } else {
+        await act(action, proposal.ref);
+      }
+      edit(false);
+    } catch {
+      if (action === "confirm") {
+        fail(outcome(change.kind));
+      } else {
+        fail("Couldn’t update the preview.");
+        locked.current = false;
+        wait(false);
+      }
+    }
+  }
+  return <section class="proposal-review google-review" aria-label={mail ? "Review email" : "Review event"}>
+    <Details change={change} timeZone={timeZone} />
+    {!proposal.allowed && <small>Read-only · Google write access is off.</small>}
+    <div class="buttons">
+      {proposal.allowed && <button disabled={busy} onClick={() => void submit("confirm")}>
+        {mail ? "Send email" : "Move event"}
+      </button>}
+      <button disabled={busy} aria-haspopup="dialog" onClick={() => { fail(""); edit(true); }}>Edit</button>
+      <button disabled={busy} onClick={() => void submit("cancel")}>Cancel</button>
+    </div>
+    {!editing && error && <small role="alert">{error}</small>}
+    {editing && <div class="source-manager google-editor">
+      <EditDialog open title={mail ? "Edit email" : "Edit event times"} busy={busy} dirty={dirty} error={error}
+        onClose={() => { edit(false); mark(false); fail(""); }} primaryLabel="Update preview" onSubmit={() => submit("revise")}>
+        <div ref={fields} onInput={() => mark(true)}>
+          {mail ? <>
+            <EditField label="To" htmlFor="draft-to">
+              <input id="draft-to" name="to" required defaultValue={change.to} />
+            </EditField>
+            <EditField label="Subject" htmlFor="draft-subject">
+              <input id="draft-subject" name="subject" defaultValue={change.subject} />
+            </EditField>
+            <EditField label="Body" htmlFor="draft-body">
+              <textarea rows={7} id="draft-body" name="body" defaultValue={change.body} />
+            </EditField>
+          </> : <>
+            <EditField label="Start (ISO 8601 with offset)" htmlFor="draft-start">
+              <input id="draft-start" name="start" required defaultValue={change.start} />
+            </EditField>
+            <EditField label="End (ISO 8601 with offset)" htmlFor="draft-end">
+              <input id="draft-end" name="end" required defaultValue={change.end} />
+            </EditField>
+          </>}
+        </div>
+      </EditDialog>
+    </div>}
+  </section>;
+}

@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -14,6 +14,7 @@ import { approveTask, setTaskStatus, updateTask } from "../src/core/tasks/tasks.
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 import type { HarnessTask } from "../src/core/types.ts";
 import { taskLegacyStatus } from "./helpers/task-status.ts";
+import { rmRoot } from "./helpers/rm-root.ts";
 
 class HoldingRunner implements AgentRunner {
   agent: ToolId = "codex";
@@ -52,7 +53,7 @@ describe("mission-control API", () => {
   });
 
   afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
+    await rmRoot(root);
   });
 
   it("supports the task approval, run, artifact, and proposal review flow", async () => {

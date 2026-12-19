@@ -1,16 +1,24 @@
-export type StateScope =
-  | "chrome"
-  | "tasks"
-  | "intake"
-  | "runs"
-  | "memory"
-  | "connectors"
-  | "settings"
-  | "autonomy"
-  | "all"
-  | `task:${string}`
-  | `task:${string}:activity`
-  | `task:${string}:messages`;
+import { stateDomains, type StateDomain, type StateScope } from "../../shared/state-scopes.js";
+export type { StateScope } from "../../shared/state-scopes.js";
+
+export function isStateScope(scope: unknown): scope is StateScope {
+  return typeof scope === "string" && (
+    scope === "all" || /^task:.+/.test(scope) || stateDomains.some(domain => domain === scope)
+  );
+}
+
+export function scopedDomains(scopes: StateScope[]): StateDomain[] {
+  return [...new Set(scopes.flatMap(scope => {
+    if (scope.startsWith("task:")) return ["tasks" as const];
+    return stateDomains.filter(domain => domain === scope);
+  }))];
+}
+
+export function scopesForView(scopes: StateScope[], view: string): StateScope[] {
+  return view !== "task" && scopes.some(scope => scope.startsWith("task:"))
+    ? unionScopes(scopes, ["tasks"])
+    : scopes;
+}
 
 export function includesScope(scopes: StateScope[], target: StateScope): boolean {
   return scopes.includes("all") || scopes.includes(target);

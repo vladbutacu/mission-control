@@ -6,27 +6,21 @@ import type {
   MergeRequestProviderId,
   MergeRequestReviewSnapshot
 } from "./types.ts";
-import type { ConnectorVault } from "../../connectors/vault/types.ts";
+import type { ForgeAccess } from "./resolve.ts";
 
-type FetchLike = typeof fetch;
-
-export async function getMergeRequestReviewSnapshot(options: {
+export async function getMergeRequestReviewSnapshot(options: ForgeAccess & {
   root: string;
   repoPath: string;
   url?: string;
   provider: MergeRequestProviderId;
   number: number;
-  fetchImpl?: FetchLike;
-  vault?: ConnectorVault;
 }): Promise<MergeRequestReviewSnapshot> {
   const repo = options.url ? parseMergeRequestUrl(options.url) : await resolveRemoteRepo(options.repoPath);
   if (!repo) throw new Error("Could not resolve merge request repository identity.");
   const providerId = hostToProviderId(repo.host);
   if (providerId !== options.provider) throw new Error("Merge request provider does not match its repository URL.");
-  const token = await resolveMergeRequestAuth(options.root, providerId, {
-    ...(options.vault !== undefined ? { vault: options.vault } : {})
-  });
-  const provider = createMergeRequestProvider(providerId, options.fetchImpl);
+  const { token, fetchImpl } = await resolveMergeRequestAuth(options.root, providerId, repo, options);
+  const provider = createMergeRequestProvider(providerId, fetchImpl);
   return provider.getReviewSnapshot({ repo, number: options.number }, token);
 }
 

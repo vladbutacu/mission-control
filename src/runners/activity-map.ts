@@ -1,5 +1,7 @@
 import path from "node:path";
 
+import { codexToolName } from "../core/runs/normalize-events.ts";
+import { projectToolActivity } from "../shared/project-tool-names.ts";
 import type { ToolId } from "../core/types.ts";
 
 /**
@@ -73,7 +75,8 @@ function describeClaudeToolUse(part: unknown): string | null {
 function describeCodexEvent(event: Record<string, unknown>): string | null {
   // Newer codex CLI emits item.* events with nested item payloads.
   if (event["type"] === "item.completed" && event["item"] && typeof event["item"] === "object") {
-    return describeCodexEvent(event["item"] as Record<string, unknown>);
+    const item = event["item"] as Record<string, unknown>;
+    return item["type"] === "mcp_tool_call" ? null : describeCodexEvent(item);
   }
   if (event["type"] === "item.started" && event["item"] && typeof event["item"] === "object") {
     return describeCodexEvent(event["item"] as Record<string, unknown>);
@@ -102,15 +105,11 @@ function describeCodexEvent(event: Record<string, unknown>): string | null {
       const file = firstPatchFile(inner);
       return file ? `editing ${path.basename(file)}` : "editing files";
     }
+    case "mcp_tool_call":
     case "mcp_tool_call_begin":
     case "tool_call": {
-      const name =
-        typeof inner["tool"] === "string"
-          ? inner["tool"]
-          : typeof inner["name"] === "string"
-            ? inner["name"]
-            : "";
-      return name ? `calling ${shortToolName(name)}` : "calling a tool";
+      const name = codexToolName(inner);
+      return projectToolActivity(name)?.progress ?? (name ? `calling ${shortToolName(name)}` : "calling a tool");
     }
     default:
       return null;
@@ -119,6 +118,8 @@ function describeCodexEvent(event: Record<string, unknown>): string | null {
 
 /** Shared tool→label mapping for Claude's named tools. */
 function labelForTool(name: string, input: Record<string, unknown>): string | null {
+  const activity = projectToolActivity(name);
+  if (activity) return activity.progress;
   const file = firstString(input, ["file_path", "path", "notebook_path"]);
   switch (name) {
     case "Edit":
@@ -190,7 +191,6 @@ function firstPatchFile(inner: Record<string, unknown>): string | undefined {
 }
 
 function shortToolName(name: string): string {
-  // mcp__gbrain__search -> gbrain search
   return name.replace(/^mcp__/, "").replace(/__/g, " ");
 }
 

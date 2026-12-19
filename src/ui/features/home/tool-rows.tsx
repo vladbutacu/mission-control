@@ -4,9 +4,9 @@ import { navigate } from "@ui/app/router.js";
 import { relativeTime } from "@ui/app/state.js";
 import { errorToast } from "@ui/overlays/toast.js";
 import type { ProviderConditionEntry } from "../../../core/agents/provider-conditions.ts";
-import { GroupHead, QueueRow } from "./attention-section.js";
+import { GroupHead, Icon, QueueRow } from "./attention-section.js";
 import { attentionGroup } from "./selectors.js";
-import { markConditionRead, openToolConditions, TOOL_CONDITIONS_EVENT } from "./tool-conditions.js";
+import { dismissCondition, markConditionRead, openToolConditions, TOOL_CONDITIONS_EVENT } from "./tool-conditions.js";
 
 function detailFor(entry: ProviderConditionEntry): string {
   if (entry.resetAt) {
@@ -40,6 +40,32 @@ export function useToolConditions(): ProviderConditionEntry[] {
   return entries;
 }
 
+function DismissWarning({ entry }: { entry: ProviderConditionEntry }) {
+  const [pending, setPending] = useState(false);
+  async function dismiss() {
+    setPending(true);
+    try {
+      await dismissCondition(entry);
+    } catch (error) {
+      errorToast(error instanceof Error ? error.message : "Could not dismiss the warning.");
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <button
+      type="button"
+      class="btn btn-ghost btn-icon"
+      aria-label={`Dismiss ${entry.summary}`}
+      title="Dismiss"
+      disabled={pending}
+      onClick={() => void dismiss()}
+    >
+      <Icon name="x" size={16} />
+    </button>
+  );
+}
+
 export function ToolsGroup({ entries }: { entries: ProviderConditionEntry[] }) {
   if (!entries.length) return null;
   const group = attentionGroup("tools");
@@ -47,18 +73,20 @@ export function ToolsGroup({ entries }: { entries: ProviderConditionEntry[] }) {
     <section class="queue-group" aria-labelledby="home-section-tools" data-section="tools" data-attn={group.kind}>
       <GroupHead id="home-section-tools" title={group.title} kind={group.kind} iconName={group.icon} count={entries.length} />
       {entries.map((entry) => (
-        <QueueRow
-          key={entry.id}
-          title={entry.summary}
-          project={entry.taskTitle ?? "Settings"}
-          detail={detailFor(entry)}
-          hot
-          age={relativeTime(entry.lastSeenAt)}
-          groupTitle={group.title}
-          kind={group.kind}
-          iconName={group.icon}
-          onOpen={() => void openCondition(entry)}
-        />
+        <div class="queue-tool" key={entry.id + ":" + entry.lastSeenAt}>
+          <QueueRow
+            title={entry.summary}
+            project={entry.taskTitle ?? "Settings"}
+            detail={detailFor(entry)}
+            hot
+            age={relativeTime(entry.lastSeenAt)}
+            groupTitle={group.title}
+            kind={group.kind}
+            iconName={group.icon}
+            onOpen={() => void openCondition(entry)}
+          />
+          <DismissWarning entry={entry} />
+        </div>
       ))}
     </section>
   );
