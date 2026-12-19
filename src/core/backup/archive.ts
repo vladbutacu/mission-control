@@ -3,10 +3,12 @@ import { createReadStream } from "node:fs";
 import { lstat, link, mkdir, open, readFile, readdir, realpath, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { recoverProjectRemoval } from "../projects/removal.ts";
 import { acquireStateBackupLock } from "./coordination.ts";
 import { withBackupLockReclaim } from "./lock-reclaim.ts";
 import { normalizeRestoredWork, validateRestoredJson } from "./restore-safety.ts";
 import { assertArchivePath, EXCLUSIONS, inventory, MAX_MANIFEST_ENTRIES } from "./inventory.ts";
+import { derivedFile, legacyArchive, restoreLegacyLayout } from "./legacy.ts";
 import { installationPath, prepareProjectRestore, restoreWithoutNotes } from "./project-memory.ts";
 
 const MAGIC = Buffer.from("MCBK0001");
@@ -24,6 +26,7 @@ export interface StateBackupManifest {
   createdAt: string;
   files: StateBackupFile[];
   exclusions: string[];
+  projectMemory?: "legacy";
 }
 
 interface ArchiveHeader {
@@ -115,7 +118,7 @@ async function writeArchive(
       await writePayloadFile(output, path.join(root, installationPath(file.path)), file, overrides.get(file.path));
     }
     const finalInventory = await inventory(root);
-    if (JSON.stringify(finalInventory.files) !== JSON.stringify(manifest.files)) {
+    if (finalInventory.legacy !== legacyArchive(manifest) || JSON.stringify(finalInventory.files) !== JSON.stringify(manifest.files)) {
       throw new Error("State inventory changed while the backup was being written.");
     }
     await output.sync();
@@ -138,12 +141,14 @@ export async function createStateBackup(
 ): Promise<StateBackupManifest> {
   const release = await acquireStateBackupLock(root, options);
   try {
+    await recoverProjectRemoval(root);
     const snapshot = await inventory(root);
     const manifest: StateBackupManifest = {
       format: "mission-control-state-backup",
       version: 1,
       createdAt: new Date().toISOString(),
       files: snapshot.files,
+      ...(snapshot.legacy && { projectMemory: "legacy" as const }),
       exclusions: [...EXCLUSIONS]
     };
     await writeArchive(root, path.resolve(archivePath), manifest, snapshot.overrides);
@@ -187,10 +192,11 @@ async function readHeader(filePath: string): Promise<{ file: Awaited<ReturnType<
     if (!Array.isArray(manifest.files) || manifest.files.length > MAX_MANIFEST_ENTRIES) {
       throw new Error("Backup manifest file list is invalid.");
     }
+    const legacy = legacyArchive(manifest);
     const seen = new Set<string>();
     let expectedSize = prefix.length + headerSize;
     for (const item of manifest.files) {
-      assertArchivePath(item?.path);
+      assertArchivePath(item?.path, legacy);
       if (seen.has(item.path)) throw new Error(`Backup manifest repeats a path: ${item.path}`);
       seen.add(item.path);
       if (!Number.isSafeInteger(item.size) || item.size < 0 || !/^[0-9a-f]{64}$/.test(item.sha256)) {
@@ -214,8 +220,11 @@ async function extractEntry(
   position: number
 ): Promise<number> {
   const target = path.join(stageRoot, installationPath(item.path));
-  await mkdir(path.dirname(target), { recursive: true });
-  const output = await open(target, "wx", 0o600);
+  let output: Awaited<ReturnType<typeof open>> | undefined;
+  if (!derivedFile(item.path)) {
+    await mkdir(path.dirname(target), { recursive: true });
+    output = await open(target, "wx", 0o600);
+  }
   const hash = createHash("sha256");
   let remaining = item.size;
   let cursor = position;
@@ -227,13 +236,13 @@ async function extractEntry(
       if (result.bytesRead === 0) throw new Error(`Backup file is truncated: ${item.path}`);
       const bytes = buffer.subarray(0, result.bytesRead);
       hash.update(bytes);
-      await writeAll(output, bytes);
+      if (output) await writeAll(output, bytes);
       remaining -= result.bytesRead;
       cursor += result.bytesRead;
     }
-    await output.sync();
+    await output?.sync();
   } finally {
-    await output.close();
+    await output?.close();
   }
   if (hash.digest("hex") !== item.sha256) throw new Error(`Backup checksum failed for ${item.path}.`);
   return cursor;
@@ -372,8 +381,12 @@ export async function restoreStateBackup(
     await validateRestoredJson(existingStage);
     await normalizeRestoredWork(existingStage);
     const paths = manifest.files.map(file => file.path);
-    if (typeof projectSource === "object" && projectSource.withoutProjectNotes === true) {
-      await restoreWithoutNotes(existingStage, paths);
+    const omit = typeof projectSource === "object" && projectSource.withoutProjectNotes === true;
+    if (typeof projectSource === "object" && !omit) throw Error("Invalid restore option.");
+    const legacy = legacyArchive(manifest);
+    if (legacy) await restoreLegacyLayout(existingStage, paths, omit);
+    if (legacy || omit) {
+      if (omit) await restoreWithoutNotes(existingStage, legacy ? undefined : paths);
       await publishStage(existingStage, target);
       return manifest;
     }

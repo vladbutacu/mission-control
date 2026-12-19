@@ -48,7 +48,7 @@ export function ProjectAssignments({ connection, accounts, projects, onSave }: {
 }) {
   const stored = connection.config.projectIds ?? null;
   const automatic = stored === null && connection.defaultProjectAccess === true;
-  const saved = stored ?? (automatic ? projects.filter(p => p.status !== "paused").map(p => p.id) : []);
+  const saved = stored?.filter(id => projects.some(project => project.id === id)) ?? (automatic ? projects.filter(p => p.status !== "paused").map(p => p.id) : []);
   const [draft, setDraft] = useState<{
     ids: string[];
     expected: string[] | null;

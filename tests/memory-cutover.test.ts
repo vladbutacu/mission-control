@@ -141,3 +141,72 @@ it("upgrades through retained worktree dependencies and preserves modification d
   });
   expect(edited.updatedAt).not.toBe(imported.updatedAt);
 });
+
+it("upgrades and searches full legacy titles longer than note labels", async () => {
+  const { searchMemoryIndex } = await import("../src/memory/index.ts");
+  await previousInstallation(root);
+  const title = "x".repeat(1025) + " titlecanary";
+  await writeFile(join(root, "data/state/tasks.json"), JSON.stringify([{ id: "1", projectId: "alpha", title }]));
+  await writeFile(join(root, "data/state/projects/alpha/runs.json"), JSON.stringify([
+    { id: "12345678-1234-1234-1234-123456789abc", projectId: "alpha", taskTitle: title }
+  ]));
+  await confirm(await preview());
+  const hits = await searchMemoryIndex(root, "alpha", "titlecanary");
+  expect(hits.map(hit => hit.sourceType).sort()).toEqual(["run", "task"]);
+  expect(hits.map(hit => hit.title)).toEqual([title, title]);
+});
+
+it("retains long note fields across upgrade, search and correction", async () => {
+  const { searchMemoryIndex } = await import("../src/memory/index.ts");
+  await previousInstallation(root);
+  const title = "x".repeat(1019) + "canary";
+  const input = { ...original, title, type: "t".repeat(1025), tags: ["z".repeat(1025)] };
+  await writeLegacyPage(root, "alpha", input);
+  await confirm(await preview());
+  const page = await getMemoryPage(root, "alpha", original.slug);
+  expect(page).toMatchObject(input);
+  expect(await searchMemoryIndex(root, "alpha", "canary")).toMatchObject([{ title }]);
+  expect(await captureMemoryPage(root, "alpha", { ...page, expectedRevision: page.revision, content: "updated" })).toMatchObject({ title });
+});
+
+it("retains legacy title fallback and resolves repeated slug separators", async () => {
+  await previousInstallation(root);
+  await writeLegacyPage(root, "alpha", { ...original, slug: "orchard//soil", title: "", tags: ["", "kept"] });
+  await confirm(await preview());
+  expect(await getMemoryPage(root, "alpha", original.slug)).toMatchObject({ title: original.slug, tags: ["kept"] });
+});
+
+it("identifies malformed note fields without printing content", async () => {
+  const { page } = await previousInstallation(root);
+  await writeFile(page, (await readFile(page, "utf8")).replace(/updated_at: .+/, "updated_at: invalid"));
+  await expect(preview()).rejects.toThrow(/alpha\/memory\/pages\/orchard\/soil.md.*updated_at/);
+});
+
+it("identifies malformed evidence by file and record", async () => {
+  await previousInstallation(root);
+  await writeFile(join(root, "data/state/tasks.json"), JSON.stringify([{ projectId: "alpha", id: "1", title: 23 }]));
+  await expect(preview()).rejects.toThrow(/tasks.json.*1.*title/);
+});
+
+it("retains unambiguous multiline legacy titles and types", async () => {
+  await previousInstallation(root);
+  const fields = { title: "First\nSecond: line", type: "decision\nrecord" };
+  await writeLegacyPage(root, "alpha", { ...original, ...fields });
+  await confirm(await preview());
+  expect(await getMemoryPage(root, "alpha", original.slug)).toMatchObject(fields);
+});
+
+it("refuses ambiguous legacy headers before staging", async () => {
+  const { page } = await previousInstallation(root);
+  await writeLegacyPage(root, "alpha", { ...original, title: "First\ntitle: Secret value" });
+  const bytes = await readFile(page);
+  await expect(preview()).rejects.toThrow(/soil.md.*duplicate header/);
+  expect(await readFile(page)).toEqual(bytes);
+  expect(await readProjectGeneration(root)).toBeUndefined();
+});
+
+it.each(["[null]", "not-json"])("reports a malformed task file without echoing raw data %s", async raw => {
+  await previousInstallation(root);
+  await writeFile(join(root, "data/state/tasks.json"), raw);
+  await expect(preview()).rejects.toThrow(/tasks.json.*(record 1|JSON array)/);
+});

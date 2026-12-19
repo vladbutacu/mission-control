@@ -89,7 +89,7 @@ Open **Settings → Plugins → AgentKit** to check for a release, install it, o
 
 ## Prerequisites
 
-- Node.js `>=22.6` and npm `>=10`.
+- Node.js `>=22.19.0` and npm `>=10`.
 - git on your `PATH`.
 - For CLI agents, install the chosen runtime, such as `claude`, `codex`, `grok`, `opencode`, or an ACP-compatible tool.
 - Optional for GitHub: `gh auth login` or a token with `repo` scope.
@@ -157,7 +157,7 @@ The server binds to loopback (127.0.0.1) only. It rejects requests with an unexp
 
 ## Configure Sam
 
-Sam uses the model you choose. Run Mission Control on the computer where you open the dashboard. The model can run there, on another machine, or at a hosted service. Use Node.js 22.19 or later with the optional Pi agent core and SQLCipher dependencies installed.
+Sam uses the model you choose. Run Mission Control on the computer where you open the dashboard. The model can run there, on another machine, or at a hosted service. Mission Control requires Pi agent core and SQLCipher even when Sam is off.
 
 Save a private JSON file outside the checkout and Mission Control state. Set `baseUrl` to the API root and `model` to the model ID your server accepts.
 
@@ -171,7 +171,7 @@ Save a private JSON file outside the checkout and Mission Control state. Set `ba
 }
 ```
 
-Sam stays off unless you set `HARNESS_SAM_CONFIG`. Start an installed copy with the following command, then select **Assistant** in the Mission Control sidebar.
+Choose **Settings → Assistant → Set up Assistant** to review and save a provider. Mission Control reopens that provider on restart. To use a startup file, launch Mission Control with the following command and select **Assistant** in the sidebar.
 
 ```sh
 HARNESS_SAM_CONFIG="$HOME/.config/mission-control/sam.json" mission-control
@@ -201,7 +201,7 @@ Ask Sam to remember a fact, track a follow-up or remind you at a particular time
 
 **Schedule** shows reminders and missed alerts. A focused Sam window can show an alert. On macOS, the running Mission Control service can also request a generic desktop alert when the browser is closed. A sleeping Mac checks overdue reminders after waking. **Sent to macOS** records a handoff. Notification settings and Focus determine whether you see the alert. Other platforms require a focused Sam window. Quiet hours run from 22:00 to 08:00 in the configured time zone. The 08:30 briefing groups open Inbox items. You can also ask for a recurring count of open Inbox items and follow-ups, then pause or remove it in Schedule. Recurring reviews run inside Mission Control for up to 60 runs or 30 days.
 
-Chat stays encrypted until you clear it. The default storage directory is `~/.local/share/mission-control-sam`. Set `dataDirectory` to change this location. Keep it private because it holds the database and its key. Each endpoint, model, key, Google account and permission selection has separate history. **Clear chat** deletes the selected conversation locally. There’s no recovery backup. The model provider may have its own retention policy.
+Chat stays encrypted until you clear it. The default storage directory is `~/.local/share/mission-control-sam`. Set `dataDirectory` to change this location. Keep it private because it holds the database and its key. Each endpoint, model, key, Google account and permission selection has separate history. **Delete** removes one chat. **Clear all chats** permanently deletes every chat and draft in the current assistant profile. There’s no recovery backup. The model provider may have its own retention policy.
 
 #### Google sign-in for publishers
 

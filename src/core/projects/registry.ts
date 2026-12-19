@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import path from "node:path";
 import { execSync } from "node:child_process";
-import { rm } from "node:fs/promises";
+import { commitProjectRemoval } from "./removal.ts";
 
 import { projectFiles } from "../../memory/project-identity.ts";
 import { withStateWriteLease } from "../backup/coordination.ts";
@@ -55,11 +55,6 @@ export function projectDir(root: string, projectId: string): string {
 
 function now(): string {
   return new Date().toISOString();
-}
-
-function generateProjectId(normalizedPath: string): string {
-  const hash = crypto.createHash("sha256").update(normalizedPath).digest("hex");
-  return `proj-${hash.slice(0, 8)}`;
 }
 
 export function resolveGitTopLevel(repoPath: string): string | null {
@@ -126,7 +121,7 @@ export async function onboardProject(root: string, input: OnboardProjectInput): 
     }
 
     const repositoryUrl = input.repositoryUrl === undefined ? undefined : validateRepositoryLink(input.repositoryUrl, projects);
-    const id = generateProjectId(normalized);
+    const id = `proj-${crypto.randomUUID()}`;
     const timestamp = now();
     const folderName = path.basename(normalized);
     const record: ProjectRecord = {
@@ -213,12 +208,8 @@ export async function removeProject(root: string, projectId: string): Promise<vo
     if (remaining.length === projects.length) {
       throw new Error(`Project not found: ${projectId}`);
     }
-    const { identity, pending } = projectFiles(root, projectId);
-    await withFileLock(root, identity, async () => {
-      await writeJsonFile(root, projectsPath(root), remaining);
-      await rm(projectDir(root, projectId), { recursive: true, force: true });
-      await rm(pending, { force: true });
-      await rm(identity, { force: true });
-    });
+    const { identity } = projectFiles(root, projectId);
+    await withFileLock(root, identity, () => commitProjectRemoval(root, projectId,
+      () => writeJsonFile(root, projectsPath(root), remaining)));
   }));
 }

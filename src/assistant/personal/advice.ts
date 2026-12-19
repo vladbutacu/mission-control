@@ -301,6 +301,7 @@ export function createReviewer(store: PersonalStore, infer: Infer, zone: string,
         row.evidence = [...new Set([...row.evidence, ...supporting.filter(ref => !includesPrimary || !cited.has(ref))])];
         data.advice = data.advice.filter(previous => previous.key !== row.key ||
           (previous.id !== row.id && (!row.thread || previous.thread !== row.thread)));
+        if (data.feeds.some(feed => feed.pending.length && row.access.includes(feed.key))) row.recheck = true;
         data.advice.unshift(row);
       }
       const live = new Set(data.advice.map(row => row.item.ref));

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { checkCommit, commitAttempt } from "../../core/infra/commit.ts";
 import {
   EnrollmentChanged, syncEnrollment, syncOwners, type ClickUpSyncDeps, type ClickUpSyncOptions
@@ -23,11 +24,11 @@ import {
   reconcileComment,
   projectAssignmentForList,
   updateClickUpSyncState,
-  type ClickUpSyncedTask,
-  type ClickUpSyncState
+  type ClickUpSyncedTask
 } from "../../connectors/providers/clickup-sync-state.ts";
 import { pickupLinkedIssue } from "../../connectors/issue-discovery.ts";
-import { addTaskMessage, getTask } from "../../core/tasks/tasks.ts";
+import { appendTaskMessages } from "../../core/tasks/messages.ts";
+import { getTask } from "../../core/tasks/tasks.ts";
 import { effectivePmStatus } from "../../core/tasks/status.ts";
 import { loadWorkflow } from "../../core/workflows/index.ts";
 import {
@@ -182,8 +183,8 @@ async function syncClickUpTask(
     commentContainsHarnessTrigger(comment, options.integrationUserId)
   );
   if (retiredAt && !triggerComment) return;
-  if (existing && !retiredAt) {
-    const added = await importNewTriggeredComments(root, existing, comments, options);
+  if (existing && previous && !retiredAt) {
+    const added = await importNewTriggeredComments(root, existing, previous, comments, options);
     stats.comments += added;
     const outbound = await pushOutbound(root, options, task.id, existing);
     stats.outbound += outbound;
@@ -192,8 +193,7 @@ async function syncClickUpTask(
   }
 
   const description = task.markdown_description ?? task.text_content ?? task.description ?? "";
-  const triggerSource = triggerComment ? "comment" : textContainsHarnessTrigger(description) ? "description" : null;
-  if (!triggerSource) return;
+  if (!triggerComment && !textContainsHarnessTrigger(description)) return;
 
   const importedAttachments = await importClickUpAttachments(root, options, task.id);
   const attachmentIds = importedAttachments.map((attachment) => attachment.id);
@@ -205,26 +205,30 @@ async function syncClickUpTask(
     title: task.name,
     description: buildHarnessTaskDescription(task, description, triggerComment),
     source: "clickup",
-    upstream: { provider: "clickup", id: task.id, url, connectionId: options.connectionId },
+    upstream: {
+      provider: "clickup", id: task.id, url, connectionId: options.connectionId,
+      ...(triggerComment ? { triggerCommentId: triggerComment.id } : {})
+    },
     links: [{ label: `ClickUp ${task.id}`, url }],
     ...assignment,
     ...(attachmentIds.length ? { attachmentIds } : {})
   }, { restartClosed: Boolean(retiredAt && triggerComment) });
-  await updateClickUpSyncState(root, (current) => ({
-    ...current,
-    tasks: {
-      ...current.tasks,
-      [task.id]: {
-        clickUpTaskId: task.id,
-        harnessTaskId: created.id,
-        listId: options.listId,
-        ...(task.url ? { taskUrl: task.url } : {}),
-        ...(task.date_updated ? { lastSeenUpdatedAt: task.date_updated } : {}),
-        ...(triggerComment ? { lastProcessedCommentAt: triggerComment.date } : {}),
-        triggerSource
-      }
-    }
-  }), options.connectionId);
+  const synced: ClickUpSyncedTask = {
+    clickUpTaskId: task.id,
+    harnessTaskId: created.id,
+    listId: options.listId,
+    ...(task.url ? { taskUrl: task.url } : {}),
+    ...(task.date_updated ? { lastSeenUpdatedAt: task.date_updated } : {}),
+    importCommentsAfter: retiredAt ? String(Date.parse(retiredAt)) : "0",
+    triggerSource: created.upstream?.triggerCommentId ? "comment" : "description"
+  };
+  const saved = await updateClickUpSyncState(root, current => {
+    if (current.tasks[task.id]?.harnessTaskId !== existing?.harnessTaskId) return current;
+    return { ...current, tasks: { ...current.tasks, [task.id]: synced } };
+  }, options.connectionId);
+  const linked = saved.tasks[task.id];
+  if (!linked || linked.harnessTaskId !== created.id) return;
+  stats.comments += await importNewTriggeredComments(root, linked, created, comments, options);
   stats.created += 1;
 }
 
@@ -243,31 +247,39 @@ function buildHarnessTaskDescription(
 async function importNewTriggeredComments(
   root: string,
   synced: ClickUpSyncedTask,
+  task: HarnessTask,
   comments: ClickUpTaskComment[],
   options: ClickUpSyncDeps
 ): Promise<number> {
-  let imported = 0;
-  let cursor = synced.lastProcessedCommentAt ?? "0";
-  for (const comment of comments) {
-    if (Number(comment.date) <= Number(cursor)) continue;
-    if (
-      !commentContainsHarnessTrigger(
-        { text: comment.text, ...(comment.authorId ? { authorId: comment.authorId } : {}) },
-        options.integrationUserId
-      )
-    ) continue;
+  const { clickUpTaskId } = synced;
+  const after = synced.importCommentsAfter ?? synced.lastProcessedCommentAt ?? "0";
+  const triggers = comments.filter(comment => Number(comment.date) > Number(after) &&
+    commentContainsHarnessTrigger(comment, options.integrationUserId))
+    .sort((a, b) => Number(a.date) - Number(b.date) || a.id.localeCompare(b.id));
+  const latest = triggers.at(-1)?.date;
+  if (!latest) return 0;
+  const known = new Set(task.messages?.map(message => message.id));
+  const messages = triggers.filter(comment => comment.id !== task.upstream?.triggerCommentId).map(comment => ({
+    id: createHash("sha256").update(JSON.stringify([options.connectionId, clickUpTaskId, comment.id])).digest("hex"),
+    author: "operator" as const,
+    body: `ClickUp comment ${comment.id}:\n\n${comment.text}`.trim(),
+    createdAt: new Date().toISOString()
+  })).filter(message => !known.has(message.id));
+  let added = 0;
+  if (messages.length) {
     await options.assertCurrent();
-    await addTaskMessage(root, synced.harnessTaskId, {
-      author: "operator",
-      body: `ClickUp comment ${comment.id}:\n\n${comment.text}`
-    });
-    imported += 1;
-    cursor = comment.date;
+    added = await appendTaskMessages(root, task.id, messages);
   }
-  if (cursor !== (synced.lastProcessedCommentAt ?? "0")) {
-    await updateClickUpSyncState(root, updateSyncedTask(synced.clickUpTaskId, { lastProcessedCommentAt: cursor }), options.connectionId);
+  if (Number(latest) > Number(synced.lastProcessedCommentAt ?? "0")) {
+    await updateClickUpSyncState(root, state => {
+      const current = state.tasks[clickUpTaskId];
+      if (!current || current.harnessTaskId !== task.id || Number(current.lastProcessedCommentAt ?? "0") >= Number(latest)) return state;
+      return { ...state, tasks: { ...state.tasks,
+        [clickUpTaskId]: { ...current, importCommentsAfter: after, lastProcessedCommentAt: latest }
+      } };
+    }, options.connectionId);
   }
-  return imported;
+  return added;
 }
 
 // A claimed job must retain an uncertain outcome if ClickUp accepted the POST but lost the reply.
@@ -396,22 +408,6 @@ function statusToClickUp(status: PmStatus): string | undefined {
   if (status === "in_progress") return "in progress";
   if (status === "in_review") return "in review";
   return undefined;
-}
-
-function updateSyncedTask(
-  clickUpTaskId: string,
-  patch: Partial<ClickUpSyncedTask>
-): (state: ClickUpSyncState) => ClickUpSyncState {
-  return (state) => ({
-    ...state,
-    tasks: {
-      ...state.tasks,
-      [clickUpTaskId]: {
-        ...state.tasks[clickUpTaskId]!,
-        ...patch
-      }
-    }
-  });
 }
 
 function completed(summary: string, stats: SyncStats): AutonomyRunResult {

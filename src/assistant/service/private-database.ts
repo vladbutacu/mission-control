@@ -1,9 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { constants, type Stats } from "node:fs";
-import { lstat, mkdir, open, realpath, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, realpath, rename, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Transaction } from "../../core/storage/transactions.ts";
+import { withFileLock } from "../../core/infra/fs.ts";
+import { withTransaction, type Transaction } from "../../core/storage/transactions.ts";
 
 export function privateEntry(info: Stats, directory = false) {
   if (info.uid !== process.getuid?.() || (info.mode & 0o077) ||
@@ -68,12 +69,29 @@ export async function privateDatabase(root: string, stateRoot: string | undefine
   const folder = await directory(root, stateRoot);
   const path = join(folder, name + ".db");
   const keyPath = join(folder, name + ".key");
-  const database = await checkFile(path);
-  const saved = await checkFile(keyPath);
-  const journal = await checkFile(path + "-journal");
-  if (!!database !== !!saved || (!database && journal)) throw Error("Incomplete sample history");
-  const key = await loadKey(keyPath, !saved);
-  const store = { path, key, create: !database, migrations };
+  const pendingPath = keyPath + ".pending";
+  async function initialize() {
+    if (await checkFile(keyPath)) return;
+    const pending = await checkFile(pendingPath);
+    const database = await checkFile(path);
+    const journal = await checkFile(path + "-journal");
+    if ((!pending && database) || (!database && journal)) throw Error("Incomplete sample history");
+    // Only the pending key can initialize a database. Publish it before any caller can write user data.
+    const key = await loadKey(pendingPath, !pending);
+    try {
+      await withTransaction({ path, key, create: !database, migrations }, async () => {});
+      privateEntry(await lstat(path));
+      await rename(pendingPath, keyPath);
+    } finally {
+      key.fill(0);
+    }
+  }
+
+  if (!await checkFile(keyPath)) await withFileLock(folder, keyPath, initialize);
+  if (!await checkFile(path) || await checkFile(pendingPath)) throw Error("Incomplete sample history");
+  await checkFile(path + "-journal");
+  const key = await loadKey(keyPath, false);
+  const store = { path, key, create: false, migrations };
   async function check() {
     privateEntry(await lstat(folder), true);
     privateEntry(await lstat(path));

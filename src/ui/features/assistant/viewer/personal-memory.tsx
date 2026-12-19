@@ -22,7 +22,7 @@ function useAction(act: PersonalAction) {
       await act(...args);
       return true;
     } catch {
-      fail("Couldn’t save the change. Try again.");
+      fail(args[0] === "unlink" ? "Couldn’t remove links. Reopen this memory to review its current links." : "Couldn’t save the change. Try again.");
       return false;
     } finally {
       wait(false);
@@ -76,6 +76,7 @@ function Editor({ record, act, records, conversations, navigate, date, close }: 
   const source = conversations.find(row => row.id === record.chatId);
   const related = records.filter(row => record.chatId && row.chatId === record.chatId && row.ref !== record.ref);
   const [draft, change] = useState(record.text);
+  const [version] = useState(record.linkVersion);
   const { busy, error, run } = useAction(act);
   const dirty = draft !== record.text;
   async function save() {
@@ -99,7 +100,7 @@ function Editor({ record, act, records, conversations, navigate, date, close }: 
       }}>Keep current</button>
     </div> : !!record.links?.length && <div class="memory-source">
       <button type="button" disabled={dirty || busy} onClick={async () => {
-        if (await run("unlink", record.ref)) close();
+        if (await run("unlink", record.ref, version)) close();
       }}>Remove links</button>
     </div>}
     {source && <div class="memory-source">

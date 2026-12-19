@@ -15,7 +15,7 @@ export function settingsStore(directory: string, root: string, path?: string) {
   async function access<T>(work: (tx: Transaction) => Promise<T>) {
     const { store, check } = await privateDatabase(folder, root, "settings", [schema]);
     try {
-      if (!store.create) await check();
+      await check();
       return await withTransaction(store, work);
     } finally { store.key.fill(0); }
   }

@@ -8,10 +8,10 @@ Connect Gmail and Google Calendar in Settings and choose which accounts Sam can 
 
 Existing installations must upgrade project notes before startup. Back up first and run `mission-control memory upgrade` to preview the one-way transition. Review the counts before confirming. Earlier versions cannot open the upgraded state. Imported notes retain their modification dates.
 
-Full note recovery requires the original project enrollment and unchanged notes. Use `mission-control backup restore <archive> <fresh-root> --without-project-notes` to recover other state with projects paused. Connector credentials and external repositories stay outside backups.
+The 0.24 CLI restores 0.23 backups to a fresh directory for upgrade. Pre-upgrade archives contain plaintext notes. For backups made after the upgrade, full note recovery requires the original project enrollment and unchanged notes. Use `mission-control backup restore <archive> <fresh-root> --without-project-notes` to recover other state with projects paused. Connector credentials and external repositories stay outside backups.
 
 Verify existing GitHub CLI accounts in Settings to keep issue links. Interrupted ClickUp writes require review through `mission-control jobs inspect clickup-ticket-sync` before retrying. Google authorization failures suspend access to Sam’s saved records and schedules until you reconnect.
 
-Pi and SQLCipher are required at installation. Building native dependencies requires a C++ toolchain and Python. Linux also requires OpenSSL development files.
+Installation requires Node.js 22.19.0 or later, Pi and SQLCipher. Building native dependencies requires a C++ toolchain and Python. Linux also requires OpenSSL development files.
 
 Sam keeps conversation history separate for each installation. Older chats remain encrypted but may be unavailable when Mission Control cannot verify their original installation and account grants. After a Google sign-in expires, reconnect and confirm the same sources to resume access.

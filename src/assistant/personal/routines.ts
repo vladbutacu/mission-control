@@ -62,8 +62,7 @@ export function routineTool(offer: Offer, routines: PersonalRoutine[]) {
           (replace !== undefined && !prior) || routines.some(r => r.minutes === minutes && r !== prior)) throw Error("Unsupported check");
       const title = args["title"];
       if (title !== undefined && !validCheckTitle(title)) throw Error("Invalid title");
-      offer(planRoutine(minutes, prior, false, title));
-      return { status: "Awaiting confirmation. No changes applied." };
+      return offer(planRoutine(minutes, prior, false, title)) ?? { status: "Awaiting confirmation. No changes applied." };
     });
 }
 

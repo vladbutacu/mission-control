@@ -124,6 +124,7 @@ export interface HarnessMessage {
 }
 
 export interface UpstreamIssue {
+  triggerCommentId?: string;
   connectionId?: string;
   provider: ConnectorProviderId;
   id: string;

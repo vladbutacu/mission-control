@@ -187,7 +187,7 @@ it("follows linked profiles in both directions and keeps every supporting memory
   const mira = { id: "one", name: "Mira" };
   const jules = { id: "two", name: "Jules" };
   const pair = { subject: mira, relation: "partner of", object: jules };
-  const record = { kind: "fact" as const, origin: "chat" as const, at: 100, links: [pair] };
+  const record = { kind: "fact" as const, origin: "chat" as const, at: 100, links: [pair], linkVersion: "original" };
   try {
     await act(async () => render(h(PersonalReader, {
       profile: {
@@ -227,7 +227,7 @@ it("follows linked profiles in both directions and keeps every supporting memory
     expect(button("Edit Jules is Mira’s partner")).toBeDefined();
     await click("Edit Mira and Jules are partners");
     await click("Remove links");
-    expect(action).toHaveBeenCalledWith("unlink", "a");
+    expect(action).toHaveBeenCalledWith("unlink", "a", "original");
     await click("Close details");
     await click("Reset view");
     expect(root.querySelector("section[aria-label='Memory details']")).toBeNull();

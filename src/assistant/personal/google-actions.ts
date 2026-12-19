@@ -72,8 +72,7 @@ export function googleActions(provider?: GoogleEffects) {
     const calendars = sources.filter(source => source.providerId === "google-calendar");
     const result: ReadTool[] = [];
     const submit = (preview: GooglePreview) => {
-      offer(preview);
-      return { status: "Local preview only. Nothing sent or changed.", canConfirm: preview.allowed };
+      return offer(preview) ?? { status: "Local preview only. Nothing sent or changed.", canConfirm: preview.allowed };
     };
     if (mail.length) result.push(tool("propose_email", "Prepare a plain text email for review. Never sends mail.",
       { account: "Gmail address to send from", to: "One recipient email address", subject: "Subject", body: "Exact email text" },

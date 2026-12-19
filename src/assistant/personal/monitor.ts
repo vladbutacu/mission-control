@@ -6,7 +6,7 @@ import type { PersonalProfile } from "./contract.ts";
 import type { Feed, PersonalStore } from "./store.ts";
 
 export type Resource = { key: string; source: GoogleSource; calendarId?: string };
-type Progress = GoogleMonitoring & { next: number; failures: number };
+type Progress = GoogleMonitoring & { previousGap?: boolean; next: number; failures: number };
 type Options = {
   store: PersonalStore;
   sources(): Promise<GoogleSource[]>;
@@ -59,11 +59,12 @@ export function createMonitor({ store, sources, now = Date.now, notify, review }
     });
   }
 
-  function project(advice: Advice[] = []): Pick<PersonalProfile, "inbox" | "monitoring"> {
+  function project(advice: Advice[] = []): Pick<PersonalProfile, "inbox" | "monitoring" | "previousGap"> {
     const states = active.map(r => progress.get(r.key)?.state);
     const monitoring = unavailable || states.includes("delayed") ? "delayed" : states.includes("gap") ? "gap" :
       reviewFailed ? "review-failed" : !states.length || states.includes(undefined) ? "checking" : "current";
-    return { monitoring, inbox: advice.filter(visible).map(row => row.item) };
+    const previousGap = active.some(r => progress.get(r.key)?.previousGap);
+    return { monitoring, ...(previousGap && { previousGap }), inbox: advice.filter(visible).map(row => row.item) };
   }
 
   function status(id: string): GoogleMonitoring {
@@ -95,7 +96,7 @@ export function createMonitor({ store, sources, now = Date.now, notify, review }
         apply(feed, result, at);
       }, attempt);
       signal.throwIfAborted();
-      progress.set(key, { state: saved.interrupted ? "gap" : "current", checkedAt: at,
+      progress.set(key, { state: "current", previousGap: !!saved.interrupted, checkedAt: at,
         next: at + interval + Math.floor(Math.random() * 15_000), failures: 0 });
     } catch (error) {
       if (signal.aborted) return;
@@ -111,7 +112,7 @@ export function createMonitor({ store, sources, now = Date.now, notify, review }
         }, signal);
       }
       const failures = (prior?.failures ?? 0) + 1;
-      progress.set(key, { state: expired ? "gap" : "delayed", ...(saved.checkedAt && { checkedAt: saved.checkedAt }), failures,
+      progress.set(key, { state: expired ? "gap" : "delayed", previousGap: !!saved.interrupted, ...(saved.checkedAt && { checkedAt: saved.checkedAt }), failures,
         next: now() + (expired && saved.cursor ? 0 : backoff(error, failures - 1)) });
     }
   }

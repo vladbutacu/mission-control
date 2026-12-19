@@ -190,9 +190,8 @@ describe("autonomy job reclassification", () => {
       const prompt = buildProjectDocGardeningPrompt(project, "ctx");
       expect(prompt).toContain("Acme App");
       expect(prompt).toContain(`tech_debt_capture(projectId: "${projectId}")`);
-      expect(prompt).toContain("project_memory_read");
-      expect(prompt).toContain("project_memory_capture");
-      expect(prompt).toContain("expectedRevision");
+      expect(prompt).not.toContain("project_memory_");
+      expect(prompt).toContain("operator review");
       // The kernel proposal tools must be explicitly forbidden, not invoked.
       expect(prompt).toContain("Do NOT use `propose_rule`");
     });

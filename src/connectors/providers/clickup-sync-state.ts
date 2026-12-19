@@ -13,6 +13,8 @@ export interface ClickUpSyncedTask {
   taskUrl?: string;
   lastSeenUpdatedAt?: string;
   lastProcessedCommentAt?: string;
+  /** Fixed boundary for comments processed before message IDs or before reopening. */
+  importCommentsAfter?: string;
   /** @deprecated Legacy dedup marker; read once during migration to seed pickedUpCommentPosted, never written. */
   lastOutboundFingerprint?: string;
   pickedUpCommentPosted?: boolean;

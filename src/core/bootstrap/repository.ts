@@ -4,6 +4,7 @@ import { cp } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
+import { recoverProjectRemoval } from "../projects/removal.ts";
 import { ensureProjectGeneration, readProjectGeneration } from "./project-generation.ts";
 import { ensureProjectDefaults } from "./project-defaults.ts";
 import { migrateRuntimeAssets } from "./runtime-assets/index.ts";
@@ -125,6 +126,7 @@ export async function ensureHarnessRepository(root = DEFAULT_HARNESS_ROOT): Prom
     await ensureDir(root, path.join(root, dir));
   }
 
+  await recoverProjectRemoval(root);
   await ensureProjectDefaults(root);
 
   await writeFileIfMissing(root, path.join(root, "skills", "README.md"), "# Mission Control Skills\n\nApproved reusable skills live here.\n");

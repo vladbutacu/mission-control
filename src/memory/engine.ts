@@ -21,8 +21,12 @@ export function exact(value: object, ...fields: string[]) {
     Reflect.ownKeys(value).length === fields.length && fields.every(field => Object.hasOwn(value, field)));
 }
 
+export function nonBlank(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
 export function label(value: string) {
-  return typeof value === "string" && value.length <= 1024 && value.trim().length > 0;
+  return nonBlank(value) && value.length <= 1024;
 }
 
 export function integer(value: number) {

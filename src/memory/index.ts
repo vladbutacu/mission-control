@@ -1,5 +1,5 @@
-import { withEngineeringNotes } from "./project-access.ts";
-import { refreshProjectEvidence, type Evidence } from "./project-evidence.ts";
+import { withProjectEvidence } from "./project-access.ts";
+import type { Evidence } from "./project-evidence.ts";
 import { rankSearchResults, tokenize } from "./search-utils.ts";
 import { pageFromNote, type MemoryPage } from "./store.ts";
 
@@ -60,15 +60,23 @@ export async function buildMemoryIndex(
   return { generatedAt: new Date().toISOString(), documents };
 }
 
-async function currentDocuments(root: string, projectId: string): Promise<SearchDocument[]> {
-  return withEngineeringNotes(root, projectId, async (notes) => {
-    const evidence = await refreshProjectEvidence(root, projectId, notes);
+const pendingReads = new Map<string, Promise<SearchDocument[]>>();
+
+function currentDocuments(root: string, projectId: string): Promise<SearchDocument[]> {
+  const key = JSON.stringify([root, projectId]);
+  const pending = pendingReads.get(key);
+  if (pending) return pending.then(documents => structuredClone(documents));
+  const read = withProjectEvidence(root, projectId, (notes, evidence) => {
     const now = Date.now();
     return [
       ...notes.list(now).map(row => ({ ...pageFromNote(row, notes), sourceType: "memory" as const })),
       ...evidence.map(doc => ({ ...doc, projectId }))
     ];
   });
+  pendingReads.set(key, read);
+  // Only join requests queued before the first read can observe project state.
+  queueMicrotask(() => pendingReads.delete(key));
+  return read;
 }
 
 function searchKey(document: SearchDocument): string {

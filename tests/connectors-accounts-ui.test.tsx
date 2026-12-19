@@ -245,3 +245,17 @@ it("verifies the existing GitHub CLI connection without sending a replacement to
     method: "POST", body: JSON.stringify({ method: "gh", connectionId: "101", verifySubject: "42" })
   });
 });
+
+it("drops retired project grants while comparing against the full saved selection", async () => {
+  const a = account("101", "github");
+  a.config.projectIds = ["retired"];
+  await mount(a, account("202", "github"));
+  await choose("101");
+  await click("Edit Projects");
+  const box = host.querySelector<HTMLInputElement>("dialog[open] input[type=checkbox]")!;
+  await act(async () => box.click());
+  await click("Save");
+  expect(api).toHaveBeenCalledWith("/api/connectors/101", {
+    method: "PATCH", body: JSON.stringify({ config: { projectIds: ["p"] }, expectedProjectIds: ["retired"] })
+  });
+});

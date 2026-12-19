@@ -44,7 +44,10 @@ export async function inspectUpgrade(root: string) {
   const { projects, hash } = await registry(root);
   const snapshot = await scanSource(root, TOOL_DEFS, projects.map(p => p.id));
   if (hash !== snapshot.registry) throw Error("Project enrollment changed during preview.");
-  if (snapshot.blocked.length) throw Error(`Resolve ${snapshot.blocked.length} unassigned or invalid files before upgrading.`);
+  if (snapshot.blocked.length) {
+    const details = snapshot.blocked.map(({ file, reason, detail }) => JSON.stringify(file) + " " + (detail ?? reason));
+    throw Error(`Resolve ${details.length} unassigned or invalid files before upgrading.\n${details.join("\n")}`);
+  }
   const previous = generationFile(root);
   if (!(await inspectFile(previous))?.isDirectory() || (await readdir(previous)).length) {
     throw Error("The earlier installation needs an empty unassigned notes folder.");

@@ -60,3 +60,29 @@ it("can use a completed query whose first view was superseded before mounting", 
     expect(read).toHaveBeenCalledTimes(1);
   } finally { queries.clear(); vi.unstubAllGlobals(); }
 });
+
+it("loads effective agent settings and run history on a cold Tasks link", async () => {
+  const { destination } = await import("../src/ui/data/destination.ts");
+  const { initialState } = await import("../src/ui/data/route-state.ts");
+  const { ui, resolvedStepAgent, defaultHarnessAgent } = await import("../src/ui/app/state.ts");
+  const { queries } = await import("../src/ui/data/queries.ts");
+  const previous = ui.data;
+  const task = { id: "one", workflowRun: { workflowId: "work", currentStepId: "plan" } };
+  vi.stubGlobal("fetch", async (path: string) => {
+    const scopes = new URL(path, "http://localhost").searchParams.getAll("scope");
+    return Response.json({ snapshot: "one", part: 0, next: null, data: {
+      tasks: [task], inflightTaskIds: [], interactiveSessions: [],
+      ...(scopes.includes("runs") && { runs: [{ taskId: "two", stepId: "plan", agent: "claude" }], autonomyJobs: [] }),
+      ...(scopes.includes("settings") && { agents: [], editors: [], projects: [], workflows: [],
+        settings: { defaultAgent: "cursor" }, stageAgentOverrides: { "work:plan": "codex" } })
+    } });
+  });
+  try {
+    const cold = { ...initialState([]), workflows: [] };
+    const patch = await destination({ ...ui, view: "tasks", data: cold }, new AbortController().signal).update;
+    ui.data = patch!(cold);
+    expect(defaultHarnessAgent()).toBe("cursor");
+    expect(resolvedStepAgent(ui.data.tasks[0]!)).toBe("codex");
+    expect(resolvedStepAgent({ ...ui.data.tasks[0]!, id: "two" })).toBe("claude");
+  } finally { ui.data = previous; queries.clear(); vi.unstubAllGlobals(); }
+});

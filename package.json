@@ -12,7 +12,7 @@
   },
   "homepage": "https://github.com/VladButacu/mission-control#readme",
   "engines": {
-    "node": ">=22.6",
+    "node": ">=22.19.0",
     "npm": ">=10"
   },
   "bin": {
@@ -72,6 +72,7 @@
     "check": "npm run lint && npm run typecheck && npm run test && npm run knip && npm run build && npm run build:server",
     "prepublishOnly": "npm run build && npm run build:server",
     "prepare": "git rev-parse --is-inside-work-tree >/dev/null 2>&1 && git config core.hooksPath .githooks || true",
+    "preinstall": "node scripts/check-node.mjs",
     "postinstall": "node scripts/ensure-node-pty.mjs",
     "changeset": "changeset",
     "release": "changeset publish"

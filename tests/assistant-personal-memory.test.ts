@@ -198,3 +198,16 @@ it("does not use a reminder card as evidence for a graph edit", async () => {
   expect(personal.proposal.kind).toBe("reminder");
   expect(chat.turns.at(-1).answer).not.toContain("proposed removing");
 });
+
+it.each(["fact", "reminder"])("keeps the first %s proposal when another tool proposes a change", async first => {
+  const script = [
+    tool("propose_memory", { kind: "fact", text: "The meeting is in June" }),
+    tool("propose_reminder", { text: "Check agenda", when: new Date(Date.now() + 600000).toISOString() }),
+  ];
+  const { enter, requests } = await setup(undefined, first === "fact" ? script : script.reverse());
+  const post = await enter();
+  const read = async () => (await (await post("inbox")).json()).personal;
+  expect((await post("chat", { text: "Remember the meeting and remind me" }, headers((await read()).context))).status).toBe(204);
+  expect((await read()).proposal.kind).toBe(first);
+  expect(JSON.stringify(requests.at(-1))).toContain("already awaiting review");
+});

@@ -2,36 +2,48 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isUtf8 } from "node:buffer";
-import { label, normalize, requireValid } from "./engine.ts";
+import { nonBlank, normalize } from "./engine.ts";
 import { inventoryEngineeringMemory } from "./inventory.ts";
-import { collectEvidence } from "./project-evidence.ts";
+import { evidenceReader } from "./project-evidence.ts";
 
 export function digest(value: string | Buffer) {
   return createHash("sha256").update(value).digest("hex");
 }
 
-// The live page reader bootstraps the repository and supplies defaults for broken headers.
+const headerKeys = new Set(["slug", "type", "title", "tags", "updated_at"]);
 function parsePage(file: string, project: string, bytes: Buffer) {
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(bytes.toString("utf8"));
-  if (!match?.[1]) throw Error("Missing page header");
+  if (!match?.[1]) throw Error("missing page header");
   const fields = new Map<string, string>();
+  let previous = "";
   for (const line of match[1].split(/\r?\n/)) {
     const colon = line.indexOf(":");
-    const key = line.slice(0, colon).trim();
-    requireValid(colon > 0 && !fields.has(key));
+    const key = colon > 0 ? line.slice(0, colon).trim() : "";
+    // The Markdown writer interpolated type and title without escaping newlines.
+    if (!headerKeys.has(key) && (previous === "type" || previous === "title")) {
+      fields.set(previous, fields.get(previous) + "\n" + line);
+      continue;
+    }
+    if (!key || fields.has(key)) throw Error("invalid or duplicate header field");
     fields.set(key, line.slice(colon + 1).trim());
+    previous = key;
   }
-  const slug = fields.get("slug") ?? "";
+  const slug = (fields.get("slug") ?? "").replace(/\/{2,}/g, "/");
   const type = fields.get("type") ?? "";
-  const title = fields.get("title") ?? "";
+  const title = fields.has("title") ? fields.get("title") || slug : "";
   const updatedAt = fields.get("updated_at") ?? "";
-  const tags = JSON.parse(fields.get("tags") ?? "[]");
-  requireValid(
-    [file, slug, type, title].every(label) &&
-      Number.isFinite(Date.parse(updatedAt)) &&
-      Array.isArray(tags) &&
-      tags.every(label),
-  );
+  for (const [name, value] of Object.entries({ slug, type, title })) {
+    if (!nonBlank(value)) throw Error("missing " + name);
+  }
+  if (!Number.isFinite(Date.parse(updatedAt))) throw Error("invalid updated_at");
+  let rawTags: unknown;
+  try {
+    rawTags = JSON.parse(fields.get("tags") ?? "[]");
+  } catch {
+    throw Error("invalid tags JSON");
+  }
+  if (!Array.isArray(rawTags) || !rawTags.every(tag => typeof tag === "string")) throw Error("invalid tags");
+  const tags = rawTags.filter(nonBlank);
   const body = bytes.toString("utf8").slice(match[0].length).trim();
   return {
     file,
@@ -46,8 +58,8 @@ function parsePage(file: string, project: string, bytes: Buffer) {
 
 export type Page = ReturnType<typeof parsePage>;
 
-export async function scanSource(root: string, tools: readonly { name: string }[], projects: string[]) {
-  const { entries } = await inventoryEngineeringMemory(root, tools, "migration");
+export async function scanSource(root: string, tools: readonly { name: string }[], projects: string[], scoped = false) {
+  const { entries } = await inventoryEngineeringMemory(root, tools, "migration", scoped ? projects[0] : undefined);
   const registry = await readFile(join(root, "data/state/projects.json")).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== "ENOENT") throw error;
     return Buffer.from("[]");
@@ -55,7 +67,7 @@ export async function scanSource(root: string, tools: readonly { name: string }[
   const owners = new Set(
     JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(registry)).map((row: { id: string }) => row.id),
   );
-  const blocked: { file: string; reason: string }[] = [];
+  const blocked: { file: string; reason: string; detail?: string }[] = [];
   const aliases = new Map<string, Page[]>();
   for (const { file, owner, action } of entries) {
     if (action === "quarantine") blocked.push({ file, reason: "quarantine" });
@@ -75,8 +87,8 @@ export async function scanSource(root: string, tools: readonly { name: string }[
       const group = aliases.get(key) ?? [];
       group.push(page);
       aliases.set(key, group);
-    } catch {
-      blocked.push({ file, reason: "malformed page" });
+    } catch (error) {
+      blocked.push({ file, reason: "malformed page", detail: (error as Error).message });
     }
   }
   const pages: Page[] = [];
@@ -88,12 +100,13 @@ export async function scanSource(root: string, tools: readonly { name: string }[
       } else pages.push(page);
     }
   }
+  const readEvidence = await evidenceReader(root);
   const scopes = await Promise.all(
     projects.map(async (project) => {
       if (!owners.has(project)) throw Error("Unknown project destination");
       return {
         project,
-        evidence: await collectEvidence(root, project),
+        evidence: await readEvidence(project),
         pages: pages.filter((page) => page.project === project),
       };
     }),

@@ -81,16 +81,18 @@ export async function prepareProjectRestore(source: string | undefined, stage: s
 }
 
 // Opt-in salvage never reuses a grant or makes an old note database enrollable.
-export async function restoreWithoutNotes(stage: string, paths: readonly string[]) {
-  const stores = projectDatabases(paths, archivedGeneration);
-  await activeGeneration(stage);
-  for (const path of stores) await unlink(join(stage, path));
+export async function restoreWithoutNotes(stage: string, paths: readonly string[] | undefined) {
+  if (paths) {
+    const stores = projectDatabases(paths, archivedGeneration);
+    await activeGeneration(stage);
+    for (const path of stores) await unlink(join(stage, path));
+    await unlink(join(stage, generationPath));
+  }
   const restored = await projects(stage);
   if (!Array.isArray(restored)) throw Error("Invalid project registry.");
   if (restored.length) {
     for (const project of restored) project.status = "paused";
     await writeFile(join(stage, "data/state/projects.json"), JSON.stringify(restored));
   }
-  await unlink(join(stage, generationPath));
   await ensureProjectGeneration(stage, false);
 }

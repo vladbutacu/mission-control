@@ -47,6 +47,7 @@ export function PersonalInbox({ open: openPage, profile, visible, act, discuss, 
   return <div class="flow" hidden={!visible}><div class="content personal-inbox">
     <h1>{openPage ? <button onClick={openPage}>Inbox <span aria-hidden="true">›</span></button> : "Inbox"}</h1>
     {message && <p role="status">{message}</p>}
+    {profile.previousGap && profile.monitoring !== "gap" && <p>Some earlier updates may be missing.</p>}
     {!message && !items.length && <p>No open items</p>}
     {briefing.length > 0 && profile.briefing &&
       <h2>Morning briefing <small>{date.format(profile.briefing.at)}</small></h2>}

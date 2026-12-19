@@ -11,11 +11,21 @@ import { exact } from "../../memory/engine.ts";
 import { controlRoutine, editRoutine, inventory, planRoutine, saveRoutine } from "./routines.ts";
 import { changeReminder, reminderInput, saveReminder } from "./reminders.ts";
 import { reviewDay } from "./memory-maintenance.ts";
-import { linkSnapshot } from "./memory-link-review.ts";
+import { linkSnapshot, linkVersion } from "./memory-link-review.ts";
 import { duplicateMemory, memoryText, saveMemory } from "./memory.ts";
 
 type Review = { refs: WeakMap<Discussion, string>; proposal: PersonalProposal; revision: number; context: string };
-export type Offer = (proposal: PersonalProposal) => void;
+export type Offer = (proposal: PersonalProposal) => { error: string } | undefined;
+
+export function oneProposal(save: (proposal: PersonalProposal) => void): Offer {
+  let pending = false;
+  return proposal => {
+    if (pending) return { error: "One proposal is already awaiting review. No further changes proposed." };
+    pending = true;
+    save(proposal);
+    return undefined;
+  };
+}
 
 export function grantsFor(sources: GoogleSource[]) {
   return sources.map(row => {
@@ -63,12 +73,13 @@ export function createDecisions(state: PersonalStore, actions: ReturnType<typeof
     if (typeof ref !== "string" || changing || session.answering) return false;
     const action = req.url?.slice("/v1/personal/".length);
     if (action === "unlink" || action === "keep") {
+      const expected = action === "unlink" ? (await viewerInput(req).catch(() => null))?.body : undefined;
       let updated = false;
       await state.update(data => {
         const row = findSpace(data, grants)?.records.find(item => item.ref === ref);
         if (!current() || !row || row.completed) return;
         if (action === "unlink") {
-          if (!row.links?.length) return;
+          if (!row.links?.length || row.review || expected !== linkVersion(row)) return;
           row.links = [];
           row.unlinked = true;
         } else {

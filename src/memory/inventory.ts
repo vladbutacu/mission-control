@@ -42,7 +42,7 @@ function migrationPath(file: string) {
 }
 
 // Use an offline copy. Registry helpers bootstrap missing defaults, which would alter the evidence.
-export async function inventoryEngineeringMemory(root: string, tools: readonly { name: string }[], scope: "audit" | "migration" = "audit") {
+export async function inventoryEngineeringMemory(root: string, tools: readonly { name: string }[], scope: "audit" | "migration" = "audit", project?: string) {
   for (const name of required) {
     if (tools.filter(tool => tool.name === name).length !== 1) throw new Error(`Expected one tool: ${name}`);
   }
@@ -52,6 +52,7 @@ export async function inventoryEngineeringMemory(root: string, tools: readonly {
     for (const entry of await readdir(path.join(root, relative), { withFileTypes: true })) {
       const file = path.posix.join(relative, entry.name);
       if (scope === "migration" && !migrationPath(file)) continue;
+      if (project && relative === "data/state/projects" && entry.name !== project) continue;
       if (entry.isSymbolicLink()) throw new Error(`Unexpected link: ${file}`);
       if (entry.isDirectory()) await walk(file);
       else if (entry.isFile()) files.push(file);

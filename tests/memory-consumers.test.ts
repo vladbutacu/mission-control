@@ -88,7 +88,9 @@ it("starts a fresh note store after the same repository is enrolled again", asyn
   const old = await currentProjectStore(root, projectId);
   await removeProject(root, projectId);
   expect(await currentProjectStore(root, projectId)).toBeUndefined();
-  expect((await onboardProject(root, { repoPath: join(root, "orchard") })).id).toBe(projectId);
+  const previous = projectId;
+  projectId = (await onboardProject(root, { repoPath: join(root, "orchard") })).id;
+  expect(projectId).not.toBe(previous);
   expect(await listMemoryPages(root, projectId)).toEqual([]);
   const renewed = await captureMemoryPage(root, projectId, { ...note, content: "Current scope only" });
   expect(renewed.id).not.toEqual(first.id);

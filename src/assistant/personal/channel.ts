@@ -18,7 +18,8 @@ import { createMonitor } from "./monitor.ts";
 import { createChatQueue } from "./chat-queue.ts";
 import { memoryMaintenance } from "./memory-maintenance.ts";
 import { memoryTools } from "./memory.ts";
-import { createDecisions, grantsFor } from "./decisions.ts";
+import { linkVersion } from "./memory-link-review.ts";
+import { createDecisions, grantsFor, oneProposal } from "./decisions.ts";
 import type { PersonalProposal } from "./contract.ts";
 import { inventory, routineTool } from "./routines.ts";
 import { desktopReminder } from "./desktop-reminder.ts";
@@ -161,7 +162,7 @@ export async function openChannel(config: SamConfig, read: () => Promise<ViewerS
         const { contextStart, globalRevision, evidence, ...saved } = await (await history(sources)).chats.read(selected, grants.length ? fingerprint(grants) : undefined);
         const data = await state.read();
         const space = findSpace(data, grants);
-        const records = space?.records ?? [];
+        const records = space?.records.map(row => row.links?.length ? { ...row, linkVersion: linkVersion(row) } : row) ?? [];
         const updates = sources.some(row => row.monitor) ? monitor.project(data.advice) : {};
         const accounts = (await google?.settings())?.accounts.map(
           ({ id, group, providerId, email, shared, monitoring, reconnect, calendars }) => ({
@@ -271,7 +272,7 @@ export async function openChannel(config: SamConfig, read: () => Promise<ViewerS
             const notes = space?.records ?? [];
             const routines = inventory(space);
             if (!valid() || signal.aborted) throw Error("Context changed");
-            const offer = (proposal: PersonalProposal) => { draft = proposal; };
+            const offer = oneProposal(proposal => { draft = proposal; });
             const memory = memoryTools(notes, offer);
             const activity = activityTurn(sources, timeZone);
             const view = presentations(activity);

@@ -66,9 +66,9 @@ Find documentation drift in this project's own docs and memory — broken file r
 
 ## Mandate
 
-1. Review the excerpts below; verify suspect references with filesystem reads and MCP (\`project_memory_search\`, \`read_task\`, \`read_run\`).
+1. Review the excerpts below; verify suspect references with filesystem reads and MCP (\`read_task\`, \`read_run\`).
 2. For doc-file fixes that need an implementation pass, capture them with \`tech_debt_capture(projectId: "${project.id}")\` so the project's tech-debt sweep can queue a task.
-3. For project note corrections, use \`project_memory_read\` to verify the current note. Pass its id, slug and expectedRevision to \`project_memory_capture\` with the corrected title, content and rationale.
+3. Flag suspected note corrections for operator review in the handoff. Include the slug, supporting evidence and suggested text. You only have excerpts and cannot read or change the full notes.
 4. Do NOT edit project files directly. Do NOT use \`propose_rule\`, \`propose_skill\`, or \`propose_hook\` — those target the harness kernel, not this project.
 5. Prefer concrete, actionable findings over vague "could be clearer" notes.
 
