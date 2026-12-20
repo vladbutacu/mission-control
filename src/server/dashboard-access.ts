@@ -123,17 +123,23 @@ export function dashboardAccess(root: string) {
       });
     });
     // All clients share the loopback IP. Only refusals should consume its budget.
-    const failedRequests = rateLimit({ windowMs: 60_000, limit: 30 });
-    outer.use("/api", (req, res, next) => {
-      res.set("Cache-Control", "no-store");
-      // The paired viewer redeems a registered proof without a dashboard cookie.
-      if (req.method === "POST" && req.originalUrl === "/api/assistant/access/redeem") return next();
-      const status = authorize(req);
+    const failedRequests = rateLimit({
+      windowMs: 60_000, limit: 30,
+      skip(req, res) {
+        res.set("Cache-Control", "no-store");
+        // The paired viewer redeems a registered proof without a dashboard cookie.
+        const redeem = req.method === "POST" && req.originalUrl === "/api/assistant/access/redeem";
+        const status = redeem ? 200 : authorize(req);
+        res.locals["accessStatus"] = status;
+        return status === 200;
+      }
+    });
+    outer.use("/api", failedRequests, (_req, res, next) => {
+      const status = res.locals["accessStatus"];
       if (status === 200) return next();
-      failedRequests(req, res, (error?: unknown) => {
-        if (error) return next(error);
-        if (status === 401) res.set("WWW-Authenticate", "Bearer");
-        res.status(status).json({ error: status === 401 ? "Open Mission Control to sign in." : "Request not allowed." });
+      if (status === 401) res.set("WWW-Authenticate", "Bearer");
+      res.status(status === 401 ? 401 : 403).json({
+        error: status === 401 ? "Open Mission Control to sign in." : "Request not allowed."
       });
     });
     outer.use(app);
