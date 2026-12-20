@@ -1,5 +1,6 @@
 /* global console, process */
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -26,6 +27,12 @@ try {
     throw new Error("The package skill inventory disagrees with workflow ownership.");
   }
   const archive = path.join(scratch, packed[0].filename);
+  await writeFile(path.join(scratch, "package.json"), '{"private":true}\n');
+  await execFileAsync("npm", ["install", "--omit=dev", "--omit=optional", "--no-audit", "--no-fund", archive], {
+    cwd: scratch, maxBuffer: 10 * 1024 * 1024
+  });
+  const installed = path.join(scratch, "node_modules", "@vladbutacu", "mission-control");
+  // Node only strips TypeScript outside node_modules. Inspect the same archive beside its installed dependencies.
   await execFileAsync("tar", ["-xzf", archive, "-C", scratch]);
   const packageRoot = path.join(scratch, "package");
   if (!files.includes("dist/server.js") || !files.includes("dist/server.js.map")) {
@@ -41,20 +48,6 @@ try {
       throw new Error(`The retired skill seed is still compiled into ${file}.`);
     }
   }
-  // Drop devDependencies from the extracted manifest before installing. --omit=dev prunes
-  // them from the installed tree but npm still resolves them while building the ideal tree,
-  // and npm 10 crashes doing so on this manifest ("Cannot read properties of null (reading
-  // 'edgesOut')" from arborist's peer-set walk over vitest). A consumer never sees this: a
-  // dependency install reads only "dependencies". Stripping them here makes the resolution
-  // match what the smoke test is actually asserting -- the production closure.
-  const manifestPath = path.join(packageRoot, "package.json");
-  const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
-  delete manifest.devDependencies;
-  await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
-  await execFileAsync("npm", ["install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], {
-    cwd: packageRoot,
-    maxBuffer: 10 * 1024 * 1024
-  });
   process.env.HARNESS_PACKAGE_ROOT = packageRoot;
   const external = process.env.HARNESS_AGENTKIT_TEST_ROOT || path.join(scratch, "agentkit");
   if (!process.env.HARNESS_AGENTKIT_TEST_ROOT) await writeAgentKitFixture(external);
@@ -74,7 +67,23 @@ try {
   );
 
   const runtimeRoot = path.join(scratch, "runtime");
+  Object.assign(process.env, { HOME: scratch, HARNESS_ROOT: runtimeRoot, HARNESS_VAULT: "file" });
   await ensureHarnessRepository(runtimeRoot);
+  const load = name => import(pathToFileURL(path.join(packageRoot, "src", name)).href);
+  const { onboardProject } = await load("core/projects/registry.ts");
+  const { withEngineeringNotes } = await load("memory/project-access.ts");
+  const { saveProjectNote } = await load("memory/project-operations.ts");
+  const { inspectJobDispatch } = await load("autonomy/job-recovery.ts");
+  const repoPath = path.join(scratch, "fixture");
+  await execFileAsync("git", ["init", "-q", repoPath]);
+  const { id } = await onboardProject(runtimeRoot, { repoPath });
+  await withEngineeringNotes(runtimeRoot, id, (notes, store) => saveProjectNote(notes, store.scope, "smoke", {
+    slug: "check", title: "Check", content: "Stored", rationale: "Installation check"
+  }, Date.now()));
+  const note = await withEngineeringNotes(runtimeRoot, id, notes => notes.read("check", Date.now()));
+  if (note?.assertion.title !== "Check") throw Error("Packed project note did not survive reopen.");
+  await inspectJobDispatch(runtimeRoot, { role: "operator", scope: "harness", jobId: "clickup-ticket-sync" });
+  await checkServer(installed, runtimeRoot, external);
   const workflows = await loadAllWorkflows(runtimeRoot);
   const skills = await listSkills(runtimeRoot);
   const localEntries = await readdir(path.join(runtimeRoot, "skills"), { withFileTypes: true });
@@ -98,7 +107,30 @@ try {
     "--out",
     path.join(scratch, "baseline-out")
   ], { cwd: packageRoot, env: { ...process.env, HARNESS_PACKAGE_ROOT: packageRoot }, maxBuffer: 20 * 1024 * 1024 });
-  console.log(`Packed artifact smoke passed: ${workflows.size} workflows, ${skills.length} skills, ${corpus.cases.length} eval cases, baseline command.`);
+  console.log(`Packed artifact smoke passed: ${workflows.size} workflows, ${skills.length} skills, ${corpus.cases.length} eval cases, baseline command, project notes, claim ledger and server startup.`);
 } finally {
   await rm(scratch, { recursive: true, force: true });
+}
+
+async function checkServer(cwd, root, agentkit) {
+  const child = spawn(process.execPath, ["dist/server.js"], {
+    cwd, stdio: ["ignore", "pipe", "inherit"],
+    env: { PATH: process.env.PATH, HOME: scratch, SHELL: "/bin/sh", HARNESS_ROOT: root,
+      HARNESS_PACKAGE_ROOT: cwd, HARNESS_VAULT: "file", HARNESS_AGENTKIT_ROOT: agentkit,
+      HARNESS_AUTONOMY: "0", PORT: "0" }
+  });
+  const closed = once(child, "close");
+  const timeout = setTimeout(() => child.kill("SIGKILL"), 30000);
+  try {
+    let output = "";
+    for await (const chunk of child.stdout.iterator({ destroyOnReturn: false })) {
+      output += chunk;
+      if (output.includes("Mission Control running at")) return;
+    }
+    throw Error("Packed server did not start.");
+  } finally {
+    child.kill("SIGTERM");
+    await closed;
+    clearTimeout(timeout);
+  }
 }

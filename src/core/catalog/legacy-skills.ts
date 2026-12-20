@@ -24,11 +24,12 @@ export function isLegacyDefault(manifest: RuntimeAssetsManifest, name: string, c
 
 /** Runs under the runtime asset mutation lock. Preserve the exact bytes for recovery. */
 export async function archiveSupersededSkill(root: string, name: string, manifest: RuntimeAssetsManifest): Promise<boolean> {
-  if (!agentKitBinding(name)) return false;
+  if (!agentKitBinding(name) && !["harness-memory", "harness-turn-loop", "proposal-first"].includes(name)) return false;
   const file = containedPath(root, path.join("skills", name, "SKILL.md"));
   if (!file || !(await lstat(file)).isFile() || !containedPath(await realpath(root), await realpath(file))) return false;
   const content = await readFile(file, "utf8");
   if (!isLegacyDefault(manifest, name, content)) return false;
+  if (!agentKitBinding(name) && !matchesReleasedSkillHash(name, createHash("sha256").update(content).digest("hex"))) return false;
   await readDefaultSkill(root, name);
   const dir = containedPath(runtimeAssetBackupDir(root), path.join("skill", name));
   if (!dir) throw new Error("Invalid skill backup path.");

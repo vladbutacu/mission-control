@@ -122,3 +122,9 @@ describe("demo fetch shim", () => {
     expect(realFetch).toHaveBeenCalledTimes(1);
   });
 });
+
+it("provides the same lightweight preferences as the dashboard", () => {
+  const backend = createDemoBackend();
+  const state = load(backend);
+  expect(get(backend, "/api/state/preferences").json).toEqual({ root: state.root, settings: state.settings });
+});

@@ -1,11 +1,13 @@
 import crypto from "node:crypto";
 import path from "node:path";
 import { execSync } from "node:child_process";
-import { rm } from "node:fs/promises";
+import { commitProjectRemoval } from "./removal.ts";
 
+import { projectFiles } from "../../memory/project-identity.ts";
+import { withStateWriteLease } from "../backup/coordination.ts";
 import { setGitSignoff } from "../infra/git.ts";
 import { readJsonFile, writeJsonFile, ensureDir, withFileLock } from "../infra/fs.ts";
-import { ensureHarnessRepository } from "../bootstrap/repository.ts";
+import { ensureRepositoryReady } from "../bootstrap/repository.ts";
 import { containedPath } from "../paths/contained.ts";
 import { repointProjectTasks } from "../tasks/store.ts";
 import { normalizeRepositoryUrl } from "../../connectors/repo-bind.ts";
@@ -55,11 +57,6 @@ function now(): string {
   return new Date().toISOString();
 }
 
-function generateProjectId(normalizedPath: string): string {
-  const hash = crypto.createHash("sha256").update(normalizedPath).digest("hex");
-  return `proj-${hash.slice(0, 8)}`;
-}
-
 export function resolveGitTopLevel(repoPath: string): string | null {
   try {
     const result = execSync("git rev-parse --show-toplevel", {
@@ -73,12 +70,12 @@ export function resolveGitTopLevel(repoPath: string): string | null {
   }
 }
 
-async function readStoredProjects(root: string): Promise<ProjectRecord[]> {
-  await ensureHarnessRepository(root);
+export async function readStoredProjects(root: string): Promise<ProjectRecord[]> {
   return readJsonFile<ProjectRecord[]>(root, projectsPath(root), []);
 }
 
 export async function listProjects(root: string): Promise<ProjectRecord[]> {
+  await ensureRepositoryReady(root);
   return readStoredProjects(root);
 }
 
@@ -110,7 +107,7 @@ export async function onboardProject(root: string, input: OnboardProjectInput): 
   }
 
   return withProjectRegistryLock(root, async () => {
-    const projects = await readStoredProjects(root);
+    const projects = await listProjects(root);
 
     const existing = projects.find((p) => p.repoPath === normalized);
     if (existing) {
@@ -124,7 +121,7 @@ export async function onboardProject(root: string, input: OnboardProjectInput): 
     }
 
     const repositoryUrl = input.repositoryUrl === undefined ? undefined : validateRepositoryLink(input.repositoryUrl, projects);
-    const id = generateProjectId(normalized);
+    const id = `proj-${crypto.randomUUID()}`;
     const timestamp = now();
     const folderName = path.basename(normalized);
     const record: ProjectRecord = {
@@ -147,7 +144,7 @@ export async function onboardProject(root: string, input: OnboardProjectInput): 
 
 export async function updateProject(root: string, projectId: string, input: UpdateProjectInput): Promise<ProjectRecord> {
   return withProjectRegistryLock(root, async () => {
-    const projects = await readStoredProjects(root);
+    const projects = await listProjects(root);
     const index = projects.findIndex((p) => p.id === projectId);
     if (index === -1) {
       throw new Error(`Project not found: ${projectId}`);
@@ -205,14 +202,14 @@ export async function updateProject(root: string, projectId: string, input: Upda
 }
 
 export async function removeProject(root: string, projectId: string): Promise<void> {
-  await withProjectRegistryLock(root, async () => {
-    const projects = await readStoredProjects(root);
+  await withStateWriteLease(root, "remove project", () => withProjectRegistryLock(root, async () => {
+    const projects = await listProjects(root);
     const remaining = projects.filter((p) => p.id !== projectId);
     if (remaining.length === projects.length) {
       throw new Error(`Project not found: ${projectId}`);
     }
-    await writeJsonFile(root, projectsPath(root), remaining);
-    const dir = projectDir(root, projectId);
-    await rm(dir, { recursive: true, force: true }).catch(() => {});
-  });
+    const { identity } = projectFiles(root, projectId);
+    await withFileLock(root, identity, () => commitProjectRemoval(root, projectId,
+      () => writeJsonFile(root, projectsPath(root), remaining)));
+  }));
 }

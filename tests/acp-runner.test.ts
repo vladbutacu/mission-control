@@ -111,7 +111,7 @@ process.stdin.on("data", async (chunk) => {
       update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: fsResp.error ? "fs-rejected " : "fs-ok " } });
       let permKind = "edit"; let permTitle = "Edit";
       if (text.includes("READTOOL")) { permKind = "read"; permTitle = "Read"; }
-      if (text.includes("GENERICKIND")) { permKind = "other"; permTitle = "gbrain_read"; }
+      if (text.includes("GENERICKIND")) { permKind = text.includes("READTOOL") ? "read" : "other"; permTitle = text.split("GENERICKIND ")[1].split(" ")[0]; }
       if (text.includes("UNKNOWNKIND")) { permKind = "other"; permTitle = "Unrecognized tool"; }
       if (text.includes("MISSINGKIND")) { permKind = undefined; permTitle = "Unrecognized tool"; }
       if (text.includes("SYMLINKWRITE")) {
@@ -273,11 +273,21 @@ describe("AcpAgentRunner (fake ACP server)", () => {
     expect(result.reply).not.toContain("approved");
   });
 
-  it("approves an explicitly named read tool with an unknown kind in plan mode", async () => {
-    const runner = new AcpAgentRunner("kiro", { tool: kiroTool(script), pool: kiroPool() });
-    const result = await runner.runTurn(request({ mode: "plan", prompt: "GENERICKIND please" }));
-    expect(result.reply).toContain("approved");
-  });
+  it.each(["project_memory_read", "project_memory_list", "project_memory_search", "project_evidence_search"])(
+    "approves %s with an unknown kind in plan mode", async (title) => {
+      const runner = new AcpAgentRunner("kiro", { tool: kiroTool(script), pool: kiroPool() });
+      const result = await runner.runTurn(request({ mode: "plan", prompt: `GENERICKIND ${title} please` }));
+      expect(result.reply).toContain("approved");
+    }
+  );
+
+  it.each(["GENERICKIND project_memory_capture", "READTOOL GENERICKIND mcp__mission-control__project_memory_capture"])(
+    "rejects project capture in plan mode with %s", async (prompt) => {
+      const runner = new AcpAgentRunner("kiro", { tool: kiroTool(script), pool: kiroPool() });
+      const result = await runner.runTurn(request({ mode: "plan", prompt }));
+      expect(result.reply).toContain("denied");
+    }
+  );
 
   it("rejects an unknown ACP tool kind in plan mode", async () => {
     const runner = new AcpAgentRunner("kiro", { tool: kiroTool(script), pool: kiroPool() });
@@ -310,17 +320,17 @@ describe("AcpAgentRunner (fake ACP server)", () => {
     }
   });
 
-  it("registers the gbrain MCP server when the turn carries harness root + run id", async () => {
+  it("registers the mission-control MCP server when the turn carries harness root + run id", async () => {
     const runner = new AcpAgentRunner("kiro", { tool: kiroTool(script), pool: kiroPool() });
     const result = await runner.runTurn(request({ prompt: "MCP check", harnessRoot: root, runId: "run-1" }));
-    expect(result.reply).toContain("mcp:gbrain");
+    expect(result.reply).toContain("mcp:mission-control");
   });
 
   it("omits MCP servers when harness context is absent", async () => {
     const runner = new AcpAgentRunner("kiro", { tool: kiroTool(script), pool: kiroPool() });
     const result = await runner.runTurn(request({ prompt: "MCP check" }));
     expect(result.reply).toContain("mcp:"); // echoed, but empty list
-    expect(result.reply).not.toContain("mcp:gbrain");
+    expect(result.reply).not.toContain("mcp:mission-control");
   });
 
   it("surfaces Kiro ACP rate-limit details instead of only Internal error", async () => {

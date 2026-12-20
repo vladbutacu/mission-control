@@ -1,132 +1,58 @@
-import type { ViewName } from "./state.js";
-import type { StateScope } from "./scopes.js";
-import { includesScope, includesTaskScope, includesTaskActivityScope } from "./scopes.js";
-import { ui } from "./state.js";
-
-export type ViewScopeHandler = (scopes: StateScope[]) => void;
+import { ui, type ViewName } from "./state.js";
+import { includesScope, includesTaskScope, includesTaskActivityScope, type StateScope } from "./scopes.js";
 
 export interface ViewRegistryEntry {
-  render: () => void | Promise<void>;
-  applyScopes?: ViewScopeHandler;
+  render: () => void;
+  pending?: () => void;
+  applyScopes?: (scopes: StateScope[]) => void;
 }
 
-/**
- * Route modules load on first visit so the initial shell stays small.
- * `import()` is cached by the browser/module graph after the first load.
- */
-export const VIEW_REGISTRY: Record<ViewName, ViewRegistryEntry> = {
-  metrics: {
-    render: async () => (await import("@ui/features/metrics/page.js")).renderMetrics(),
-    applyScopes: scopes => {
-      if (includesScope(scopes, "runs") || includesScope(scopes, "tasks")) {
-        void import("@ui/features/metrics/page.js").then(m => m.renderMetrics());
+function scoped(render: () => void, domains: StateScope[], update = render): ViewRegistryEntry {
+  return {
+    render,
+    applyScopes(scopes) {
+      if (domains.some(domain => includesScope(scopes, domain))) update();
+    }
+  };
+}
+
+async function settings(select?: () => void) {
+  const { renderSettingsView } = await import("@ui/features/settings/page.js");
+  return { pending: () => renderSettingsView(true), ...scoped(() => {
+    select?.();
+    renderSettingsView();
+  }, ["settings", "connectors", "autonomy", "runs"]) };
+}
+
+// Loading a module never mounts it. The caller checks the route generation first.
+export const VIEW_REGISTRY: Record<ViewName, () => Promise<ViewRegistryEntry>> = {
+  assistant: async () => ({ render: (await import("@ui/features/assistant/page.js")).renderAssistant }),
+  metrics: async () => scoped((await import("@ui/features/metrics/page.js")).renderMetrics, ["runs", "tasks"]),
+  home: async () => {
+    const { renderHomeView, updateHomeView } = await import("@ui/features/home/page.js");
+    return scoped(renderHomeView, ["intake", "tasks", "settings"], updateHomeView);
+  },
+  project: async () => {
+    const { renderProjectView, updateProjectView } = await import("@ui/features/projects/page.js");
+    return scoped(renderProjectView, ["tasks", "intake", "runs", "autonomy", "memory", "chrome"], updateProjectView);
+  },
+  tasks: async () => {
+    const { renderTasksView, updateTasksView } = await import("@ui/features/tasks/page.js");
+    return scoped(renderTasksView, ["tasks", "runs", "settings"], updateTasksView);
+  },
+  task: async () => {
+    const detail = await import("@ui/features/tasks/detail/page.js");
+    return {
+      render: detail.renderTaskDetail,
+      applyScopes(scopes) {
+        if (includesTaskScope(scopes, ui.taskId)) detail.updateTaskDetailView();
+        else if (includesTaskActivityScope(scopes, ui.taskId)) detail.updateTaskActivityView();
       }
-    }
+    };
   },
-  home: {
-    render: async () => {
-      const { renderHomeView } = await import("@ui/features/home/page.js");
-      return renderHomeView();
-    },
-    applyScopes: (scopes) => {
-      if (includesScope(scopes, "intake")) {
-        void import("@ui/features/home/page.js").then((m) => m.updateHomeView());
-      }
-    }
-  },
-  project: {
-    render: async () => {
-      const { renderProjectView } = await import("@ui/features/projects/page.js");
-      return renderProjectView();
-    },
-    applyScopes: (scopes) => {
-      if (
-        includesScope(scopes, "tasks") ||
-        includesScope(scopes, "intake") ||
-        includesScope(scopes, "runs") ||
-        includesScope(scopes, "autonomy") ||
-        includesScope(scopes, "memory")
-      ) {
-        void import("@ui/features/projects/page.js").then((m) => m.updateProjectView());
-      }
-    }
-  },
-  tasks: {
-    render: async () => {
-      const { renderTasksView } = await import("@ui/features/tasks/page.js");
-      return renderTasksView();
-    },
-    applyScopes: (scopes) => {
-      if (includesScope(scopes, "tasks")) {
-        void import("@ui/features/tasks/page.js").then((m) => m.updateTasksView());
-      }
-    }
-  },
-  task: {
-    render: async () => {
-      const { renderTaskDetail } = await import("@ui/features/tasks/detail/page.js");
-      return renderTaskDetail();
-    },
-    applyScopes: (scopes) => {
-      if (includesTaskScope(scopes, ui.taskId)) {
-        void import("@ui/features/tasks/detail/page.js").then((m) => m.updateTaskDetailView());
-      } else if (includesTaskActivityScope(scopes, ui.taskId)) {
-        void import("@ui/features/tasks/detail/page.js").then((m) => m.updateTaskActivityView());
-      }
-    }
-  },
-  skills: {
-    render: async () => {
-      const { renderSettingsView } = await import("@ui/features/settings/page.js");
-      ui.settingsSection = "skills";
-      return renderSettingsView();
-    }
-  },
-  connectors: {
-    render: async () => {
-      const { renderSettingsView } = await import("@ui/features/settings/page.js");
-      ui.settingsSection = "connectors";
-      return renderSettingsView();
-    },
-    applyScopes: (scopes) => {
-      if (includesScope(scopes, "settings") || includesScope(scopes, "connectors")) {
-        void import("@ui/features/settings/page.js").then((m) => m.renderSettingsView());
-      }
-    }
-  },
-  workflows: {
-    render: async () => {
-      const { renderSettingsView } = await import("@ui/features/settings/page.js");
-      ui.settingsSection = "workflows";
-      return renderSettingsView();
-    }
-  },
-  maintenance: {
-    render: async () => {
-      const { renderSettingsView } = await import("@ui/features/settings/page.js");
-      ui.settingsSection = "maintenance";
-      return renderSettingsView();
-    },
-    applyScopes: (scopes) => {
-      if (includesScope(scopes, "autonomy") || includesScope(scopes, "runs") || includesScope(scopes, "settings")) {
-        void import("@ui/features/settings/page.js").then((m) => m.renderSettingsView());
-      }
-    }
-  },
-  settings: {
-    render: async () => {
-      const { renderSettingsView } = await import("@ui/features/settings/page.js");
-      return renderSettingsView();
-    },
-    applyScopes: (scopes) => {
-      if (
-        includesScope(scopes, "settings") ||
-        includesScope(scopes, "connectors") ||
-        includesScope(scopes, "autonomy") ||
-        includesScope(scopes, "runs")
-      ) {
-        void import("@ui/features/settings/page.js").then((m) => m.renderSettingsView());
-      }
-    }
-  }
+  skills: () => settings(() => { ui.settingsSection = "skills"; }),
+  connectors: () => settings(() => { ui.settingsSection = "connectors"; }),
+  workflows: () => settings(() => { ui.settingsSection = "workflows"; }),
+  maintenance: () => settings(() => { ui.settingsSection = "maintenance"; }),
+  settings
 };

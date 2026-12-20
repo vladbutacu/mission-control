@@ -1,0 +1,33 @@
+import { readFileSync } from "node:fs";
+import { expect, it } from "vitest";
+
+it("installs server imports and encrypted storage when optional dependencies are omitted", () => {
+  const manifest = JSON.parse(readFileSync("package.json", "utf8"));
+  const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));
+  for (const name of ["@earendil-works/pi-agent-core", "@journeyapps/sqlcipher"]) {
+    expect(manifest.dependencies[name]).toBeTruthy();
+    expect(lock.packages[""].dependencies[name]).toBe(manifest.dependencies[name]);
+    expect(lock.packages["node_modules/" + name].optional).toBeFalsy();
+  }
+});
+
+it("enforces the required Pi runtime at installation and both startup entry points", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));
+  const minimum = lock.packages["node_modules/@earendil-works/pi-agent-core"].engines.node;
+  expect(JSON.parse(readFileSync("package.json", "utf8")).engines.node).toBe(minimum);
+  expect(lock.packages[""].engines.node).toBe(minimum);
+  for (const version of ["22.18.0", "22.19.0", "23.0.0"]) {
+    const script = 'Object.defineProperty(process.versions, "node", { value: "' + version + '" }); await import("./scripts/check-node.mjs");';
+    const result = spawnSync(process.execPath, ["--input-type=module", "-e", script]);
+    expect(result.status).toBe(version === "22.18.0" ? 1 : 0);
+  }
+  expect(readFileSync("bin/mc.js", "utf8")).toContain("scripts/check-node.mjs");
+});
+
+it("gates the packed package on the minimum Node release and macOS assistant tests", () => {
+  const ci = readFileSync(".github/workflows/ci.yml", "utf8");
+  expect(ci).toContain('node-version: "22.19.0"');
+  expect(ci).toContain("focus tests/assistant-*.test.ts");
+  expect(ci).toContain("if: runner.os == 'macOS'");
+});

@@ -1,3 +1,4 @@
+import { belongsToProject } from "../../core/projects/task-scope.ts";
 import { readProjectQualityGateRun } from "../../core/projects/quality-gate.ts";
 import { approveTask, createTask, listTasks } from "../../core/tasks/tasks.ts";
 import type { AutonomyJobContext } from "../registry.ts";
@@ -51,7 +52,7 @@ export async function runProjectQualityGateSweep(
       (t) =>
         t.title === title &&
         !t.resolution &&
-        t.targets.some((tgt) => tgt.path.startsWith(project.repoPath))
+        belongsToProject(t, project)
     );
   });
 

@@ -1,0 +1,34 @@
+.rail-rest { display: contents; }
+.sam-rail {
+  border: 0;
+  width: 100%;
+  height: 0;
+  flex: none;
+  margin-top: -6px;
+}
+.sam-divider {
+  border-top: 1px solid var(--hairline);
+  margin: 8px 7px;
+  flex: none;
+}
+.rail-rest .sam-divider { margin-block: 2px 0; }
+.app-shell.collapsed :is(.sam-rail, .sam-divider) { display: none; }
+@media (max-width: 720px) {
+  .app-shell :is(.sam-rail, .sam-divider) { display: none; }
+}
+@media (min-width: 721px) {
+  .app-shell:not(.collapsed) .app-rail:has(.sam-rail) {
+    scrollbar-gutter: auto;
+    padding-inline: 10px;
+  }
+  .app-rail:has(.sam-rail) .rail-section-footer {
+    border-top: 1px solid var(--hairline);
+    padding-top: 6px;
+  }
+  .app-rail:has(.sam-rail) .rail-project-link { gap: 8px; padding-inline: 4px; }
+  .app-rail:has(.sam-rail) .rail-heading { color: var(--ink-muted); letter-spacing: .08em; }
+  .app-rail:has(.sam-rail) [data-view="assistant"] .icon { color: var(--accent); }
+}
+@media (min-width: 721px) and (hover: hover) {
+  .app-rail:has(.sam-rail) .rail-project-head:not(:hover, :focus-within) .rail-project-edit { opacity: 0; }
+}

@@ -78,7 +78,7 @@ describe("autonomy jobs", () => {
     );
   });
 
-  it("builds the guidance sweep context from the repo's kernel and README", async () => {
+  it("includes the original wording of a customized older policy in a guidance sweep", async () => {
     const memoryPolicyPath = path.join(root, "kernel", "memory-policy.md");
     await writeFile(
       memoryPolicyPath,
@@ -90,7 +90,7 @@ describe("autonomy jobs", () => {
 
     expect(context).toContain("kernel/memory-policy.md");
     expect(context).toContain("Do not rely on a standalone gbrain CLI");
-    expect(context).toContain("Known stale phrases to watch for");
+    expect(context).toContain("Check for outdated memory guidance");
     expect(buildGuidanceSweepPrompt("sample")).toContain("guidance-sweep agent");
   });
 

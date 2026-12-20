@@ -46,15 +46,15 @@ describe("describeAgentEvent — claude stream-json", () => {
     expect(describeAgentEvent("claude", { type: "result", result: "done", session_id: "x" })).toBeNull();
   });
 
-  it("maps gbrain MCP tools to a readable name", () => {
+  it("keeps the qualified name visible for unrelated MCP tools", () => {
     const event = {
       type: "assistant",
       message: {
         role: "assistant",
-        content: [{ type: "tool_use", name: "mcp__gbrain__search", input: {} }]
+        content: [{ type: "tool_use", name: "mcp__library__search", input: {} }]
       }
     };
-    expect(describeAgentEvent("claude", event)).toBe("calling gbrain search");
+    expect(describeAgentEvent("claude", event)).toBe("calling library search");
   });
 });
 
@@ -75,5 +75,35 @@ describe("describeAgentEvent — codex --json", () => {
 
   it("returns null for unknown events", () => {
     expect(describeAgentEvent("codex", { msg: { type: "token_count", total: 42 } })).toBeNull();
+  });
+});
+
+describe("project activity", () => {
+  it.each([
+    ["project_memory_search", "searching project notes"],
+    ["project_evidence_search", "searching project activity"],
+    ["project_memory_read", "reading a project note"],
+    ["project_memory_list", "listing project notes"],
+    ["project_memory_capture", "saving a project note"]
+  ])("labels %s in both streaming formats", (tool, label) => {
+    const name = `mcp__mission-control__${tool}`;
+    const content = [{ type: "tool_use", name, input: { content: "private input" } }];
+    expect(describeAgentEvent("claude", { type: "assistant", message: { content } })).toBe(label);
+    expect(describeAgentEvent("codex", { type: "mcp_tool_call_begin", tool })).toBe(label);
+    expect(describeAgentEvent("codex", { type: "item.started", item: {
+      type: "mcp_tool_call", server: "mission-control", tool
+    } })).toBe(label);
+  });
+
+  it("does not relabel an unrelated server's operation", () => {
+    const tool = "project_memory_read";
+    expect(describeAgentEvent("codex", { type: "mcp_tool_call_begin", tool, server: "other" }))
+      .toBe("calling other.project_memory_read");
+    expect(describeAgentEvent("codex", { msg: { type: "mcp_tool_call_begin", invocation: {
+      server: "mission-control", tool
+    } } })).toBe("reading a project note");
+    expect(describeAgentEvent("codex", {
+      type: "item.completed", item: { type: "mcp_tool_call", tool, server: "mission-control" }
+    })).toBeNull();
   });
 });

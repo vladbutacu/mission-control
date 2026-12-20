@@ -116,7 +116,7 @@ export async function executeCreateMergeRequestStep(
     );
 
     const result = await createMergeRequestForRepo({
-      root,
+      root, task,
       repoPath: workspace.repoPath,
       sourceBranch: workspace.branch,
       targetBranch,

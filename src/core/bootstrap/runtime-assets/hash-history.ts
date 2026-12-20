@@ -110,6 +110,9 @@ const RELEASED_SKILL_CONTENT_HASHES: Record<string, string> = {
 };
 
 const RETIRED_SKILL_HASHES: Record<string, readonly string[]> = {
+  "harness-turn-loop": ["6e2399645a866e8d84e88f5b575a47b8bd156b577147f1abc43e3e6eca2f0f68"],
+  "proposal-first": ["388e8a26f8f3704a1dac810601f4fc820fbbc650400f6e65169656ecf5ae56fd"],
+  "harness-memory": ["a7b4d7905fb1d47cf2874f47c2666c13a0404c9bbd784ca877c05474889d6537"],
   "code-review": [
     "fe469d71d95cff6cac3202fc6e1fa40a4085055d980ce242d10c0ae23fb0b05c",
     "1d46bcc0bca1c62df9abcb748f60825a02a9c3f2c099fc619c14154e74434936"

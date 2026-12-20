@@ -156,7 +156,7 @@ enabled = true
 
   it("documents grok global mcp add anti-pattern — launch scoping deferred", async () => {
     await setup();
-    const { ensureGrokMcp } = await import("../src/mcp/launcher-gbrain.ts");
+    const { ensureGrokMcp } = await import("../src/mcp/launcher-mission-control.ts");
     expect(typeof ensureGrokMcp).toBe("function");
     expect(String(ensureGrokMcp)).toContain('"add"');
   });

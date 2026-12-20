@@ -1,3 +1,4 @@
+import { manualRequest } from "../../autonomy/job-claims.ts";
 import { gitSignoffEnabled } from "../../core/infra/git.ts";
 import { Router } from "express";
 
@@ -241,7 +242,12 @@ export function createProjectsRouter(options: ServerOptions): Router {
     asyncRoute(async (req, res) => {
       const projectId = param(req.params["id"], "id");
       const jobName = param(req.params["jobName"], "jobName");
-      res.json(await runProjectJob(options.root, projectId, jobName));
+      const invocation = manualRequest(req.body?.requestId);
+      if (!invocation) {
+        res.status(400).json({ error: "Invalid job request ID." });
+        return;
+      }
+      res.json(await runProjectJob(options.root, projectId, jobName, invocation));
     })
   );
 

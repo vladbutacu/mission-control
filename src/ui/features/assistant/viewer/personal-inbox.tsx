@@ -1,0 +1,98 @@
+import { useState } from "preact/hooks";
+import type { PersonalAction, PersonalAdvice, PersonalProfile } from "../../../../assistant/personal/contract.ts";
+
+const status = {
+  current: "",
+  checking: "Checking sources…",
+  delayed: "Source checks are delayed.",
+  gap: "Some updates may be missing.",
+  "review-failed": "Sam couldn’t review the latest updates.",
+};
+
+type Props = {
+  open?: (() => void) | undefined;
+  profile: PersonalProfile;
+  visible: boolean;
+  discussions: Set<string>;
+  act: PersonalAction | undefined;
+  discuss: (ref: string) => void;
+};
+
+export function PersonalInbox({ open: openPage, profile, visible, act, discuss, discussions }: Props) {
+  const [selected, select] = useState<string | null>(null);
+  const [busy, wait] = useState(false);
+  const [failed, fail] = useState<string | null>(null);
+  const items = profile.inbox ?? [];
+  const refs = new Set(profile.briefing?.refs);
+  const briefing = items.filter(item => refs.has(item.ref));
+  const others = items.filter(item => !refs.has(item.ref));
+  const message = profile.monitoring && status[profile.monitoring];
+  const date = new Intl.DateTimeFormat(undefined, {
+    timeZone: profile.timeZone, dateStyle: "medium", timeStyle: "short",
+  });
+  const day = new Intl.DateTimeFormat("en-GB", { timeZone: profile.timeZone });
+  const clock = new Intl.DateTimeFormat("en-GB", { timeZone: profile.timeZone, hour: "2-digit", minute: "2-digit" });
+  async function dismiss(ref: string) {
+    if (!act || busy) return;
+    wait(true);
+    fail(null);
+    try {
+      await act("dismiss", ref);
+    } catch {
+      fail(ref);
+    } finally {
+      wait(false);
+    }
+  }
+  return <div class="flow" hidden={!visible}><div class="content personal-inbox">
+    <h1>{openPage ? <button onClick={openPage}>Inbox <span aria-hidden="true">›</span></button> : "Inbox"}</h1>
+    {message && <p role="status">{message}</p>}
+    {profile.previousGap && profile.monitoring !== "gap" && <p>Some earlier updates may be missing.</p>}
+    {!message && !items.length && <p>No open items</p>}
+    {briefing.length > 0 && profile.briefing &&
+      <h2>Morning briefing <small>{date.format(profile.briefing.at)}</small></h2>}
+    {[...briefing, ...others].map(({ ref, title, detail, source, at }, index) => {
+      const open = openPage && selected === null ? index === 0 : selected === ref;
+      return <div key={ref}>
+        {briefing.length > 0 && index === briefing.length && <h2>Other items</h2>}
+        <article>
+          <button class="advice-row" aria-expanded={open} onClick={() => select(open ? "" : ref)}>
+            <b>{title}</b>
+            {openPage ? <small title={source.provider}>{day.format(at) === day.format() ? clock.format(at) : date.format(at)}</small> : <small>{source.provider} · Reviewed {date.format(at)}{discussions.has(ref) && " · Discussion"}</small>}
+          </button>
+          {open && <div>
+            {openPage ? <p>{detail}</p> : <AdviceDetails detail={detail} source={source} />}
+            <div class="buttons">
+              <button onClick={() => discuss(ref)}>{discussions.has(ref) ? (openPage ? "Continue discussion" : "Resume discussion") : "Discuss"}</button>
+              {act && <button disabled={busy} onClick={() => void dismiss(ref)}>Dismiss</button>}
+            </div>
+            {failed === ref && <small role="alert">Couldn’t dismiss this item. Try again.</small>}
+          </div>}
+        </article>
+      </div>;
+    })}
+  </div></div>;
+}
+
+function AdviceDetails({ detail, source }: Pick<PersonalAdvice, "detail" | "source">) {
+  return <>
+    <p>{detail}</p>
+    <details>
+      <summary>Source · {source.account}</summary>
+      {source.calendar && <small>{source.calendar}</small>}
+      {source.when && <small>{source.when}</small>}
+      {source.summary && <p>{source.summary}</p>}
+    </details>
+  </>;
+}
+
+export function DiscussionHeader({ item, back }: { item: PersonalAdvice | undefined; back: () => void }) {
+  return <article class="discussion-header personal-inbox">
+    <button class="check-link" onClick={back}>Back to Inbox</button>
+    <h1>{item?.title ?? "Past discussion"}</h1>
+    {item && <>
+      <small>Original suggestion · {item.source.provider}</small>
+      <AdviceDetails {...item} />
+    </>}
+  </article>;
+}

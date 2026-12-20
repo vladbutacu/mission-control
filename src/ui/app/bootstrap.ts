@@ -1,11 +1,17 @@
-import { api } from "@ui/data/api.js";
+import { DashboardLoginRequired } from "@ui/data/api.js";
+import { readDashboardShell, watchAssistant } from "./assistant-capability.js";
+import { toast } from "@ui/overlays/toast.js";
+import { initialState, routeDomains } from "@ui/data/route-state.js";
+import { destination, invalidateDestinations } from "@ui/data/destination.js";
+import { showDestination, showRouteStatus } from "./route-status.js";
+import { createScopedRefresh } from "@ui/data/scoped-refresh.js";
 import { $ } from "@ui/shell/dom.js";
 import { ui, setTheme } from "@ui/app/state.js";
 import { onChange, parseHash, navigate } from "@ui/app/router.js";
 import { renderAppBar, renderRail, updateChromeCounts, updateConnectionStatus } from "@ui/shell/layout.js";
 import { restoreRailWidthEarly, setupRailResize } from "@ui/shell/rail-resize.js";
-import { openCaptureMemory, openMemoryPreview, setWorkflowChoices } from "@ui/overlays/slideover.js";
-import { openPalette } from "@ui/overlays/palette.js";
+import { setWorkflowChoices } from "@ui/overlays/slideover.js";
+import { openPalette, refreshPalette } from "@ui/overlays/palette.js";
 import { dismissTopmostOverlay, hasOpenOverlay } from "@ui/overlays/dialog.js";
 import { openShortcuts } from "@ui/overlays/shortcuts.js";
 import { initTargetSuggest } from "@ui/overlays/target-suggest.js";
@@ -13,47 +19,75 @@ import { startVersionPolling } from "@ui/shell/update-pill.js";
 import { connectStateEvents, onConnectionChange } from "@ui/data/events.js";
 import {
   includesScope,
+  scopesForView,
   includesTaskActivityScope,
   includesTaskScope,
-  unionScopes,
   type StateScope
 } from "@ui/app/scopes.js";
 import { userIsEditing } from "@ui/shell/focus.js";
-import type { AppState, MemoryPage } from "@ui/app/types.js";
-import { VIEW_REGISTRY } from "./registry.js";
+import type { AppState } from "@ui/app/types.js";
+import { VIEW_REGISTRY, type ViewRegistryEntry } from "./registry.js";
 import { browserNotificationController } from "@ui/features/home/browser-notifications.js";
 
 parseHash();
 restoreRailWidthEarly();
 
-let refreshPending = false;
-let pendingScopes: StateScope[] = [];
-let debounceTimer: number | null = null;
+const refresh = createScopedRefresh(() => ui.data, (next, scopes) => {
+  invalidateDestinations(scopes);
+  const affected = scopesForView(scopes, ui.view);
+  const initialTasks = !ui.tasksReady && next.tasks !== ui.data?.tasks;
+  if (next.tasks !== ui.data?.tasks) ui.tasksReady = true;
+  applyState(next);
+  if (initialTasks && ui.view === "metrics" && !affected.includes("runs")) renderChrome();
+  else applyScopes(affected);
+}, loadDestination);
 
 function applyState(data: AppState): void {
   ui.data = data;
-  void browserNotificationController.sync(data.tasks);
+  if (ui.tasksReady) void browserNotificationController.sync(data.tasks);
   document.dispatchEvent(new Event("harness:state-applied"));
   setWorkflowChoices((data.workflows ?? []).filter(w => !w.supersededBy).map((w) => ({ id: w.id, name: w.name })));
   const theme = data.settings?.theme;
   if (theme === "dark" || theme === "light") {
     setTheme(theme);
   }
+  refreshPalette();
 }
 
 function renderChrome(): void {
-  renderAppBar();
-  renderRail();
+  updateChromeCounts();
+  if (ui.data) renderRail();
 }
 
-function renderCurrentView(): void {
-  const entry = VIEW_REGISTRY[ui.view] ?? VIEW_REGISTRY.home;
-  void entry.render();
+let generation = 0;
+let mounted: ViewRegistryEntry | undefined;
+
+function showRetry(message?: string): void {
+  mounted = undefined;
+  showRouteStatus("failed", () => {
+    showDestination();
+    refresh.full();
+  }, message);
+}
+
+async function renderCurrentView(): Promise<void> {
+  const version = ++generation;
+  if (!ui.data) return showDestination();
+  if (ui.view === "assistant" && !ui.assistantEnabled) return showRouteStatus("unavailable");
+  try {
+    const entry = await VIEW_REGISTRY[ui.view]();
+    if (version !== generation) return;
+    entry.render();
+    mounted = entry;
+    focusNewTask();
+  } catch {
+    if (version === generation) showRetry();
+  }
 }
 
 function render(): void {
   renderChrome();
-  renderCurrentView();
+  void renderCurrentView();
 }
 
 function applyScopes(scopes: StateScope[]): void {
@@ -70,77 +104,119 @@ function applyScopes(scopes: StateScope[]): void {
     !includesScope(scopes, "tasks");
 
   if (activityOnly) {
-    VIEW_REGISTRY.task.applyScopes?.(scopes);
+    mounted?.applyScopes?.(scopes);
     return;
   }
 
-  if (includesScope(scopes, "chrome") || includesScope(scopes, "tasks")) {
-    if ($("#appBar")?.querySelector(".status-pills")) {
-      updateChromeCounts();
-    } else {
+  if (includesScope(scopes, "chrome") || includesScope(scopes, "tasks") || includesScope(scopes, "settings")) {
+    renderChrome();
+  }
+
+  mounted?.applyScopes?.(scopes);
+}
+
+let currentRoute = window.location.hash;
+
+async function loadDestination(request: AbortSignal, force: boolean) {
+  const version = ++generation;
+  const domains = routeDomains(ui);
+  if (force) invalidateDestinations(["all"]);
+  const { ready, update } = destination(ui, request);
+  const active = () => !request.aborted && version === generation;
+  const first = !ui.data;
+  const shell = first || force ? readDashboardShell(AbortSignal.any([request, AbortSignal.timeout(15000)])).then(data => {
+    if (!active()) return;
+    setTheme(data.theme);
+    const base = ui.data ?? initialState(data.projects);
+    ui.data = { ...base, projects: data.projects };
+    if (base.settings) ui.data.settings = { ...base.settings, theme: data.theme };
+    renderChrome();
+    if (first && newTaskPending) startNewTask();
+  }) : undefined;
+  const entry = VIEW_REGISTRY[ui.view]();
+  let painted = false;
+  function paint(view: ViewRegistryEntry) {
+    if (ui.view === "assistant" && !ui.assistantEnabled) return showRouteStatus("unavailable");
+    view.render();
+    mounted = view;
+    painted = true;
+    focusNewTask();
+  }
+  try {
+    const viewReady = Promise.all([entry, shell]).then(([view]) => {
+      if (active()) {
+        if (ready && !force) paint(view);
+        else if (!mounted) (view.pending ?? showDestination)();
+      }
+      return view;
+    });
+    const [view, patch] = await Promise.all([viewReady, update]);
+    if (!active() || !ui.data) return;
+    if (domains.includes("tasks")) ui.tasksReady = true;
+    if (patch || first || force) {
+      applyState(patch ? patch(ui.data) : ui.data);
       renderChrome();
     }
+    if (!painted || patch) paint(view);
+    if (!domains.includes("tasks") && (!ui.tasksReady || force)) refresh.schedule(["tasks"]);
+    if (ui.view === "home" && (!ui.data.settings || force)) refresh.schedule(["settings"]);
+  } catch (error) {
+    if (!active()) return;
+    generation++;
+    const message = error instanceof DashboardLoginRequired ? error.message : undefined;
+    if (mounted) toast(message ?? "Couldn’t refresh this page. Showing previous data.", { tone: "error" });
+    else showRetry(message);
   }
-
-  VIEW_REGISTRY[ui.view]?.applyScopes?.(scopes);
-}
-
-async function refresh(scopes: StateScope[] = ["all"]): Promise<void> {
-  if (refreshPending) {
-    pendingScopes = unionScopes(pendingScopes, scopes);
-    return;
-  }
-  refreshPending = true;
-  const activeScopes = scopes;
-  try {
-    const next = await api<AppState>("/api/state");
-    if (!next) return;
-    applyState(next);
-    applyScopes(activeScopes);
-  } finally {
-    refreshPending = false;
-    if (pendingScopes.length) {
-      const queued = pendingScopes;
-      pendingScopes = [];
-      void refresh(queued);
-    }
-  }
-}
-
-function scheduleRefresh(scopes: StateScope[]): void {
-  pendingScopes = unionScopes(pendingScopes, scopes);
-  if (debounceTimer !== null) return;
-  debounceTimer = window.setTimeout(() => {
-    debounceTimer = null;
-    const batch = pendingScopes;
-    pendingScopes = [];
-    void refresh(batch.length ? batch : ["all"]);
-  }, 150);
-}
-
-function handleStateEvent(scopes: StateScope[]): void {
-  scheduleRefresh(scopes);
 }
 
 onChange(() => {
+  if (currentRoute === window.location.hash) return;
+  currentRoute = window.location.hash;
+  mounted = undefined;
+  if (ui.view !== "project") newTaskPending = false;
   renderChrome();
-  renderCurrentView();
+  void refresh.navigate();
 });
 
+watchAssistant(() => {
+  renderChrome();
+  if (ui.view === "assistant") void renderCurrentView();
+}, () => toast("Couldn’t refresh Assistant. Reopen Assistant to retry.", { tone: "error" }));
+
 document.addEventListener("harness:refresh", () => {
-  void refresh(["all"]);
+  refresh.full();
 });
 document.addEventListener("harness:refresh-render", () => {
   renderChrome();
-  renderCurrentView();
+  if (mounted) void renderCurrentView();
 });
 document.addEventListener("harness:open-palette", () => {
   if (!hasOpenOverlay()) openPalette();
 });
-document.addEventListener("harness:new-task", () => {
-  navigate("home");
-  void import("@ui/features/home/page.js").then((m) => m.focusIntakeInput());
-});
+let newTaskPending = false;
+
+function startNewTask(): void {
+  newTaskPending = true;
+  if (!ui.data) return;
+  const project = ui.data.projects?.[0];
+  if (!project) {
+    newTaskPending = false;
+    navigate("home");
+    return;
+  }
+  navigate("project", project.id, { projectTab: "overview" });
+  focusNewTask();
+}
+
+function focusNewTask(): void {
+  const input = $("#intakeInput");
+  if (newTaskPending && ui.view === "project" && input) {
+    newTaskPending = false;
+    input.focus();
+  }
+}
+
+document.addEventListener("harness:new-task", startNewTask);
 document.addEventListener("harness:new-project", () => {
   void import("@ui/features/projects/project-dialog.js").then((m) => m.openProjectDialog());
 });
@@ -151,10 +227,7 @@ document.addEventListener("harness:edit-project", (event) => {
 });
 document.addEventListener("harness:capture-memory", (event) => {
   const detail = (event as CustomEvent<{ projectId?: string }>).detail;
-  openCaptureMemory(detail?.projectId ? { projectId: detail.projectId } : undefined);
-});
-document.addEventListener("harness:open-memory", (event) => {
-  openMemoryPreview((event as CustomEvent<MemoryPage>).detail);
+  void import("@ui/features/memory/note-dialog.js").then(m => m.openCaptureMemory(detail?.projectId));
 });
 
 document.addEventListener("harness:open-task", (event) => {
@@ -170,7 +243,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     void browserNotificationController.sync(ui.data?.tasks ?? []);
   } else if (!userIsEditing()) {
-    void refresh(["all"]);
+    refresh.full();
   }
 });
 
@@ -190,7 +263,7 @@ document.addEventListener("keydown", (event) => {
     return;
   }
 
-  if (event.key === "?" && !event.metaKey && !event.ctrlKey && !event.altKey) {
+  if (!inField && event.key === "?" && !event.metaKey && !event.ctrlKey && !event.altKey) {
     event.preventDefault();
     openShortcuts();
     return;
@@ -220,8 +293,7 @@ document.addEventListener("keydown", (event) => {
 
   if (event.key.toLowerCase() === "n") {
     event.preventDefault();
-    navigate("home");
-    void import("@ui/features/home/page.js").then((m) => m.focusIntakeInput());
+    startNewTask();
     return;
   }
 
@@ -233,9 +305,13 @@ document.addEventListener("keydown", (event) => {
 });
 
 initTargetSuggest();
-onConnectionChange(updateConnectionStatus);
-connectStateEvents(handleStateEvent);
-render();
+onConnectionChange((connected) => {
+  if (!connected && mounted) refresh.reset();
+  updateConnectionStatus(connected);
+});
+connectStateEvents(refresh.schedule);
+renderAppBar();
+showDestination();
 setupRailResize();
 startVersionPolling();
-void refresh(["all"]);
+refresh.full();

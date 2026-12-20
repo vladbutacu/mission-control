@@ -1,8 +1,9 @@
-import { chmod } from "node:fs/promises";
+import { chmod, readFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { ConnectorTokenPayload } from "../../core/types.ts";
-import { ensureDir, readJsonFile, writeJsonFile } from "../../core/infra/fs.ts";
+import { containedPath } from "../../core/paths/contained.ts";
+import { ensureDir, withFileLock, writeJsonFile } from "../../core/infra/fs.ts";
 import type { ConnectorVault } from "./types.ts";
 
 /**
@@ -51,14 +52,24 @@ export class FileConnectorVault implements ConnectorVault {
   }
 
   private async read(): Promise<TokenMap> {
-    return readJsonFile<TokenMap>(this.root, this.filePath, {});
+    const path = containedPath(this.root, this.filePath);
+    if (!path) throw Error("Invalid connector vault location.");
+    try {
+      const tokens: TokenMap = JSON.parse(await readFile(path, "utf8"));
+      if (tokens && typeof tokens === "object" && !Array.isArray(tokens)) return tokens;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+    }
+    throw Error("Could not read the connector vault.");
   }
 
   private async write(mutate: (tokens: TokenMap) => void): Promise<void> {
-    const tokens = await this.read();
-    mutate(tokens);
-    await writeJsonFile(this.root, this.filePath, tokens);
-    await this.restrict();
+    await withFileLock(this.root, this.filePath, async () => {
+      const tokens = await this.read();
+      mutate(tokens);
+      await writeJsonFile(this.root, this.filePath, tokens);
+      await this.restrict();
+    });
   }
 
   /**

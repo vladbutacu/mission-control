@@ -1,0 +1,97 @@
+.connector-account-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin-bottom: var(--s-5);
+}
+
+.connector-account-picker .select {
+  flex: 1 1 9rem;
+  min-width: 0;
+  min-height: 44px;
+  text-overflow: ellipsis;
+}
+
+.connector-account-picker .btn {
+  flex: none;
+  min-height: 44px;
+  white-space: nowrap;
+}
+
+.connector-project-choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--s-3);
+  min-height: 44px;
+  padding-block: var(--s-2);
+  font-size: var(--t-sm);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.connector-project-choice + .connector-project-choice {
+  border-top: 1px solid var(--hairline);
+}
+
+.connector-project-choice .edit-row-hint {
+  grid-column: 2;
+}
+
+.connector-project-choice:has(:disabled) {
+  cursor: default;
+  color: var(--ink-muted);
+}
+
+@media (max-width: 1080px) {
+  .settings-embedded-panel > .catalog-shell > .catalog-rail.connector-rail {
+    max-height: min(58svh, 400px);
+  }
+}
+
+.connector-coverage {
+  padding: var(--s-3) var(--s-4);
+  color: var(--ink-muted);
+  font-size: var(--t-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.connector-coverage strong {
+  display: block;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.connector-coverage .btn {
+  min-height: 44px;
+  margin-top: var(--s-1);
+}
+
+.google-sign-in {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  cursor: pointer;
+}
+
+.google-sign-in img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.google-sign-in:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.google-sign-in:disabled {
+  opacity: .65;
+  cursor: progress;
+}

@@ -38,7 +38,20 @@ describe("embedded memory index", () => {
     await rm(homeRoot, { recursive: true, force: true });
   });
 
-  it("rebuilds a project-scoped index from memory, work artifacts, and explicit target files", async () => {
+  it("finds fresh project notes before a rebuild without exposing paths", async () => {
+    await captureMemoryPage(root, projectId, {
+      slug: "decisions/current", title: "Current", type: "decision", tags: [], content: "freshcovenant"
+    });
+    const oldIndex = path.join(projectDir(root, projectId), "memory-index", "documents.json");
+    await mkdir(path.dirname(oldIndex), { recursive: true });
+    await writeFile(oldIndex, "retired index");
+    const hits = await searchMemoryIndex(root, projectId, "freshcovenant");
+    expect(await readFile(oldIndex, "utf8")).toBe("retired index");
+    expect(hits).toMatchObject([{ sourceType: "memory", projectId, slug: "decisions/current", revision: 1 }]);
+    expect(hits[0]).not.toHaveProperty("path");
+  });
+
+  it("rebuilds a project-scoped index from memory and work artifacts and rejects arbitrary files", async () => {
     await captureMemoryPage(root, projectId, {
       slug: "decisions/memory-index",
       type: "decision",
@@ -70,14 +83,17 @@ describe("embedded memory index", () => {
     await mkdir(path.dirname(targetFile), { recursive: true });
     await writeFile(targetFile, "Target file discusses embeddings and memory retrieval.", "utf8");
 
-    const index = await buildMemoryIndex(root, projectId, { homeRoot, targetPaths: [targetFile] });
+    await expect(buildMemoryIndex(root, projectId, { targetPaths: [targetFile] })).rejects.toThrow();
+    const index = await buildMemoryIndex(root, projectId);
 
     expect(index.documents.map((document) => document.sourceType)).toEqual(
-      expect.arrayContaining(["memory", "task", "run-artifact", "file"])
+      expect.arrayContaining(["memory", "task", "run", "run-artifact"])
     );
     await expect(
       readFile(path.join(projectDir(root, projectId), "memory-index", "documents.json"), "utf8")
-    ).resolves.toContain("Target file discusses embeddings");
+    ).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await searchMemoryIndex(root, projectId, "retrieval")).toEqual([]);
+    expect(JSON.stringify(index)).not.toContain("latent recall covenant");
     expect((await searchMemoryIndex(root, projectId, "latent recall covenant")).at(0)).toMatchObject({
       sourceType: "memory",
       title: "Memory Index"
@@ -114,18 +130,23 @@ describe("embedded memory index", () => {
     await writeFile(targetFile, "This repository uses a durable local memory index.", "utf8");
     const app = createServer({ root, homeRoot });
 
-    const rebuild = await request(app)
+    await request(app)
       .post("/api/memory/index/rebuild")
       .send({ projectId, targetPaths: [targetFile] })
-      .expect(200);
-    expect(rebuild.body.documents[0].sourceType).toBe("file");
-
-    expect((await searchMemoryIndex(root, projectId, "durable local")).at(0)?.path).toBe(targetFile);
+      .expect(400);
+    await captureMemoryPage(root, projectId, {
+      slug: "notes/index", title: "Index", type: "note", content: "enrolledcovenant"
+    });
+    const rebuild = await request(app).post("/api/memory/index/rebuild").send({ projectId }).expect(200);
+    expect(rebuild.body.documents).toMatchObject([{ sourceType: "memory", projectId, slug: "notes/index" }]);
+    expect(await searchMemoryIndex(root, projectId, "durable local")).toEqual([]);
     const search = await request(app)
       .get("/api/memory/index/search")
-      .query({ projectId, q: "memory index" })
+      .query({ projectId, q: "enrolledcovenant" })
       .expect(200);
-    expect(search.body[0].path).toBe(targetFile);
+    expect(search.body).toMatchObject([{ sourceType: "memory", projectId, slug: "notes/index", revision: 1 }]);
+    expect(search.body[0]).not.toHaveProperty("path");
+    expect(search.body[0]).not.toHaveProperty("content");
   });
 
   it("removes a deleted memory page from the index so it no longer matches searches", async () => {
@@ -142,7 +163,10 @@ describe("embedded memory index", () => {
     const beforeDelete = await searchMemoryIndex(root, projectId, "qyzxjkw");
     expect(beforeDelete.some((document) => document.sourceType === "memory")).toBe(true);
 
-    await request(app).delete(`/api/memory/pages/decisions/stale-search?projectId=${projectId}`).expect(204);
+    const hit = beforeDelete[0]!;
+    if (hit.sourceType !== "memory") throw Error("Missing note");
+    await request(app).delete("/api/memory/pages/decisions/stale-search")
+      .query({ projectId, id: hit.id, revision: hit.revision }).expect(204);
 
     const afterDelete = await searchMemoryIndex(root, projectId, "qyzxjkw");
     expect(afterDelete.filter((document) => document.sourceType === "memory")).toEqual([]);
@@ -167,6 +191,6 @@ describe("embedded memory index", () => {
 
     const index = await buildMemoryIndex(root, projectId);
 
-    expect(summarizeMemoryIndex(index)).toBe("1 wiki page, 1 task (2 searchable documents)");
+    expect(summarizeMemoryIndex(index)).toBe("1 project note, 1 task (2 searchable documents)");
   });
 });

@@ -51,6 +51,7 @@ export function SetupChecklist({ hasProjects }: { hasProjects: boolean }) {
   }
 
   useEffect(() => {
+    if (dismissed || !tools.length) return;
     let cancelled = false;
     void (async () => {
       setProbing(true);
@@ -71,7 +72,7 @@ export function SetupChecklist({ hasProjects }: { hasProjects: boolean }) {
     return () => {
       cancelled = true;
     };
-  }, [tools.map((tool) => tool.id).join(",")]);
+  }, [dismissed, tools.map((tool) => tool.id).join(",")]);
 
   function handleDismiss(): void {
     writeSetupDismissed();

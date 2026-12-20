@@ -1,10 +1,13 @@
 import { api } from "@ui/data/api.js";
+import { isQueueCondition } from "../../../shared/provider-conditions.ts";
 import type { ProviderConditionEntry, ProviderConditionSnapshot } from "../../../core/agents/provider-conditions.ts";
 
 /** Fired after the open tool warnings change, so the top bar count and Home stay equal. */
 export const TOOL_CONDITIONS_EVENT = "harness:tool-conditions-changed";
 
 let current: ProviderConditionEntry[] = [];
+let generation = 0;
+let applied = 0;
 let started = false;
 
 /** Open warnings that ask something of the operator. Resolved and info-only entries leave the queue. */
@@ -12,16 +15,37 @@ export function openToolConditions(): ProviderConditionEntry[] {
   return current;
 }
 
-export function isQueueCondition(entry: ProviderConditionEntry): boolean {
-  return entry.state === "open" && entry.severity !== "info";
+export function fetchWarningPage(cursor: string | null) {
+  return api<ProviderConditionSnapshot>(
+    "/api/provider-conditions?queue=1&pageSize=100" + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "")
+  );
+}
+
+export async function readWarnings(fetchPage: typeof fetchWarningPage) {
+  const entries: ProviderConditionEntry[] = [];
+  const seen = new Set<string>();
+  let cursor: string | null = null;
+  do {
+    const page: ProviderConditionSnapshot | null = await fetchPage(cursor);
+    if (!page) throw Error("Provider warnings unavailable.");
+    entries.push(...page.entries.filter(isQueueCondition));
+    cursor = page.nextCursor;
+    if (cursor && seen.has(cursor)) throw Error("Repeated warning page.");
+    if (cursor) seen.add(cursor);
+  } while (cursor);
+  return entries;
 }
 
 async function load(): Promise<void> {
+  const request = ++generation;
   try {
-    // shortcut: one page of 100 entries, newest first; older open warnings beyond it are not queued.
-    const snapshot = await api<ProviderConditionSnapshot>("/api/provider-conditions?pageSize=100");
-    const next = (snapshot?.entries ?? []).filter(isQueueCondition);
-    const changed = next.length !== current.length || next.some((entry, i) => entry.id !== current[i]?.id || entry.read !== current[i]?.read);
+    const next = await readWarnings(fetchWarningPage);
+    if (request < applied) return;
+    applied = request;
+    const changed = next.length !== current.length || next.some((entry, i) => {
+      const previous = current[i];
+      return entry.id !== previous?.id || entry.read !== previous?.read || entry.lastSeenAt !== previous?.lastSeenAt;
+    });
     current = next;
     if (changed) document.dispatchEvent(new Event(TOOL_CONDITIONS_EVENT));
   } catch {
@@ -41,4 +65,19 @@ export function startToolConditions(): void {
 export async function markConditionRead(id: string): Promise<void> {
   await api("/api/provider-conditions/read", { method: "POST", body: JSON.stringify({ episodeIds: [id] }) });
   document.dispatchEvent(new Event("harness:provider-condition-refresh"));
+}
+
+export async function dismissCondition({ id, lastSeenAt }: ProviderConditionEntry): Promise<void> {
+  try {
+    const result = await api<{ dismissed: boolean }>("/api/provider-conditions/dismiss", {
+      method: "POST",
+      body: JSON.stringify({ id, lastSeenAt })
+    });
+    if (!result?.dismissed) throw new Error("Could not dismiss the warning.");
+    applied = ++generation;
+    current = current.filter((entry) => entry.id !== id || entry.lastSeenAt !== lastSeenAt);
+    document.dispatchEvent(new Event(TOOL_CONDITIONS_EVENT));
+  } finally {
+    document.dispatchEvent(new Event("harness:provider-condition-refresh"));
+  }
 }

@@ -5,6 +5,7 @@ import type { AppState, HarnessRun, HarnessTask, WorkflowSummary } from "./types
 
 export type ViewName =
   | "home"
+  | "assistant"
   | "metrics"
   | "project"
   | "tasks"
@@ -17,6 +18,7 @@ export type ViewName =
 
 const VIEW_NAMES = new Set<ViewName>([
   "home",
+  "assistant",
   "metrics",
   "project",
   "tasks",
@@ -33,6 +35,7 @@ export type ProjectTab = "overview" | "runs" | "autonomy" | "memory" | "quality"
 
 /** Sections inside Settings (including System destinations). */
 export type SettingsSection =
+  | "assistant"
   | "agents"
   | "tools"
   | "monitoring"
@@ -47,6 +50,7 @@ export type SettingsSection =
   | "about";
 
 const SETTINGS_SECTIONS = new Set<SettingsSection>([
+  "assistant",
   "agents",
   "tools",
   "monitoring",
@@ -84,6 +88,7 @@ export function parseProjectTab(value: string | undefined): ProjectTab {
 }
 
 export function isViewName(value: string): value is ViewName {
+  if (value === "assistant") return ui.assistantEnabled;
   return VIEW_NAMES.has(value as ViewName);
 }
 
@@ -93,6 +98,10 @@ export function parseViewName(value: string | undefined): ViewName {
 }
 
 export interface UIState {
+  tasksReady: boolean;
+  assistantEnabled: boolean;
+  viewerOrigin: string | null;
+  simulationEnabled: boolean;
   view: ViewName;
   taskId: string | null;
   projectTab: ProjectTab;
@@ -106,6 +115,10 @@ export interface UIState {
 }
 
 export const ui: UIState = {
+  tasksReady: false,
+  assistantEnabled: false,
+  viewerOrigin: null,
+  simulationEnabled: false,
   view: "home",
   taskId: null,
   projectTab: "overview",

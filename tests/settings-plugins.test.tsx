@@ -3,6 +3,7 @@
 /* global document, HTMLElement */
 import { h } from "preact";
 import { render } from "preact";
+import { queries } from "../src/ui/data/queries.js";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PluginsPanel, pluginRemovalMessage, type AgentKitPluginState } from "../src/ui/features/settings/plugins.tsx";
@@ -40,6 +41,7 @@ const installed: AgentKitPluginState = {
 afterEach(() => {
   act(() => render(null, root));
   root.remove();
+  queries.clear();
   vi.unstubAllGlobals();
 });
 

@@ -1,3 +1,5 @@
+import type { DiscoveryResult } from "../../shared/connector-coverage.ts";
+import { ProjectSelectionChanged } from "../../connectors/store.ts";
 import { randomUUID } from "node:crypto";
 import { Router } from "express";
 
@@ -5,12 +7,27 @@ import {
   connectWithGhCli,
   connectWithToken,
   disconnectConnector,
-  listConnectorResources,
+  discoverResources,
   patchConnectorConfig
 } from "../../connectors/connections.ts";
 import { discoverIssues, listDiscoveredIssues, startDiscoveredIssue } from "../../connectors/issue-discovery.ts";
 import { recordOperationalEvent } from "../../core/tasks/history.ts";
 import { asConnectorProviderId, asyncRoute, connectorVaultOptions, param, type ServerOptions } from "./helpers.ts";
+
+function discoveryQuery(query: Record<string, unknown>) {
+  const detailed = query["coverage"] === "1";
+  const continuation = query["continuation"];
+  if (continuation !== undefined && (!detailed || typeof continuation !== "string" || !continuation)) {
+    throw new Error("Invalid discovery continuation.");
+  }
+  return { detailed, continuation };
+}
+
+function discoveryResponse<T>(result: DiscoveryResult<T>, detailed: boolean) {
+  if (detailed) return result;
+  if (result.coverage?.complete === false) throw new Error("Incomplete discovery. Refresh to retry.");
+  return result.items;
+}
 
 export function createConnectorsRouter(options: ServerOptions): Router {
   const router = Router();
@@ -19,19 +36,29 @@ export function createConnectorsRouter(options: ServerOptions): Router {
     "/connectors/:providerId/connect",
     asyncRoute(async (req, res) => {
       const providerId = asConnectorProviderId(param(req.params["providerId"], "providerId"));
-      const method = typeof req.body?.method === "string" ? req.body.method : "token";
+      const { connectionId, enroll, verifySubject, method = "token" } = req.body ?? {};
+      if ((verifySubject !== undefined && (method !== "gh" || !connectionId ||
+          typeof verifySubject !== "string" || !/^[1-9]\d*$/.test(verifySubject))) ||
+          (method !== "gh" && method !== "token") ||
+          (connectionId !== undefined && (typeof connectionId !== "string" || !connectionId.trim())) ||
+          (enroll !== undefined && (enroll !== true || connectionId !== undefined))) {
+        res.status(400).json({ error: "Select one account or add a new account." });
+        return;
+      }
+      const intent = { ...connectorVaultOptions(options), actor: "operator",
+        ...(connectionId !== undefined && { connectionId }), ...(enroll && { enroll: true }) };
 
       if (method === "gh") {
         if (providerId !== "github") {
           res.status(400).json({ error: "GitHub CLI auth is only available for GitHub." });
           return;
         }
-        res.json(await connectWithGhCli(options.root, { ...connectorVaultOptions(options), actor: "operator" }));
+        res.json(await connectWithGhCli(options.root, { ...intent, verifySubject }));
         return;
       }
 
       const token = typeof req.body?.token === "string" ? req.body.token : "";
-      res.json(await connectWithToken(options.root, providerId, token, { ...connectorVaultOptions(options), actor: "operator" }));
+      res.json(await connectWithToken(options.root, providerId, token, intent));
     })
   );
 
@@ -54,28 +81,40 @@ export function createConnectorsRouter(options: ServerOptions): Router {
   router.patch(
     "/connectors/:connectionId",
     asyncRoute(async (req, res) => {
-      const connection = await patchConnectorConfig(
-        options.root,
-        param(req.params["connectionId"], "connectionId"),
-        req.body?.config ?? req.body ?? {},
-        "operator"
-      );
-      res.json(connection);
+      const config = req.body?.config ?? req.body ?? {};
+      if (Object.hasOwn(config, "projectIds") && !Object.hasOwn(req.body, "expectedProjectIds")) {
+        res.status(409).json({ error: "Review project access before saving." });
+        return;
+      }
+      try {
+        const connection = await patchConnectorConfig(
+          options.root,
+          param(req.params["connectionId"], "connectionId"),
+          config,
+          "operator",
+          req.body?.expectedProjectIds
+        );
+        res.json(connection);
+      } catch (error) {
+        if (!(error instanceof ProjectSelectionChanged)) throw error;
+        res.status(409).json({ error: error.message });
+      }
     })
   );
 
   router.get(
     "/connectors/:connectionId/resources",
     asyncRoute(async (req, res) => {
-      const resources = await listConnectorResources(
+      const { detailed, continuation } = discoveryQuery(req.query);
+      const resources = await discoverResources(
         options.root,
         param(req.params["connectionId"], "connectionId"),
         {
           ...connectorVaultOptions(options),
           refresh: req.query["refresh"] === "1" || req.query["refresh"] === "true"
-        }
+        }, continuation
       );
-      res.json(resources);
+      res.json(discoveryResponse(resources, detailed));
     })
   );
 
@@ -83,23 +122,29 @@ export function createConnectorsRouter(options: ServerOptions): Router {
     "/connectors/:connectionId/import",
     asyncRoute(async (req, res) => {
       const id = param(req.params["connectionId"], "connectionId");
-      const issues = await discoverIssues(options.root, id, connectorVaultOptions(options));
+      const { detailed, continuation } = discoveryQuery(req.query);
+      const issues = await discoverIssues(options.root, id, { ...connectorVaultOptions(options), detailed }, continuation);
+      const partial = issues.coverage?.complete === false;
       await recordOperationalEvent(options.root, {
         id: `connector:${id}:import:${randomUUID()}`,
         eventTime: new Date().toISOString(),
         actor: "operator",
         action: "connector_imported",
-        outcome: "success",
-        summary: `Discovered ${issues.length} open ticket${issues.length === 1 ? "" : "s"}.`,
+        outcome: partial ? "partial" : "success",
+        summary: partial ? "Ticket discovery incomplete. Previous results retained." :
+          `Discovered ${issues.items.length} open ticket${issues.items.length === 1 ? "" : "s"}.`,
         targetId: id,
         targetTitle: "Provider connection"
       });
-      res.json(issues);
+      res.json(discoveryResponse(issues, detailed));
     })
   );
 
   router.get("/connectors/:connectionId/issues", asyncRoute(async (req, res) => {
-    res.json(await listDiscoveredIssues(options.root, param(req.params["connectionId"], "connectionId")));
+    const { detailed, continuation } = discoveryQuery(req.query);
+    if (continuation) throw new Error("Resume ticket discovery through import.");
+    const issues = await listDiscoveredIssues(options.root, param(req.params["connectionId"], "connectionId"));
+    res.json(discoveryResponse(issues, detailed));
   }));
 
   router.post("/connectors/:connectionId/issues/start", asyncRoute(async (req, res) => {

@@ -1,11 +1,12 @@
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { DiscoveryCoverage, DiscoveryResult } from "../../../shared/connector-coverage.ts";
 import type { ConnectorProviderId } from "../../../core/types.ts";
 import { navigate } from "@ui/app/router.js";
 import { api } from "@ui/data/api.js";
 import { requestRefresh } from "@ui/data/refresh.js";
 import { confirm } from "@ui/overlays/confirm.js";
 import { errorToast, toast } from "@ui/overlays/toast.js";
-import { CatalogNotice, useGuardedLoad } from "@ui/shared/components/catalog-controls.js";
+import { CatalogNotice, CatalogStatus, useGuardedLoad } from "@ui/shared/components/catalog-controls.js";
 import { EditRowList } from "@ui/shared/components/edit-row.js";
 import { ticketLink } from "@ui/shared/ticket-link.js";
 
@@ -33,26 +34,69 @@ function SourceTitle({ title, url, provider }: { title: string; url: string; pro
   );
 }
 
+type Issues = DiscoveryResult<DiscoveredIssue>;
+
+async function loadIssues(url: string, method: "GET" | "POST", provider: ConnectorProviderId, cursor?: string | null) {
+  const page = cursor ? `&continuation=${encodeURIComponent(cursor)}` : "";
+  const endpoint = provider === "clickup" ? url : `${url}?coverage=1${page}`;
+  const result = method === "GET" ? await api<Issues | DiscoveredIssue[]>(endpoint)
+    : await api<Issues | DiscoveredIssue[]>(endpoint, { method: "POST" });
+  if (Array.isArray(result) && provider === "clickup") return { items: result, coverage: null };
+  if (!result || Array.isArray(result) || !Array.isArray(result.items) ||
+      (result.coverage === null ? method !== "GET" : typeof result.coverage?.complete !== "boolean")) {
+    throw new Error("Couldn’t verify issue coverage.");
+  }
+  return result;
+}
+
+function progress(info: DiscoveryCoverage) {
+  switch (info.reason) {
+    case "timeout": return "The provider timed out.";
+    case "failure": return "A page couldn’t load.";
+    case "repeated": return "The provider repeated a page.";
+    case "issue-limit": return "Issue limit reached.";
+    default: return "More projects to check.";
+  }
+}
+
 export function IssueDiscoveryPanel({ connectionId, provider, disabled }: {
   connectionId: string; provider: ConnectorProviderId; disabled: boolean;
 }) {
   const base = `/api/connectors/${encodeURIComponent(connectionId)}`;
-  const issues = useGuardedLoad<DiscoveredIssue[]>(base, (url) => api(`${url}/issues`));
+  const active = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    active.current = base;
+    return () => { active.current = null; };
+  }, [base]);
+  const issues = useGuardedLoad<Issues>(base, url => loadIssues(`${url}/issues`, "GET", provider));
+  const { items = [], coverage } = issues.data ?? {};
+  const partial = coverage && !coverage.complete ? coverage : null;
+  const syncLabel = partial?.continuation
+    ? (partial.reason === "limit" ? "Continue sync" : "Retry sync")
+    : provider === "clickup" ? "Sync tasks" : "Sync issues";
+  const [announcement, announce] = useState("");
   const [syncing, setSyncing] = useState(false);
   const [starting, setStarting] = useState<string | null>(null);
   const noun = provider === "clickup" ? "tasks" : "issues";
 
-  async function sync() {
+  async function sync(restart = false) {
+    announce("");
     setSyncing(true);
     try {
-      const results = await api<DiscoveredIssue[]>(`${base}/import`, { method: "POST" });
-      if (!results) throw new Error("No response from the connector.");
+      const results = await loadIssues(`${base}/import`, "POST", provider, restart ? null : partial?.continuation);
+      if (active.current !== base) return;
       issues.setData(results);
-      toast(`Synced ${noun}.`);
+      if (!results.coverage) toast(`Synced ${noun}.`);
+      else if (results.coverage.complete) announce(`Sync complete. ${results.items.length} open ${noun}.`);
     } catch (error) {
+      if (active.current !== base) return;
       errorToast((error as Error).message);
+      if (partial?.continuation) {
+        const latest = await loadIssues(`${base}/issues`, "GET", provider).catch(() => null);
+        if (latest && active.current === base) issues.setData(latest);
+      }
     } finally {
-      setSyncing(false);
+      if (active.current === base) setSyncing(false);
     }
   }
 
@@ -74,17 +118,28 @@ export function IssueDiscoveryPanel({ connectionId, provider, disabled }: {
   }
 
   return (
-    <EditRowList title={`Open ${noun}`} actions={
+    <EditRowList title={`Open ${noun}${coverage?.complete ? " · " + items.length : ""}`} actions={
       <button class="btn" type="button" disabled={disabled || syncing || starting !== null || issues.status === "loading"}
         aria-busy={syncing} onClick={() => void sync()}>
-        {syncing ? "Syncing…" : `Sync ${noun}`}
+        {syncing ? "Syncing…" : syncLabel}
       </button>
     }>
+      {partial && <div class="connector-coverage">
+        <div role="status">
+          <strong>Partial results</strong> {progress(partial)}
+          {partial.issueLimit && partial.reason !== "issue-limit" && " Issue limit reached."}
+          {items.length > 0 && " Earlier results may appear."}
+        </div>
+        {partial.continuation && (partial.nextPage ?? 0) > 1 && partial.reason !== "limit" &&
+          <button type="button" class="btn btn-ghost" disabled={disabled || syncing || starting !== null}
+            onClick={() => void sync(true)}>Start over</button>}
+      </div>}
+      {!partial && <CatalogStatus message={announcement} />}
       {issues.status === "error" ? (
         <CatalogNotice title={`Could not load ${noun}`} message={issues.error} onRetry={issues.retry} />
       ) : issues.status === "loading" ? (
         <div class="catalog-empty" role="status">Loading {noun}…</div>
-      ) : issues.data?.length ? issues.data.map((issue) => (
+      ) : items.length ? items.map((issue) => (
         <div key={issue.key} class="edit-row is-static connector-import-row">
           <SourceTitle provider={provider} url={issue.url} title={issue.title} />
           {issue.taskId ? (
@@ -97,7 +152,7 @@ export function IssueDiscoveryPanel({ connectionId, provider, disabled }: {
             </button>
           )}
         </div>
-      )) : <div class="catalog-empty">No discovered {noun}.</div>}
+      )) : !partial && <div class="catalog-empty">No discovered {noun}.</div>}
     </EditRowList>
   );
 }

@@ -9,6 +9,7 @@ import { icon } from "@ui/shell/icons.js";
 export function EditRow({
   label,
   hint,
+  hintId,
   value,
   mono = false,
   disabled = false,
@@ -17,6 +18,7 @@ export function EditRow({
 }: {
   label: string;
   hint?: ComponentChildren;
+  hintId?: string;
   value?: ComponentChildren;
   mono?: boolean;
   disabled?: boolean;
@@ -25,10 +27,11 @@ export function EditRow({
 }) {
   return (
     <div class={`edit-row${aside ? " has-aside" : ""}`}>
-      <button type="button" class="edit-row-btn" aria-label={`Edit ${label}`} disabled={disabled} onClick={onOpen}>
+      <button type="button" class="edit-row-btn" aria-label={`Edit ${label}`} aria-describedby={hint ? hintId : undefined}
+        disabled={disabled} onClick={onOpen}>
         <span class="edit-row-main">
           <span class={`edit-row-label${mono ? " is-mono" : ""}`} title={label}>{label}</span>
-          {hint ? <span class="edit-row-hint">{hint}</span> : null}
+          {hint ? <span class="edit-row-hint" id={hintId}>{hint}</span> : null}
         </span>
         {value !== undefined && value !== null && value !== "" ? <span class="edit-row-value">{value}</span> : null}
         <span class="edit-row-chevron" aria-hidden="true" dangerouslySetInnerHTML={{ __html: icon("chevron-right", 14) }} />

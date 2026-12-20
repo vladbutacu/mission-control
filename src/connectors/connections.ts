@@ -1,3 +1,8 @@
+import { scanDiscovery, type ScanOptions } from "./discovery-coverage.ts";
+import type { DiscoveryResult } from "../shared/connector-coverage.ts";
+import { isDeepStrictEqual } from "node:util";
+import { identityFor, knownProvider } from "./enrollment.ts";
+import { withCredentialStage } from "./rotation.ts";
 import { getGhToken, isGhAuthenticated } from "./auth/gh-cli.ts";
 import { CONNECTOR_PROVIDERS } from "./registry.ts";
 import {
@@ -5,6 +10,8 @@ import {
   findConnectionByProvider,
   getConnection,
   listConnections,
+  resolveConnection,
+  retryRetirement,
   saveConnection,
   updateConnectionConfig
 } from "./store.ts";
@@ -15,8 +22,8 @@ import { fetchGitlabAccount, fetchGitlabResources, importGitlabIssues } from "./
 import { setAutonomyJobStatus } from "../autonomy/jobs.ts";
 import { loadHarnessSettings } from "../core/settings.ts";
 import type {
-  ConnectorAuthMethod,
   ConnectorConnection,
+  ProjectSelection,
   ConnectorConnectionConfig,
   ConnectorProviderId,
   ConnectorResourceOption,
@@ -36,44 +43,82 @@ async function setClickUpTicketSyncStatus(root: string, status: "active" | "paus
   }
 }
 
-async function resolveAccountLabel(
+interface ConnectOptions {
+  fetchImpl?: FetchLike;
+  vault?: ConnectorVault;
+  actor?: string;
+  enroll?: boolean;
+  connectionId?: string;
+}
+
+interface ProviderAccount {
+  id: unknown;
+  accountLabel: string;
+  teams?: { id: string; name: string }[];
+}
+
+async function resolveAccount(
   providerId: ConnectorProviderId,
   token: string,
   fetchImpl: FetchLike
-): Promise<string> {
-  if (providerId === "github") {
-    return (await fetchGithubAccount(token, fetchImpl)).accountLabel;
-  }
-  if (providerId === "gitlab") {
-    return (await fetchGitlabAccount(token, fetchImpl)).accountLabel;
-  }
-  return (await fetchClickUpAccount(token, fetchImpl)).accountLabel;
+): Promise<ProviderAccount> {
+  if (providerId === "github") return fetchGithubAccount(token, fetchImpl);
+  if (providerId === "gitlab") return fetchGitlabAccount(token, fetchImpl);
+  if (providerId === "clickup") return fetchClickUpAccount(token, fetchImpl);
+  throw new Error("Unknown provider.");
 }
 
-async function upsertProviderConnection(
-  root: string,
-  input: {
-    id?: string;
-    providerId: ConnectorProviderId;
-    authMethod: ConnectorAuthMethod;
-    accountLabel: string;
-    status?: ConnectorConnection["status"];
-    lastError?: string;
-  },
-  outcome: "success" | "failed" = "success",
-  actor = "unknown"
-): Promise<ConnectorConnection> {
-  const existing = await findConnectionByProvider(root, input.providerId);
-  return saveConnection(root, {
-    id: input.id ?? existing?.id ?? crypto.randomUUID(),
-    providerId: input.providerId,
-    status: input.status ?? "connected",
-    authMethod: input.authMethod,
-    accountLabel: input.accountLabel,
-    connectedAt: new Date().toISOString(),
-    ...(input.lastError !== undefined ? { lastError: input.lastError } : {}),
-    config: existing?.config ?? {}
-  }, "connector_connected", outcome, actor);
+async function selectTarget(root: string, provider: ConnectorProviderId, options?: ConnectOptions) {
+  if (!knownProvider(provider)) throw new Error("Unknown provider.");
+  if (options?.connectionId !== undefined) {
+    if (options.enroll) throw new Error("Select replacement or enrollment.");
+    const selected = await resolveConnection(root, provider, options.connectionId);
+    if (!selected) throw new Error("Connection unavailable.");
+    return selected;
+  }
+  if (options?.enroll) return null;
+  const active = await resolveConnection(root, provider);
+  if (!active && (await listConnections(root)).some(row => row.providerId === provider && row.status === "connected")) {
+    throw new Error("Explicit connection required.");
+  }
+  return active;
+}
+
+async function verifyAccount(provider: ConnectorProviderId, active: ConnectorConnection | null,
+  token: string, fetchImpl: FetchLike, vault: ConnectorVault) {
+  const account = await resolveAccount(provider, token, fetchImpl);
+  const identity = identityFor(provider, account.id, (active?.identity?.generation ?? 0) + 1);
+  if (active) {
+    let owner = active.identity;
+    if (!owner) {
+      if (active.authMethod === "gh_cli") throw new Error("Cannot verify legacy CLI account.");
+      const prior = await vault.get(active.credentialId ?? active.id);
+      if (!prior) throw new Error("Cannot verify existing account.");
+      owner = identityFor(provider, (await resolveAccount(provider, prior.accessToken, fetchImpl)).id, 1);
+    }
+    if (owner.subject !== identity.subject) throw new Error("Replacement belongs to a different account.");
+  }
+  return { account, identity };
+}
+
+function replacementLabel(current: ConnectorConnection | undefined, account: ProviderAccount): string {
+  const teamId = current?.providerId === "clickup" && current.config.clickup?.teamId;
+  if (!teamId) return account.accountLabel;
+  const team = account.teams?.find(entry => entry.id === teamId);
+  if (!team) throw new Error("Replacement belongs to a different account.");
+  return team.name;
+}
+
+function checkTarget(rows: ConnectorConnection[], provider: ConnectorProviderId,
+  active: ConnectorConnection | null, options?: ConnectOptions) {
+  const live = rows.filter(row => row.providerId === provider && row.status === "connected");
+  if (options?.enroll && live.some(row => !row.identity)) throw new Error("Verify legacy account before enrollment.");
+  if (!options?.enroll && options?.connectionId === undefined && live.length !== Number(!!active)) {
+    throw new Error("Connection changed during token validation.");
+  }
+  const current = live.find(row => row.id === active?.id);
+  checkActive(current, active);
+  return current;
 }
 
 export async function loadConnectorsState(root: string): Promise<ConnectorsState> {
@@ -83,15 +128,30 @@ export async function loadConnectorsState(root: string): Promise<ConnectorsState
   );
   return {
     providers,
-    connections: await listConnections(root)
+    connections: await listConnections(root, true)
   };
+}
+
+async function retirePrevious(root: string, provider: ConnectorProviderId, vault: ConnectorVault): Promise<void> {
+  try {
+    await retryRetirement(root, provider, id => vault.delete(id));
+  } catch {
+    // The durable obligation blocks further rotations until deletion succeeds.
+  }
+}
+
+function checkActive(current: ConnectorConnection | undefined, active: ConnectorConnection | null): void {
+  if (current?.id !== active?.id || current?.credentialId !== active?.credentialId ||
+      current?.authMethod !== active?.authMethod || current?.connectedAt !== active?.connectedAt) {
+    throw new Error("Connection changed during token validation.");
+  }
 }
 
 export async function connectWithToken(
   root: string,
   providerId: ConnectorProviderId,
   token: string,
-  options?: { fetchImpl?: FetchLike; vault?: ConnectorVault; actor?: string }
+  options?: ConnectOptions
 ): Promise<ConnectorConnection> {
   const trimmed = token.trim();
   if (!trimmed) {
@@ -99,60 +159,96 @@ export async function connectWithToken(
   }
   const vault = options?.vault ?? getConnectorVault();
   const fetchImpl = options?.fetchImpl ?? fetch;
+  const active = await selectTarget(root, providerId, options);
+  let activate = false;
+  const id = active?.id ?? crypto.randomUUID();
+  const credentialId = active ? crypto.randomUUID() : id;
+  let committed = false;
   try {
-    const accountLabel = await resolveAccountLabel(providerId, trimmed, fetchImpl);
-    const existing = await findConnectionByProvider(root, providerId);
-    const connectionId = existing?.id ?? crypto.randomUUID();
-    const previousCredential = await vault.get(connectionId);
-    let connection: ConnectorConnection;
-    try {
-      await vault.set(connectionId, { accessToken: trimmed });
-      connection = await upsertProviderConnection(root, {
-        id: connectionId,
+    const { account, identity } = await verifyAccount(providerId, active, trimmed, fetchImpl, vault);
+    await retirePrevious(root, providerId, vault);
+    return await withCredentialStage(root, providerId, credentialId, vault, async (markPublished) => {
+      await vault.set(credentialId, { accessToken: trimmed });
+      if ((await vault.get(credentialId))?.accessToken !== trimmed) {
+        throw new Error("Could not verify the staged credential.");
+      }
+      return saveConnection(root, (connections) => {
+        const current = checkTarget(connections, providerId, active, options);
+        activate = providerId === "clickup" && !connections.some(row => row.providerId === providerId && row.status === "connected");
+        return {
+          ...current,
+          id, providerId, identity, accountLabel: replacementLabel(current, account),
+          ...(active ? { credentialId } : {}),
+          authMethod: "token",
+          status: "connected",
+          connectedAt: new Date().toISOString(),
+          config: current?.config ?? {}
+        };
+      }, "connector_connected", "success", options?.actor, async () => {
+        markPublished();
+        committed = true;
+        if (activate) await setClickUpTicketSyncStatus(root, "active");
+      });
+    });
+  } catch (err) {
+    const message = err instanceof Error && !err.message.includes(trimmed)
+      ? err.message : "Provider authentication failed.";
+    if (active || committed) throw new Error(message);
+    await saveConnection(root, (connections) => {
+      const current = connections.find((entry) => entry.providerId === providerId);
+      if (connections.some((entry) => entry.providerId === providerId && entry.status === "connected")) {
+        throw new Error(message);
+      }
+      return {
+        id: current?.id ?? id,
         providerId,
         authMethod: "token",
-        accountLabel
-      }, "success", options?.actor);
-    } catch (error) {
-      try {
-        if (previousCredential) await vault.set(connectionId, previousCredential);
-        else await vault.delete(connectionId);
-      } catch {
-        // Keep the connection failure visible even if credential rollback also fails.
-      }
-      throw error;
-    }
-    if (providerId === "clickup") {
-      await setClickUpTicketSyncStatus(root, "active");
-    }
-    return connection;
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed to validate token";
-    await upsertProviderConnection(root, {
-      providerId,
-      authMethod: "token",
-      accountLabel: "Invalid token",
-      status: "error",
-      lastError: message
-    }, "failed", options?.actor);
+        accountLabel: "Invalid token",
+        status: "error",
+        lastError: message,
+        connectedAt: new Date().toISOString(),
+        config: current?.config ?? {}
+      };
+    }, "connector_connected", "failed", options?.actor);
     throw new Error(message);
+  } finally {
+    // The metadata commit precedes history delivery. Never discard a published credential.
+    if (committed && active) await retirePrevious(root, providerId, vault);
   }
 }
 
 export async function connectWithGhCli(
   root: string,
-  options?: { fetchImpl?: FetchLike; vault?: ConnectorVault; actor?: string }
+  options?: ConnectOptions & { verifySubject?: string }
 ): Promise<ConnectorConnection> {
   const vault = options?.vault ?? getConnectorVault();
   const fetchImpl = options?.fetchImpl ?? fetch;
+  const active = await selectTarget(root, "github", options);
   const token = await getGhToken();
-  const accountLabel = await resolveAccountLabel("github", token, fetchImpl);
-  const connection = await upsertProviderConnection(root, {
-    providerId: "github",
-    authMethod: "gh_cli",
-    accountLabel
-  }, "success", options?.actor);
-  await vault.delete(connection.id);
+  const verifying = options?.verifySubject !== undefined;
+  if (verifying && (!options.connectionId || active?.authMethod !== "gh_cli" || active.identity)) {
+    throw Error("Select an unverified GitHub CLI connection.");
+  }
+  const { account, identity } = await verifyAccount("github", verifying ? null : active, token, fetchImpl, vault);
+  if (verifying && (options.verifySubject !== identity.subject || account.accountLabel === "GitHub user" ||
+      active?.accountLabel?.toLowerCase() !== account.accountLabel.toLowerCase())) {
+    throw Error("The GitHub CLI login and account ID must match the original account.");
+  }
+  await retirePrevious(root, "github", vault);
+  const connection = await saveConnection(root, (connections) => {
+    const current = checkTarget(connections, "github", active, options);
+    return {
+      identity,
+      id: current?.id ?? crypto.randomUUID(),
+      providerId: "github",
+      authMethod: "gh_cli",
+      accountLabel: replacementLabel(current, account),
+      status: "connected",
+      connectedAt: new Date().toISOString(),
+      config: current?.config ?? {}
+    };
+  }, "connector_connected", "success", options?.actor);
+  await retirePrevious(root, "github", vault);
   return connection;
 }
 
@@ -166,17 +262,18 @@ export async function disconnectConnector(
   if (!connection) {
     return false;
   }
-  if (connection.providerId === "clickup") {
-    await setClickUpTicketSyncStatus(root, "paused");
-  }
-  await vault.delete(connectionId);
-  return deleteConnection(root, connectionId, options?.actor);
+  const removed = await deleteConnection(root, connectionId, options?.actor, async (current, last) => {
+    await vault.delete(current.credentialId ?? current.id);
+    if (last && current.providerId === "clickup") await setClickUpTicketSyncStatus(root, "paused");
+  });
+  await retirePrevious(root, connection.providerId, vault);
+  return removed;
 }
 
 export async function getProviderAccessToken(
   root: string,
   providerId: ConnectorProviderId,
-  options?: { vault?: ConnectorVault }
+  options?: { vault?: ConnectorVault; fetchImpl?: FetchLike }
 ): Promise<string | null> {
   const connection = await findConnectionByProvider(root, providerId);
   if (!connection || connection.status !== "connected") {
@@ -184,13 +281,13 @@ export async function getProviderAccessToken(
   }
   return getConnectorAccessToken(connection.id, {
     root,
-    ...(options?.vault ? { vault: options.vault } : {})
+    ...options
   });
 }
 
 export async function getConnectorAccessToken(
   connectionId: string,
-  options?: { root?: string; vault?: ConnectorVault }
+  options?: { root?: string; vault?: ConnectorVault; fetchImpl?: FetchLike }
 ): Promise<string | null> {
   if (!options?.root) {
     throw new Error("Connection root is required to resolve access tokens.");
@@ -199,65 +296,90 @@ export async function getConnectorAccessToken(
   if (!connection || connection.status !== "connected") {
     return null;
   }
+  let token: string | undefined;
   if (connection.authMethod === "gh_cli") {
-    return getGhToken();
+    if (!connection.identity || connection.providerId !== "github") return null;
+    token = await getGhToken();
+    const profile = await fetchGithubAccount(token, options.fetchImpl ?? fetch);
+    if (identityFor("github", profile.id, 1).subject !== connection.identity.subject) return null;
+  } else {
+    const vault = options.vault ?? getConnectorVault();
+    token = (await vault.get(connection.credentialId ?? connectionId))?.accessToken;
   }
-
-  const vault = options?.vault ?? getConnectorVault();
-  const token = await vault.get(connectionId);
-  return token?.accessToken ?? null;
+  const current = await resolveConnection(options.root, connection.providerId, connectionId);
+  if (!current) return null;
+  if (current.credentialId !== connection.credentialId || current.authMethod !== connection.authMethod ||
+      current.identity?.generation !== connection.identity?.generation) {
+    return null;
+  }
+  return token ?? null;
 }
 
 export async function patchConnectorConfig(
   root: string,
   connectionId: string,
   config: ConnectorConnectionConfig,
-  actor = "unknown"
+  actor = "unknown",
+  expectedProjectIds?: ProjectSelection
 ): Promise<ConnectorConnection> {
-  return updateConnectionConfig(root, connectionId, config, actor);
+  return updateConnectionConfig(root, connectionId, config, actor, expectedProjectIds);
 }
 
 export async function listConnectorResources(
-  root: string,
-  connectionId: string,
+  root: string, connectionId: string,
   options?: { fetchImpl?: FetchLike; vault?: ConnectorVault; refresh?: boolean }
 ): Promise<ConnectorResourceOption[]> {
+  const result = await discoverResources(root, connectionId, options);
+  if (result.coverage?.complete === false) throw new Error("Incomplete resource discovery. Refresh to retry.");
+  return result.items;
+}
+
+export async function discoverResources(
+  root: string,
+  connectionId: string,
+  options?: { fetchImpl?: FetchLike; vault?: ConnectorVault; refresh?: boolean },
+  continuation?: string
+): Promise<DiscoveryResult<ConnectorResourceOption>> {
   const connection = await getConnection(root, connectionId);
   if (!connection || connection.status !== "connected") {
     throw new Error(`Connection not available: ${connectionId}`);
   }
   const token = await getConnectorAccessToken(connectionId, {
     root,
-    ...(options?.vault ? { vault: options.vault } : {})
+    ...options
   });
   if (!token) {
     throw new Error(`Missing token for connection: ${connectionId}`);
   }
   const fetchImpl = options?.fetchImpl ?? fetch;
-  if (connection.providerId === "github") {
-    return fetchGithubResources(token, fetchImpl);
+  if (connection.providerId === "github" || connection.providerId === "gitlab") {
+    const github = connection.providerId === "github";
+    const load = github ? fetchGithubResources : fetchGitlabResources;
+    const cache = await scanDiscovery<ConnectorResourceOption>(root, connection, "resources", continuation,
+      row => github ? row.id.toLowerCase() : row.id, scan => load(token, fetchImpl, scan));
+    return { items: cache.inputs, coverage: cache.coverage ?? null };
   }
-  if (connection.providerId === "gitlab") {
-    return fetchGitlabResources(token, fetchImpl);
-  }
+  if (continuation !== undefined) throw new Error("ClickUp resources do not support continuation.");
   if (!options?.refresh && connection.config.clickup?.cachedResources) {
-    return connection.config.clickup.cachedResources;
+    return { items: connection.config.clickup.cachedResources, coverage: null };
   }
   const resources = await fetchClickUpResources(token, connection.config.clickup?.teamId, fetchImpl);
-  await updateConnectionConfig(root, connectionId, {
-    clickup: {
-      ...(connection.config.clickup ?? {}),
-      cachedResources: resources,
-      resourcesSyncedAt: new Date().toISOString()
+  await saveConnection(root, connections => {
+    const current = connections.find(row => row.id === connectionId);
+    if (!current || !isDeepStrictEqual(current, connection)) {
+      throw new Error("Connection changed during resource refresh.");
     }
-  });
-  return resources;
+    const clickup = { ...current.config.clickup, cachedResources: resources, resourcesSyncedAt: new Date().toISOString() };
+    return { ...current, config: { ...current.config, clickup } };
+  }, "connector_configured");
+  return { items: resources, coverage: null };
 }
 
 export async function importConnectorTasks(
   root: string,
   connectionId: string,
-  options?: { fetchImpl?: FetchLike; vault?: ConnectorVault }
+  options?: { fetchImpl?: FetchLike; vault?: ConnectorVault },
+  scan: ScanOptions = {}
 ): Promise<CreateTaskInput[]> {
   const connection = await getConnection(root, connectionId);
   if (!connection || connection.status !== "connected") {
@@ -265,15 +387,21 @@ export async function importConnectorTasks(
   }
   const token = await getConnectorAccessToken(connectionId, {
     root,
-    ...(options?.vault ? { vault: options.vault } : {})
+    ...options
   });
   if (!token) {
     throw new Error(`Missing token for connection: ${connectionId}`);
   }
   const fetchImpl = options?.fetchImpl ?? fetch;
+  const inputs = await importTasks(root, connection, token, fetchImpl, scan);
+  return inputs.map(task => task.upstream ? { ...task, upstream: { ...task.upstream, connectionId } } : task);
+}
+
+async function importTasks(root: string, connection: ConnectorConnection, token: string, fetchImpl: FetchLike, scan: ScanOptions) {
   const settings = await loadHarnessSettings(root);
   if (connection.providerId === "github") {
     return importGithubIssues({
+      ...scan,
       token,
       projectsRoot: settings.projectsRoot,
       ...(connection.config.github ? { scope: connection.config.github } : {}),
@@ -282,6 +410,7 @@ export async function importConnectorTasks(
   }
   if (connection.providerId === "gitlab") {
     return importGitlabIssues({
+      ...scan,
       token,
       projectsRoot: settings.projectsRoot,
       ...(connection.config.gitlab?.projectId ? { projectId: connection.config.gitlab.projectId } : {}),

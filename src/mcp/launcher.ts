@@ -8,10 +8,10 @@ import {
 import { writeCursorExtensionConfig } from "../core/agents/extensions/inject-cursor.ts";
 import { writeKiroExtensionConfig } from "../core/agents/extensions/inject-kiro.ts";
 
-export { resolveGbrainLauncher, ensureGrokMcp, grokMcpArgFlags, grokMcpEntryMatchesHarness } from "./launcher-gbrain.ts";
+export { resolveMissionControlLauncher, ensureGrokMcp, grokMcpArgFlags, grokMcpEntryMatchesHarness } from "./launcher-mission-control.ts";
 export type { McpLaunch, McpConfigArgs } from "./launcher-types.ts";
 
-import { writeGbrainMcpConfig } from "./launcher-gbrain.ts";
+import { writeMissionControlMcpConfig } from "./launcher-mission-control.ts";
 import type { McpConfigArgs } from "./launcher-types.ts";
 
 export interface LaunchExtensionsInput {
@@ -27,9 +27,9 @@ export interface LaunchExtensionsInput {
   enabledExtensionIds: string[];
 }
 
-/** Write gbrain MCP config plus scoped plugin/skill enablement for this launch. */
+/** Write Mission Control MCP config plus scoped plugin/skill enablement for this launch. */
 export async function writeLaunchExtensions(opts: LaunchExtensionsInput): Promise<McpConfigArgs> {
-  const mcp = await writeGbrainMcpConfig({
+  const mcp = await writeMissionControlMcpConfig({
     tool: opts.tool,
     harnessRoot: opts.harnessRoot,
     runId: opts.runId,
@@ -78,7 +78,7 @@ export async function writeLaunchExtensions(opts: LaunchExtensionsInput): Promis
   return mcp;
 }
 
-/** @deprecated Use writeLaunchExtensions. Kept for callers that only need gbrain MCP. */
+/** @deprecated Use writeLaunchExtensions. Kept for callers that only need Mission Control MCP. */
 export async function writeMcpConfig(opts: {
   tool: AgentToolConfig;
   harnessRoot: string;

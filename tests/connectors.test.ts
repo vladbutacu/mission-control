@@ -19,7 +19,7 @@ describe("connectors state", () => {
 
   it("exposes connector providers and connections without secrets", async () => {
     const state = await loadConnectorsState(root);
-    expect(state.providers.map((provider) => provider.id)).toEqual(["github", "gitlab", "clickup"]);
+    expect(state.providers.map((provider) => provider.id)).toEqual(["github", "gitlab", "clickup", "gmail", "google-calendar"]);
     expect(state.providers[0]?.tokenHint).toContain("token");
     expect(state.connections).toEqual([]);
     const serialized = JSON.stringify(state);

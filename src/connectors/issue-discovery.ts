@@ -1,43 +1,26 @@
-import { createHash } from "node:crypto";
-import { readJsonFile, updateJsonFile, withFileLock } from "../core/infra/fs.ts";
+import { withFileLock } from "../core/infra/fs.ts";
+import { cachedDiscovery, requireConnection, scanDiscovery, verifyScope, type DiscoveryCache } from "./discovery-coverage.ts";
 import { withProjectRegistryLock } from "../core/projects/registry.ts";
 import { createTask, listTasks, updateTask } from "../core/tasks/tasks.ts";
-import type { ConnectorConnection, CreateTaskInput, HarnessTask, UpstreamIssue } from "../core/types.ts";
+import type { CreateTaskInput, HarnessTask, UpstreamIssue } from "../core/types.ts";
 import { getConnectorAccessToken, importConnectorTasks } from "./connections.ts";
 import { readIssueState } from "./issue-closure-provider.ts";
 import { adoptLegacyIssueLinks, legacyLink } from "./legacy-issue-links.ts";
 import { resolveIssueProject } from "./project-issue-binding.ts";
 import { projectAssignmentForList } from "./providers/clickup-sync-state.ts";
 import { bindIssueToLocalRepo } from "./repo-bind.ts";
-import { getConnection } from "./store.ts";
+import { listConnections } from "./store.ts";
 import type { ConnectorVault } from "./vault/index.ts";
 
 type LinkedInput = CreateTaskInput & { upstream: UpstreamIssue };
 
 function issueKey(issue: UpstreamIssue): string {
   const project = issue.provider === "github" ? issue.project?.toLowerCase() : issue.project;
-  return JSON.stringify([issue.provider, project, issue.id]);
-}
-
-function cachePath(connectionId: string): string {
-  const id = createHash("sha256").update(connectionId).digest("hex");
-  return `data/state/discovered-issues/${id}.json`;
-}
-
-function scopeKey(connection: ConnectorConnection): string {
-  const { github, gitlab, clickup } = connection.config;
-  return JSON.stringify([connection.providerId, connection.connectedAt, github?.owner, github?.repo, gitlab?.projectId,
-    clickup?.teamId, clickup?.listId, clickup?.subscribedListIds, clickup?.listProjectBindings]);
-}
-
-async function requireConnection(root: string, id: string): Promise<ConnectorConnection> {
-  const connection = await getConnection(root, id);
-  if (!connection || connection.status !== "connected") throw new Error("Connection unavailable.");
-  return connection;
+  return JSON.stringify([issue.connectionId, issue.provider, project, issue.id]);
 }
 
 function matches(task: HarnessTask, issue: UpstreamIssue): boolean {
-  if (task.source !== issue.provider) return false;
+  if (task.source !== issue.provider || task.upstream?.connectionId !== issue.connectionId) return false;
   if (task.upstream) return issueKey(task.upstream) === issueKey(issue) || task.upstream.url === issue.url;
   return legacyLink(task)?.url === issue.url;
 }
@@ -66,27 +49,17 @@ export async function pickupLinkedIssue(root: string, input: CreateTaskInput, op
   });
 }
 
-interface DiscoveryCache {
-  checkedAt: string;
-  scope: string;
-  inputs: LinkedInput[];
-}
-
-async function cachedDiscovery(root: string, connection: ConnectorConnection): Promise<DiscoveryCache | null> {
-  const cached = await readJsonFile<DiscoveryCache | null>(root, cachePath(connection.id), null);
-  return cached?.scope === scopeKey(connection) ? cached : null;
-}
-
-function candidateList({ inputs, checkedAt }: DiscoveryCache, tasks: HarnessTask[]) {
+function candidateList({ inputs, checkedAt }: DiscoveryCache<LinkedInput>, tasks: HarnessTask[]) {
   const keys = new Set(inputs.map(({ upstream }) => issueKey(upstream)));
-  const keysByUrl = new Map(inputs.map(({ upstream }) => [upstream.url, issueKey(upstream)]));
+  const linkKey = (source: UpstreamIssue) => JSON.stringify([source.connectionId, source.url]);
+  const keysByUrl = new Map(inputs.map(({ upstream }) => [linkKey(upstream), issueKey(upstream)]));
   const localIds = new Map<string, string | null>();
   const closedSinceDiscovery = new Set<string>();
   for (const task of tasks) {
     const source = task.upstream ?? legacyLink(task);
     if (!source) continue;
     const key = issueKey(source);
-    const match = keys.has(key) ? key : keysByUrl.get(source.url);
+    const match = keys.has(key) ? key : keysByUrl.get(linkKey(source));
     if (!match) continue;
     if (source.closedAt && source.closedAt >= checkedAt) closedSinceDiscovery.add(match);
     if (active(task)) localIds.set(match, localIds.has(match) ? null : task.id);
@@ -101,34 +74,43 @@ function candidateList({ inputs, checkedAt }: DiscoveryCache, tasks: HarnessTask
 
 export async function listDiscoveredIssues(root: string, id: string) {
   const connection = await requireConnection(root, id);
-  const cache = await cachedDiscovery(root, connection);
-  return cache ? candidateList(cache, await listTasks(root)) : [];
+  const cache = await cachedDiscovery<LinkedInput>(root, connection, "issues");
+  const items = cache ? candidateList(cache, await listTasks(root)) : [];
+  await verifyScope(root, connection);
+  return { items, coverage: cache?.coverage ?? null };
 }
 
-export async function discoverIssues(root: string, id: string, options: { vault?: ConnectorVault }) {
+export async function discoverIssues(
+  root: string, id: string, options: { vault?: ConnectorVault; detailed?: boolean }, continuation?: string
+) {
   const connection = await requireConnection(root, id);
-  const checkedAt = new Date().toISOString();
-  const inputs = await importConnectorTasks(root, id, options);
+  const latest = await scanDiscovery<LinkedInput>(root, connection, "issues", continuation,
+    item => issueKey(item.upstream), async scan => {
+      const inputs = await importConnectorTasks(root, id, options, {
+        ...scan,
+        ...(options.detailed && { maxPages: 1 })
+      });
+      return inputs.map(input => {
+        if (input.upstream?.connectionId !== id || input.upstream.provider !== connection.providerId) {
+          throw new Error("Connector returned a ticket for a different account.");
+        }
+        return { ...input, upstream: input.upstream };
+      });
+    });
   await adoptLegacyIssueLinks(root);
-  const byKey = new Map<string, LinkedInput>();
-  for (const input of inputs) {
-    if (!input.upstream) throw new Error("Connector returned a ticket without its source.");
-    byKey.set(issueKey(input.upstream), { ...input, upstream: input.upstream });
-  }
-  const snapshot = { checkedAt, scope: scopeKey(connection), inputs: [...byKey.values()] };
-  const latest = await updateJsonFile<DiscoveryCache>(root, cachePath(id), snapshot, current =>
-    current.checkedAt > checkedAt ? current : snapshot
-  );
-  return candidateList(latest, await listTasks(root));
+  const items = candidateList(latest, await listTasks(root));
+  await verifyScope(root, connection);
+  return { items, coverage: latest.coverage ?? null };
 }
 
 export async function startDiscoveredIssue(root: string, id: string, key: unknown, options: { vault?: ConnectorVault }) {
   const connection = await requireConnection(root, id);
-  const input = (await cachedDiscovery(root, connection))?.inputs.find((candidate) => issueKey(candidate.upstream) === key);
-  if (!input) throw new Error("Ticket unavailable. Sync the connection to refresh the list.");
+  const input = (await cachedDiscovery<LinkedInput>(root, connection, "issues"))?.inputs.find((candidate) => issueKey(candidate.upstream) === key);
+  if (!input || input.upstream.connectionId !== id || input.upstream.provider !== connection.providerId) throw new Error("Ticket unavailable. Sync the connection to refresh the list.");
   const token = await getConnectorAccessToken(id, { root, ...options });
   if (!token) throw new Error("Reconnect this provider to start work.");
   const state = await readIssueState(input.upstream, token);
+  await verifyScope(root, connection);
   if (state.closed) throw new Error("This ticket is closed upstream.");
   const withSourceDetails = (description: string) => state.description ? `${description}\n\n${state.description}` : description;
   const selected = { ...input, title: state.title ?? input.title, description: withSourceDetails(input.description) };
@@ -138,7 +120,7 @@ export async function startDiscoveredIssue(root: string, id: string, key: unknow
     if (!state.listId || (state.listId !== config?.listId && !config?.subscribedListIds?.includes(state.listId))) {
       throw new Error("This ticket is outside the subscribed lists.");
     }
-    const assignment = await projectAssignmentForList(root, state.listId);
+    const assignment = await projectAssignmentForList(root, state.listId, id);
     return pickupLinkedIssue(root, { ...selected, ...assignment }, { restartClosed: true });
   }
   return pickupLinkedIssue(root, selected, {
@@ -146,7 +128,13 @@ export async function startDiscoveredIssue(root: string, id: string, key: unknow
     // A project repoint must see the new task before it updates task paths.
     create: () => withProjectRegistryLock(root, async () => {
       const project = await resolveIssueProject(root, provider, url);
+      await verifyScope(root, connection);
       if (!project) return createTask(root, selected);
+      const bindings = (await listConnections(root)).filter(row => row.providerId === provider &&
+        row.status === "connected" && row.config.projectIds?.includes(project.id));
+      if (bindings.some(binding => binding.id !== id)) {
+        throw new Error("This project uses a different account. Check its connection in Settings.");
+      }
       const bound = bindIssueToLocalRepo(provider, url, project.repoPath);
       return createTask(root, {
         ...selected, ...bound, description: withSourceDetails(bound.description),

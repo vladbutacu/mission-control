@@ -1,3 +1,4 @@
+import { belongsToProject } from "../../core/projects/task-scope.ts";
 import { listTasks } from "../../core/tasks/tasks.ts";
 import { listRuns } from "../../core/tasks/runs.ts";
 import { type ProjectRecord } from "../../core/projects/registry.ts";
@@ -19,7 +20,7 @@ export async function buildProjectSelfImprovementContext(
 ): Promise<string> {
   const allTasks = await listTasks(root);
   const projectTasks = allTasks.filter(
-    (t) => t.repoPath === project.repoPath || t.targets.some((tgt) => tgt.path.startsWith(project.repoPath))
+    (t) => belongsToProject(t, project)
   );
   const projectTaskIds = new Set(projectTasks.map((t) => t.id));
 
@@ -70,7 +71,7 @@ export function buildProjectSelfImprovementPrompt(project: ProjectRef, context: 
 1. Review the project snapshot below. Use \`list_tasks\`, \`read_task\`, \`list_runs\`, \`read_run\` to investigate.
 2. Improve the project through normal tasks, not direct edits.
 3. For substantial work, use \`tech_debt_capture(projectId: "${project.id}")\`.
-4. Do NOT use \`propose_rule\`, \`propose_skill\`, \`propose_hook\`, or \`gbrain_propose\`.
+4. Do NOT use \`propose_rule\`, \`propose_skill\`, \`propose_hook\`, or \`project_memory_capture\`.
 5. Do NOT edit project files directly.
 6. Raise quality via the gate: if the quality gate is \`incomplete\`, propose resolving its gaps; if the last gate run has failing checks, propose fixes via \`tech_debt_capture(projectId: "${project.id}")\`. The gate verifies the repo, so never propose skipping a check just to make it pass.
 

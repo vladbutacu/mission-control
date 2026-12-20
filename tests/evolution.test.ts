@@ -106,17 +106,20 @@ describe("captureLessonFromReply", () => {
     expect(await listProposals(root)).toHaveLength(0);
   });
 
-  it("auto-initializes a fresh harness root when capturing a lesson", async () => {
-    const freshRoot = path.join(tmpdir(), `harness-evo-fresh-${Date.now()}`);
-    const page = await captureLessonFromReply(
-      freshRoot,
-      fakeTask(),
-      await fakeRun(root),
-      "I learned that this project always prefers vitest over jest for testing."
-    );
-
-    expect(page?.type).toBe("lesson");
-    await rm(freshRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  it("initializes a fresh enrolled store and refuses a lesson from another enrollment", async () => {
+    const freshRoot = await mkdtemp(path.join(tmpdir(), "harness-evo-fresh-"));
+    try {
+      await ensureHarnessRepository(freshRoot);
+      const projectId = await onboard(freshRoot);
+      const lesson = "I learned that this project always prefers vitest over jest for testing.";
+      await expect(captureLessonFromReply(freshRoot, fakeTask(), await fakeRun(root), lesson))
+        .rejects.toThrow("Project memory unavailable");
+      const page = await captureLessonFromReply(freshRoot, { ...fakeTask(), projectId },
+        { ...await fakeRun(freshRoot), projectId }, lesson);
+      expect(page?.type).toBe("lesson");
+    } finally {
+      await rm(freshRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    }
   });
 });
 

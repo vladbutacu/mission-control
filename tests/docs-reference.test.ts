@@ -15,7 +15,7 @@ interface StackLayer {
   name: string;
   route?: { path: string | RegExp | Array<string | RegExp>; methods: Record<string, boolean> };
   handle?: { stack?: StackLayer[] };
-  matchers?: Array<(pathname: string) => unknown>;
+  matchers?: Array<(pathname: string) => false | { path: string }>;
 }
 
 interface RouteEntry {
@@ -41,7 +41,7 @@ function routesOfLayer(layer: StackLayer, prefix: string): RouteEntry[] {
   if (!layer.route) return [];
   const paths = Array.isArray(layer.route.path) ? layer.route.path : [layer.route.path];
   return paths.flatMap((routePath) => {
-    const full = `${prefix}${displayPath(routePath)}`;
+    const full = prefix && routePath === "/" ? prefix : `${prefix}${displayPath(routePath)}`;
     return Object.entries(layer.route!.methods)
       .filter(([, enabled]) => enabled)
       .map(([method]) => ({ method: method.toUpperCase(), path: full }));
@@ -50,8 +50,7 @@ function routesOfLayer(layer: StackLayer, prefix: string): RouteEntry[] {
 
 /**
  * Every route registered on the live app, read from Express's own router stack.
- * Nested routers are mounted at /api by createServer; the mount is checked
- * against the real layer matcher, so moving a router fails this test.
+ * The probe covers both API mounts. Use the prefix Express actually matched.
  */
 function listRegisteredRoutes(app: unknown): RouteEntry[] {
   const stack = (app as { router: { stack: StackLayer[] } }).router.stack;
@@ -60,9 +59,11 @@ function listRegisteredRoutes(app: unknown): RouteEntry[] {
     if (layer.route) {
       routes.push(...routesOfLayer(layer, ""));
     } else if (layer.name === "router" && layer.handle?.stack) {
-      expect(layer.matchers?.[0]?.("/api/probe")).toBeTruthy();
+      const mount = layer.matchers?.[0]?.("/api/connectors/google/probe");
+      if (!mount) throw Error("Unexpected router mount");
+      expect(["/api", "/api/connectors/google"]).toContain(mount.path);
       for (const nested of layer.handle.stack) {
-        routes.push(...routesOfLayer(nested, "/api"));
+        routes.push(...routesOfLayer(nested, mount.path));
       }
     }
   }

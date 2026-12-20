@@ -34,6 +34,7 @@ describe.skipIf(process.platform === "win32")("Mission Control macOS app", () =>
     await writeFile(path.join(packageRoot, "dist", "server.js"), "");
     await writeFile(path.join(packageRoot, "dist", "ui", "index.html"), "");
     vi.stubEnv("HOME", home);
+    vi.stubEnv("HARNESS_SAM_CONFIG", undefined);
     const probe = createServer();
     await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
     const address = probe.address();
@@ -71,6 +72,7 @@ describe.skipIf(process.platform === "win32")("Mission Control macOS app", () =>
       .toBe("icon fixture");
     expect((await stat(path.join(bundle, "Contents", "MacOS", "mission-control"))).mode & 0o111).toBe(0o111);
     const plist = await readFile(registration, "utf8");
+    expect(plist).not.toContain("HARNESS_SAM_CONFIG");
     expect(plist).toContain("<key>RunAtLoad</key><true/>");
     expect(plist).toContain(`<key>PORT</key><string>${port}</string>`);
     expect(plist).toContain("Runtime &amp; Data");
@@ -78,12 +80,26 @@ describe.skipIf(process.platform === "win32")("Mission Control macOS app", () =>
     expect(installed).toBe(true);
   });
 
+  it("keeps the explicit Sam configuration path across desktop launches without copying credentials", async () => {
+    const config = path.join(home, "Private & Local", "sam.json");
+    await mkdir(path.dirname(config));
+    await writeFile(config, JSON.stringify({ inference: { apiKeyFile: "private-key-file" } }));
+    vi.stubEnv("HARNESS_SAM_CONFIG", path.relative(process.cwd(), config));
+    vi.stubEnv("PI_CODING_AGENT_DIR", path.join(home, "Pi profiles"));
+    vi.stubEnv("EXAMPLE_API_KEY", "synthetic-credential");
+    await run("install");
+    const plist = await readFile(registration, "utf8");
+    expect(plist).toContain(`<key>HARNESS_SAM_CONFIG</key><string>${home}/Private &amp; Local/sam.json</string>`);
+    expect(plist).toContain(`<key>PI_CODING_AGENT_DIR</key><string>${home}/Pi profiles</string>`);
+    expect(plist).not.toMatch(/synthetic-credential|private-key-file|EXAMPLE_API_KEY/);
+  });
+
   it("opens the registered root and port only after the managed process registers", async () => {
     await run("install");
     vi.stubEnv("PORT", String(port + 1));
     await runMacApp("open", { root: path.join(home, "Other"), packageRoot });
     expect(execFileSync).toHaveBeenCalledWith("/bin/launchctl", ["kickstart", "-p", expect.stringContaining(".mission-control")], expect.anything());
-    expect(execFileSync).toHaveBeenCalledWith("/usr/bin/open", [`http://127.0.0.1:${port}`], expect.anything());
+    expect(execFileSync).toHaveBeenCalledWith("/usr/bin/open", [path.join(root, "data/auth/open.html")], expect.anything());
   });
 
   it("makes the service log available after a failed installation", async () => {

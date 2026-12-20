@@ -1,5 +1,5 @@
 import { alertsView } from "../src/ui/features/home/notification-control.tsx";
-import { isQueueCondition } from "../src/ui/features/home/tool-conditions.ts";
+import { isQueueCondition } from "../src/shared/provider-conditions.ts";
 import { reviewEvents, reviewKind, reviewText } from "../src/ui/features/tasks/detail/workflow/panel/reviews.tsx";
 import type { BrowserNotificationState } from "../src/ui/features/home/browser-notifications.ts";
 
@@ -17,6 +17,12 @@ describe("Home alerts switch", () => {
 });
 
 describe("Home tool warnings", () => {
+  it("keeps read warnings visible until dismissed", () => {
+    const entry = { state: "open", severity: "warning", read: true } as Parameters<typeof isQueueCondition>[0];
+    expect(isQueueCondition(entry)).toBe(true);
+    expect(isQueueCondition({ ...entry, dismissed: true })).toBe(false);
+  });
+
   it("queues only open warnings that ask something of the operator", () => {
     const entry = (state: string, severity: string) => ({ state, severity }) as Parameters<typeof isQueueCondition>[0];
     expect(isQueueCondition(entry("open", "critical"))).toBe(true);

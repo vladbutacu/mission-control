@@ -180,7 +180,7 @@ describe("workflow-driven daemon", () => {
     await connectWithToken(root, "github", "ghp_testtoken", {
       fetchImpl: async (url) => {
         if (url === "https://api.github.com/user") {
-          return new Response(JSON.stringify({ login: "octocat" }), { status: 200 });
+          return new Response(JSON.stringify({ id: 21, login: "octocat" }), { status: 200 });
         }
         return new Response("not found", { status: 404 });
       }

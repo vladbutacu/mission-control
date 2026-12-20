@@ -3,39 +3,17 @@ import { createReadStream } from "node:fs";
 import { lstat, link, mkdir, open, readFile, readdir, realpath, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { recoverProjectRemoval } from "../projects/removal.ts";
 import { acquireStateBackupLock } from "./coordination.ts";
 import { withBackupLockReclaim } from "./lock-reclaim.ts";
 import { normalizeRestoredWork, validateRestoredJson } from "./restore-safety.ts";
-import { redactValue } from "../inventory/redact.ts";
+import { assertArchivePath, EXCLUSIONS, inventory, MAX_MANIFEST_ENTRIES } from "./inventory.ts";
+import { derivedFile, legacyArchive, restoreLegacyLayout } from "./legacy.ts";
+import { installationPath, prepareProjectRestore, restoreWithoutNotes } from "./project-memory.ts";
 
 const MAGIC = Buffer.from("MCBK0001");
 const MAX_HEADER_BYTES = 64 * 1024 * 1024;
-const MAX_MANIFEST_ENTRIES = 200_000;
 const READ_CHUNK_BYTES = 64 * 1024;
-const INCLUDED_ROOTS = ["data/state", "data/runs", "data/memory", "kernel", "skills", "workflows"] as const;
-const EXCLUSIONS = [
-  "Connector credentials: data/state/connector-tokens.json",
-  "Live server identity and transient locks",
-  "MCP audit arguments and results",
-  "Rebuildable operational history search index",
-  "Referenced worktrees and temporary workspaces",
-  "External repositories, provider credentials, and machine keychains",
-  "Credential-bearing agent settings are redacted; reconfigure custom provider environment values"
-] as const;
-const EXCLUDED_PATHS = new Set([
-  "data/state/connector-tokens.json",
-  "data/state/server.json",
-  "data/state/history-index.json"
-]);
-const EXCLUDED_TREES = [
-  "data/state/mcp-audit",
-  "data/state/worktrees",
-  "data/state/scratch",
-  "data/state/history-index",
-  "data/state/.backup-writers",
-  "data/state/.backup-exclusive.lock"
-];
-
 export interface StateBackupFile {
   path: string;
   size: number;
@@ -48,6 +26,7 @@ export interface StateBackupManifest {
   createdAt: string;
   files: StateBackupFile[];
   exclusions: string[];
+  projectMemory?: "legacy";
 }
 
 interface ArchiveHeader {
@@ -61,93 +40,6 @@ export interface BackupOptions {
 
 function digest(value: string | Buffer): string {
   return createHash("sha256").update(value).digest("hex");
-}
-
-function isExcluded(relativePath: string): boolean {
-  if (EXCLUDED_PATHS.has(relativePath)) return true;
-  if (EXCLUDED_TREES.some((tree) => relativePath === tree || relativePath.startsWith(`${tree}/`))) return true;
-  const basename = path.posix.basename(relativePath);
-  return basename.endsWith(".lock") || basename.endsWith(".tmp");
-}
-
-function isIncluded(relativePath: string): boolean {
-  return INCLUDED_ROOTS.some((root) => relativePath === root || relativePath.startsWith(`${root}/`));
-}
-
-function assertArchivePath(value: unknown): asserts value is string {
-  if (typeof value !== "string" || value.length === 0 || value.includes("\\") || value.includes("\0")) {
-    throw new Error("Backup contains an unsafe path.");
-  }
-  const segments = value.split("/");
-  if (value.startsWith("/") || segments.some((segment) => !segment || segment === "." || segment === "..")) {
-    throw new Error("Backup contains a path that escapes its state root.");
-  }
-  if (!isIncluded(value) || isExcluded(value)) {
-    throw new Error(`Backup contains a path outside the supported restore scope: ${value}`);
-  }
-}
-
-async function walkFiles(root: string, dir: string, files: string[]): Promise<void> {
-  const entries = await readdir(path.join(root, dir), { withFileTypes: true });
-  entries.sort((a, b) => a.name.localeCompare(b.name));
-  for (const entry of entries) {
-    const relative = `${dir}/${entry.name}`;
-    if (isExcluded(relative)) continue;
-    if (entry.isSymbolicLink()) throw new Error(`Cannot back up symbolic link: ${relative}`);
-    if (entry.isDirectory()) {
-      await walkFiles(root, relative, files);
-      continue;
-    }
-    if (!entry.isFile()) throw new Error(`Cannot back up non-regular file: ${relative}`);
-    files.push(relative);
-  }
-}
-
-async function inventory(root: string): Promise<{ files: StateBackupFile[]; overrides: Map<string, Buffer> }> {
-  const paths: string[] = [];
-  for (const includedRoot of INCLUDED_ROOTS) {
-    try {
-      const info = await lstat(path.join(root, includedRoot));
-      if (info.isSymbolicLink()) throw new Error(`Cannot back up symbolic link: ${includedRoot}`);
-      if (info.isDirectory()) await walkFiles(root, includedRoot, paths);
-      else if (info.isFile() && !isExcluded(includedRoot)) paths.push(includedRoot);
-      else throw new Error(`Cannot back up non-regular path: ${includedRoot}`);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
-  }
-  paths.sort((a, b) => a.localeCompare(b));
-  const files: StateBackupFile[] = [];
-  const overrides = new Map<string, Buffer>();
-  for (const relativePath of paths) {
-    const filePath = path.join(root, ...relativePath.split("/"));
-    const info = await stat(filePath);
-    const hash = createHash("sha256");
-    let size = 0;
-    if (relativePath === "data/state/agent-config.json" || relativePath === "data/state/stage-model-pools.json") {
-      const source = await readFile(filePath, "utf8");
-      let sanitized: string;
-      try {
-        sanitized = `${JSON.stringify(redactValue(JSON.parse(source) as unknown), null, 2)}\n`;
-      } catch {
-        throw new Error(`Cannot safely back up credential-bearing settings: ${relativePath}`);
-      }
-      if (Buffer.byteLength(source) !== info.size) throw new Error(`File changed while it was inventoried: ${relativePath}`);
-      const bytes = Buffer.from(sanitized);
-      overrides.set(relativePath, bytes);
-      size = bytes.length;
-      hash.update(bytes);
-    } else {
-      for await (const chunk of createReadStream(filePath)) {
-        size += chunk.length;
-        hash.update(chunk);
-      }
-    }
-    if (!overrides.has(relativePath) && info.size !== size) throw new Error(`File changed while it was inventoried: ${relativePath}`);
-    files.push({ path: relativePath, size, sha256: hash.digest("hex") });
-  }
-  if (files.length > MAX_MANIFEST_ENTRIES) throw new Error("State contains too many files to back up safely.");
-  return { files, overrides };
 }
 
 async function writeAll(file: Awaited<ReturnType<typeof open>>, bytes: Buffer): Promise<void> {
@@ -223,10 +115,10 @@ async function writeArchive(
     await writeAll(output, headerPrefix);
     await writeAll(output, header);
     for (const file of manifest.files) {
-      await writePayloadFile(output, path.join(root, ...file.path.split("/")), file, overrides.get(file.path));
+      await writePayloadFile(output, path.join(root, installationPath(file.path)), file, overrides.get(file.path));
     }
     const finalInventory = await inventory(root);
-    if (JSON.stringify(finalInventory.files) !== JSON.stringify(manifest.files)) {
+    if (finalInventory.legacy !== legacyArchive(manifest) || JSON.stringify(finalInventory.files) !== JSON.stringify(manifest.files)) {
       throw new Error("State inventory changed while the backup was being written.");
     }
     await output.sync();
@@ -249,12 +141,14 @@ export async function createStateBackup(
 ): Promise<StateBackupManifest> {
   const release = await acquireStateBackupLock(root, options);
   try {
+    await recoverProjectRemoval(root);
     const snapshot = await inventory(root);
     const manifest: StateBackupManifest = {
       format: "mission-control-state-backup",
       version: 1,
       createdAt: new Date().toISOString(),
       files: snapshot.files,
+      ...(snapshot.legacy && { projectMemory: "legacy" as const }),
       exclusions: [...EXCLUSIONS]
     };
     await writeArchive(root, path.resolve(archivePath), manifest, snapshot.overrides);
@@ -298,10 +192,11 @@ async function readHeader(filePath: string): Promise<{ file: Awaited<ReturnType<
     if (!Array.isArray(manifest.files) || manifest.files.length > MAX_MANIFEST_ENTRIES) {
       throw new Error("Backup manifest file list is invalid.");
     }
+    const legacy = legacyArchive(manifest);
     const seen = new Set<string>();
     let expectedSize = prefix.length + headerSize;
     for (const item of manifest.files) {
-      assertArchivePath(item?.path);
+      assertArchivePath(item?.path, legacy);
       if (seen.has(item.path)) throw new Error(`Backup manifest repeats a path: ${item.path}`);
       seen.add(item.path);
       if (!Number.isSafeInteger(item.size) || item.size < 0 || !/^[0-9a-f]{64}$/.test(item.sha256)) {
@@ -324,9 +219,12 @@ async function extractEntry(
   item: StateBackupFile,
   position: number
 ): Promise<number> {
-  const target = path.join(stageRoot, ...item.path.split("/"));
-  await mkdir(path.dirname(target), { recursive: true });
-  const output = await open(target, "wx", 0o600);
+  const target = path.join(stageRoot, installationPath(item.path));
+  let output: Awaited<ReturnType<typeof open>> | undefined;
+  if (!derivedFile(item.path)) {
+    await mkdir(path.dirname(target), { recursive: true });
+    output = await open(target, "wx", 0o600);
+  }
   const hash = createHash("sha256");
   let remaining = item.size;
   let cursor = position;
@@ -338,13 +236,13 @@ async function extractEntry(
       if (result.bytesRead === 0) throw new Error(`Backup file is truncated: ${item.path}`);
       const bytes = buffer.subarray(0, result.bytesRead);
       hash.update(bytes);
-      await writeAll(output, bytes);
+      if (output) await writeAll(output, bytes);
       remaining -= result.bytesRead;
       cursor += result.bytesRead;
     }
-    await output.sync();
+    await output?.sync();
   } finally {
-    await output.close();
+    await output?.close();
   }
   if (hash.digest("hex") !== item.sha256) throw new Error(`Backup checksum failed for ${item.path}.`);
   return cursor;
@@ -418,7 +316,8 @@ export async function verifyStateBackup(archivePath: string): Promise<StateBacku
 /** Restore verified data into a fresh root. In-flight automation is made inert for operator review. */
 export async function restoreStateBackup(
   archivePath: string,
-  targetRoot: string
+  targetRoot: string,
+  projectSource?: string | { withoutProjectNotes: true }
 ): Promise<StateBackupManifest> {
   const requestedTarget = path.resolve(targetRoot);
   try {
@@ -481,8 +380,25 @@ export async function restoreStateBackup(
     if (position !== fileSize) throw new Error("Backup archive has trailing content.");
     await validateRestoredJson(existingStage);
     await normalizeRestoredWork(existingStage);
-    await publishStage(existingStage, target);
-    return manifest;
+    const paths = manifest.files.map(file => file.path);
+    const omit = typeof projectSource === "object" && projectSource.withoutProjectNotes === true;
+    if (typeof projectSource === "object" && !omit) throw Error("Invalid restore option.");
+    const legacy = legacyArchive(manifest);
+    if (legacy) await restoreLegacyLayout(existingStage, paths, omit);
+    if (legacy || omit) {
+      if (omit) await restoreWithoutNotes(existingStage, legacy ? undefined : paths);
+      await publishStage(existingStage, target);
+      return manifest;
+    }
+    if (typeof projectSource === "object") throw Error("Invalid restore option.");
+    const release = projectSource ? await acquireStateBackupLock(projectSource) : undefined;
+    try {
+      await prepareProjectRestore(projectSource, existingStage, target, paths);
+      await publishStage(existingStage, target);
+      return manifest;
+    } finally {
+      await release?.();
+    }
   } catch (error) {
     await rm(existingStage, { recursive: true, force: true });
     throw error;

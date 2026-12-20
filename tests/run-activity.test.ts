@@ -7,6 +7,7 @@ import {
   type RunActivityEntry
 } from "../src/core/runs/activity.ts";
 import { subscribeRunEventStream } from "../src/ui/data/run-events.ts";
+import { runEventsFromStreamEvent } from "../src/core/runs/normalize-events.ts";
 import type { RunEvent } from "../src/core/runs/events.ts";
 
 function ev(partial: Partial<RunEvent> & { type: RunEvent["type"] }, seq: number): RunEvent {
@@ -73,6 +74,44 @@ describe("run activity presentation", () => {
       ["action", undefined, 3],
       ["thinking", "three", 4]
     ]);
+  });
+
+  it("records a Codex note save once and attributes remote names to their own server", () => {
+    const tool = "project_memory_capture";
+    const item = { type: "mcp_tool_call", server: "mission-control", tool, arguments: { content: "private input" } };
+    const events = [
+      { type: "item.started", item },
+      { type: "item.completed", item: { ...item, result: "private result" } },
+      { type: "mcp_tool_call_begin", server: "other", tool },
+      { msg: { type: "mcp_tool_call_begin", invocation: { server: "mission-control", tool: "project_memory_read" } } }
+    ].flatMap(event => runEventsFromStreamEvent("codex", event));
+    expect(events).toEqual([
+      { type: "tool_call", tool: "mission-control.project_memory_capture" },
+      { type: "tool_call", tool: "other.project_memory_capture" },
+      { type: "tool_call", tool: "mission-control.project_memory_read" }
+    ]);
+    const entries = deriveRunActivity(events.map((event, i) => ev(event, i + 1)));
+    expect(entries.map(entry => entry.title)).toEqual([
+      "Saving a project note", "other.project_memory_capture", "1 read-only call"
+    ]);
+  });
+
+  it("groups the four project lookups and keeps a save separate", () => {
+    const tools = [
+      "project_memory_read", "mcp__mission-control__project_memory_search",
+      "mission-control.project_memory_list", "mission-control/project_evidence_search",
+      "mcp__mission-control__project_memory_capture"
+    ];
+    const entries = deriveRunActivity(tools.map((tool, i) =>
+      ev({ type: "tool_call", tool, toolInput: { content: "hidden" } }, i + 1)));
+    expect(entries).toMatchObject([
+      { title: "4 read-only calls", calls: tools.slice(0, 4).map(tool => ({ tool })) },
+      { title: "Saving a project note", operation: tools[4], defaultExpanded: true }
+    ]);
+    expect(summarizeReadCalls(entries[0]!.calls!)).toBe("4 project lookups");
+    expect(JSON.stringify(entries)).not.toContain("hidden");
+    const external = deriveRunActivity([ev({ type: "tool_call", tool: "mcp__other__project_memory_read" }, 1)]);
+    expect(external[0]!.calls).toBeUndefined();
   });
 
   it("groups read-only calls without storing their arguments and leaves writes visible", () => {

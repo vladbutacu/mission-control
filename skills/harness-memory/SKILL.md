@@ -1,10 +1,10 @@
 ---
 name: harness-memory
-description: Search, read, and propose durable harness memory through gbrain.
+description: Search, read and save project notes through Mission Control MCP.
 ---
 
-# Harness Memory (gbrain)
+# Project Memory
 
-Use `gbrain_search(query)` for relevant project decisions and preferences. If it misses, use `gbrain_index_search(query)` to check the wider run and proposal index. Use `gbrain_list(prefix)` to browse and `gbrain_read(slug)` for the source page.
+Use `project_memory_search(query)` for relevant project decisions and preferences. If it misses, use `project_evidence_search(query)` to check the project tasks, runs and proposals. Use `project_memory_list(prefix)` to browse and `project_memory_read(id)` for the source note.
 
-Record durable knowledge only when authorized. `gbrain_propose` writes directly to the current project's local memory and requires a project context. Keep project source, transcripts, credentials and one-off observations out of shared lessons.
+Record durable knowledge only when authorized. `project_memory_capture` writes directly to the current project's local memory and requires a project context. Keep project source, transcripts, credentials and one-off observations out of shared lessons.

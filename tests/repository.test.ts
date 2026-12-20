@@ -50,7 +50,7 @@ describe("harness repository", () => {
     const workflowPolicy = await readFile(path.join(root, "kernel", "workflow-policy.md"), "utf8");
     expect(workflowPolicy).toContain("propose_rule");
     expect(workflowPolicy).toContain(".harness/hooks.yml");
-    expect(workflowPolicy).toContain("gbrain_propose");
+    expect(workflowPolicy).toContain("project_memory_capture");
     expect(workflowPolicy).not.toContain("kernel/skills/hooks/memory");
   });
 

@@ -1,6 +1,7 @@
-import { cp, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { removeReplayRoot } from "./replay-cleanup.ts";
 
 import type { AgentRunner, AgentTurnRequest } from "../../runners/types.ts";
 import {
@@ -85,7 +86,7 @@ async function replayRootFromRuntime(root: string): Promise<string> {
 
 async function cloneReplayRoot(templateRoot: string): Promise<string> {
   const replayRoot = await mkdtemp(path.join(os.tmpdir(), "mission-control-replay-case-"));
-  await mkdir(path.join(replayRoot, "data", "runs"), { recursive: true });
+  await ensureHarnessRepository(replayRoot);
   await cp(path.join(templateRoot, "data", "state"), path.join(replayRoot, "data", "state"), { recursive: true });
   for (const directory of ["kernel", "skills", "workflows"]) {
     await cp(path.join(templateRoot, directory), path.join(replayRoot, directory), { recursive: true });
@@ -285,7 +286,7 @@ async function runtimeReplay(
     };
   } finally {
     resetWorkflowCache(replayRoot);
-    await rm(replayRoot, { recursive: true, force: true });
+    await removeReplayRoot(replayRoot);
   }
 }
 
@@ -353,6 +354,6 @@ export async function replayEvalCorpus(root: string, corpus: EvalCorpus): Promis
     return { historicalObservations, freshReplay: summarizeFreshReplay(freshResults) };
   } finally {
     resetWorkflowCache(templateRoot);
-    await rm(templateRoot, { recursive: true, force: true });
+    await removeReplayRoot(templateRoot);
   }
 }

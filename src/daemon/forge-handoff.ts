@@ -38,7 +38,7 @@ async function finishHandoff(root: string, taskId: string, repoPath: string, ste
       throw new Error("Handoff requires passing checks and an approved review of the same revision.");
     }
     await markMergeRequestReadyForRepo({
-      root, repoPath, provider: mergeRequest.provider, number: mergeRequest.number,
+      root, task, repoPath, provider: mergeRequest.provider, number: mergeRequest.number,
       ...(expectedHeadRevision ? { expectedHeadRevision, expectedUrl: mergeRequest.url } : {})
     });
     const refreshed = await refreshTaskForgeReview(root, { ...task, repoPath }, { force: true });

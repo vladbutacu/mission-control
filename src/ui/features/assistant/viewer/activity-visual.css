@@ -1,0 +1,31 @@
+.personal .activity-visual {
+  margin: 1rem 0 0;
+  padding: .875rem;
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  background: var(--bg-elev);
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.personal .activity-visual figcaption b { color: var(--ink-strong); font-size: 1rem; }
+.personal .activity-visual small {
+  display: block; color: var(--ink-muted); font-size: .8125rem; margin-top: .25rem;
+}
+.personal .activity-visual .activity-table {
+  max-width: 100%; max-height: 24rem; overflow: auto; overscroll-behavior: contain; margin-top: .75rem;
+}
+.personal .activity-plot { width: 100%; min-width: 0; height: clamp(17rem, 38vh, 22rem); }
+.personal .activity-visual summary {
+  cursor: pointer; min-height: 44px; padding-block: .75rem; color: var(--action);
+}
+.personal .activity-visual details { margin-bottom: -.5rem; }
+.personal .activity-visual details[open] { margin-bottom: 0; }
+.personal .activity-table table { width: 100%; border-collapse: collapse; text-align: start; }
+.personal .activity-table :is(th, td) {
+  text-align: start; padding: .5rem; border-bottom: 1px solid var(--hairline); overflow-wrap: normal;
+}
+.personal .activity-table th { font-weight: 600; }
+.personal .activity-table thead th { background: var(--surface-3); }
+.personal .activity-table :is(th, td).number { text-align: end; }
+.personal .activity-table time { margin: 0; color: inherit; white-space: nowrap; font-size: inherit; }

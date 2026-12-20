@@ -1,7 +1,7 @@
 import path from "node:path";
 
 import { readJsonFile, writeJsonFile } from "../infra/fs.ts";
-import { ensureHarnessRepository } from "../bootstrap/repository.ts";
+import { ensureRepositoryReady } from "../bootstrap/repository.ts";
 import type { ModelPoolId } from "../types.ts";
 import { assertValidWorkflowStep, loadWorkflow } from "../workflows/index.ts";
 import { loadAllWorkflows } from "../workflows/index.ts";
@@ -28,7 +28,7 @@ export function lookupStageModelPoolOverride(
 }
 
 export async function loadStageModelPoolOverrides(root: string): Promise<StageModelPoolOverrides> {
-  await ensureHarnessRepository(root);
+  await ensureRepositoryReady(root);
   const raw = await readJsonFile<StageModelPoolOverrides>(root, stageModelPoolsPath(root), { overrides: {} });
   const owners = legacyStageOwners(await loadAllWorkflows(root));
   let changed = false;

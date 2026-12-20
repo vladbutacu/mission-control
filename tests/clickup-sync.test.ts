@@ -21,7 +21,9 @@ import {
   listSubscribedClickUpListIds,
   updateClickUpSyncState
 } from "../src/connectors/providers/clickup-sync-state.ts";
-import { saveConnection } from "../src/connectors/store.ts";
+import { MemoryConnectorVault } from "../src/connectors/vault/memory.ts";
+import * as syncState from "../src/connectors/providers/clickup-sync-state.ts";
+import { saveConnection, updateConnectionConfig } from "../src/connectors/store.ts";
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 import { writeJsonFile } from "../src/core/infra/fs.ts";
 import { onboardProject } from "../src/core/projects/registry.ts";
@@ -326,6 +328,15 @@ describe("ClickUp polling sync", () => {
       source: "clickup",
       links: []
     });
+    await saveConnection(root, {
+      id: "conn-clickup",
+      providerId: "clickup",
+      status: "connected",
+      authMethod: "token",
+      accountLabel: "Workspace",
+      connectedAt: new Date().toISOString(),
+      config: { clickup: { subscribedListIds: ["list-1"] } }
+    });
     await updateClickUpSyncState(root, (state) => ({
       ...state,
       tasks: {
@@ -340,15 +351,6 @@ describe("ClickUp polling sync", () => {
         }
       }
     }));
-    await saveConnection(root, {
-      id: "conn-clickup",
-      providerId: "clickup",
-      status: "connected",
-      authMethod: "token",
-      accountLabel: "Workspace",
-      connectedAt: new Date().toISOString(),
-      config: { clickup: { subscribedListIds: ["list-1"] } }
-    });
 
     const fetchImpl = async (input: string | URL | Request) => {
       const url = String(input);
@@ -370,6 +372,102 @@ describe("ClickUp polling sync", () => {
       body: expect.stringContaining("@omc use the new API")
     });
     expect((await getClickUpSyncState(root)).tasks["cu-2"]?.lastProcessedCommentAt).toBe("2500");
+  });
+
+  function inbound(ids: string[]) {
+    const fetchImpl = async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes("/list/list-1/task")) return json({ tasks: [{ id: "inbound", name: "Managed" }] });
+      if (url.endsWith("/comment")) return json({ comments: ids.map(id => ({
+        id, date: id.split("-")[0], comment_text: "@omc " + id
+      })) });
+      return json({});
+    };
+    return runClickUpTicketSync(root, { token: "token", fetchImpl });
+  }
+
+  async function imported() {
+    const [task] = await listTasks(root);
+    return task!.messages.map(message => message.body.split("@omc ")[1]);
+  }
+
+  it("imports reversed and tied comments once across polls without replaying the legacy cursor", async () => {
+    const task = await createTask(root, { title: "Work", description: "Test", source: "clickup" });
+    await linkClickUpTask(root, "inbound", task.id, { lastProcessedCommentAt: "10" });
+    const batch = ["30-b", "30-a", "20", "10", "30-a"];
+    await inbound(batch);
+    expect.soft(await imported()).toEqual(["20", "30-a", "30-b"]);
+    await inbound(["30-c", "25", ...batch.reverse()]);
+    expect(await imported()).toEqual(["20", "30-a", "30-b", "25", "30-c"]);
+  });
+
+  it("keeps the original trigger in the description and imports the other comments once", async () => {
+    await connectClickUpList(root);
+    await inbound(["30-trigger", "30-other", "20"]);
+    expect((await listTasks(root))[0]!.description).toContain("@omc 30-trigger");
+    expect.soft(await imported()).toEqual(["20", "30-other"]);
+    await inbound(["20", "30-other", "30-trigger"]);
+    expect(await imported()).toEqual(["20", "30-other"]);
+  });
+
+  it("deduplicates competing retries after the message commits but the cursor write fails", async () => {
+    const task = await createTask(root, { title: "Work", description: "Test", source: "clickup" });
+    await linkClickUpTask(root, "inbound", task.id);
+    vi.spyOn(syncState, "updateClickUpSyncState").mockRejectedValueOnce(Error("cursor interrupted"));
+    await expect(inbound(["20"])).rejects.toThrow("cursor interrupted");
+    expect(await imported()).toEqual(["20"]);
+    await Promise.all([inbound(["20", "21"]), inbound(["21", "20"])]);
+    expect(await imported()).toEqual(["20", "21"]);
+  });
+
+  it("remembers which trigger was in the description if pickup was interrupted before saving the link", async () => {
+    await connectClickUpList(root);
+    vi.spyOn(syncState, "updateClickUpSyncState").mockRejectedValueOnce(Error("link interrupted"));
+    await expect(inbound(["30-trigger", "20"])).rejects.toThrow("link interrupted");
+    await inbound(["20", "30-trigger"]);
+    expect(await listTasks(root)).toHaveLength(1);
+    expect((await listTasks(root))[0]!.description).toContain("@omc 30-trigger");
+    expect(await imported()).toEqual(["20"]);
+  });
+
+  it("keeps the same task and comment IDs independent across accounts", async () => {
+    const vault = new MemoryConnectorVault();
+    for (const id of ["left", "right"]) {
+      await saveConnection(root, { id, providerId: "clickup", status: "connected", authMethod: "token",
+        connectedAt: new Date().toISOString(), config: { clickup: { subscribedListIds: ["shared"] } } });
+      await vault.set(id, { accessToken: id });
+    }
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const owner = new Headers(init?.headers).get("Authorization");
+      const url = String(input);
+      if (url.includes("/list/shared/task")) return json({ tasks: [{ id: "shared", name: owner }] });
+      if (url.endsWith("/comment")) return json({ comments: ["1", "2"].map(id => ({
+        id, date: "100", comment_text: "@omc " + owner + id
+      })) });
+      return json({});
+    };
+    for (let i = 0; i < 2; i++) await runClickUpTicketSync(root, { vault, fetchImpl });
+    const tasks = await listTasks(root);
+    expect(tasks).toHaveLength(2);
+    for (const task of tasks) {
+      expect(task.messages).toHaveLength(1);
+      expect(task.messages[0]!.body).toContain("@omc " + task.upstream!.connectionId + "2");
+    }
+    expect(tasks[0]!.messages[0]!.id).not.toBe(tasks[1]!.messages[0]!.id);
+  });
+
+  it("continues after a resource cache refresh while checking enrollment", async () => {
+    await connectClickUpList(root);
+    const fetchImpl = async (input: string | URL | Request) => {
+      if (String(input).includes("/list/list-1/task")) {
+        await updateConnectionConfig(root, "conn-clickup", { clickup: { subscribedListIds: ["list-1"],
+          cachedResources: [{ id: "list-1", label: "Workspace" }], resourcesSyncedAt: new Date().toISOString() } });
+        return json({ tasks: [{ id: "inbound", name: "Managed", description: "@omc example" }] });
+      }
+      return json({});
+    };
+    expect((await runClickUpTicketSync(root, { token: "token", fetchImpl })).status).toBe("completed");
+    expect(await listTasks(root)).toHaveLength(1);
   });
 
   it("posts the Mission Control pickup comment once when work begins", async () => {
@@ -647,7 +745,7 @@ describe("ClickUp polling sync", () => {
       filename: "brief.pdf",
       source: "clickup",
       sourceUrl: "https://clickup.example/brief.pdf",
-      sourceKey: "clickup:cu-att:att-1"
+      sourceKey: "clickup:conn-clickup:cu-att:att-1"
     });
 
     // Re-syncing the now-managed task must not re-download or duplicate.

@@ -79,17 +79,14 @@ export function AutonomyJobRow({ job, scopeId }: { job: AutonomyJob; scopeId?: s
   async function handleRunNow(): Promise<void> {
     document.dispatchEvent(new CustomEvent("harness:refresh"));
     try {
-      let r: { summary: string } | null;
-      if (isProject) {
-        r = await api<{ summary: string }>(`/api/projects/${scopeId}/jobs/${job.id}/run`, {
-          method: "POST"
-        });
-      } else {
-        r = await api<{ summary: string }>(`/api/autonomy/jobs/${job.id}/run`, {
-          method: "POST"
-        });
-      }
-      if (r) toast(r.summary, { tone: "success" });
+      const target = isProject
+        ? `/api/projects/${scopeId}/jobs/${job.id}/run`
+        : `/api/autonomy/jobs/${job.id}/run`;
+      const result = await api<{ status: string; summary: string }>(target, {
+        method: "POST",
+        body: JSON.stringify({ requestId: crypto.randomUUID() })
+      });
+      if (result) toast(result.summary, { tone: result.status === "completed" ? "success" : "error" });
     } catch (error) {
       toast(error instanceof Error ? error.message : "Autonomy job failed.", { tone: "error" });
     } finally {

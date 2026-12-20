@@ -2,6 +2,7 @@ import { readdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
 
+import { isRepositoryPrepared } from "../bootstrap/repository.ts";
 import { migrateRuntimeAssets } from "../bootstrap/runtime-assets/index.ts";
 import { ensureDir } from "../infra/fs.ts";
 import { containedPath } from "../paths/contained.ts";
@@ -25,7 +26,7 @@ export async function ensureWorkflowFiles(root: string): Promise<void> {
   const targetDir = workflowsDir(root);
   await ensureDir(root, targetDir);
   await rm(path.join(targetDir, "ticket.yml"), { force: true });
-  await migrateRuntimeAssets(root);
+  if (!isRepositoryPrepared(root)) await migrateRuntimeAssets(root);
 }
 
 /**

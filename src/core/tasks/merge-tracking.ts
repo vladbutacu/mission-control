@@ -108,7 +108,7 @@ export async function refreshTaskMergeState(
   const { provider, url, number } = task.mergeRequest;
 
   const result = await getMergeRequestState({
-    root,
+    root, task,
     repoPath: task.repoPath,
     ...(url !== undefined ? { url } : {}),
     provider,

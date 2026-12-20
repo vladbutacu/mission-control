@@ -1,12 +1,21 @@
+import { viewerOrigin } from "../assistant/service/viewer-origin.ts";
+import type { RunStore } from "../assistant/automation-watch.ts";
+import type { AutomationPlanner } from "../assistant/automation.ts";
 import { createMetricsRouter } from "./routes/metrics.ts";
 import express from "express";
 import path from "node:path";
 
-import { setConnectorVault } from "../connectors/vault/index.ts";
+import { createGoogleRouter } from "./routes/google.ts";
+import { createGoogleConnectors, type GoogleConnectors } from "../connectors/google/index.ts";
+import { getConnectorVault, setConnectorVault } from "../connectors/vault/index.ts";
 import { subscribeStateEvents } from "./events.ts";
 import { checkRequest } from "./host-guard.ts";
 import { createAutonomyRouter } from "./routes/autonomy.ts";
 import { createAgentConfigRouter } from "./routes/agent-config.ts";
+import type { AssistantSettings } from "../assistant/personal/settings.ts";
+import { registerAssistantSettings } from "./routes/assistant-settings.ts";
+import { registerAssistantAccess } from "./routes/assistant-access.ts";
+import { registerAssistantSimulation } from "./routes/assistant.ts";
 import { createAttachmentsRouter } from "./routes/attachments.ts";
 import { createLegacyPrPlansRouter } from "./routes/legacy-pr-plans.ts";
 import { createConnectorsRouter } from "./routes/connectors.ts";
@@ -33,7 +42,9 @@ import { acquireStateWriteLease, runInStateWriteContext } from "../core/backup/a
 
 export type { ServerOptions } from "./routes/helpers.ts";
 
-export function createServer(options: ServerOptions): express.Express {
+export function createServer(options: ServerOptions & {
+  automationPlanner?: AutomationPlanner; automationStore?: RunStore; samViewer?: string; sam?: AssistantSettings; google?: GoogleConnectors;
+}): express.Express {
   const app = express();
   const staticDir = options.staticDir ?? path.resolve(process.cwd(), "dist", "ui");
   if (options.vault) {
@@ -51,6 +62,13 @@ export function createServer(options: ServerOptions): express.Express {
     }
     res.status(403).json({ error: verdict.reason });
   });
+
+  const viewer = viewerOrigin(options.samViewer ?? process.env["HARNESS_SAM_VIEWER_ORIGIN"]);
+  const activeViewer = () => options.sam ? viewerOrigin(options.sam.origin) : viewer;
+  registerAssistantSettings(app, options.sam);
+  if (options.sam || (viewer && (options.samViewer || process.env["HARNESS_SAM_SAMPLE_ACCESS"] === "1"))) {
+    registerAssistantAccess(app, activeViewer);
+  }
 
   // Attachments are uploaded as base64 JSON; allow a larger body only on that
   // path. Registered before the default parser, which skips bodies it has
@@ -86,6 +104,18 @@ export function createServer(options: ServerOptions): express.Express {
     });
   });
 
+  if (viewer || options.sam) {
+    app.get(["/api/state", "/api/state/shell"], (req, res, next) => {
+      const current = activeViewer();
+      if (current && req.hostname === "127.0.0.1") res.set("X-Sam-Viewer-Origin", current).set("Cache-Control", "no-store");
+      next();
+    });
+  }
+
+  if (process.env["HARNESS_SAM_SIMULATION"] === "1") {
+    registerAssistantSimulation(app, process.env["HARNESS_SAM_FEEDBACK"] === "1" ? options.root : undefined, options.automationPlanner, options.automationStore);
+  }
+
   app.get("/.well-known/appspecific/com.chrome.devtools.json", (_req, res) => {
     res.status(204).end();
   });
@@ -111,6 +141,8 @@ export function createServer(options: ServerOptions): express.Express {
   app.use("/api", createProposalsRouter(options));
   app.use("/api", createProjectsRouter(options));
   app.use("/api", createLegacyPrPlansRouter(options));
+  const google = options.google ?? createGoogleConnectors(options.root, options.vault ?? getConnectorVault(options.root));
+  app.use("/api/connectors/google", createGoogleRouter(google));
   app.use("/api", createConnectorsRouter(options));
   app.use("/api", createWorkflowsRouter(options));
   app.use("/api", createRuntimeAssetsRouter(options));
@@ -122,6 +154,21 @@ export function createServer(options: ServerOptions): express.Express {
     res.status(404).json({ error: "API endpoint not found" });
   });
 
+  if (process.env["HARNESS_SAM_SIMULATION"] === "1") {
+    app.use((req, res, next) => {
+      // The simulation's self-only policy cannot embed the paired IPv6 viewer.
+      if (!viewer || req.hostname !== "127.0.0.1" || req.query["simulation"] !== undefined) {
+        res.set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:");
+      }
+      next();
+    });
+  }
+  // Packed releases can have identical HTML sizes and timestamps but reference different bundles.
+  app.get(["/", "/index.html"], express.static(staticDir, {
+    etag: false,
+    lastModified: false,
+    setHeaders: res => res.setHeader("Cache-Control", "no-store")
+  }));
   app.use(express.static(staticDir));
 
   app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {

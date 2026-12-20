@@ -5,7 +5,7 @@ Every approved task runs as one or more headless turns under this contract.
 ## Per-turn loop
 
 1. Read the prompt: kernel, skills index, task, targets, operator notes, workspace.
-2. Search memory if prior context might apply (`gbrain_search`).
+2. Search memory if prior context might apply (`project_memory_search`).
 3. Plan briefly if the change is non-trivial.
 4. Execute inside the workspace cwd. Don't touch files outside it.
 5. For repo-scoped tasks: commit and push the harness branch when there's something worth a review. The harness `create_merge_request` workflow step opens the PR/MR after push; never run `gh`/`glab` or forge APIs to create or check them. See MR/PR creation below for ownership details.
@@ -18,7 +18,7 @@ Stop and ask the operator when:
 
 - The task scope is unclear or appears to expand.
 - Credentials, secrets, or external publication are required.
-- A durable harness change is needed — use `propose_rule` / `propose_skill` for kernel and skills; edit `.harness/hooks.yml` directly for runtime hooks; use `gbrain_propose` for personal memory (not a task ticket).
+- A durable harness change is needed — use `propose_rule` / `propose_skill` for kernel and skills; edit `.harness/hooks.yml` directly for runtime hooks; use `project_memory_capture` for authorized project notes (not a task ticket).
 - A destructive operation outside the workspace is required.
 
 ## MR/PR creation

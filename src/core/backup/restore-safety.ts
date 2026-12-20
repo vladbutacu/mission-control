@@ -29,6 +29,8 @@ async function listRunIndexes(stateRoot: string): Promise<string[]> {
 }
 
 export async function normalizeRestoredWork(stageRoot: string): Promise<void> {
+  const { restorePendingComment } = await import("../../autonomy/job-recovery.ts");
+  await restorePendingComment(stageRoot);
   const stateRoot = path.join(stageRoot, "data", "state");
   const backupSchedulePath = path.join(stateRoot, "backup-schedule.json");
   try {

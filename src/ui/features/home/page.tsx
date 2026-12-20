@@ -94,8 +94,3 @@ export function updateHomeView(): void {
 export function renderHomeView(): void {
   mountHome();
 }
-
-export function focusIntakeInput(): void {
-  const firstProject = ui.data?.projects?.[0];
-  if (firstProject) navigate("project", firstProject.id);
-}

@@ -15,7 +15,7 @@ export interface ResolveExtensionsInput {
  * Precedence:
  * 1. Step extensions facet (exact set, filtered to tool)
  * 2. Registry defaultEnabled entries
- * 3. Fallback: nothing (only gbrain MCP at launch)
+ * 3. Fallback: nothing (only Mission Control MCP at launch)
  */
 export function resolveExtensionsForLaunch(input: ResolveExtensionsInput): ResolvedExtensionLaunch {
   const toolEntries = input.registry.filter((entry) => entry.toolId === input.toolId);

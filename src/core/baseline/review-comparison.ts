@@ -1,6 +1,7 @@
-import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { removeReplayRoot } from "./replay-cleanup.ts";
 import { Worker } from "node:worker_threads";
 import { assertReviewSnapshot, ComparisonConflict, readReviewSnapshot, type ReviewSnapshot } from "./review-source.ts";
 import { packageRoot } from "../inventory/paths.ts";
@@ -102,6 +103,6 @@ export async function proposeReviewComparison(root: string, planningSkill?: stri
     if (proposal.rationale !== rationale) throw new ComparisonConflict(`An open proposal already covers this workflow. Inspect ticket ${proposal.id}.`);
     return proposal;
   } finally {
-    await rm(template, { recursive: true, force: true });
+    await removeReplayRoot(template);
   }
 }

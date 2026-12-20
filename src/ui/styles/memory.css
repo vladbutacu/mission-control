@@ -1,0 +1,134 @@
+.project-panel-memory {
+  width: 100%;
+  max-width: 54rem;
+  min-width: 0;
+}
+
+.project-panel-memory .btn { box-shadow: none; }
+
+.project-panel-memory .project-section-head {
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: var(--s-2);
+}
+
+.project-panel-memory .memory-actions .btn { white-space: nowrap; }
+
+.memory-actions,
+.memory-search {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+}
+
+.memory-search .input {
+  min-width: 0;
+  flex: 1;
+}
+
+.project-panel-memory [role="status"]:empty { display: none; }
+
+.memory-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  border-top: 1px solid var(--hairline);
+  gap: var(--s-2);
+}
+
+.memory-summary {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  padding: var(--s-4) 0;
+  gap: var(--s-1);
+  font-size: var(--t-md);
+  line-height: 1.5;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.memory-summary strong {
+  font-size: var(--t-lg);
+  font-weight: var(--w-semi);
+  color: var(--ink-strong);
+}
+
+button.memory-summary:hover strong { text-decoration: underline; }
+.memory-summary span {
+  display: -webkit-box;
+  max-width: 72ch;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  line-clamp: 2;
+}
+.memory-summary small { color: var(--ink-muted); font-size: var(--t-sm); }
+
+.memory-note { overflow-wrap: anywhere; }
+.memory-note .message-body {
+  margin-top: var(--s-4);
+  white-space: pre-wrap;
+  line-height: 1.6;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .project-view .project-tabs {
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scroll-snap-type: x proximity;
+    justify-content: space-between;
+    gap: 0;
+    min-width: 0;
+  }
+
+  .project-view:has(.project-panel-memory) {
+    gap: var(--s-3);
+    padding-inline: var(--s-4);
+  }
+
+  .project-view:has(.project-panel-memory) .view-subtitle { display: none; }
+  .project-view:has(.project-panel-memory) .project-header { align-items: center; }
+  .project-view .project-tab {
+    min-height: 44px;
+    flex-shrink: 0;
+    padding-inline: var(--s-1);
+    font-size: var(--t-sm);
+    scroll-snap-align: start;
+  }
+
+  .memory-options summary { min-height: 44px; }
+
+  .edit-dialog:has(.memory-note, .memory-options) .edit-dialog-close {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .project-panel-memory :is(.input, .btn) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+.memory-options summary {
+  color: var(--ink-muted);
+  font-size: var(--t-md);
+  cursor: pointer;
+  padding-block: var(--s-2);
+}
+
+.memory-options > * + * { margin-block-start: var(--s-3); }
+
+[data-theme="light"] :is(.project-panel-memory, .edit-dialog:has(.memory-options, .memory-note)) .btn-primary {
+  --accent: var(--accent-hover);
+}
+
+:is(.project-panel-memory, .edit-dialog:has(.memory-options)) :is(.input, .textarea, .select):not(:focus) {
+  border-color: color-mix(in srgb, var(--ink-muted) 80%, var(--surface));
+}
+
+:is(.project-panel-memory, .edit-dialog:has(.memory-options)) input::placeholder {
+  color: var(--ink-muted);
+  opacity: 1;
+}

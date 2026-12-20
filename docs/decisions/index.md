@@ -14,3 +14,4 @@ Each record states what was decided, why, and what follows. Numbers never change
 | [0002 Edit rows and dialogs](./0002-edit-rows-and-dialogs.md) | accepted | 2026-12-03 |
 | [0003 Ticket step layout](./0003-ticket-step-layout.md) | accepted | 2026-12-03 |
 | [0004 Tools and models detection](./0004-tools-and-models-detection.md) | accepted | 2026-12-03 |
+| [0005 Evaluate assistant decisions in context](./0005-assistant-evaluation.md) | accepted | 2026-12-13 |

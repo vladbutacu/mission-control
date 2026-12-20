@@ -88,15 +88,17 @@ export function startDaemonLoop(options: DaemonOptions): DaemonHandle {
     try {
       // Daemon-maintenance jobs (cross-cutting infra) run first.
       const harnessJob = await pickDueAutomaticJob(options.root);
-      if (harnessJob) {
-        const result = await runAutonomyJob(options.root, harnessJob.id);
+      if (harnessJob?.nextRunAt) {
+        const result = await runAutonomyJob(options.root, harnessJob.id, { scheduledAt: harnessJob.nextRunAt });
         log(`daemon: maintenance ${harnessJob.id} -> ${result.status} (${result.summary})`);
         return;
       }
       // Then per-project scoped jobs.
       const projectJob = await pickDueProjectJob(options.root);
       if (projectJob) {
-        const result = await runProjectJob(options.root, projectJob.projectId, projectJob.jobName);
+        const result = await runProjectJob(options.root, projectJob.projectId, projectJob.jobName, {
+          scheduledAt: projectJob.scheduledAt
+        });
         log(`daemon: project:${projectJob.projectId}:${projectJob.jobName} -> ${result.status} (${result.summary})`);
         return;
       }

@@ -4,19 +4,13 @@
 // HARNESS_PACKAGE_ROOT so the server resolves bundled workflows and the UI
 // regardless of the caller's cwd.
 
+import "../scripts/check-node.mjs";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const entry = path.join(packageRoot, "dist", "server.js");
-
-const [maj] = process.versions.node.split(".").map(Number);
-if (maj < 20) {
-  console.error(`Mission Control needs Node 20 or newer (you have ${process.versions.node}).`);
-  console.error("Install Node 20+ from https://nodejs.org, or run: nvm install 20");
-  process.exit(1);
-}
 
 const child = spawn(process.execPath, [entry, ...process.argv.slice(2)], {
   stdio: "inherit",

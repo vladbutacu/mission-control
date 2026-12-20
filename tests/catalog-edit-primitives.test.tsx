@@ -100,6 +100,37 @@ describe("catalog edit primitives", () => {
     expect(document.activeElement?.id).toBe("agent-field");
   });
 
+  it("returns focus to the opener when the parent removes a saved dialog", () => {
+    function SaveDialog() {
+      const [open, setOpen] = useState(false);
+      return <div>
+        <button id="capture-note" onClick={() => setOpen(true)}>Capture</button>
+        {open && <EditDialog open title="Details" onClose={() => setOpen(false)} onSubmit={() => setOpen(false)}>
+          <input id="content" />
+        </EditDialog>}
+      </div>;
+    }
+    mount(<SaveDialog />);
+    const capture = root.querySelector<HTMLButtonElement>("#capture-note")!;
+    capture.focus();
+    click(capture);
+    expect(document.activeElement?.id).toBe("content");
+    act(() => root.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(capture);
+  });
+
+  it("does not steal focus from a new field when the native close event arrives late", () => {
+    mount(<Harness />);
+    openFromRow();
+    const search = document.createElement("input");
+    root.appendChild(search);
+    dialog().removeAttribute("open");
+    search.focus();
+    act(() => dialog().dispatchEvent(new Event("close")));
+    expect(document.activeElement).toBe(search);
+  });
+
   it("Esc closes the dialog and returns focus to the row", () => {
     mount(<Harness />);
     openFromRow();

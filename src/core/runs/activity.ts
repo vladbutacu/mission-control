@@ -1,3 +1,4 @@
+import { projectToolActivity } from "../../shared/project-tool-names.ts";
 import type { RunEvent } from "./events.ts";
 
 export type RunActivityKind = "action" | "message" | "thinking" | "operator" | "status" | "error";
@@ -12,6 +13,7 @@ export interface RunActivityEntry {
   eventSeq: number;
   at: string;
   calls?: RunActivityCall[];
+  operation?: string;
 }
 
 export interface RunActivityCall {
@@ -21,7 +23,6 @@ export interface RunActivityCall {
 }
 
 const READ_ONLY_TOOLS = new Set([
-  "gbrain_index_search", "gbrain_list", "gbrain_read", "gbrain_search",
   "glob", "grep", "kernel_read", "list_files", "list_hooks", "list_runs", "list_skills",
   "list_tasks", "read_file", "read_run", "read_skill", "read_task"
 ]);
@@ -31,8 +32,12 @@ function shortToolName(tool?: string) {
 }
 
 export function summarizeReadCalls(calls: RunActivityCall[]): string {
-  const counts = { "skill read": 0, "file read": 0, "directory listing": 0, "other read-only call": 0 };
+  const counts = { "skill read": 0, "file read": 0, "directory listing": 0, "project lookup": 0, "other read-only call": 0 };
   for (const call of calls) {
+    if (projectToolActivity(call.tool)?.read) {
+      counts["project lookup"]++;
+      continue;
+    }
     switch (shortToolName(call.tool)) {
       case "read_skill": counts["skill read"]++; break;
       case "read_file": counts["file read"]++; break;
@@ -46,7 +51,7 @@ export function summarizeReadCalls(calls: RunActivityCall[]): string {
 
 function readOnlyCall(event: RunEvent): RunActivityCall | null {
   const tool = event.tool?.trim();
-  if (!tool || !READ_ONLY_TOOLS.has(shortToolName(tool))) return null;
+  if (!tool || !(projectToolActivity(tool)?.read || READ_ONLY_TOOLS.has(shortToolName(tool)))) return null;
   return { eventSeq: event.seq, at: event.at, tool };
 }
 
@@ -105,15 +110,18 @@ function entryFromEvent(event: RunEvent): RunActivityEntry | null {
       return textEntry(event, "message", "Agent message", true);
     case "operator_message":
       return textEntry(event, "operator", "Operator message", true);
-    case "tool_call":
+    case "tool_call": {
+      const activity = projectToolActivity(event.tool);
       return {
         id: `action-${event.seq}`,
         kind: "action",
-        title: event.tool ?? "tool",
+        title: activity?.title ?? event.tool ?? "tool",
+        ...(activity && event.tool ? { operation: event.tool } : {}),
         defaultExpanded: true,
         eventSeq: event.seq,
         at: event.at
       };
+    }
     case "permission_request":
       return {
         id: `action-${event.seq}`,

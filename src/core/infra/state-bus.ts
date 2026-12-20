@@ -1,16 +1,5 @@
-export type StateScope =
-  | "chrome"
-  | "tasks"
-  | "intake"
-  | "runs"
-  | "memory"
-  | "connectors"
-  | "settings"
-  | "autonomy"
-  | "all"
-  | `task:${string}`
-  | `task:${string}:activity`
-  | `task:${string}:messages`;
+import type { StateScope } from "../../shared/state-scopes.ts";
+export type { StateScope } from "../../shared/state-scopes.ts";
 
 type StateChangeListener = (scopes: StateScope[]) => void;
 

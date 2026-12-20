@@ -1,9 +1,12 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync } from "node:fs";
 import { cp } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { DEFAULT_KERNEL_FILES } from "./defaults/kernel.ts";
+import { recoverProjectRemoval } from "../projects/removal.ts";
+import { ensureProjectGeneration, readProjectGeneration } from "./project-generation.ts";
+import { ensureProjectDefaults } from "./project-defaults.ts";
 import { migrateRuntimeAssets } from "./runtime-assets/index.ts";
 import { ensureDir, writeFileIfMissing } from "../infra/fs.ts";
 import { DEFAULT_HARNESS_SETTINGS } from "../settings.ts";
@@ -76,28 +79,58 @@ async function migrateLegacyRootIfNeeded(root: string): Promise<void> {
   }
 }
 
+// A snapshot fans out to readers that also support standalone calls.
+const prepared = new AsyncLocalStorage<{ root: string; active: boolean }>();
+
+export async function withPreparedRepository<T>(root: string, read: () => Promise<T>): Promise<T> {
+  await ensureRepositoryReady(root);
+  const scope = { root, active: true };
+  try {
+    return await prepared.run(scope, read);
+  } finally {
+    scope.active = false;
+  }
+}
+
+export function isRepositoryPrepared(root: string): boolean {
+  const scope = prepared.getStore();
+  return scope?.active === true && scope.root === root;
+}
+
+// Keep only the active installation. Explicit startup and repair always run the full migration.
+let ready: { root: string; generation: string } | undefined;
+
+export async function ensureRepositoryReady(root: string): Promise<void> {
+  if (isRepositoryPrepared(root)) return;
+  const previous = ready;
+  if (previous?.root === root && looksSeeded(root)) {
+    const marker = await readProjectGeneration(root);
+    if (marker?.state === "active" && marker.id === previous.generation && ready === previous) return;
+  }
+  await ensureHarnessRepository(root);
+}
+
 export async function ensureHarnessRepository(root = DEFAULT_HARNESS_ROOT): Promise<void> {
+  if (isRepositoryPrepared(root)) return;
+  if (ready?.root === root) ready = undefined;
   await migrateLegacyRootIfNeeded(root);
+  const generation = await ensureProjectGeneration(root, looksSeeded(root));
 
   for (const dir of [
     "kernel",
     "skills",
     "workflows",
     "data/runs",
-    "data/state",
-    "data/state/memory-index",
-    "data/memory",
-    "data/memory/pages"
+    "data/state"
   ]) {
     await ensureDir(root, path.join(root, dir));
   }
 
-  for (const [fileName, content] of Object.entries(DEFAULT_KERNEL_FILES)) {
-    await writeFileIfMissing(root, path.join(root, "kernel", fileName), content);
-  }
+  await recoverProjectRemoval(root);
+  await ensureProjectDefaults(root);
 
   await writeFileIfMissing(root, path.join(root, "skills", "README.md"), "# Mission Control Skills\n\nApproved reusable skills live here.\n");
-  await migrateRuntimeAssets(root);
+  const migration = await migrateRuntimeAssets(root);
   await writeFileIfMissing(root, path.join(root, "data", "runs", ".gitkeep"), "");
   await writeFileIfMissing(root, path.join(root, "data", "state", "tasks.json"), "[]\n");
   await writeFileIfMissing(root, path.join(root, "data", "state", "runs.json"), "[]\n");
@@ -114,4 +147,5 @@ export async function ensureHarnessRepository(root = DEFAULT_HARNESS_ROOT): Prom
       2
     ) + "\n"
   );
+  if (!migration.errors.length) ready = { root, generation };
 }

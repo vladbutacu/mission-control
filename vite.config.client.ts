@@ -2,9 +2,10 @@ import preact from "@preact/preset-vite";
 import { defineConfig } from "vite";
 import path from "node:path";
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [preact()],
-  root: "src/ui",
+  root: mode === "viewer" ? "src/ui/features/assistant/viewer" : "src/ui",
+  publicDir: mode === "viewer" ? false : "public",
   resolve: {
     alias: {
       "@harness/core": path.resolve(__dirname, "src/core"),
@@ -16,7 +17,11 @@ export default defineConfig({
       "@ui/overlays": path.resolve(__dirname, "src/ui/overlays")
     }
   },
-  build: {
+  build: mode === "viewer" ? {
+    outDir: path.resolve(__dirname, "dist/viewer"),
+    emptyOutDir: true,
+    rollupOptions: { output: { entryFileNames: "viewer.js", chunkFileNames: "[name].js", assetFileNames: "viewer[extname]" } }
+  } : {
     outDir: path.resolve(__dirname, "dist/ui"),
     emptyOutDir: true,
     rollupOptions: {
@@ -36,7 +41,7 @@ export default defineConfig({
       }
     }
   },
-  server: {
+  server: mode === "viewer" ? {} : {
     port: 5173,
     proxy: {
       "/api": {
@@ -45,4 +50,4 @@ export default defineConfig({
       }
     }
   }
-});
+}));

@@ -1,15 +1,13 @@
 #!/usr/bin/env node
-// Preflight: Mission Control needs Node 22 or newer. Fail fast with a clear
-// message instead of a confusing failure later. Plain ESM, so it runs on any
-// Node version and can detect the mismatch itself.
+import { readFileSync } from "node:fs";
 
-const REQUIRED_MAJOR = 22;
-
-const major = Number(process.versions.node.split(".")[0] ?? 0);
-if (major < REQUIRED_MAJOR) {
-  console.error(
-    `Mission Control needs Node ${REQUIRED_MAJOR} or newer (you have ${process.versions.node}).`
-  );
-  console.error("Install Node 22+ from https://nodejs.org, or run: nvm install 22");
-  process.exit(1);
+const { engines } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+const minimum = engines.node.slice(2);
+const actual = process.versions.node.split(".").map(Number);
+for (const [index, required] of minimum.split(".").map(Number).entries()) {
+  if (actual[index] > required) break;
+  if (actual[index] < required) {
+    console.error(`Mission Control needs Node ${minimum} or newer (you have ${process.versions.node}).`);
+    process.exit(1);
+  }
 }

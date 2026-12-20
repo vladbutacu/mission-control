@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import path from "node:path";
 
-import { ensureHarnessRepository } from "../bootstrap/repository.ts";
+import { ensureRepositoryReady } from "../bootstrap/repository.ts";
 import { ensureDir, readJsonFile, writeJsonFile } from "../infra/fs.ts";
 import { emitStateChange } from "../infra/state-bus.ts";
 import { loadHarnessSettings } from "../settings.ts";
@@ -76,7 +76,7 @@ function withScope(session: IntakeSession, scope?: IntakeScope): IntakeSession {
 }
 
 export async function readIntakeSessionFile(root: string, scope?: IntakeScope): Promise<IntakeSession | null> {
-  await ensureHarnessRepository(root);
+  await ensureRepositoryReady(root);
   const normalized = normalizeIntakeScope(scope);
   const scoped = await readJsonFile<IntakeSession | null>(root, scopedIntakePath(root, normalized), null);
   if (scoped) return withScope(scoped, normalized);

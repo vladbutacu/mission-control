@@ -1,3 +1,5 @@
+import type { ConnectorProviderId } from "./connector-types.ts";
+export type * from "./connector-types.ts";
 import type { Assessment } from "./agents/assessment.ts";
 import type { RunMetrics } from "./metrics/report.ts";
 import type { ReviewRemediation } from "./review/rework.ts";
@@ -17,8 +19,6 @@ export function isEffortLevel(value: unknown): value is EffortLevel {
   return typeof value === "string" && (EFFORT_LEVELS as readonly string[]).includes(value);
 }
 export type ConnectorSource = "manual" | "github" | "gitlab" | "clickup" | "intake" | "autonomy" | "agent";
-export type ConnectorProviderId = "github" | "gitlab" | "clickup";
-export type ConnectorConnectionStatus = "connected" | "error" | "disconnected";
 export type TaskLabel = "proposal";
 
 /** @deprecated Removed from persisted tasks — use PmStatus + ExecutionState + Resolution. */
@@ -124,6 +124,8 @@ export interface HarnessMessage {
 }
 
 export interface UpstreamIssue {
+  triggerCommentId?: string;
+  connectionId?: string;
   provider: ConnectorProviderId;
   id: string;
   url: string;
@@ -294,6 +296,7 @@ export interface SkillRevision {
 }
 
 export interface HarnessRun {
+  autonomyAttempt?: { id: string; stateFileName: string };
   preparedSkill?: SkillRevision;
   readSkills?: SkillRevision[];
   id: string;
@@ -355,71 +358,6 @@ export interface CreateProposalInput {
   workflowId?: string;
   /** Required for `kind: "memory"` — the project the memory page belongs to. */
   projectId?: string;
-}
-
-export interface GithubConnectionConfig {
-  owner?: string;
-  repo?: string;
-}
-
-export interface GitlabConnectionConfig {
-  projectId?: string;
-}
-
-export interface ClickUpConnectionConfig {
-  teamId?: string;
-  listId?: string;
-  subscribedListIds?: string[];
-  listProjectBindings?: Record<string, string>;
-  cachedResources?: ConnectorResourceOption[];
-  resourcesSyncedAt?: string;
-}
-
-export interface ConnectorConnectionConfig {
-  github?: GithubConnectionConfig;
-  gitlab?: GitlabConnectionConfig;
-  clickup?: ClickUpConnectionConfig;
-}
-
-export type ConnectorAuthMethod = "token" | "gh_cli";
-
-export interface ConnectorConnection {
-  id: string;
-  providerId: ConnectorProviderId;
-  status: ConnectorConnectionStatus;
-  authMethod: ConnectorAuthMethod;
-  accountLabel?: string;
-  scopes?: string[];
-  connectedAt: string;
-  lastError?: string;
-  config: ConnectorConnectionConfig;
-}
-
-export interface ConnectorTokenPayload {
-  accessToken: string;
-  tokenType?: string;
-}
-
-export interface ConnectorProviderDef {
-  id: ConnectorProviderId;
-  displayName: string;
-  tokenHint: string;
-  tokenHelpUrl?: string;
-}
-
-export interface ConnectorProviderStatus extends ConnectorProviderDef {
-  ghCliAvailable?: boolean;
-}
-
-export interface ConnectorResourceOption {
-  id: string;
-  label: string;
-  meta?: Record<string, string>;
-}
-
-export interface ConnectorsState {
-  providers: ConnectorProviderStatus[];
-  connections: ConnectorConnection[];
 }
 
 export type IntakeConfidence = "high" | "medium" | "low";

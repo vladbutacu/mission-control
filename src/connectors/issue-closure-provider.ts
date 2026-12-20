@@ -80,7 +80,9 @@ export async function readIssueState(source: UpstreamIssue, token: string, fetch
   return { ...state, ...(typeof title === "string" && title.trim() ? { title } : {}), ...(typeof description === "string" && description.trim() ? { description } : {}) };
 }
 
-export async function closeIssue(source: UpstreamIssue, remote: IssueState, token: string, fetchImpl: typeof fetch): Promise<void> {
+export async function closeIssue(
+  source: UpstreamIssue, remote: IssueState, token: string, fetchImpl: typeof fetch, beforeWrite: () => Promise<void>
+): Promise<void> {
   let body: Record<string, string>;
   if (source.provider === "clickup") {
     if (!remote.listId || !/^\d+$/.test(remote.listId)) throw new Error("ClickUp did not return the task's list ID");
@@ -91,6 +93,7 @@ export async function closeIssue(source: UpstreamIssue, remote: IssueState, toke
   } else {
     body = source.provider === "github" ? { state: "closed" } : { state_event: "close" };
   }
+  await beforeWrite();
   const record = await request(source, endpoint(source), token, fetchImpl, source.provider === "github" ? "PATCH" : "PUT", body);
   if (!parseState(source, record).closed) throw new Error(`${source.provider} did not confirm closure`);
 }

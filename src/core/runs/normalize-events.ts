@@ -81,13 +81,23 @@ function claudeStyleEvents(record: Record<string, unknown>): RunEventInput[] {
   return [];
 }
 
+export function codexToolName(record: Record<string, unknown>) {
+  const invocation = record["invocation"];
+  const call = invocation && typeof invocation === "object" ? invocation as Record<string, unknown> : record;
+  const tool = firstString(call, ["tool", "name"]);
+  const server = str(call["server"]);
+  return server && tool ? `${server}.${tool}` : tool;
+}
+
 function codexEvents(record: Record<string, unknown>): RunEventInput[] {
   if (
     (record["type"] === "item.completed" || record["type"] === "item.started") &&
     record["item"] &&
     typeof record["item"] === "object"
   ) {
-    return codexEvents(record["item"] as Record<string, unknown>);
+    const item = record["item"] as Record<string, unknown>;
+    if (record["type"] === "item.completed" && item["type"] === "mcp_tool_call") return [];
+    return codexEvents(item);
   }
   const inner = (record["msg"] as Record<string, unknown> | undefined) ?? record;
   const type = String(inner["type"] ?? inner["event"] ?? inner["kind"] ?? "");
@@ -110,9 +120,10 @@ function codexEvents(record: Record<string, unknown>): RunEventInput[] {
     case "patch_apply_begin":
     case "apply_patch":
       return [{ type: "tool_call", tool: "edit" }];
+    case "mcp_tool_call":
     case "mcp_tool_call_begin":
     case "tool_call": {
-      const tool = firstString(inner, ["tool", "name"]);
+      const tool = codexToolName(inner);
       return [{ type: "tool_call", ...(tool ? { tool } : {}) }];
     }
     default:

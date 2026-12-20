@@ -1,3 +1,4 @@
+import { checkCommit, commitAttempt, guardedCommit } from "../core/infra/commit.ts";
 import { appendFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -23,6 +24,7 @@ export interface AutonomyAgentState {
   turnCount?: number;
   /** ISO timestamp; set before agent spawn, cleared after turn completes. */
   runningSince?: string;
+  runningAttempt?: string;
 }
 
 export type AutonomyAgentLockResult =
@@ -97,19 +99,20 @@ async function acquireLock(
       return { acquired: false };
     }
     console.log(`${spec.taskId} stale guard expired (runningSince=${state.runningSince}), proceeding`);
-    const { runningSince: _stale, ...cleared } = state;
+    const { runningSince: _stale, runningAttempt: _old, ...cleared } = state;
     state = cleared;
     await writeState(root, spec.stateFileName, state);
   }
 
-  await writeState(root, spec.stateFileName, { ...state, runningSince: now() });
+  const attempt = commitAttempt();
+  await writeState(root, spec.stateFileName, { ...state, runningSince: now(), ...(attempt ? { runningAttempt: attempt } : {}) });
   return { acquired: true };
 }
 
 async function releaseLock(root: string, stateFileName: string): Promise<void> {
   const state = await readState(root, stateFileName);
-  if (!state.runningSince) return;
-  const { runningSince: _active, ...released } = state;
+  if (!state.runningSince || state.runningAttempt !== commitAttempt()) return;
+  const { runningSince: _active, runningAttempt: _attempt, ...released } = state;
   await writeState(root, stateFileName, released);
 }
 
@@ -157,7 +160,10 @@ export async function runAutonomyAgentTurn(
 
     const resolvedIdentity = await resolveRunIdentityFromRouting(root, agent, modelPool);
 
+    await checkCommit();
+    const attempt = commitAttempt();
     const run = await createRun(root, {
+      ...(attempt ? { autonomyAttempt: { id: attempt, stateFileName: spec.stateFileName } } : {}),
       taskId: spec.taskId,
       taskTitle: spec.taskTitle,
       ...(spec.projectId !== undefined ? { projectId: spec.projectId } : {}),
@@ -199,6 +205,7 @@ export async function runAutonomyAgentTurn(
       state.sessionAgent === agent &&
       (state.sessionModelPool ?? undefined) === modelPool &&
       Boolean(state.sessionId);
+    await checkCommit();
     registerInflightTurn(spec.taskId, runner, run.id);
     let result;
     try {
@@ -224,7 +231,7 @@ export async function runAutonomyAgentTurn(
 
     const completedAt = now();
     const reply = result.reply.trim() || result.blockedReason || "(no reply)";
-    await writeFile(path.join(runDir, "summary.md"), `${reply}\n`, "utf8");
+    await guardedCommit(() => writeFile(path.join(runDir, "summary.md"), `${reply}\n`, "utf8"));
 
     const status = result.exitCode === 0 && !result.blockedReason ? "completed" : "blocked";
     if (status === "blocked") {
@@ -252,6 +259,7 @@ export async function runAutonomyAgentTurn(
     });
 
     if (spec.afterTurn) {
+      await checkCommit();
       await spec.afterTurn(root);
     }
 

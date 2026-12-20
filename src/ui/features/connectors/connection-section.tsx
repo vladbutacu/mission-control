@@ -1,4 +1,5 @@
 import type { ConnectorConnection, ConnectorProviderStatus } from "../../../core/types.ts";
+import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { EditDialog, EditField, EditGroup } from "@ui/shared/components/edit-dialog.js";
 import { EditRow, EditRowList, FactRow } from "@ui/shared/components/edit-row.js";
@@ -57,11 +58,17 @@ function TokenField({ provider, id, value, onInput }: { provider: ConnectorProvi
 export function ConnectionSection({
   provider,
   connection,
+  name,
+  children,
+  onVerifyGh,
   onConnectToken,
   onDisconnect
 }: {
   provider: ConnectorProviderStatus;
   connection: ConnectorConnection;
+  name: string;
+  children?: ComponentChildren;
+  onVerifyGh?: (verification: { connectionId: string; verifySubject: string }) => Promise<void>;
   onConnectToken: (providerId: string, token: string) => Promise<void>;
   onDisconnect: (connectionId: string) => Promise<void>;
 }) {
@@ -70,6 +77,7 @@ export function ConnectionSection({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isClickUp = provider.id === "clickup";
+  const verify = connection.authMethod === "gh_cli" && !connection.identity && onVerifyGh;
   const scopes = connection.scopes ?? [];
 
   function close(): void {
@@ -95,10 +103,10 @@ export function ConnectionSection({
     <EditRowList title="Connection">
       <EditRow
         label="Sign-in method"
-        value={authMethodLabel(connection.authMethod)}
+        value={verify ? "Verify GitHub CLI account" : authMethodLabel(connection.authMethod)}
         onOpen={() => setOpen(true)}
       />
-      <FactRow label={isClickUp ? "Workspace" : "Account"} value={connection.accountLabel ?? "-"} mono={!isClickUp} />
+      {children}
       {isClickUp ? (
         <FactRow label="Lists synced" value={relativeTime(connection.config.clickup?.resourcesSyncedAt)} />
       ) : (
@@ -109,14 +117,18 @@ export function ConnectionSection({
       <EditDialog
         open={open}
         title={`${provider.displayName} · Connection`}
-        description={`Signed in as ${connection.accountLabel ?? "your account"} (${authMethodLabel(connection.authMethod)}). Paste a new token to replace it.`}
-        primaryLabel="Replace token"
+        description={verify ? `Confirm the original account for ${name} to resume syncing linked issues.` : `Signed in as ${name} (${authMethodLabel(connection.authMethod)}). Paste a new token to replace it.`}
+        primaryLabel={verify ? "Verify account" : "Replace token"}
         busy={busy}
         dirty={Boolean(token)}
         error={error}
         onClose={close}
         onSubmit={() => {
           const trimmed = token.trim();
+          if (verify) {
+            if (!/^[1-9]\d*$/.test(trimmed)) return setError("Enter the numeric GitHub account ID.");
+            return run(() => verify({ connectionId: connection.id, verifySubject: trimmed }));
+          }
           if (!trimmed) {
             setError("Paste a new token first, or press Cancel.");
             return;
@@ -125,13 +137,17 @@ export function ConnectionSection({
         }}
         destructive={{
           label: "Disconnect…",
-          confirmText: `Disconnect ${provider.displayName}? Imported bindings stay, but live sync stops until you reconnect.`,
+          confirmText: `Disconnect ${name} from ${provider.displayName}? Existing links will stop syncing. Reconnecting creates a new account connection.`,
           confirmLabel: "Disconnect",
           onConfirm: () => run(() => onDisconnect(connection.id))
         }}
       >
         <EditGroup title="Sign-in">
-          <TokenField provider={provider} id={`token-${provider.id}`} value={token} onInput={setToken} />
+          {verify ? (
+            <EditField label="GitHub account ID" htmlFor="github-subject" hint={<span>Check your original account with <code>gh api user --jq .id</code></span>}>
+              <input id="github-subject" class="input" inputMode="numeric" value={token} onInput={e => setToken(e.currentTarget.value)} />
+            </EditField>
+          ) : <TokenField provider={provider} id={`token-${provider.id}`} value={token} onInput={setToken} />}
         </EditGroup>
       </EditDialog>
     </EditRowList>

@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { ACTIVITY_THRESHOLDS, type ActivityThresholds } from "./tasks/activity.ts";
 import { readJsonFile, updateJsonFile } from "./infra/fs.ts";
-import { ensureHarnessRepository } from "./bootstrap/repository.ts";
+import { ensureRepositoryReady } from "./bootstrap/repository.ts";
 import type { AiPreference, AiTier } from "./agents/config/preferences.ts";
 import type { ToolId } from "./types.ts";
 
@@ -93,7 +93,11 @@ function normalizeSettings(raw: Partial<HarnessSettings> | null | undefined): Ha
 }
 
 export async function loadHarnessSettings(root: string): Promise<HarnessSettings> {
-  await ensureHarnessRepository(root);
+  await ensureRepositoryReady(root);
+  return readStoredSettings(root);
+}
+
+export async function readStoredSettings(root: string): Promise<HarnessSettings> {
   const stored = await readJsonFile<Partial<HarnessSettings> | null>(root, settingsPath(root), null);
   if (!stored) return { ...DEFAULT_HARNESS_SETTINGS };
   return normalizeSettings(stored);
@@ -103,7 +107,7 @@ export async function changeHarnessSettings(
   root: string,
   change: (current: HarnessSettings) => HarnessSettings | Promise<HarnessSettings>
 ): Promise<HarnessSettings> {
-  await ensureHarnessRepository(root);
+  await ensureRepositoryReady(root);
   return updateJsonFile(root, settingsPath(root), DEFAULT_HARNESS_SETTINGS, async (stored) =>
     normalizeSettings(await change(normalizeSettings(stored)))
   );

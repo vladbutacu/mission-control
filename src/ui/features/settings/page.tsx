@@ -3,6 +3,7 @@ import { useEffect, useState } from "preact/hooks";
 import { render } from "preact";
 import { api } from "@ui/data/api.js";
 import { $ } from "@ui/shell/dom.js";
+import { AssistantSettings } from "./assistant.js";
 import { AboutSettings } from "./about.js";
 import { setTheme, ui } from "@ui/app/state.js";
 import { toast } from "@ui/overlays/toast.js";
@@ -25,7 +26,7 @@ const DEFAULT_SETTINGS: HarnessSettings = {
   projectsRoot: ""
 };
 
-function SettingsView() {
+function SettingsView({ pending }: { pending: boolean }) {
   const settings = ui.data?.settings ?? DEFAULT_SETTINGS;
   const where = locateSection(ui.settingsSection);
   const [theme, setThemeValue] = useState<HarnessSettings["theme"]>(settings.theme);
@@ -62,7 +63,7 @@ function SettingsView() {
       <div class="settings-main">
       <h1 class="settings-pagetitle">{railLabel(ui.settingsSection)}</h1>
       <div class={`settings-body${catalog ? " settings-body-catalog" : ""}`}>
-        {catalog ? (
+        {pending ? <div role="status" aria-busy="true" aria-label="Preparing settings" /> : catalog ? (
           <main class="catalog-detail settings-detail-system">
             <div class="catalog-detail-inner settings-system-inner">
               {tab === "connectors" ? <ConnectorsPanel /> : null}
@@ -72,6 +73,7 @@ function SettingsView() {
           </main>
         ) : (
           <main class="settings-page">
+            {tab === "agents" && current === "assistant" ? <AssistantSettings /> : null}
             {tab === "agents" && current === "defaults" ? <AgentDefaults settings={settings} applyPatch={applyPatch} /> : null}
             {tab === "agents" && current === "tools" ? <ToolsAndModels /> : null}
             {tab === "projects" && current === "repositories" ? <RepositoriesSection /> : null}
@@ -90,8 +92,8 @@ function SettingsView() {
   );
 }
 
-export function renderSettingsView(): void {
+export function renderSettingsView(pending = false): void {
   const root = $("#viewContent");
   if (!root) return;
-  render(<SettingsView />, root);
+  render(<SettingsView pending={pending} />, root);
 }

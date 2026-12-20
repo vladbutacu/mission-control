@@ -1,8 +1,11 @@
+import { isDeepStrictEqual } from "node:util";
+import { knownProvider, validEnrollment, validateEnrollment } from "./enrollment.ts";
+import { listProjects } from "../core/projects/registry.ts";
 import { createHash, randomUUID } from "node:crypto";
 
-import { readJsonFileLocked, updateJsonFile, updateJsonFileWithCommit } from "../core/infra/fs.ts";
+import { pathExists, readJsonFileLocked, updateJsonFile, updateJsonFileWithCommit } from "../core/infra/fs.ts";
 import { recordOperationalEvent, type OperationalHistoryInput } from "../core/tasks/history.ts";
-import type { ConnectorAuthMethod, ConnectorConnection, ConnectorConnectionConfig } from "../core/types.ts";
+import type { ConnectorAuthMethod, ConnectorConnection, ConnectorConnectionConfig, ProjectSelection } from "../core/types.ts";
 
 function normalizeAuthMethod(connection: ConnectorConnection): ConnectorAuthMethod {
   return connection.authMethod ?? "token";
@@ -15,8 +18,53 @@ function normalizeConnection(connection: ConnectorConnection): ConnectorConnecti
   };
 }
 
+type Provider = ConnectorConnection["providerId"];
+
+function publicConnection(connection: ConnectorConnection): ConnectorConnection {
+  const result = normalizeConnection(connection);
+  delete result.credentialId;
+  delete result.defaultProjectAccess;
+  return result;
+}
+
 interface ConnectorsFile {
-  connections: ConnectorConnection[];
+  retired?: Partial<Record<Provider, string>>;
+  connections?: ConnectorConnection[];
+  enrollments?: ConnectorConnection[];
+  original?: Partial<Record<Provider, string | null>>;
+  legacyOwner?: Partial<Record<Provider, string | null>>;
+  blocked?: Provider[];
+  revoked?: string[];
+}
+
+function rows(file: ConnectorsFile): ConnectorConnection[] {
+  const entries = file.enrollments ?? file.connections;
+  if (!Array.isArray(entries) || (file.enrollments && file.connections)) throw new Error("Invalid connector state.");
+  return entries;
+}
+
+function recordOwnership(file: ConnectorsFile, provider: Provider, next: ConnectorConnection[]): ConnectorsFile {
+  const previous = rows(file).filter(row => row.providerId === provider && row.status === "connected");
+  const live = next.filter(row => row.providerId === provider && row.status === "connected");
+  // Only an account that was present in the legacy format can own links without an ID.
+  const legacyOwner = file.legacyOwner ??= {};
+  if (!(provider in legacyOwner) && (previous.length || live.length)) {
+    const source = previous.length ? previous : live;
+    legacyOwner[provider] = source.length === 1 && !source[0]?.identity ? source[0]?.id ?? null : null;
+  }
+  const original = file.original ??= {};
+  if (!(provider in original) && (previous.length || live.length)) {
+    original[provider] = previous.length > 1 ? null : previous[0]?.id ?? live[0]?.id ?? null;
+  }
+  if (previous.length > 1 || live.length > 1 || (previous.length && !live.length)) {
+    file.blocked = [...new Set([...(file.blocked ?? []), provider])];
+  }
+  // Old binaries require a connections array. Force them to stop once provider lookup is unsafe.
+  if (file.blocked?.length || file.enrollments || next.some(row => row.config.projectIds !== undefined)) {
+    delete file.connections;
+    return { ...file, enrollments: next };
+  }
+  return { ...file, connections: next };
 }
 
 interface PendingConnectorEvent {
@@ -58,30 +106,73 @@ async function flushConnectorEvents(root: string, connections: ConnectorConnecti
   });
 }
 
-export async function listConnections(root: string): Promise<ConnectorConnection[]> {
-  return readJsonFileLocked<ConnectorsFile, ConnectorConnection[]>(root, CONNECTORS_PATH, { connections: [] }, async (file) => {
-    await flushConnectorEvents(root, file.connections);
-    return file.connections.map(normalizeConnection);
+function uniqueConnection(entries: ConnectorConnection[], id: string | null | undefined) {
+  const matches = entries.filter(row => row.id === id);
+  const row = matches[0];
+  return row && matches.length === 1 && validEnrollment(row) ? normalizeConnection(row) : null;
+}
+
+async function storedConnections(root: string) {
+  return readJsonFileLocked<ConnectorsFile, ConnectorsFile>(root, CONNECTORS_PATH, { connections: [] }, async (file) => {
+    await flushConnectorEvents(root, rows(file));
+    return file;
+  });
+}
+
+export async function listConnections(root: string, projectDefaults = false): Promise<ConnectorConnection[]> {
+  const file = await storedConnections(root);
+  return rows(file).filter(validEnrollment).map(row => {
+    const view = publicConnection(row);
+    if (projectDefaults && projectSelection(file, row) === "automatic") view.defaultProjectAccess = true;
+    return view;
+  });
+}
+
+export async function retryRetirement(root: string, provider: Provider, remove: (id: string) => Promise<void>): Promise<void> {
+  await updateJsonFile<ConnectorsFile>(root, CONNECTORS_PATH, { connections: [] }, async (file) => {
+    const retired = file.retired?.[provider];
+    if (retired && file.retired) {
+      await remove(retired);
+      delete file.retired[provider];
+    }
+    return file;
   });
 }
 
 export async function getConnection(root: string, connectionId: string): Promise<ConnectorConnection | null> {
-  const connections = await listConnections(root);
-  return connections.find((connection) => connection.id === connectionId) ?? null;
+  return uniqueConnection(rows(await storedConnections(root)), connectionId);
 }
 
 export async function saveConnection(
   root: string,
-  connection: ConnectorConnection,
+  input: ConnectorConnection | ((connections: ConnectorConnection[], file: ConnectorsFile) => ConnectorConnection),
   action: "connector_connected" | "connector_configured" = "connector_connected",
   outcome: "success" | "failed" = "success",
-  actor = "unknown"
+  actor = "unknown",
+  onCommit?: () => void | Promise<void>
 ): Promise<ConnectorConnection> {
+  let connection!: ConnectorConnection;
   let nextConnections: ConnectorConnection[] = [];
   const eventTime = new Date().toISOString();
   await updateJsonFileWithCommit<ConnectorsFile>(root, CONNECTORS_PATH, { connections: [] }, async (file) => {
-    await flushConnectorEvents(root, file.connections);
-    nextConnections = file.connections.map(normalizeConnection);
+    await flushConnectorEvents(root, rows(file));
+    nextConnections = rows(file).map(normalizeConnection);
+    connection = typeof input === "function" ? input(nextConnections, file) : input;
+    if (file.revoked?.includes(connection.id)) throw new Error("Connection ID was revoked.");
+    validateEnrollment(nextConnections, connection);
+    if (connection.providerId === "clickup" && file.original?.clickup === undefined &&
+        !nextConnections.some(row => row.providerId === "clickup" && row.status === "connected") &&
+        await pathExists(root, "data/state/clickup-sync.json")) {
+      file.original = { ...file.original, clickup: null };
+    }
+    if (action === "connector_connected" && outcome === "success") {
+      const current = nextConnections.find(entry => entry.id === connection.id && entry.status === "connected");
+      if (current?.authMethod === "token" && (connection.authMethod !== "token" || current.credentialId !== connection.credentialId)) {
+        if (file.retired?.[connection.providerId]) throw new Error("Previous credential cleanup pending.");
+        file.retired = { ...file.retired, [connection.providerId]: current.credentialId ?? current.id };
+      }
+      nextConnections = nextConnections.filter(entry => entry.providerId !== connection.providerId || entry.status !== "error");
+    }
     const index = nextConnections.findIndex((entry) => entry.id === connection.id);
     if (index >= 0) nextConnections[index] = connection;
     else nextConnections.push(connection);
@@ -95,18 +186,23 @@ export async function saveConnection(
       targetId: connection.id,
       targetTitle: connection.providerId
     });
-    return { connections: nextConnections };
-  }, async (committed) => flushConnectorEvents(root, committed.connections));
-  return connection;
+    return recordOwnership(file, connection.providerId, nextConnections);
+  }, async (committed) => {
+    await onCommit?.();
+    await flushConnectorEvents(root, rows(committed));
+  });
+  return publicConnection(connection);
 }
 
-export async function deleteConnection(root: string, connectionId: string, actor = "unknown"): Promise<boolean> {
+export async function deleteConnection(root: string, connectionId: string, actor = "unknown",
+  beforeDelete?: (connection: ConnectorConnection, last: boolean) => Promise<void>
+): Promise<boolean> {
   let removed = false;
   await updateJsonFileWithCommit<ConnectorsFile>(root, CONNECTORS_PATH, { connections: [] }, async (file) => {
-    await flushConnectorEvents(root, file.connections);
-    const connection = file.connections.find((entry) => entry.id === connectionId);
+    await flushConnectorEvents(root, rows(file));
+    const connection = rows(file).find((entry) => entry.id === connectionId);
     if (!connection) return file;
-    const next = file.connections.filter((entry) => entry.id !== connectionId);
+    const next = rows(file).filter((entry) => entry.id !== connectionId);
     await queueConnectorEvent(root, next, {
       id: `connector:${connectionId}:disconnected:${randomUUID()}`,
       eventTime: new Date().toISOString(),
@@ -117,38 +213,88 @@ export async function deleteConnection(root: string, connectionId: string, actor
       targetId: connectionId,
       targetTitle: connection.providerId
     });
+    await beforeDelete?.(connection, !next.some(row => row.providerId === connection.providerId && row.status === "connected"));
+    (file.revoked ??= []).push(connectionId);
     removed = true;
-    return { connections: next };
-  }, async (committed) => flushConnectorEvents(root, committed.connections));
+    return recordOwnership(file, connection.providerId, next);
+  }, async (committed) => flushConnectorEvents(root, rows(committed)));
   return removed;
 }
+
+function projectSelection(file: ConnectorsFile, row: ConnectorConnection): ProjectSelection {
+  if (row.config.projectIds !== undefined) return row.config.projectIds;
+  return row.providerId !== "clickup" && selected(file, row.providerId)?.id === row.id ? "automatic" : null;
+}
+
+export class ProjectSelectionChanged extends Error {}
 
 export async function updateConnectionConfig(
   root: string,
   connectionId: string,
   config: ConnectorConnectionConfig,
-  actor = "unknown"
+  actor = "unknown",
+  expectedProjectIds?: ProjectSelection
 ): Promise<ConnectorConnection> {
-  const connection = await getConnection(root, connectionId);
-  if (!connection) {
-    throw new Error(`Connection not found: ${connectionId}`);
-  }
-  return saveConnection(root, {
-    ...connection,
-    config: {
-      ...connection.config,
-      ...config
+  if (Object.hasOwn(config, "projectIds")) {
+    const ids = config.projectIds;
+    if (!Array.isArray(ids) || new Set(ids).size !== ids.length ||
+        ids.some(id => typeof id !== "string" || !id.trim() || id.trim() !== id)) throw new Error("Invalid project IDs.");
+    const projects = await listProjects(root);
+    if (ids.some(id => !projects.some(project => project.id === id && project.status === "active"))) {
+      throw new Error("Unknown or inactive project.");
     }
+  }
+  return saveConnection(root, (connections, file) => {
+    const current = connections.find((entry) => entry.id === connectionId);
+    if (!current) throw new Error(`Connection not found: ${connectionId}`);
+    if (expectedProjectIds !== undefined && !isDeepStrictEqual(projectSelection(file, current), expectedProjectIds)) {
+      throw new ProjectSelectionChanged("Project access changed. Reopen Projects to review the latest selection.");
+    }
+    if (current.providerId === "clickup" && config.projectIds) throw new Error("Expected a forge connection.");
+    return { ...current, config: { ...current.config, ...config } };
   }, "connector_configured", "success", actor);
 }
 
-export async function findConnectionByProvider(
-  root: string,
-  providerId: ConnectorConnection["providerId"]
-): Promise<ConnectorConnection | null> {
-  const connections = await listConnections(root);
-  return (
-    connections.find((connection) => connection.providerId === providerId && connection.status === "connected") ??
-    null
-  );
+type Selection = "active" | "original" | "legacy";
+
+function selected(file: ConnectorsFile, provider: Provider, id?: string, mode: Selection = "active") {
+  const entries = rows(file);
+  const live = entries.filter(row => row.providerId === provider && row.status === "connected");
+  if (id === undefined && mode !== "original" && (file.blocked?.includes(provider) || live.length !== 1)) return null;
+  const target = id !== undefined ? id : file.original?.[provider] === undefined && live.length === 1
+    ? live[0]?.id : file.original?.[provider];
+  if (mode === "legacy") {
+    const prior = file.legacyOwner?.[provider];
+    if (prior === undefined ? live[0]?.identity !== undefined : prior !== target) return null;
+  }
+  const row = uniqueConnection(entries, target);
+  return row?.providerId === provider && row.status === "connected" ? row : null;
+}
+
+async function selectConnection(root: string, provider: Provider, id?: string, mode: Selection = "active") {
+  if (!knownProvider(provider)) return null;
+  return selected(await storedConnections(root), provider, id, mode);
+}
+
+export async function originalConnectionId(root: string, provider: Provider): Promise<string | null> {
+  return (await selectConnection(root, provider, undefined, "original"))?.id ?? null;
+}
+
+export async function resolveIssueConnection(root: string, provider: Provider, connectionId?: string) {
+  return selectConnection(root, provider, connectionId, connectionId === undefined ? "legacy" : "active");
+}
+
+export async function resolveConnection(root: string, provider: Provider, connectionId?: string) {
+  return selectConnection(root, provider, connectionId);
+}
+
+export async function findConnectionByProvider(root: string, provider: Provider) {
+  return resolveConnection(root, provider);
+}
+
+export async function isPublishedCredential(root: string, slot: string): Promise<boolean> {
+  return readJsonFileLocked<ConnectorsFile | null, boolean>(root, CONNECTORS_PATH, null, (file) => {
+    if (!file) throw new Error("Cannot verify credential publication.");
+    return rows(file).some(entry => (entry.credentialId ?? entry.id) === slot && entry.status === "connected");
+  });
 }

@@ -13,10 +13,10 @@ export function demoProjects(now: number): ProjectSummary[] {
 export function demoMemory(now: number): MemoryPage[] {
   const at = (days: number) => new Date(now - days * 86_400_000).toISOString();
   return [
-    { projectId: "proj-northwind", slug: "overview", type: "project", title: "Project overview", tags: ["auto"], updatedAt: at(9), content: "# northwind-api\n\nA REST API for orders, invoices and customers. TypeScript on Node, Postgres, deployed as one container.\n\n- Tests: `npm test` (Vitest)\n- Lint: `npm run lint`\n- Money is stored as integer cents.\n" },
-    { projectId: "proj-northwind", slug: "payments-conventions", type: "decision", title: "Payments conventions", tags: ["payments"], updatedAt: at(5), content: "Every charge carries an idempotency key. Retried requests must reuse it.\n" },
-    { projectId: "proj-lumen", slug: "overview", type: "project", title: "Project overview", tags: ["auto"], updatedAt: at(14), content: "# lumen-web\n\nThe storefront. Preact and Vite. Design tokens live in `src/styles/tokens.css`.\n" },
-    { projectId: "proj-atlas", slug: "overview", type: "project", title: "Project overview", tags: ["auto"], updatedAt: at(3), content: "# atlas-docs\n\nUser documentation. Markdown pages, one folder per product area.\n" }
+    { id: "n1", revision: 1, projectId: "proj-northwind", slug: "overview", type: "project", title: "Project overview", tags: ["auto"], updatedAt: at(9), content: "# northwind-api\n\nA REST API for orders, invoices and customers. TypeScript on Node, Postgres, deployed as one container.\n\n- Tests: `npm test` (Vitest)\n- Lint: `npm run lint`\n- Money is stored as integer cents.\n" },
+    { id: "n2", revision: 1, projectId: "proj-northwind", slug: "payments-conventions", type: "decision", title: "Payments conventions", tags: ["payments"], updatedAt: at(5), content: "Every charge carries an idempotency key. Retried requests must reuse it.\n" },
+    { id: "n3", revision: 1, projectId: "proj-lumen", slug: "overview", type: "project", title: "Project overview", tags: ["auto"], updatedAt: at(14), content: "# lumen-web\n\nThe storefront. Preact and Vite. Design tokens live in `src/styles/tokens.css`.\n" },
+    { id: "n4", revision: 1, projectId: "proj-atlas", slug: "overview", type: "project", title: "Project overview", tags: ["auto"], updatedAt: at(3), content: "# atlas-docs\n\nUser documentation. Markdown pages, one folder per product area.\n" }
   ];
 }
 

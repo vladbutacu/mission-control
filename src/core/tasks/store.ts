@@ -1,6 +1,7 @@
 import path from "node:path";
 import { prepareDescriptionForMarkdown, sanitizeAgentMessageBody } from "../agents/output.ts";
-import { ensureHarnessRepository } from "../bootstrap/repository.ts";
+import { reconcileTaskConditions } from "../agents/provider-conditions.ts";
+import { ensureRepositoryReady } from "../bootstrap/repository.ts";
 import { readJsonFileLocked, updateJsonFile, updateJsonFileWithCommit } from "../infra/fs.ts";
 import { emitStateChange, taskActivityScope, taskScopes, type StateScope } from "../infra/state-bus.ts";
 import { normalizeLegacyProposalTicket } from "../proposals/ticket.ts";
@@ -70,7 +71,7 @@ function normalizeTasks(tasks: HarnessTask[], workflows: Map<string, WorkflowDef
 }
 
 export async function listTasks(root: string): Promise<HarnessTask[]> {
-  await ensureHarnessRepository(root);
+  await ensureRepositoryReady(root);
   const workflows = await loadAllWorkflows(root);
   const normalized = await readJsonFileLocked<HarnessTask[], ReturnType<typeof normalizeTasks>>(
     root,
@@ -94,7 +95,7 @@ async function mutateTasks(
   root: string,
   updater: (tasks: HarnessTask[]) => HarnessTask[] | Promise<HarnessTask[]>
 ): Promise<HarnessTask[]> {
-  await ensureHarnessRepository(root);
+  await ensureRepositoryReady(root);
   const workflows = await loadAllWorkflows(root);
   return updateJsonFileWithCommit<HarnessTask[]>(
     root,
@@ -128,6 +129,7 @@ export async function deleteTask(root: string, taskId: string): Promise<HarnessT
     await queueReviewTaskTransition(root, deleted, undefined);
     return tasks;
   });
+  await reconcileTaskConditions(root).catch(error => console.warn("Could not retire deleted task warnings", error));
   emitStateChange(["chrome", "tasks"]);
   return deleted!;
 }

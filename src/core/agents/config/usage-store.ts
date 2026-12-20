@@ -2,7 +2,7 @@ import path from "node:path";
 
 import { classifyProviderFailure } from "../provider-failure.ts";
 import { readJsonFile, updateJsonFile, writeJsonFile } from "../../infra/fs.ts";
-import { ensureHarnessRepository } from "../../bootstrap/repository.ts";
+import { ensureRepositoryReady } from "../../bootstrap/repository.ts";
 import type { ModelPoolId, ToolId } from "../../types.ts";
 import { emptyUsageSnapshots, type UsageSnapshot, type UsageSnapshots } from "./usage.ts";
 
@@ -15,7 +15,7 @@ function sameTarget(a: UsageSnapshot, toolId: ToolId, modelPoolId?: ModelPoolId)
 }
 
 export async function loadUsageSnapshots(root: string): Promise<UsageSnapshots> {
-  await ensureHarnessRepository(root);
+  await ensureRepositoryReady(root);
   return readJsonFile<UsageSnapshots>(root, usagePath(root), emptyUsageSnapshots());
 }
 
@@ -29,7 +29,7 @@ export async function mergeRefreshedUsageSnapshots(
   snapshots: UsageSnapshot[],
   refreshedToolIds: Set<ToolId>
 ): Promise<UsageSnapshots> {
-  await ensureHarnessRepository(root);
+  await ensureRepositoryReady(root);
   return updateJsonFile<UsageSnapshots>(root, usagePath(root), emptyUsageSnapshots(), (current) => ({
     snapshots: [
       ...current.snapshots.filter((snapshot) => snapshot.source !== "cli" || snapshot.modelPoolId !== undefined || !refreshedToolIds.has(snapshot.toolId)),
@@ -44,7 +44,7 @@ export async function clearRuntimePoolExhaustion(
   toolId: ToolId,
   modelPoolId: ModelPoolId
 ): Promise<void> {
-  await ensureHarnessRepository(root);
+  await ensureRepositoryReady(root);
   await updateJsonFile<UsageSnapshots>(root, usagePath(root), emptyUsageSnapshots(), (current) => ({
     ...current,
     snapshots: current.snapshots.filter((snapshot) =>
@@ -56,7 +56,7 @@ export async function clearRuntimePoolExhaustion(
 
 /** Insert or replace the snapshot for a tool (and optional model pool). */
 export async function upsertUsageSnapshot(root: string, snapshot: UsageSnapshot): Promise<UsageSnapshots> {
-  await ensureHarnessRepository(root);
+  await ensureRepositoryReady(root);
   return updateJsonFile<UsageSnapshots>(root, usagePath(root), emptyUsageSnapshots(), (current) => {
     const snapshots = current.snapshots.filter(
       (entry) => !sameTarget(entry, snapshot.toolId, snapshot.modelPoolId)

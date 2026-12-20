@@ -81,13 +81,7 @@ export function handleSystem(ctx: DemoContext, req: DemoRequest): DemoResponse |
   if (path === "/api/targets/complete") return ok([]);
   if (path === "/api/backups/schedule" && method !== "GET") return notInDemo();
 
-  if (path === "/api/memory/pages" && method === "GET") return ok(state.memoryPages);
-  if ((m = /^\/api\/memory\/pages\/([^/]+)$/.exec(path)) && method === "GET") {
-    const slug = decodeURIComponent(m[1]!);
-    const page = state.memoryPages.find((p) => p.slug === slug && p.projectId === query.get("projectId"));
-    return page ? ok(page) : fail(404, "Page not found.");
-  }
-  if (path === "/api/memory/index/search") return ok({ documents: [] });
+  if (path.startsWith("/api/memory/")) return handleMemory(ctx, req);
 
   if ((m = /^\/api\/projects\/([^/]+)\/(quickstarts|quality-gate|intake\/session)$/.exec(path)) && method === "GET") {
     if (m[2] === "quickstarts") return ok(DEMO_QUICKSTARTS);
@@ -108,4 +102,52 @@ export function handleSystem(ctx: DemoContext, req: DemoRequest): DemoResponse |
 
   if (path === "/api/attachments" || path.startsWith("/api/terminal/")) return notInDemo();
   return null;
+}
+
+function handleMemory(ctx: DemoContext, req: DemoRequest): DemoResponse {
+  const { method, path, query } = req;
+  const body = bodyOf(req);
+  const projectId = method === "POST" ? body["projectId"] : query.get("projectId");
+  if (typeof projectId !== "string" || !ctx.state.projects?.some(p => p.id === projectId)) {
+    return fail(404, "Project not found.");
+  }
+  const pages = ctx.state.memoryPages.filter(p => p.projectId === projectId);
+  if (path === "/api/memory/pages" && method === "GET") return ok(pages);
+  if (path === "/api/memory/pages" && method === "POST") {
+    const { slug, type, title, tags, content } = body;
+    if (typeof slug !== "string" || !slug || typeof title !== "string" || typeof type !== "string"
+      || typeof content !== "string" || !Array.isArray(tags) || !tags.every(tag => typeof tag === "string")) {
+      return fail(400, "Invalid note.");
+    }
+    if (pages.some(p => p.slug === slug)) return fail(409, "Choose another slug. This one is already in use.");
+    const note = {
+      projectId, id: ctx.nextId("note"), revision: 1, slug, type, title, tags, content,
+      updatedAt: new Date(ctx.now()).toISOString()
+    };
+    ctx.state.memoryPages.unshift(note);
+    ctx.emit(["memory"]);
+    return ok(note);
+  }
+  const match = /^\/api\/memory\/pages\/([^/]+)$/.exec(path);
+  if (match && (method === "GET" || method === "DELETE")) {
+    const slug = decodeURIComponent(match[1]!);
+    const page = pages.find(p => p.slug === slug);
+    if (!page) return fail(404, "Note not found.");
+    if (page.id !== query.get("id") || String(page.revision) !== query.get("revision")) {
+      return fail(409, "This note changed. Refresh and try again.");
+    }
+    if (method === "GET") return ok(page);
+    ctx.state.memoryPages = ctx.state.memoryPages.filter(p => p !== page);
+    ctx.emit(["memory"]);
+    return ok();
+  }
+  if (path === "/api/memory/index/search" && method === "GET") {
+    const q = (query.get("q") ?? "").toLowerCase();
+    return ok(pages.filter(p => [p.title, p.slug, p.content, ...p.tags ?? []].join(" ").toLowerCase().includes(q))
+      .map(page => ({ ...page, sourceType: "memory", snippet: page.content?.slice(0, 200) })));
+  }
+  if (path === "/api/memory/index/rebuild" && method === "POST") {
+    return ok({ generatedAt: new Date(ctx.now()).toISOString(), documents: pages });
+  }
+  return notInDemo();
 }

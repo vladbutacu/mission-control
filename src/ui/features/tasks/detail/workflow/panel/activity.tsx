@@ -4,6 +4,7 @@ import { taskIsProcessing, taskIsRunning } from "@ui/app/task-status.js";
 import { subscribeRunEventStream } from "@ui/data/run-events.js";
 import { icon } from "@ui/shell/icons.js";
 import { appendRunActivityEntry, summarizeReadCalls, type RunActivityEntry } from "@harness/core/runs/activity.ts";
+import { projectToolActivity } from "../../../../../../shared/project-tool-names.ts";
 import { capabilityTier, capabilityTierLabel } from "@harness/core/agents/config/capabilities.ts";
 import type { RunEvent } from "@harness/core/runs/events.ts";
 import type { HarnessTask } from "@ui/app/types.js";
@@ -67,7 +68,7 @@ function activityGlyph(kind: RunActivityEntry["kind"]): string {
 }
 
 function RunActivityRow({ entry }: { entry: RunActivityEntry }) {
-  const body = entry.text ?? entry.detail;
+  const body = entry.text ?? entry.detail ?? entry.operation;
   const summary = activitySummary(entry);
   const time = activityTime(entry.at);
 
@@ -86,7 +87,9 @@ function RunActivityRow({ entry }: { entry: RunActivityEntry }) {
         <ol class="wf-activity-calls" aria-label="Read-only calls in chronological order">
           {entry.calls.map((call) => (
             <li key={call.eventSeq}>
-              <span class="wf-activity-call-name">{call.tool ?? "Tool name unavailable"}</span>
+              <span class="wf-activity-call-name" title={call.tool}>
+                {projectToolActivity(call.tool)?.title ?? call.tool ?? "Tool name unavailable"}
+              </span>
               <span class="wf-activity-time">{activityTime(call.at)}</span>
             </li>
           ))}
@@ -213,7 +216,6 @@ export function LiveRunPanel({ task }: { task: HarnessTask }) {
         <p class={`wf-live-meta${live.warn ? " warn" : ""}`}>
           <span dangerouslySetInnerHTML={{ __html: icon("activity", 12) }} />
           {live.text}
-          {task.currentActivity ? ` · ${task.currentActivity}` : ""}
         </p>
       ) : null}
       {runId ? <RunActivityFeed runId={runId} /> : <p class="wf-desc muted">Nothing has run yet.</p>}
