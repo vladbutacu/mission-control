@@ -9,14 +9,24 @@ export async function dashboardProof(signal: AbortSignal) {
   const response = await fetch("/v1/dashboard", { ...options, mode: "same-origin" });
   if (!response.ok) throw Error("Dashboard unavailable");
   const origin = dashboardOrigin((await response.json()).origin);
-  if (!origin) throw Error("Unexpected dashboard");
+  if (!origin || window.parent === window) throw Error("Unexpected dashboard");
   const proof = hex(crypto.getRandomValues(new Uint8Array(32)));
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(proof));
   signal.throwIfAborted();
-  const access = await fetch(origin + "/api/assistant/access", {
-    ...options, method: "POST", headers: { "Content-Type": "text/plain" }, body: hex(new Uint8Array(digest)),
-  });
-  signal.throwIfAborted();
-  if (access.status !== 204) throw Error("Dashboard unavailable");
-  return proof;
+  const { port1, port2 } = new MessageChannel();
+  let cancel!: () => void;
+  try {
+    const accepted = await new Promise<boolean>((resolve, reject) => {
+      cancel = () => reject(signal.reason);
+      signal.addEventListener("abort", cancel, { once: true });
+      port1.onmessage = event => resolve(event.data === true);
+      window.parent.postMessage({ type: "sam-access", digest: hex(new Uint8Array(digest)) }, origin, [port2]);
+    });
+    if (!accepted) throw Error("Dashboard unavailable");
+    return proof;
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    port1.close();
+    port2.close();
+  }
 }

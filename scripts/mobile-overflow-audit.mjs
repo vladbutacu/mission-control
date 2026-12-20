@@ -2,14 +2,14 @@
  * Mobile overflow audit — visits every primary hash route at a phone viewport
  * and reports elements that extend past the layout viewport without a scrollport.
  *
- * Usage: node scripts/mobile-overflow-audit.mjs [baseUrl] [width] [height]
+ * Usage: node scripts/mobile-overflow-audit.mjs [startupFileUrl or baseUrl] [width] [height]
  * Width defaults to 390; pass 320 for the WCAG reflow check.
  */
 import { chromium } from "playwright";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-const BASE = process.argv[2] ?? "http://127.0.0.1:4827";
+const entry = process.argv[2] ?? "http://127.0.0.1:4827";
 const VIEWPORT = { width: Number(process.argv[3] ?? 390), height: Number(process.argv[4] ?? 844) };
 if (!Number.isFinite(VIEWPORT.width) || !Number.isFinite(VIEWPORT.height)) {
   throw new Error("width and height must be numbers");
@@ -100,9 +100,17 @@ async function main() {
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: VIEWPORT });
   const report = [];
+  let base = entry;
+  if (entry.startsWith("file:")) {
+    await page.goto(entry, { waitUntil: "commit" });
+    await page.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\/$/, { timeout: 15000 });
+    base = new URL(page.url()).origin;
+  }
+  const shell = await page.request.get(new URL("/api/state/shell", base).href);
+  if (!shell.ok()) throw new Error(`Dashboard returned ${shell.status()}. Pass the file:// startup link as the first argument.`);
 
   for (const hash of ROUTES) {
-    await page.goto(`${BASE}/`, { waitUntil: "domcontentloaded", timeout: 15000 });
+    await page.goto(`${base}/`, { waitUntil: "domcontentloaded", timeout: 15000 });
     await page.evaluate((h) => {
       window.location.hash = h;
     }, hash);
@@ -126,7 +134,7 @@ async function main() {
   }
 
   const outFile = path.join(OUT_DIR, "report.json");
-  await writeFile(outFile, JSON.stringify({ viewport: VIEWPORT, base: BASE, report }, null, 2));
+  await writeFile(outFile, JSON.stringify({ viewport: VIEWPORT, base, report }, null, 2));
   await browser.close();
   const failing = report.filter((r) => r.pageScrollOverflow || r.hits.length > 0);
   console.log(`\nWrote ${outFile}`);

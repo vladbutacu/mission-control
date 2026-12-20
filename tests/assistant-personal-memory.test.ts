@@ -28,7 +28,12 @@ it("retrieves a preference from a different conversation and only replaces it af
   expect((await post("chat/new", { id: current.id, revision: current.revision }, auth)).status).toBe(204);
   await read();
   script.push(tool("read_memory", { query: "TRAINS", kind: "preference" }));
+  const firstRequest = requests.length;
   const recalled = await ask("Which train should I take?");
+  expect(requests[firstRequest]).toMatchObject({ body: { messages: [
+    { role: "system", content: expect.stringMatching(/No external accounts are connected.*saved memory is available.*read_memory before answering.*name alone/i) },
+    { role: "user", content: "Which train should I take?" },
+  ] } });
   expect(JSON.stringify(requests.at(-1))).toContain("Prefer morning trains");
   expect(JSON.stringify(requests.at(-1))).not.toContain("Blue notebook");
   expect(recalled.chat.turns[0].memoryRefs).toEqual([record.ref]);

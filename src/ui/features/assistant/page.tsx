@@ -1,3 +1,4 @@
+import { simulationActive } from "@ui/app/assistant-capability.js";
 import { render } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ui } from "@ui/app/state.js";
@@ -51,6 +52,5 @@ let refresh = 0;
 export function renderAssistant() {
   const root = document.getElementById("viewContent");
   if (!root || !enabled()) return;
-  const simulate = ui.simulationEnabled && new URLSearchParams(window.location.search).has("simulation");
-  render(ui.viewerOrigin && !simulate ? <Embedded origin={ui.viewerOrigin} /> : <Page refresh={++refresh} />, root);
+  render(ui.viewerOrigin && !simulationActive() ? <Embedded origin={ui.viewerOrigin} /> : <Page refresh={++refresh} />, root);
 }

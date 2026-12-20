@@ -9,6 +9,7 @@ const WS_PATH = "/api/terminal/ws";
 
 export interface AttachTerminalOptions {
   manager: SessionManager;
+  authorize: (request: IncomingMessage) => boolean;
 }
 
 function sessionIdFromUrl(url: string | undefined): string | null {
@@ -52,7 +53,7 @@ export function attachTerminalWebSocketServer(
     const verdict = hostVerdict.allowed
       ? checkOrigin(req.headers.origin, req.headers.host)
       : hostVerdict;
-    if (!verdict.allowed) {
+    if (!verdict.allowed || !options.authorize(req)) {
       socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
       socket.destroy();
       return;

@@ -1,3 +1,4 @@
+import { DashboardLoginRequired } from "@ui/data/api.js";
 import { readDashboardShell, watchAssistant } from "./assistant-capability.js";
 import { toast } from "@ui/overlays/toast.js";
 import { initialState, routeDomains } from "@ui/data/route-state.js";
@@ -61,12 +62,12 @@ function renderChrome(): void {
 let generation = 0;
 let mounted: ViewRegistryEntry | undefined;
 
-function showRetry(): void {
+function showRetry(message?: string): void {
   mounted = undefined;
   showRouteStatus("failed", () => {
     showDestination();
     refresh.full();
-  });
+  }, message);
 }
 
 async function renderCurrentView(): Promise<void> {
@@ -159,11 +160,12 @@ async function loadDestination(request: AbortSignal, force: boolean) {
     if (!painted || patch) paint(view);
     if (!domains.includes("tasks") && (!ui.tasksReady || force)) refresh.schedule(["tasks"]);
     if (ui.view === "home" && (!ui.data.settings || force)) refresh.schedule(["settings"]);
-  } catch {
+  } catch (error) {
     if (!active()) return;
     generation++;
-    if (mounted) toast("Couldn’t refresh this page. Showing previous data.", { tone: "error" });
-    else showRetry();
+    const message = error instanceof DashboardLoginRequired ? error.message : undefined;
+    if (mounted) toast(message ?? "Couldn’t refresh this page. Showing previous data.", { tone: "error" });
+    else showRetry(message);
   }
 }
 

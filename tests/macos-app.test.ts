@@ -99,7 +99,7 @@ describe.skipIf(process.platform === "win32")("Mission Control macOS app", () =>
     vi.stubEnv("PORT", String(port + 1));
     await runMacApp("open", { root: path.join(home, "Other"), packageRoot });
     expect(execFileSync).toHaveBeenCalledWith("/bin/launchctl", ["kickstart", "-p", expect.stringContaining(".mission-control")], expect.anything());
-    expect(execFileSync).toHaveBeenCalledWith("/usr/bin/open", [`http://127.0.0.1:${port}`], expect.anything());
+    expect(execFileSync).toHaveBeenCalledWith("/usr/bin/open", [path.join(root, "data/auth/open.html")], expect.anything());
   });
 
   it("makes the service log available after a failed installation", async () => {

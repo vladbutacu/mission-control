@@ -131,7 +131,7 @@ describe("Host and Origin guard on the terminal WebSocket upgrade", () => {
     manager = createSessionManager({ spawn: fakeSpawn });
     sessionId = manager.create({ command: "sh", args: [], cwd: tmpdir(), env: {} }).id;
     server = http.createServer();
-    attachTerminalWebSocketServer(server, { manager });
+    attachTerminalWebSocketServer(server, { manager, authorize: () => true });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     port = (server.address() as AddressInfo).port;
   });

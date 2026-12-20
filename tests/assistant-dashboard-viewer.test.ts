@@ -65,7 +65,7 @@ it("opens a sample session through its paired dashboard without sending credenti
   viewer.pairDashboard(origin);
   const info = await fetch(viewer.origin + "/v1/dashboard");
   expect(info.headers.get("cache-control")).toBe("no-store");
-  expect(info.headers.get("content-security-policy")).toContain("connect-src 'self' " + origin + "/api/assistant/access;");
+  expect(info.headers.get("content-security-policy")).toContain("connect-src 'self';");
   expect(await info.json()).toEqual({ origin });
   const result = await post("session", proof);
   expect(result.status).toBe(200);

@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { dashboardAccess, launchFile } from "./dashboard-access.ts";
 import { createServer } from "./app.ts";
 import { readRunningServerInfo, removeServerInfo, resolveHarnessRoot, stopRunningServer, writeServerInfo } from "./control.ts";
 import { gracefulShutdown, requestWebShutdown, setShutdownTarget } from "./lifecycle.ts";
@@ -68,7 +69,7 @@ if (command === "app") {
 
 const staticDir = path.join(packageRoot, "dist", "ui");
 const host = "127.0.0.1";
-const port = Number(process.env["PORT"] ?? 4827);
+let port = Number(process.env["PORT"] ?? 4827);
 const intervalMs = Number(process.env["HARNESS_DAEMON_INTERVAL_MS"] ?? 5000);
 const autonomy = process.env["HARNESS_AUTONOMY"] !== "0";
 
@@ -127,7 +128,8 @@ if (!existsSync(uiIndex)) {
 // against an already-owned port fails the bind here (EADDRINUSE) and aborts
 // before the daemon starts or server.json is written, so it can never overwrite
 // the running server's pid/token and strand it beyond `mission-control stop`.
-const startupGate = createStartupGate(app);
+const access = dashboardAccess(root);
+const startupGate = createStartupGate(access.protect(app));
 const server = await startListening(startupGate.app, port, host).catch(async error => {
   await sam?.stop();
   throw error;
@@ -139,7 +141,10 @@ try {
   }
   await recoverInterruptedIntake(root);
   const address = server.address();
-  if (sam && address && typeof address === "object") sam.pairDashboard("http://" + host + ":" + address.port);
+  if (!address || typeof address === "string") throw Error("Missing dashboard address.");
+  port = address.port;
+  await access.initialize(port);
+  sam?.pairDashboard("http://" + host + ":" + port);
   startupGate.finish(true);
 } catch (error) {
   startupGate.finish(false);
@@ -152,7 +157,8 @@ try {
 // Failures to load node-pty are logged but do not block the API/UI.
 try {
   attachTerminalWebSocketServer(server, {
-    manager: getTerminalSessionManager()
+    manager: getTerminalSessionManager(),
+    authorize: access.authorizeUpgrade
   });
 } catch (err) {
   console.warn(
@@ -190,7 +196,7 @@ process.on("SIGTERM", () => shutdown("SIGTERM"));
 process.on("SIGHUP", () => shutdown("SIGHUP"));
 
 console.log(`Mission Control running at http://${host}:${port}`);
-console.log(`UI served at: http://${host}:${port}`);
+console.log(`UI served at: ${pathToFileURL(launchFile(root)).href}`);
 console.log(`Mission Control root: ${root}`);
 console.log(`Daemon: in-process (every ${intervalMs}ms, autonomy=${autonomy ? "on" : "off"})`);
 console.log(`Stop with Ctrl+C or: mission-control stop`);

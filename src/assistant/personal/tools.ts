@@ -11,7 +11,7 @@ export function instructions(zone: string, linked: boolean, desktop = false) {
     replyLanguage,
     "The current local time is " + localInstant(new Date().toISOString(), zone) + " in " + zone + ".",
     linked ? "Search relevant connected sources before asking the user. For broad questions omit source filters so searches include all enabled accounts and collections. Respect explicit limits. Follow leads across relevant tools and pages as needed. Check dates and corrections, consolidate duplicates and mention gaps that affect the answer. Ask only if a remaining ambiguity materially changes the answer or the target of an action."
-      : "No personal sources are connected. You can answer general questions and work with what the user shares.",
+      : "No external accounts are connected. Saved memory is available across chats. For questions about people, events or preferences the user may have mentioned, call read_memory before answering or asking for details. Every query word must match. Search for the name alone first, without question words, roles or other keywords. If empty, retry with fewer words before reporting a miss. Use only returned IDs for profile.",
     ...(linked ? ["Use count_by_day for daily activity totals. State the actual date range and mark today as partial. Never treat missing data as zero."] : []),
     "For a chart or table, use present_data with the reader's resultRef to keep verified values intact. For data from our conversation or an illustrative example, use prepare_visual_data first.",
     "Choose a view that fits the question. Use descriptive column labels and units for axes and legends. Put comparable measures in separate columns to plot them together. Never print tool arguments, references or A2UI directives.",

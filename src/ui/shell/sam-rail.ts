@@ -1,3 +1,4 @@
+import { simulationActive } from "@ui/app/assistant-capability.js";
 import { ui } from "@ui/app/state.js";
 import { navigate } from "@ui/app/router.js";
 import { viewerOrigin } from "../../assistant/service/viewer-origin.js";
@@ -57,9 +58,31 @@ export function openSam(action: string) {
   deliver();
 }
 
+async function registerDigest(viewer: string, digest: string, port: MessagePort) {
+  try {
+    const response = await fetch("/api/assistant/access", {
+      method: "POST", mode: "same-origin", redirect: "error", signal: AbortSignal.timeout(6000),
+      headers: { "Content-Type": "text/plain", "X-Sam-Viewer-Origin": viewer }, body: digest
+    });
+    port.postMessage(response.status === 204);
+  } catch {
+    port.postMessage(false);
+  } finally {
+    port.close();
+  }
+}
+
 function receive(event: MessageEvent) {
   if (!origin || event.origin !== origin || !event.source) return;
   const data = event.data;
+  if (data?.type === "sam-access") {
+    const port = event.ports[0];
+    if (event.source !== recent?.contentWindow && (ui.view !== "assistant" || event.source !== main())) return;
+    if (port && typeof data.digest === "string" && /^[a-f0-9]{64}$/.test(data.digest)) {
+      void registerDigest(origin, data.digest, port);
+    }
+    return;
+  }
   if (event.source === recent?.contentWindow) {
     if (data?.type === "sam-size" && Number.isInteger(data.height) && Number.isSafeInteger(data.count)) {
       recent.style.height = Math.min(480, Math.max(0, data.height)) + "px";
@@ -88,7 +111,7 @@ function receive(event: MessageEvent) {
 
 // Keep the private list mounted while task updates replace the project tree.
 export function syncSamRail(rail: HTMLElement) {
-  const next = ui.assistantEnabled && new URLSearchParams(window.location.search).get("simulation") !== "1" ? viewerOrigin(ui.viewerOrigin) : null;
+  const next = ui.assistantEnabled && !simulationActive() ? viewerOrigin(ui.viewerOrigin) : null;
   if (next !== origin || recent && !rail.contains(recent)) {
     appearance?.disconnect();
     dimensions?.disconnect();

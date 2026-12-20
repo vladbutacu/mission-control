@@ -23,15 +23,22 @@ async function dashboard(enabled = "1", origin = viewer) {
   await once(server, "listening");
   onTestFinished(() => { server.close(); });
   const api = request(server);
-  const post = (path = access) => api.post(path).set("Origin", viewer).type("text/plain");
+  const address = server.address();
+  if (!address || typeof address === "string") throw Error("Expected TCP server");
+  const dashboardOrigin = "http://127.0.0.1:" + address.port;
+  const post = (path = access) => {
+    const req = api.post(path).type("text/plain");
+    if (path === redeem) return req.set("Origin", viewer);
+    return req.set("Origin", dashboardOrigin).set("X-Sam-Viewer-Origin", viewer).set("Cookie", "session=synthetic");
+  };
   const consume = () => post(redeem).set("X-Sam-Viewer", "1").send(digest);
   return { api, post, consume };
 }
 
 it("admits a paired challenge once and keeps it out of dashboard state", async () => {
   const { api, post, consume } = await dashboard();
-  const response = await post().send(digest).expect(204)
-    .expect("Access-Control-Allow-Origin", viewer).expect("Cache-Control", "no-store");
+  const response = await post().send(digest).expect(204).expect("Cache-Control", "no-store");
+  expect(response.headers["access-control-allow-origin"]).toBeUndefined();
   expect(response.headers["access-control-allow-credentials"]).toBeUndefined();
   const state = await api.get("/api/state").expect(200);
   expect(state.text).not.toContain(digest);
@@ -55,7 +62,9 @@ it("rejects malformed or unpaired registrations without allowing cross-origin re
   for (const attempt of [
     post().unset("Origin"), post().set("Origin", "http://[::1]:41235"),
     post().set("Host", "127.0.0.1:1"), post().set("Host", "localhost"),
-    post().set("Authorization", "Bearer synthetic"), post().set("Cookie", "foo=bar"),
+    post().set("Authorization", "Bearer synthetic"), post().set("Origin", viewer),
+    post().unset("X-Sam-Viewer-Origin"), post().set("X-Sam-Viewer-Origin", "http://[::1]:41235"),
+    api.post(access).type("text/plain").set("Origin", viewer),
     post(access + "?extra=1"), post(access + "/"), post(access.toUpperCase()), post().type("application/json"),
   ]) {
     const response = await attempt.send(digest).expect(403).expect("Cache-Control", "no-store");
@@ -73,6 +82,8 @@ it("requires the server header and matching origin on redemption", async () => {
   await post().send(digest).expect(204);
   await post(redeem).send(digest).expect(403);
   await consume().set("Origin", "http://[::1]:41235").expect(403);
+  await consume().set("Cookie", "session=synthetic").expect(403);
+  await consume().set("Authorization", "Bearer synthetic").expect(403);
   const preflight = await api.options(redeem).set("Origin", viewer).expect(403);
   expect(preflight.headers["access-control-allow-origin"]).toBeUndefined();
   await consume().expect(204);
