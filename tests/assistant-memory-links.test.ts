@@ -277,3 +277,21 @@ it("does not discard trailing qualifiers when selecting an automatic review", as
   const memory = memoryTools(rows, () => { throw Error("Unexpected proposal"); });
   expect(await memory.direct("Connect Jules to Lisbon", new AbortController().signal)).toBeUndefined();
 });
+
+it("asks for narrower filters before a broad browse exhausts the model window", async () => {
+  const rows = Array.from({ length: 100 }, (_, i) => ({
+    ...records()[0]!, ref: String(i), text: "item" + i + " " + "x".repeat(900),
+  }));
+  const memory = memoryTools(rows, () => {});
+  const read = (input: object) => memory.tools[0]!.execute(input, new AbortController().signal);
+  expect(await read({})).toMatchObject({ error: expect.stringMatching(/narrow/i) });
+  expect(memory.consulted.size).toBe(0);
+  expect(await read({ query: "item99" })).toMatchObject([{ ref: "99" }]);
+});
+
+it("does not mark an oversized single memory as read", async () => {
+  const memory = createTools(records(), oneProposal(() => {}), 100);
+  const result = await memory.tools[0]!.execute({ query: "Jules" }, new AbortController().signal);
+  expect(result).toHaveProperty("error");
+  expect(memory.consulted.size).toBe(0);
+});

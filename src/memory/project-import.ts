@@ -3,6 +3,7 @@ import { basename, dirname, join, relative, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { withProjectNotes, type ProjectNotes, type ProjectStore } from "./project-store.ts";
 import { digest, scanSource, type Page } from "./project-source.ts";
+import { checkRegistry } from "./inventory.ts";
 
 interface Input {
   root: string;
@@ -50,6 +51,14 @@ async function validateDestinations(root: string, destinations: readonly Project
   return [...projects];
 }
 
+export function importedNotes(notes: ProjectNotes, now: number) {
+  const rows = notes.list(now);
+  return new Map(rows.map(row => {
+    if (row.assertion.aliases.length !== 1) throw Error("Unexpected import aliases");
+    return [row.assertion.aliases[0]!, row];
+  }));
+}
+
 function reconcile(notes: ProjectNotes, store: ProjectStore, pages: Page[]) {
   const receipts = pages.map((page, i) => receiptFor(store, page, i + 1));
   const manifest = notes.getMetadata("project-import");
@@ -60,9 +69,9 @@ function reconcile(notes: ProjectNotes, store: ProjectStore, pages: Page[]) {
     throw Error("Project import snapshot changed");
   }
   const now = Date.now();
-  for (const [index, page] of pages.entries()) {
+  const entries = pages.map((page, index) => {
     const receipt = receipts[index]!;
-    const { id, revision, scope } = receipt;
+    const { id, scope } = receipt;
     const archive = { ...receipt, rawBase64: page.rawBase64, updatedAt: page.updatedAt };
     const event = {
       requestId: digest(JSON.stringify([id, receipt.digest])),
@@ -73,11 +82,14 @@ function reconcile(notes: ProjectNotes, store: ProjectStore, pages: Page[]) {
       expectedRevision: index,
       assertion: page.assertion,
     };
-    if (fresh) {
-      notes.revise(event, now);
-      notes.setMetadata("import:" + id, JSON.stringify(archive));
-    }
-    const row = notes.read(page.slug, now);
+    return { event, archive };
+  });
+  if (fresh) notes.initialize(entries.map(entry => entry.event), now);
+  const rows = importedNotes(notes, now);
+  for (const { event, archive } of entries) {
+    const { id, revision, slug } = archive;
+    if (fresh) notes.setMetadata("import:" + id, JSON.stringify(archive));
+    const row = rows.get(slug);
     if (
       !row ||
       !isDeepStrictEqual(row, { ...event, revision, learnedAt: row.learnedAt }) ||
@@ -112,12 +124,13 @@ export async function importProjectMemory(input: Input) {
       const result = reconcile(notes, store, pages);
       notes.setMetadata("project-evidence", JSON.stringify(evidence));
       const project = store.scope.project;
-      const current = await scanSource(source, tools, [project], true);
+      const current = await scanSource(source, tools, [project], snapshot.registry);
       const blocked = snapshot.blocked.filter(({ file }) =>
         !file.startsWith("data/state/projects/") || file.startsWith(`data/state/projects/${project}/`));
       if (!isDeepStrictEqual(current, { registry: snapshot.registry, blocked, scopes: [snapshot.scopes[index]] })) {
         throw Error("Project source changed during import");
       }
+      await checkRegistry(source, snapshot.registry.version);
       return result;
     });
     receipts.push(...result.receipts);
@@ -125,5 +138,6 @@ export async function importProjectMemory(input: Input) {
     rebuilt += evidence.length;
   }
   if (!isDeepStrictEqual(await scan(), snapshot)) throw Error("Project source changed during import");
+  await checkRegistry(source, snapshot.registry.version);
   return { imported, unchanged: receipts.length - imported, blocked: snapshot.blocked, receipts, rebuilt };
 }

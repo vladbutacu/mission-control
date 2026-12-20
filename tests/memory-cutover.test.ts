@@ -210,3 +210,17 @@ it.each(["[null]", "not-json"])("reports a malformed task file without echoing r
   await writeFile(join(root, "data/state/tasks.json"), raw);
   await expect(preview()).rejects.toThrow(/tasks.json.*(record 1|JSON array)/);
 });
+
+it("bounds full note scans during a large single-project upgrade", async () => {
+  await previousInstallation(root);
+  for (let i = 0; i < 80; i++) await writeLegacyPage(root, "alpha", { ...original, slug: "orchard/item-" + i });
+  const result = await runMemoryCommand(["upgrade"], root);
+  const notes = await import("../src/memory/notes.ts");
+  const search = vi.spyOn(notes, "searchNotes");
+  const read = vi.spyOn(notes, "readNote");
+  const list = vi.spyOn(notes, "listNotes");
+  await confirm(result.match(/--confirm ([a-f0-9]{64})/)![1]!);
+  expect(search.mock.calls.length + read.mock.calls.length + list.mock.calls.length).toBeLessThan(30);
+  expect(await listMemoryPages(root, "alpha")).toHaveLength(81);
+  expect((await getMemoryPage(root, "alpha", "orchard/item-79")).content).toBe(original.content);
+});

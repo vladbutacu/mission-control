@@ -113,10 +113,48 @@ it("withdraws a message whose last label disappeared and refuses aborted work", 
   expect(calls).toHaveLength(2);
 });
 
-it("reports a gap before fetching metadata for an oversized backlog", async () => {
-  const { GoogleReset } = await import("../src/connectors/google/changes.ts");
+it("drains more than 500 changes across pages without losing the previous checkpoint", async () => {
   const messagesAdded = Array.from({ length: 501 }, (_, i) => ({ message: { id: String(i) } }));
-  const { reads, calls } = provider({ historyId: "900", history: [{ messagesAdded }] });
-  await expect(reads.changes(undefined, "20", signal)).rejects.toBeInstanceOf(GoogleReset);
-  expect(calls).toHaveLength(1);
+  const items = messagesAdded.map(({ message }) => ({ ...metadata, id: message.id }));
+  const { reads, calls } = provider({ historyId: "900", history: [{ messagesAdded }], nextPageToken: "second" },
+    ...items, { historyId: "901", history: [{ messagesDeleted: [arrival] }] });
+  let batch = await reads.changes(undefined, "20", signal);
+  const changes = [...batch.changes];
+  while (batch.backlog) {
+    expect(batch.cursor).toBe("20");
+    expect(batch.changes.length).toBeLessThanOrEqual(32);
+    batch = await reads.changes(undefined, batch.cursor, signal, batch.backlog);
+    changes.push(...batch.changes);
+  }
+  expect(batch.cursor).toBe("901");
+  expect(calls.at(-1)?.searchParams.get("pageToken")).toBe("second");
+  expect(changes.map(item => item.id)).toEqual([...items.map(item => item.id), "a1"]);
+  expect(changes.at(-1)?.deleted).toBe(true);
+});
+
+it("stops a looping Gmail continuation without advancing past the missing page", async () => {
+  const page = { historyId: "22", nextPageToken: "repeat" };
+  const { reads } = provider(page, page);
+  const first = await reads.changes(undefined, "20", signal);
+  expect(first.cursor).toBe("20");
+  await expect(reads.changes(undefined, first.cursor, signal, first.backlog)).rejects.toThrow("Google unavailable");
+});
+
+it("advances beyond a hundred distinct Gmail pages without resetting history", async () => {
+  const { reads } = provider(...Array.from({ length: 102 }, (_, i) => ({
+    historyId: "999", ...(i < 101 && { nextPageToken: String(i + 1) }),
+  })));
+  let batch = await reads.changes(undefined, "20", signal);
+  for (let i = 0; i < 101; i++) batch = await reads.changes(undefined, batch.cursor, signal, batch.backlog);
+  expect(batch).toEqual({ cursor: "999", changes: [] });
+});
+
+it("restarts history from the saved cursor if Gmail rejects a page token", async () => {
+  const { reads, calls } = provider({ historyId: "22", nextPageToken: "invalid" },
+    new Response(null, { status: 400 }), { historyId: "23", history: [{ messagesDeleted: [arrival] }] });
+  const first = await reads.changes(undefined, "20", signal);
+  const resumed = await reads.changes(undefined, first.cursor, signal, first.backlog);
+  expect(resumed).toEqual({ cursor: "23", changes: [{ id: "a1", deleted: true, revision: "23" }] });
+  expect(calls.at(-1)?.searchParams.get("startHistoryId")).toBe("20");
+  expect(calls.at(-1)?.searchParams.has("pageToken")).toBe(false);
 });

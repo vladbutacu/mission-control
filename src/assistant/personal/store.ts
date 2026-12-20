@@ -5,7 +5,7 @@ import type { Routine } from "./routines.ts";
 import type { Reminder } from "./reminders.ts";
 import type { GoogleReceipt, PersonalRecord } from "./contract.ts";
 import type { Advice } from "./advice.ts";
-import type { GoogleChange } from "../../connectors/google/changes.ts";
+import type { GoogleChange, MailBacklog } from "../../connectors/google/changes.ts";
 import { privateDatabase } from "../service/private-database.ts";
 
 export type Feed = {
@@ -14,6 +14,7 @@ export type Feed = {
   checkedAt?: number;
   interrupted?: boolean;
   pending: GoogleChange[];
+  backlog?: MailBacklog;
   deferred?: { batch: number; change: GoogleChange; refs: string[] }[];
 };
 

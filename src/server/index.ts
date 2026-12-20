@@ -17,7 +17,6 @@ import { createGoogleConnectors } from "../connectors/google/index.ts";
 import { getConnectorVault } from "../connectors/vault/index.ts";
 import { loadAgentConfig } from "../core/agents/config/store.ts";
 import { loadAllWorkflows } from "../core/workflows/index.ts";
-import { ensureGrokMcp } from "../mcp/launcher.ts";
 import { startDaemonLoop } from "../daemon/loop.ts";
 import {
   reconcileInterruptedTasks,
@@ -85,16 +84,8 @@ await ensureHarnessRepository(root);
 // Materialize the connector vault with the resolved root so a file backend
 // (the default off macOS) stores tokens under the right harness root.
 const google = createGoogleConnectors(root, getConnectorVault(root));
-const agentConfig = await loadAgentConfig(root);
+await loadAgentConfig(root);
 await loadAllWorkflows(root);
-try {
-  const grokTool = agentConfig.tools.find((tool) => tool.adapter === "grok" && tool.enabled);
-  if (grokTool) {
-    await ensureGrokMcp(root, grokTool.command);
-  }
-} catch (err) {
-  console.warn(`Grok MCP setup skipped: ${(err as Error).message}`);
-}
 
 const reconciled = await reconcileInterruptedTasks(root);
 await reconcileTaskConditions(root).catch(error => console.warn("Could not retire deleted task warnings", error));

@@ -40,9 +40,10 @@ export function useGoogleSettings(enabled: boolean) {
 
 type Attempt = { id: string; url: string };
 
-function GoogleSignIn({ provider, configured, onConnected, refresh }: {
+function GoogleSignIn({ provider, configured, canReplaceClient, onConnected, refresh }: {
   provider: ConnectorProviderStatus;
   configured: boolean;
+  canReplaceClient?: boolean;
   onConnected: (id: string) => void;
   refresh: () => Promise<void>;
 }) {
@@ -104,7 +105,7 @@ function GoogleSignIn({ provider, configured, onConnected, refresh }: {
   async function configure(file: File) {
     const { installed: { client_id, client_secret } } = JSON.parse(await file.text());
     if (typeof client_id !== "string" || typeof client_secret !== "string") throw new Error();
-    await api(`${base}/client`, { method: "POST", body: JSON.stringify({ installed: { client_id, client_secret } }) });
+    await api(`${base}/client`, { method: "POST", body: JSON.stringify({ installed: { client_id, client_secret }, ...(canReplaceClient && { replace: true }) }) });
     await refresh();
   }
 
@@ -135,9 +136,9 @@ function GoogleSignIn({ provider, configured, onConnected, refresh }: {
 
   return (
     <section class="connector-connect">
-      {!configured ? (
+      {(!configured || (canReplaceClient && !attempt)) && (
         <div class="connector-connect-field">
-          <p class="connector-connect-hint">Google sign-in is unavailable in this build.</p>
+          {!configured && <p class="connector-connect-hint">Import a desktop client to enable Google sign-in.</p>}
           <details>
             <summary>Advanced setup</summary>
             <p class="connector-connect-hint">Import a Google Desktop OAuth client for both connectors.</p>
@@ -149,11 +150,12 @@ function GoogleSignIn({ provider, configured, onConnected, refresh }: {
                 if (file) void run(() => configure(file), "Could not import the desktop client. Check the JSON file.");
               }} />
             <button type="button" class="btn btn-primary" disabled={busy} onClick={() => fileInput.current?.click()}>
-              {busy ? "Importing…" : "Import client JSON"}
+              {busy ? "Importing…" : canReplaceClient ? "Replace client JSON" : "Import client JSON"}
             </button>
           </details>
         </div>
-      ) : attempt && path ? (
+      )}
+      {configured && (attempt && path ? (
         <div class="connector-account-picker">
           {attempt.blocked
             ? <a class="btn btn-primary" href={attempt.url} target="_blank" rel="noopener noreferrer">Continue with Google</a>
@@ -173,7 +175,7 @@ function GoogleSignIn({ provider, configured, onConnected, refresh }: {
             <img src="/google-signin.png" alt="Sign in with Google" width={180} height={40} />
           </button>
         </div>
-      )}
+      ))}
       {error && <p role="alert">{error}</p>}
     </section>
   );
@@ -203,7 +205,8 @@ export function GoogleDetail({ provider, google, linked }: {
             {account && <GoogleAccess key={account.id} account={account} sam={settings.sam} refresh={refresh}
               initiallyOpen={account.id === linked && choice === undefined && !account.reconnect} />}
             {(!accounts.length || choice === null || account?.reconnect) &&
-              <GoogleSignIn provider={provider} configured={settings.configured} onConnected={choose} refresh={refresh} />}
+              <GoogleSignIn provider={provider} configured={settings.configured} canReplaceClient={!!settings.canReplaceClient}
+                onConnected={choose} refresh={refresh} />}
           </>
         )}
     </div>

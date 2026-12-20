@@ -73,6 +73,7 @@ export async function organizeMemory(
   const pending = [];
   const reserve = remaining / 2;
   for (const { ref, text, links, identities, kind, at, confirmedAt } of active) {
+    if (pending.length >= 32) break;
     if (links) continue;
     const source = { ref, text, kind, at: new Date(at).toISOString(), identities, confirmedAt: confirmedAt ? new Date(confirmedAt).toISOString() : undefined };
     const cost = Buffer.byteLength(JSON.stringify(source)) + 256;

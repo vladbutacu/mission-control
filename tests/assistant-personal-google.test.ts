@@ -277,3 +277,32 @@ it("preserves details only visible through a second shared grant and collapses i
     { account: "two@example.test", events: [{ id: "private", summary: "Prep" }] },
   ] });
 });
+
+it("retries saving rotated credentials before sending further reads", async () => {
+  const { restoreGoogle } = await import("../src/connectors/google/oauth.ts");
+  stub({ ...tokens, refresh_token: "replacement" }, { messages: [] });
+  const rotated = vi.fn().mockRejectedValueOnce(Error("vault unavailable")).mockResolvedValue(undefined);
+  const grant = restoreGoogle(client, mail, {
+    email: identity.email, subject: identity.sub, tokens: { expires: 0, access: "expired", refresh: "original" },
+  }, { rotated, denied: vi.fn() });
+  await expect(grant.reads.searchMail("test", undefined, signal)).rejects.toThrow("vault unavailable");
+  expect(request).toHaveBeenCalledTimes(1);
+  await grant.reads.searchMail("test", undefined, signal);
+  expect(rotated).toHaveBeenCalledTimes(2);
+  expect(rotated.mock.calls[1]![0]).toMatchObject({ refresh: "replacement" });
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it("renews an expired pending rotation with the replacement refresh token", async () => {
+  const { restoreGoogle } = await import("../src/connectors/google/oauth.ts");
+  stub({ ...tokens, expires_in: 1, refresh_token: "replacement" },
+    { ...tokens, refresh_token: "second", access_token: "current" }, { messages: [] });
+  const rotated = vi.fn().mockRejectedValueOnce(Error("offline")).mockResolvedValue(undefined);
+  const grant = restoreGoogle(client, mail, {
+    email: identity.email, subject: identity.sub, tokens: { expires: 0, access: "expired", refresh: "original" },
+  }, { rotated, denied: vi.fn() });
+  await expect(grant.reads.searchMail("test", undefined, signal)).rejects.toThrow("offline");
+  await grant.reads.searchMail("test", undefined, signal);
+  expect((request.mock.calls[1]![1]?.body as URLSearchParams)?.get("refresh_token")).toBe("replacement");
+  expect(new Headers(request.mock.calls[2]![1]?.headers).get("Authorization")).toBe("Bearer current");
+});

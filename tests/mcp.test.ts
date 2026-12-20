@@ -304,8 +304,8 @@ describe("mcp launcher", { concurrent: false }, () => {
   });
 
   it.each(["[]", JSON.stringify({ [retiredName]: { command: "external" } })])(
-    "ensureGrokMcp adds only the missing mission-control entry to %s", async (registry) => {
-      const { ensureGrokMcp, resolveMissionControlLauncher, grokMcpArgFlags } = await import("../src/mcp/launcher.ts");
+    "Grok launch adds only the missing mission-control entry to %s", async (registry) => {
+      const { writeLaunchExtensions, resolveMissionControlLauncher, grokMcpArgFlags } = await import("../src/mcp/launcher.ts");
       const launch = resolveMissionControlLauncher();
       const addCalls: string[][] = [];
 
@@ -324,8 +324,13 @@ describe("mcp launcher", { concurrent: false }, () => {
         callback(new Error(`unexpected execFile call: ${cmdArgs.join(" ")}`), "", "");
       });
 
-      await ensureGrokMcp(harnessRoot, "agent");
-
+      const result = await writeLaunchExtensions({
+        tool: toolFor("grok"), harnessRoot, cwd: harnessRoot, runId: "run-grok",
+        runDir: path.join(harnessRoot, "data", "runs", "run-grok"),
+        extensions: [], enabledExtensionIds: []
+      });
+      expect(result.env).toEqual({ HARNESS_ROOT: harnessRoot, HARNESS_RUN_ID: "run-grok" });
+      expect(execFileMock.mock.calls.map(execCmdArgs)).toEqual([["mcp", "list", "--json"], addCalls[0]]);
       expect(addCalls).toHaveLength(1);
       expect(addCalls[0]).toEqual([
         "mcp",

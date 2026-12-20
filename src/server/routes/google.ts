@@ -23,7 +23,8 @@ export function createGoogleRouter(google: GoogleConnectors) {
   }));
   router.post("/client", asyncRoute(async (req, res) => {
     const installed = record(record(req.body)["installed"]);
-    await google.configure({ clientId: string(installed["client_id"]), clientSecret: string(installed["client_secret"]) });
+    await google.configure({ clientId: string(installed["client_id"]), clientSecret: string(installed["client_secret"]) },
+      req.body.replace === true);
     res.sendStatus(204);
   }));
   router.post("/:provider/connect", asyncRoute(async (req, res) => {

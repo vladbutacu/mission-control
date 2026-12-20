@@ -17,7 +17,7 @@ export function duplicateMemory(records: PersonalRecord[], kind: PersonalRecord[
   return records.some(record => record.ref !== except && record.kind === kind && !record.completed && memoryKey(record.text) === key);
 }
 
-export function memoryTools(records: PersonalRecord[], offer: Offer) {
+export function memoryTools(records: PersonalRecord[], offer: Offer, resultBytes = 32768) {
   const current = records.filter(record => !record.completed);
   const consulted = new Set<string>();
   function preview(draft: MemoryProposal) {
@@ -46,10 +46,18 @@ export function memoryTools(records: PersonalRecord[], offer: Offer) {
         return matches(row.text) || row.links?.some(({ subject, relation, object }) =>
           matches([subject.name, relation, object.name].join(" ")));
       });
-      return rows.map(({ ref, kind, text, at, links, review }) => {
-        consulted.add(ref);
-        return { ref, kind, text, ...(review && { review }), ...(!review && { links: links ?? [] }), updated: new Date(at).toISOString() };
-      });
+      const results = [];
+      let remaining = resultBytes;
+      for (const { ref, kind, text, at, links, review } of rows) {
+        const item = { ref, kind, text, ...(review && { review }), ...(!review && { links: links ?? [] }),
+          updated: new Date(at).toISOString() };
+        remaining -= Buffer.byteLength(JSON.stringify(item)) + 1;
+        if (remaining < 0) return { error: rows.length === 1 ? "This memory exceeds the available context." :
+          "Too many matches. Narrow the search with a query, profile or kind." };
+        results.push(item);
+      }
+      for (const item of results) consulted.add(item.ref);
+      return results;
     });
   const propose = tool("propose_memory", "When explicitly asked to remember or correct something, propose a memory for review. Use replace for a correction to a memory you read this turn.",
     { kind: "fact, preference or follow-up", text: "Complete current wording", replace: "Optional ref from read_memory to update" },
@@ -62,7 +70,12 @@ export function memoryTools(records: PersonalRecord[], offer: Offer) {
       if (duplicateMemory(current, kind, value)) return { status: "Already saved." };
       return preview({ ref: randomUUID(), kind, text: value.trim(), ...(prior && { replace: prior.ref, previous: prior.text, previousKind: prior.kind, previousLinks: linkSnapshot(prior) }) });
     });
-  const link = linkTool(current, consulted, preview);
+  let attemptedLink = false;
+  const proposal = linkTool(current, consulted, preview);
+  const link = { ...proposal, execute(...args: Parameters<typeof proposal.execute>) {
+    attemptedLink = true;
+    return proposal.execute(...args);
+  } };
   async function direct(request: string, signal: AbortSignal) {
     const change = directConnection(request, current);
     if (!change) return;
@@ -74,7 +87,7 @@ export function memoryTools(records: PersonalRecord[], offer: Offer) {
     }
     return link.execute(change, signal);
   }
-  return { tools: [read, propose, link], consulted, direct };
+  return { tools: [read, propose, link], consulted, direct, get attemptedLink() { return attemptedLink; } };
 }
 
 export function saveMemory(records: PersonalRecord[], proposal: MemoryProposal, chatId: string, at: number) {

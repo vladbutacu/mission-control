@@ -1,5 +1,5 @@
 import { eventStarts, received } from "./activity.ts";
-import { googleChanges, type GoogleDelta } from "./changes.ts";
+import { googleChanges, type GoogleDelta, type MailBacklog } from "./changes.ts";
 import { parseFragment, type DefaultTreeAdapterTypes } from "parse5";
 import type { GoogleCalendar } from "../../shared/google-connectors.ts";
 
@@ -7,7 +7,7 @@ export type GoogleScopes = { gmail: boolean; calendar: boolean };
 export type GoogleReads = {
   received(from: number, until: number, signal: AbortSignal): Promise<number[]>;
   eventStarts(calendarId: string, from: number, until: number, signal: AbortSignal): ReturnType<typeof eventStarts>;
-  changes(calendarId: string | undefined, cursor: string | undefined, signal: AbortSignal): Promise<GoogleDelta>;
+  changes(calendarId: string | undefined, cursor: string | undefined, signal: AbortSignal, backlog?: MailBacklog): Promise<GoogleDelta>;
   searchMail(query: string, page: string | undefined, signal: AbortSignal): Promise<unknown>;
   readMail(id: string, signal: AbortSignal): Promise<unknown>;
   event(calendarId: string, eventId: string, signal: AbortSignal): Promise<{
@@ -138,9 +138,9 @@ export function googleReads(scopes: GoogleScopes, get: Get, mailbox?: string): G
       if (!scopes.calendar) throw Error("Google denied");
       return eventStarts(get, calendarId, from, until, signal);
     },
-    async changes(calendarId, cursor, signal) {
+    async changes(calendarId, cursor, signal, backlog) {
       if (!(calendarId === undefined ? scopes.gmail : scopes.calendar)) throw Error("Google denied");
-      return googleChanges(get, calendarId, cursor, signal);
+      return googleChanges(get, calendarId, cursor, signal, backlog);
     },
     async searchMail(query, page, signal) {
       if (!scopes.gmail) throw Error("Google denied");

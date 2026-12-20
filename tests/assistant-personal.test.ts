@@ -320,3 +320,18 @@ it("suspends denied sharing across restart and restores the grant only after the
   const resumed = await enter();
   expect((await (await resumed("inbox")).json()).personal.records).toMatchObject([{ text: "Blue notebook" }]);
 });
+
+it("replaces an imported Desktop client only after all Google services disconnect", async () => {
+  const { state, connect, disconnect, api, origin } = await settings();
+  const replace = () => api.post("/api/connectors/google/client").set(origin).send({
+    replace: true, installed: { client_id: "corrected-client", client_secret: "corrected-secret" },
+  });
+  const id = await connect("gmail");
+  await replace().expect(400);
+  await disconnect(id);
+  await replace().expect(204);
+  expect(await state()).toMatchObject({ configured: true, canReplaceClient: true });
+  const result = await api.post("/api/connectors/google/gmail/connect").set(origin).send({}).expect(200);
+  expect(new URL(result.body.url).searchParams.get("client_id")).toBe("corrected-client");
+  await api.delete("/api/connectors/google/pending/" + result.body.id).set(origin).expect(204);
+});

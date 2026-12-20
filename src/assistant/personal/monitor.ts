@@ -33,7 +33,11 @@ function apply(feed: Feed, batch: GoogleDelta, now: number) {
   for (const change of batch.changes) pending.set(change.id, change);
   feed.pending = [...pending.values()];
   feed.cursor = batch.cursor;
-  feed.checkedAt = now;
+  if (batch.backlog) feed.backlog = batch.backlog;
+  else {
+    delete feed.backlog;
+    feed.checkedAt = now;
+  }
 }
 
 function backoff(error: unknown, failures: number) {
@@ -51,6 +55,7 @@ export function createMonitor({ store, sources, now = Date.now, notify, review }
   let unavailable = false;
   let closed = false;
   let reviewFailed = false;
+  let reviewing = false;
 
   function visible(row: Advice) {
     return !row.recheck && !unavailable && !closed && row.access.every(key => {
@@ -61,8 +66,9 @@ export function createMonitor({ store, sources, now = Date.now, notify, review }
 
   function project(advice: Advice[] = []): Pick<PersonalProfile, "inbox" | "monitoring" | "previousGap"> {
     const states = active.map(r => progress.get(r.key)?.state);
+    const checking = reviewing || !states.length || states.includes(undefined) || states.includes("checking");
     const monitoring = unavailable || states.includes("delayed") ? "delayed" : states.includes("gap") ? "gap" :
-      reviewFailed ? "review-failed" : !states.length || states.includes(undefined) ? "checking" : "current";
+      reviewFailed ? "review-failed" : checking ? "checking" : "current";
     const previousGap = active.some(r => progress.get(r.key)?.previousGap);
     return { monitoring, ...(previousGap && { previousGap }), inbox: advice.filter(visible).map(row => row.item) };
   }
@@ -86,7 +92,7 @@ export function createMonitor({ store, sources, now = Date.now, notify, review }
     if (prior && prior.next > now()) return;
     const attempt = AbortSignal.any([signal, AbortSignal.timeout(90_000)]);
     try {
-      const result = await source.reads.changes(calendarId, saved.cursor, attempt);
+      const result = await source.reads.changes(calendarId, saved.cursor, attempt, saved.backlog);
       attempt.throwIfAborted();
       const at = now();
       await store.update(data => {
@@ -96,6 +102,10 @@ export function createMonitor({ store, sources, now = Date.now, notify, review }
         apply(feed, result, at);
       }, attempt);
       signal.throwIfAborted();
+      if (result.backlog) {
+        progress.set(key, { state: "checking", next: at, failures: 0 });
+        return;
+      }
       progress.set(key, { state: "current", previousGap: !!saved.interrupted, checkedAt: at,
         next: at + interval + Math.floor(Math.random() * 15_000), failures: 0 });
     } catch (error) {
@@ -107,6 +117,7 @@ export function createMonitor({ store, sources, now = Date.now, notify, review }
           if (!feed) return;
           invalidate(data, key);
           delete feed.cursor;
+          delete feed.backlog;
           feed.pending = [];
           feed.interrupted = true;
         }, signal);
@@ -136,6 +147,8 @@ export function createMonitor({ store, sources, now = Date.now, notify, review }
     }, signal);
     unavailable = false;
     if (!next.length) return;
+    reviewing = !!review;
+    if (reviewing) notify();
     let index = 0;
     async function worker() {
       while (index < next.length && !signal.aborted) {
@@ -160,6 +173,7 @@ export function createMonitor({ store, sources, now = Date.now, notify, review }
       }
     }
     signal.throwIfAborted();
+    reviewing = false;
     notify();
     schedule(signal, Math.min(...next.map(r => progress.get(r.key)!.next)) - now());
   }
@@ -185,6 +199,7 @@ export function createMonitor({ store, sources, now = Date.now, notify, review }
     controller = new AbortController();
     progress.clear();
     reviewFailed = false;
+    reviewing = false;
     active = [];
     running = undefined;
     return check();

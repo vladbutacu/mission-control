@@ -5,7 +5,7 @@ import { withStateWriteLease } from "../core/backup/coordination.ts";
 import { withFileLock } from "../core/infra/fs.ts";
 import { getProject, type ProjectRecord } from "../core/projects/registry.ts";
 import { collectEvidence, type Evidence } from "./project-evidence.ts";
-import { inspectFile, newProjectStore, projectFiles, readIdentity, saveIdentity } from "./project-identity.ts";
+import { inspectFile, newProjectStore, projectFiles, readIdentity, recoverProjectEdit, saveIdentity } from "./project-identity.ts";
 import { withProjectNotes, type ProjectNotes, type ProjectStore } from "./project-store.ts";
 
 async function activeProject(root: string, projectId: string) {
@@ -26,6 +26,7 @@ export async function currentProjectStore(root: string, projectId: string): Prom
 
 async function provision(root: string, project: ProjectRecord) {
   const files = projectFiles(root, project.id);
+  await recoverProjectEdit(root, project);
   const current = await readIdentity(root, project);
   const pending = await readIdentity(root, project, true);
   const db = await inspectFile(files.database);
@@ -92,15 +93,19 @@ export function withProjectEvidence<T>(root: string, projectId: string,
   });
 }
 
-function transact<T>(root: string, project: ProjectRecord, store: ProjectStore,
+async function transact<T>(root: string, project: ProjectRecord, store: ProjectStore,
   work: (notes: ProjectNotes, store: ProjectStore) => T | Promise<T>) {
   const projectId = project.id;
-  return withProjectNotes(store, async notes => {
+  const files = projectFiles(root, projectId);
+  let changed = false;
+  const value = await withProjectNotes(store, async notes => {
     const revision = notes.revision;
     const result = await work(notes, store);
     if (!isDeepStrictEqual(store, await currentProjectStore(root, projectId))) throw Error("Project enrollment changed.");
-    // Record a new version before commit so losing the database cannot make an older backup appear current.
-    if (notes.revision !== revision) await saveIdentity(projectFiles(root, projectId).identity, project, store, notes.version);
+    changed = notes.revision !== revision;
+    if (changed) await saveIdentity(files.pending, project, store, notes.version);
     return result;
   });
+  if (changed) await rename(files.pending, files.identity);
+  return value;
 }

@@ -26,6 +26,10 @@ export type PersonalProfile = {
   monitoring?: "current" | "checking" | "delayed" | "gap" | "review-failed";
 };
 
+export function inboxCount({ monitoring, inbox }: Pick<PersonalProfile, "monitoring" | "inbox">) {
+  return monitoring && monitoring !== "current" ? undefined : inbox?.length ?? 0;
+}
+
 export type PersonalAdvice = {
   ref: string;
   title: string;

@@ -25,6 +25,8 @@ it("keeps drafts separate while inspecting, discussing and dismissing advice", a
       },
       chat: { turns: [] }, send, clearChat: vi.fn(), act: action,
     }), root));
+    expect(root.querySelector("#inboxOpenCount")?.textContent).not.toContain("1 open");
+    expect(root.querySelector("button[aria-label=Inbox] .count")).toBeNull();
     const input = root.querySelector("input")!;
     await act(async () => {
       input.value = "General draft";

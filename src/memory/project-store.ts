@@ -80,6 +80,7 @@ export interface ProjectNotes {
   list(now: number): ReturnType<typeof listNotes>;
   read(id: string, now: number, revision?: number): ReturnType<typeof readNote>;
   search(query: string, now: number): ReturnType<typeof searchNotes>;
+  initialize(events: NoteEvent[], now: number): void;
   revise(event: NoteEvent, now: number): number;
   getMetadata(key: string): string | undefined;
   setMetadata(key: string, value: string): void;
@@ -185,6 +186,13 @@ async function edit<T>(tx: Transaction, row: Snapshot, scope: ProjectScope, work
           .filter((entry: { id: string }) => entry.id !== id)));
         listNotes(state, scope, now);
         fence++;
+      },
+      initialize(events, now) {
+        requireValid(!current().revisions.length && !state.noOps.length && events.every(visible));
+        const revisions = structuredClone(events).map((event, i) => ({ ...event, revision: i + 1, learnedAt: now }));
+        const initial = { ...state, revisions };
+        listNotes(initial, scope, now);
+        state = initial;
       },
       revise(event, now) {
         requireValid(visible(event));

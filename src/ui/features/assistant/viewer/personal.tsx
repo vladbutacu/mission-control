@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { PersonalAction, PersonalProfile } from "../../../../assistant/personal/contract.ts";
+import { inboxCount, type PersonalAction, type PersonalProfile } from "../../../../assistant/personal/contract.ts";
 import type { ViewerSnapshot } from "../../../../assistant/service/protocol.ts";
 import { useSidebar } from "./sidebar.js";
 import { TodayComposer } from "./today.js";
@@ -120,7 +120,7 @@ export function PersonalReader({ initialPage = "chat", profile, chat, send, chan
     {enabled && <nav aria-label="Assistant">
       {initialPage === "today" ? <button aria-pressed={today} onClick={() => show("today")}><Sun />Today</button> :
       <button aria-pressed={!memory && !inbox && !schedule && !discussion && !openingDiscussion} onClick={() => void navigate(previous.current ?? "new")}><Icon name="reply" />Chat</button>}
-      <InboxButton count={items.length} selected={inbox || !!discussion || (!schedule && openingDiscussion)} onClick={() => show("inbox")} />
+      <InboxButton count={inboxCount(profile)} selected={inbox || !!discussion || (!schedule && openingDiscussion)} onClick={() => show("inbox")} />
       <button aria-pressed={schedule} onClick={() => { focus(""); show("schedule"); }}><Icon name="clock" />Schedule</button>
       {personal && <button aria-label="All chats" aria-pressed={chats} onClick={() => show("chats")}><Icon name="reply" />Chats</button>}
       {personal && <button aria-label="New chat" onClick={() => void navigate("new")}><Icon name="plus" />New</button>}

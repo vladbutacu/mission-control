@@ -1,4 +1,5 @@
 import { lstat, readFile, readdir } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import path from "node:path";
 
 const required = [
@@ -13,7 +14,7 @@ interface Entry {
   action: "stage" | "quarantine" | "preserve" | "rebuild" | "review";
 }
 
-function classify(file: string, projects: Set<string>): Entry | undefined {
+function classify(file: string, projects: ReadonlySet<string>): Entry | undefined {
   const match = /^data\/state\/projects\/([^/]+)\/(memory|memory-index)\/(.+)$/.exec(file);
   if (/^data\/(state\/)?memory-index\//.test(file)) {
     return { file, owner: null, action: "rebuild" };
@@ -41,41 +42,85 @@ function migrationPath(file: string) {
     /^data\/state\/projects\/[^/]+(?:$|\/memory(?:-index)?(?:\/|$))/.test(file);
 }
 
-// Use an offline copy. Registry helpers bootstrap missing defaults, which would alter the evidence.
-export async function inventoryEngineeringMemory(root: string, tools: readonly { name: string }[], scope: "audit" | "migration" = "audit", project?: string) {
+const registryPath = "data/state/projects.json";
+
+async function inspect(file: string) {
+  return lstat(file, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+  });
+}
+
+async function registryVersion(root: string) {
+  const info = await inspect(path.join(root, registryPath));
+  if (!info) return "missing";
+  if (!info.isFile()) throw Error("Unexpected link or invalid project registry");
+  // Identity catches atomic replacement. ctime also changes when a writer restores mtime.
+  return [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":");
+}
+
+export async function checkRegistry(root: string, version: string) {
+  if (await registryVersion(root) !== version) throw Error("Project source changed during import");
+}
+
+export interface RegistrySnapshot {
+  readonly version: string;
+  readonly hash: string;
+  readonly owners: ReadonlySet<string>;
+}
+
+// Registry helpers bootstrap missing defaults, which would alter the evidence.
+async function readRegistry(root: string): Promise<RegistrySnapshot> {
+  const version = await registryVersion(root);
+  const bytes = version === "missing" ? Buffer.from("[]") : await readFile(path.join(root, registryPath));
+  await checkRegistry(root, version);
+  const records = JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes));
+  if (!Array.isArray(records)) throw new Error("Invalid project registry");
+  const owners = new Set<string>();
+  for (const record of records) {
+    if (typeof record?.id !== "string" || !/^[\w-]+$/.test(record.id) || owners.has(record.id)) {
+      throw new Error("Invalid or duplicate project");
+    }
+    owners.add(record.id);
+  }
+  return { version, owners, hash: createHash("sha256").update(bytes).digest("hex") };
+}
+
+export async function inventoryEngineeringMemory(root: string, tools: readonly { name: string }[]) {
+  return (await inventory(root, tools, "audit")).report;
+}
+
+export async function inventory(root: string, tools: readonly { name: string }[], scope: "audit" | "migration",
+  pinned?: { project: string; registry: RegistrySnapshot }) {
   for (const name of required) {
     if (tools.filter(tool => tool.name === name).length !== 1) throw new Error(`Expected one tool: ${name}`);
   }
   if (!(await lstat(root)).isDirectory()) throw new Error("Expected an unlinked inventory directory");
   const files: string[] = [];
   async function walk(relative: string): Promise<void> {
+    if (pinned && relative === "data/state/projects") {
+      const file = path.posix.join(relative, pinned.project);
+      const entry = await inspect(path.join(root, file));
+      if (entry?.isDirectory()) await walk(file);
+      else if (entry && !entry.isFile()) throw Error("Unexpected link or unsupported entry: " + file);
+      return;
+    }
     for (const entry of await readdir(path.join(root, relative), { withFileTypes: true })) {
       const file = path.posix.join(relative, entry.name);
       if (scope === "migration" && !migrationPath(file)) continue;
-      if (project && relative === "data/state/projects" && entry.name !== project) continue;
       if (entry.isSymbolicLink()) throw new Error(`Unexpected link: ${file}`);
       if (entry.isDirectory()) await walk(file);
       else if (entry.isFile()) files.push(file);
       else throw new Error(`Unsupported entry: ${file}`);
     }
   }
+  if (pinned && !pinned.registry.owners.has(pinned.project)) throw Error("Unknown project destination");
   await walk("");
-  const registry = "data/state/projects.json";
-  const projects = new Set<string>();
-  if (files.includes(registry)) {
-    const records = JSON.parse(await readFile(path.join(root, registry), "utf8"));
-    if (!Array.isArray(records)) throw new Error("Invalid project registry");
-    for (const record of records) {
-      if (typeof record?.id !== "string" || !/^[\w-]+$/.test(record.id) || projects.has(record.id)) {
-        throw new Error("Invalid or duplicate project");
-      }
-      projects.add(record.id);
-    }
-  }
-  const entries = files.sort().flatMap(file => classify(file, projects) ?? []);
-  return {
+  const registry = pinned?.registry ?? await readRegistry(root);
+  const entries = files.sort().flatMap(file => classify(file, registry.owners) ?? []);
+  const report = {
     entries,
     quarantined: entries.filter(item => item.action === "quarantine").length,
     nonMemoryTools: [...required]
   };
+  return { registry, report };
 }

@@ -24,7 +24,7 @@ async function request(url: URL | string, signal: AbortSignal, options: RequestI
   } catch {
     throw Error("Google unavailable");
   }
-  if ([400, 401, 403].includes(response.status)) deny();
+  if ([400, 401, 403].includes(response.status)) throw Object.assign(Error("Google denied"), { status: response.status });
   if (!response.ok) {
     const status = response.status;
     const error = Object.assign(Error("Google unavailable"), url instanceof URL ? { status } : {});
@@ -78,23 +78,41 @@ function session(scopes: GoogleScopes, exchange: Exchange, { tokens: initial, su
   const life = new AbortController();
   let tokens: Tokens | undefined = initial;
   let refreshing: Promise<void> | undefined;
+  let pending: Tokens | undefined;
   function close() {
     tokens = undefined;
+    pending = undefined;
     life.abort();
   }
   async function renew(refresh: string, signal: AbortSignal) {
+    if (pending) {
+      const saved = pending;
+      await lifecycle?.rotated(saved);
+      if (!tokens) deny();
+      tokens = saved;
+      pending = undefined;
+      if (saved.expires > Date.now() + 30_000) return;
+      if (!saved.refresh || signal.aborted) deny();
+      refresh = saved.refresh;
+    }
     const updated = await exchange({ grant_type: "refresh_token", refresh_token: refresh }, signal).catch(async error => {
       if (error instanceof Error && error.message === "Google denied") await lifecycle?.denied();
       throw error;
     });
     if (!tokens || signal.aborted) deny();
-    tokens = { ...updated, refresh: updated.refresh ?? refresh };
-    if (tokens.refresh !== refresh) await lifecycle?.rotated(tokens);
+    const next = { ...updated, refresh: updated.refresh ?? refresh };
+    if (next.refresh !== refresh) {
+      pending = next;
+      await lifecycle?.rotated(next);
+      if (!tokens) deny();
+      pending = undefined;
+    }
+    tokens = next;
   }
   const reads = googleReads(scopes, async (url, caller) => {
     if (!tokens) deny();
     const signal = AbortSignal.any([caller, life.signal]);
-    if (tokens.expires <= Date.now() + 30_000) {
+    if (pending || tokens.expires <= Date.now() + 30_000) {
       if (!tokens.refresh) {
         await lifecycle?.denied();
         deny();

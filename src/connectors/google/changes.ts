@@ -12,7 +12,8 @@ export type GoogleChange = {
   replyTo?: string;
   recipientsOmitted?: true;
 };
-export type GoogleDelta = { cursor: string; changes: GoogleChange[] };
+export type MailBacklog = { revision: string; pages: string[]; remaining: [string, boolean][] };
+export type GoogleDelta = { cursor: string; changes: GoogleChange[]; backlog?: MailBacklog };
 
 export class GoogleReset extends Error {
   constructor() { super("Google checkpoint expired"); }
@@ -106,19 +107,35 @@ function collect(history: Page, pending: Map<string, boolean>) {
   }
 }
 
-async function mail(read: Read, cursor?: string): Promise<GoogleDelta> {
-  const start = cursor === undefined ? await baseline(read) : historyId(cursor);
+async function history(read: Read, start: string, pages: string[]): Promise<MailBacklog> {
   const url = new URL(gmail + "history");
   url.searchParams.set("startHistoryId", start);
   const pending = new Map<string, boolean>();
-  const last = await pages(read, url, page => {
-    for (const entry of entries(page["history"])) collect(entry, pending);
-    if (pending.size > 500) throw new GoogleReset();
-  }, 404);
-  const revision = historyId(last["historyId"]);
+  const token = pages.at(-1);
+  if (token) url.searchParams.set("pageToken", token);
+  let page: Page;
+  try {
+    page = await read(url);
+  } catch (error) {
+    if (token && status(error, 400)) return history(read, start, []);
+    if (status(error, 404)) throw new GoogleReset();
+    throw error;
+  }
+  for (const entry of entries(page["history"])) collect(entry, pending);
+  const revision = historyId(page["historyId"]);
   requireGoogle(BigInt(revision) >= BigInt(start));
+  const next = page["nextPageToken"] === undefined ? undefined : string(page["nextPageToken"]);
+  requireGoogle(!next || !pages.includes(next));
+  return { revision, pages: next ? [...pages.slice(-99), next] : [], remaining: [...pending] };
+}
+
+async function mail(read: Read, cursor?: string, backlog?: MailBacklog): Promise<GoogleDelta> {
+  const start = cursor === undefined ? await baseline(read) : historyId(cursor);
+  const { revision, remaining, pages } = backlog?.remaining.length ? backlog : await history(read, start, backlog?.pages ?? []);
   const changes: GoogleChange[] = [];
-  for (const [id, removed] of pending) {
+  // Persist the rest with the processed changes. Advance the history cursor only after the final batch.
+  const limit = 32;
+  for (const [id, removed] of remaining.slice(0, limit)) {
     const item = removed ? undefined : await read(messageUrl(id, "metadata")).catch(error => {
       if (!status(error, 404)) throw error;
       return undefined;
@@ -141,15 +158,18 @@ async function mail(read: Read, cursor?: string): Promise<GoogleDelta> {
     }
     changes.push({ id, deleted: true, revision });
   }
+  if (remaining.length > limit || pages.length) {
+    return { cursor: start, changes, backlog: { revision, pages, remaining: remaining.slice(limit) } };
+  }
   return { cursor: revision, changes };
 }
 
-export async function googleChanges(get: Get, calendarId: string | undefined, cursor: string | undefined, signal: AbortSignal) {
+export async function googleChanges(get: Get, calendarId: string | undefined, cursor: string | undefined, signal: AbortSignal, backlog?: MailBacklog) {
   const read: Read = async url => {
     requireGoogle(!signal.aborted);
     const page = await get(url, signal);
     requireGoogle(!signal.aborted);
     return page;
   };
-  return calendarId === undefined ? mail(read, cursor) : calendar(read, calendarId, cursor);
+  return calendarId === undefined ? mail(read, cursor, backlog) : calendar(read, calendarId, cursor);
 }

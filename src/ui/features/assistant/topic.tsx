@@ -7,12 +7,12 @@ export function Icon({ name }: { name: string }) {
 
 type InboxProps = { count: number; onClick: () => void };
 
-export function InboxButton({ count, selected, onClick }: InboxProps & { selected: boolean }) {
+export function InboxButton({ count, selected, onClick }: { count: number | undefined; selected: boolean; onClick: () => void }) {
   return <>
     <button aria-label="Inbox" aria-describedby="inboxOpenCount" aria-pressed={selected} onClick={onClick}>
-      <Icon name="inbox" />Inbox <span class="count" aria-hidden="true">{count}</span>
+      <Icon name="inbox" />Inbox {count !== undefined && <span class="count" aria-hidden="true">{count}</span>}
     </button>
-    <span id="inboxOpenCount" hidden>{count} open {count === 1 ? "item" : "items"}</span>
+    <span id="inboxOpenCount" hidden>{count === undefined ? "Count unavailable" : count + (count === 1 ? " open item" : " open items")}</span>
   </>;
 }
 

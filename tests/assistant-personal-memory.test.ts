@@ -216,3 +216,27 @@ it.each(["fact", "reminder"])("keeps the first %s proposal when another tool pro
   expect((await read()).proposal.kind).toBe(first);
   expect(JSON.stringify(requests.at(-1))).toContain("already awaiting review");
 });
+
+it.each([
+  ["Link Tom to Alice", "Done. See https://example.org", "No review card"],
+  ["Please link the documentation to the installation guide", "See https://example.org", "https://example.org"],
+  ["Link Tom to Alice", "All set.", "No review card"],
+  ["Link Alice to Documentation in my memory graph", "All set.", "No review card"],
+  ["Connect Gmail", "Open Settings.", "Open Settings."],
+  ["Link the documentation to the installation guide", "See https://example.org", "https://example.org"],
+  ["Link the documentation in your answer", "See https://example.org", "https://example.org"],
+  ["Link to the original article", "See https://example.org", "https://example.org"],
+  ["Add links to the sources in your previous answer", "See https://example.org", "https://example.org"],
+  ["Connect Eli to Hillford", "All set.", "No review card"],
+  ["Disconnect Eli from Hillford", "All set.", "No review card"],
+  ["Unlink Eli from Hillford", "All set.", "No review card"],
+  ["Link Eli to Hillford", "All set.", "No review card"],
+  ["Add a graph of weekly mail volume", "Here is the chart.", "Here is the chart."],
+])("distinguishes ordinary links from unsupported edits for %s", async (text, content, expected) => {
+  const { enter } = await setup(undefined, [{ role: "assistant", content }]);
+  const post = await enter();
+  const read = async () => (await post("inbox")).json();
+  const auth = headers((await read()).personal.context);
+  expect((await post("chat", { text }, auth)).status).toBe(204);
+  expect((await read()).chat.turns.at(-1).answer).toContain(expected);
+});

@@ -130,11 +130,23 @@ export function saveConnection(rows: PersonalRecord[], proposal: MemoryProposal)
   return true;
 }
 
-export function directConnection(request: string, rows: PersonalRecord[]) {
+export function connectionRequest(request: string) {
   const text = memoryKey(request).replace(/^(?:please |(?:can|could|would) you (?:please )?)/u, "");
   const verb = /^(add|connect|link|remove|delete|disconnect|unlink)\b/u.exec(text)?.[1];
-  if (!verb || /\b(?:don't|don’t|do not|unless|instead|except|if|or)\b/u.test(text)) return;
-  if (!/^(?:connect|disconnect|link|unlink)\b/u.test(text) && !/\b(?:link|connection|relationship)\b/u.test(text)) return;
+  if (!verb) return;
+  if (verb === "link" && !/\bmemory graph\b/u.test(text) &&
+      /\b(?:articles?|citations?|docs?|documentation|guides?|sources?|urls?|websites?)\b|https?:\/\//u.test(text)) return;
+  const pair = /^(?:connect|disconnect|link|unlink) (?!to\b).+ (?:to|from|with|and) .+/u.test(text);
+  if (!pair &&
+      !/\b(?:connections?|relationships?|links? between|(?:graph|memory) links?)\b/u.test(text)) return;
+  return { text, verb };
+}
+
+export function directConnection(request: string, rows: PersonalRecord[]) {
+  const change = connectionRequest(request);
+  if (!change) return;
+  const { text, verb } = change;
+  if (/\b(?:don't|don’t|do not|unless|instead|except|if|or)\b/u.test(text)) return;
   const active = rows.filter(row => !row.review && row.completed === undefined);
   const named = [...profiles(active).values()].filter(item => mentions(text, shortName(item.name)));
   if (named.length !== 2) return;

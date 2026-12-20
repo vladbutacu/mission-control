@@ -22,6 +22,7 @@ export type GoogleAccount = {
 
 export type GoogleSettings = {
   configured: boolean;
+  canReplaceClient?: boolean;
   accounts: GoogleAccount[];
   sam?: { model: string; destination: string; id: string };
 };

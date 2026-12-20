@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { tmpdir } from "node:os";
 import type { AddressInfo } from "node:net";
@@ -45,7 +45,14 @@ describe("startListening", () => {
     expect(address.port).toBeGreaterThan(0);
   });
 
-  it("can stop cleanly as soon as the server announces readiness", async () => {
+  it.each(["available", "missing"])("starts and stops without running Grok MCP setup when Grok is %s", async availability => {
+    const shell = path.join(root, "test-shell");
+    const calls = path.join(root, "grok-calls");
+    if (availability === "available") {
+      // Resolve commands only on the test PATH, without loading a real login profile.
+      await writeFile(shell, '#!/bin/sh\nexec /bin/sh -c "$2" "$3" "$4"\n', { mode: 0o755 });
+      await writeFile(path.join(root, "grok"), '#!/bin/sh\necho "$@" >> "$HOME/grok-calls"\necho "[]"\n', { mode: 0o755 });
+    }
     const stopWhenReady = `
       const log = console.log;
       console.log = (...args) => {
@@ -56,17 +63,19 @@ describe("startListening", () => {
       };
       await import("./src/server/index.ts");
     `;
-    const { stdout } = await promisify(execFile)(process.execPath, [
+    const { stdout, stderr } = await promisify(execFile)(process.execPath, [
       "--experimental-strip-types", "--input-type=module", "--eval", stopWhenReady
     ], {
       env: {
-        PATH: root, SHELL: path.join(root, "no-login-shell"), HOME: root, HARNESS_ROOT: root,
+        PATH: root, SHELL: shell, HOME: root, HARNESS_ROOT: root,
         HARNESS_AUTONOMY: "0", HARNESS_VAULT: "memory", PORT: "0"
       },
       timeout: 12_000
     });
     expect(stdout).toContain("Shutting down Mission Control (SIGINT)");
     expect(await readServerInfo(root)).toBeNull();
+    expect(stderr).not.toContain("Grok MCP setup skipped");
+    await expect(readFile(calls, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
   }, 15_000);
 
   it("rejects when the port is already in use, so a second startup never reaches writeServerInfo", async () => {

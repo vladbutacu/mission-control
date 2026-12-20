@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { link, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import fs, { link, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -52,6 +53,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.restoreAllMocks();
+  syncBuiltinESMExports();
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -268,15 +270,60 @@ it("refuses an unrelated hard link without changing the note store or sibling", 
 });
 
 it("validates each populated destination without rescanning all projects per transaction", async () => {
-  const projects = Array.from({ length: 8 }, (_, i) => ({ id: i ? "other" + i : "alpha" }));
+  const projects = Array.from({ length: 5 }, (_, i) => ({ id: i ? "other" + i : "alpha" }));
   await seed("data/state/projects.json", JSON.stringify(projects));
   await seed("data/state/tasks.json", JSON.stringify(projects.flatMap(({ id: projectId }) =>
     Array.from({ length: 100 }, (_, i) => ({ projectId, id: String(i), title: "title", description: "x".repeat(500) }))
   )));
   for (const { id } of projects) await writeLegacyPage(root, id, page);
-  const scan = vi.spyOn(source, "scanSource");
-  expect(await stage(...projects.map(({ id }) => destination(id)))).toMatchObject({ imported: 8, rebuilt: 800 });
-  expect(scan.mock.calls.filter(args => args[2].length === projects.length)).toHaveLength(2);
+  const reads = vi.spyOn(fs, "readFile");
+  const listings = vi.spyOn(fs, "readdir");
+  syncBuiltinESMExports();
+  expect(await stage(...projects.map(({ id }) => destination(id)))).toMatchObject({ imported: 5, rebuilt: 500 });
+  expect.soft(reads.mock.calls.filter(([path]) => path === join(root, "data/state/projects.json"))).toHaveLength(2);
+  expect(listings.mock.calls.filter(([path]) => path === join(root, "data/state/projects"))).toHaveLength(2);
+});
+
+it.each(["overwrite", "replace", "delete"])("rolls back a registry %s during staging and resumes", async mode => {
+  const registry = "data/state/projects.json";
+  const original = await readFile(join(root, registry));
+  const changed = original.toString().replace("beta", "zeta");
+  const scan = source.scanSource;
+  vi.spyOn(source, "scanSource").mockImplementationOnce(async (...args) => {
+    const snapshot = await scan(...args);
+    if (mode === "delete") await rm(join(root, registry));
+    else if (mode === "replace") {
+      await seed(registry + ".next", changed);
+      await rename(join(root, registry + ".next"), join(root, registry));
+    } else await seed(registry, changed);
+    return snapshot;
+  });
+  await expect(stage(alpha)).rejects.toThrow(/changed|Unknown project/);
+  await store.withProjectNotes(alpha, notes => {
+    expect(notes.revision).toBe(0);
+    expect(notes.getMetadata("project-import")).toBeUndefined();
+  });
+  await seed(registry, original);
+  expect((await stage(alpha)).imported).toBe(1);
+});
+
+it.each(['[{"id":"alpha"},{"id":"alpha"}]', '[{"id":"beta"}]', '[{"id":"../alpha"}]'])(
+  "rejects duplicate, missing or invalid owners before staging %s", async registry => {
+    await seed("data/state/projects.json", registry);
+    await expect(stage(alpha)).rejects.toThrow(/duplicate project|Unknown project/);
+    await expect(lstat(alpha.path)).rejects.toMatchObject({ code: "ENOENT" });
+  },
+);
+
+it("rejects a registry change while the final source scan finishes", async () => {
+  const scan = source.scanSource;
+  let fullScans = 0;
+  vi.spyOn(source, "scanSource").mockImplementation(async (...args) => {
+    const snapshot = await scan(...args);
+    if (args[2].length === 2 && ++fullScans === 2) await seed("data/state/projects.json", '[{"id":"alpha"}]');
+    return snapshot;
+  });
+  await expect(stage(alpha, beta)).rejects.toThrow("source changed");
 });
 
 it("rechecks earlier projects before accepting a multi-project import", async () => {

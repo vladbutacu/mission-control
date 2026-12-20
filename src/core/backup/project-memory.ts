@@ -3,7 +3,7 @@ import { ensureProjectGeneration, generationPath, readProjectGeneration } from "
 import { join } from "node:path";
 import { readJsonFile } from "../infra/fs.ts";
 import type { ProjectRecord } from "../projects/registry.ts";
-import { inspectFile, projectFiles, readEnrollment, readIdentity, saveIdentity } from "../../memory/project-identity.ts";
+import { inspectFile, projectFiles, readEnrollment, recoverProjectEdit, saveIdentity } from "../../memory/project-identity.ts";
 import { bindRestoredNotes, withProjectNotes } from "../../memory/project-store.ts";
 
 function projects(root: string) {
@@ -36,13 +36,16 @@ export async function verifyProjectInventory(root: string, paths: readonly strin
   await activeGeneration(root);
   for (const project of await projects(root)) {
     const files = projectFiles(root, project.id);
+    await recoverProjectEdit(root, project);
     if (await inspectFile(files.pending)) throw Error("Finish project memory recovery before creating a backup.");
-    const store = await readIdentity(root, project);
+    const enrollment = await readEnrollment(root, project);
+    const store = enrollment?.store;
     if (!store) continue;
     if (!pending.delete("data/state/projects/" + project.id + "/notes.db")) {
       throw Error("The project note store is missing from this backup.");
     }
-    await withProjectNotes(store, () => undefined);
+    const committed = await withProjectNotes(store, notes => notes.version);
+    if (committed !== enrollment?.version) throw Error("Project enrollment does not match the committed notes.");
   }
   if (pending.size) throw Error("Cannot back up project notes without their current enrollment.");
 }

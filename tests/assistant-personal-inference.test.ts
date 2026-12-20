@@ -144,3 +144,55 @@ test("reports only usage counts for each round without limiting repeated tools",
     ]);
   } finally { usage.unsubscribe(observe); }
 });
+
+test("bounds repeated tool rounds even with fresh IDs and permits a later request", async () => {
+  const post = fake(...Array.from({ length: 60 }, (_, i) => ({ output: [{ ...call, call_id: "r" + i }] })), { output: [answer] });
+  await expect(createInference(profile)({ ...request, tools }, signal)).rejects.toThrow();
+  expect(post.mock.calls.length).toBeLessThanOrEqual(40);
+  fake({ output: [answer] });
+  expect(await createInference(profile)(request, signal)).toBe("Done");
+});
+
+test("rejects a tool burst before executing any calls", async () => {
+  execute.mockClear();
+  fake({ output: Array.from({ length: 100 }, (_, i) => ({ ...call, call_id: "r" + i })) }, { output: [answer] });
+  await expect(createInference(profile)({ ...request, tools }, signal)).rejects.toThrow();
+  expect(execute).not.toHaveBeenCalled();
+});
+
+test("shrinks active history on overflow without replaying tools or editing saved turns", async () => {
+  const turns = [{ text: "Old", answer: "Earlier" }, ...request.turns];
+  const post = fake({ output: [call] }, { output: [answer] });
+  post.mockResolvedValueOnce(Response.json({ error: { code: "context_length_exceeded" } }, { status: 400 }));
+  expect(await createInference(profile)({ ...request, turns, tools }, signal)).toBe("Done");
+  expect(JSON.parse(String(post.mock.calls[1]![1].body)).input.map((m: { content: string }) => m.content))
+    .toEqual(["Hello", "Hi", "Next?"]);
+  expect(turns).toHaveLength(2);
+});
+
+test("reserves output and tool space when choosing whole exchanges", async () => {
+  const turns = [{ text: "Old", answer: "x".repeat(10000) }, ...request.turns];
+  const post = fake({ output: [answer] });
+  await createInference({ ...profile, contextWindow: 4096, maxTokens: 1024 })({ ...request, turns, tools }, signal);
+  expect(JSON.parse(String(post.mock.calls[0]![1].body)).input.map((m: { content: string }) => m.content))
+    .toEqual(["Hello", "Hi", "Next?"]);
+});
+
+test("does not signal a restartable batch after tools ran and no history remains", async () => {
+  execute.mockClear();
+  fake().mockResolvedValueOnce(Response.json({ output: [call] })).mockResolvedValueOnce(new Response(null, { status: 413 }));
+  await expect(createInference(profile)({ ...request, turns: [], tools }, signal)).rejects.toThrow("Inference unavailable");
+  expect(execute).toHaveBeenCalledTimes(1);
+});
+
+test("keeps the active tool exchange intact on a later context rejection", async () => {
+  execute.mockClear();
+  const post = fake({ output: [answer] });
+  post.mockResolvedValueOnce(Response.json({ output: [call] })).mockResolvedValueOnce(new Response(null, { status: 413 }));
+  await expect(createInference(profile)({ ...request, tools }, signal)).resolves.toBe("Done");
+  expect(execute).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(String(post.mock.calls[2]![1].body)).input).toEqual([
+    { role: "user", content: "Next?" }, call,
+    { type: "function_call_output", call_id: "r1", output: '{"value":"read"}' },
+  ]);
+});

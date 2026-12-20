@@ -60,7 +60,7 @@ export function createGoogleConnectors(root: string, vault: ConnectorVault) {
     return loaded;
   }
 
-  function client(data: State) {
+  function client(data: State): GoogleClient | undefined {
     const value = data.client ?? clientFile ?? published;
     return !data.clientId || data.clientId === value?.clientId ? value : undefined;
   }
@@ -83,6 +83,10 @@ export function createGoogleConnectors(root: string, vault: ConnectorVault) {
     const account = data.accounts.find(row => row.id === id);
     requireGoogle(account);
     return account;
+  }
+
+  function canReplaceClient(data: State) {
+    return !!data.client && !data.accounts.length;
   }
 
   function active(row: Connection) {
@@ -137,7 +141,9 @@ export function createGoogleConnectors(root: string, vault: ConnectorVault) {
       let reset = false;
       try {
         await update(next => {
-          requireGoogle(attempt.result.status === "pending");
+          const selected = client(next);
+          requireGoogle(attempt.result.status === "pending" && selected?.clientId === config.clientId &&
+            selected.clientSecret === config.clientSecret);
           delete attempt.cancel;
           const existing = next.accounts.find(row =>
             row.providerId === providerId && row.credentials.subject === credentials.subject);
@@ -254,9 +260,10 @@ export function createGoogleConnectors(root: string, vault: ConnectorVault) {
 
   return {
     connect, calendars, select, disconnect,
-    configure(config: GoogleClient) {
+    configure(config: GoogleClient, replace = false) {
       return update(data => {
-        requireGoogle(!client(data) && (!data.clientId || data.clientId === config.clientId));
+        requireGoogle(replace ? canReplaceClient(data) :
+          !client(data) && (!data.clientId || data.clientId === config.clientId));
         data.client = config;
       });
     },
@@ -285,6 +292,7 @@ export function createGoogleConnectors(root: string, vault: ConnectorVault) {
       }
       return {
         configured,
+        ...(canReplaceClient(data) && { canReplaceClient: true }),
         ...(sam && { sam: { id: sam.id, model: sam.model, destination: sam.destination } }),
         accounts: data.accounts.map(row => ({
           id: row.id, group: groups.get(row.credentials.subject)!, providerId: row.providerId,

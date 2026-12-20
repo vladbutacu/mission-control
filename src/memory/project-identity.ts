@@ -1,11 +1,12 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
-import { lstat, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { safeRootPath } from "../core/infra/fs.ts";
 import type { ProjectRecord } from "../core/projects/registry.ts";
 import { integer, label, requireValid } from "./engine.ts";
-import type { ProjectStore } from "./project-store.ts";
+import { withProjectNotes, type ProjectStore } from "./project-store.ts";
 
 export function projectFiles(root: string, projectId: string) {
   requireValid(/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(projectId));
@@ -47,6 +48,19 @@ export async function readEnrollment(root: string, project: ProjectRecord, pendi
 
 export async function readIdentity(root: string, project: ProjectRecord, pending = false) {
   return (await readEnrollment(root, project, pending))?.store;
+}
+
+// Caller holds the enrollment lock or an exclusive backup lease. Deletions have a separate fence.
+export async function recoverProjectEdit(root: string, project: ProjectRecord) {
+  const next = await readEnrollment(root, project, true);
+  if (!next) return;
+  const previous = await readEnrollment(root, project);
+  if (!previous || !isDeepStrictEqual(previous.store, next.store)) return;
+  const committed = await withProjectNotes(previous.store, notes => notes.version);
+  const files = projectFiles(root, project.id);
+  if (committed === next.version) await rename(files.pending, files.identity);
+  else if (committed === previous.version) await unlink(files.pending);
+  else throw Error("Project edit does not match the committed notes.");
 }
 
 export async function saveIdentity(file: string, project: ProjectRecord, store: ProjectStore, version?: string) {

@@ -7,7 +7,7 @@ import type { ProjectRecord } from "../core/projects/registry.ts";
 import { TOOL_DEFS } from "../mcp/tool-registry.ts";
 import { refreshProjectEvidence } from "./project-evidence.ts";
 import { inspectFile, newProjectStore, projectFiles, readEnrollment, saveIdentity } from "./project-identity.ts";
-import { importProjectMemory, readProjectImport } from "./project-import.ts";
+import { importedNotes, importProjectMemory, readProjectImport } from "./project-import.ts";
 import { digest, scanSource } from "./project-source.ts";
 import { bindRestoredNotes, verifyPreparedNotes, withProjectNotes } from "./project-store.ts";
 
@@ -43,7 +43,7 @@ async function refuseMixedInstallation(root: string) {
 export async function inspectUpgrade(root: string) {
   const { projects, hash } = await registry(root);
   const snapshot = await scanSource(root, TOOL_DEFS, projects.map(p => p.id));
-  if (hash !== snapshot.registry) throw Error("Project enrollment changed during preview.");
+  if (hash !== snapshot.registry.hash) throw Error("Project enrollment changed during preview.");
   if (snapshot.blocked.length) {
     const details = snapshot.blocked.map(({ file, reason, detail }) => JSON.stringify(file) + " " + (detail ?? reason));
     throw Error(`Resolve ${details.length} unassigned or invalid files before upgrading.\n${details.join("\n")}`);
@@ -151,16 +151,17 @@ async function publishProject(root: string, history: string, project: ProjectRec
       await inspectFile(files.pending)) throw Error("Project enrollment changed during recovery.");
   await withProjectNotes(bound.store, async notes => {
     const now = Date.now();
-    if (bound.version !== notes.version || notes.list(now).length !== source.pages.length ||
+    const rows = importedNotes(notes, now);
+    if (bound.version !== notes.version || rows.size !== source.pages.length ||
         notes.revision !== source.pages.length) throw Error("Unexpected project version.");
     for (const entry of source.pages) {
-      const row = notes.read(entry.slug, now);
+      const row = rows.get(entry.slug);
       const original = await readFile(join(archived, "pages", entry.slug + ".md"));
       const receipt = row && readProjectImport(notes, row.subject);
       if (!row || !receipt || !isDeepStrictEqual(receipt.scope, bound.store.scope) ||
           receipt.file !== entry.file || receipt.digest !== entry.digest || digest(original) !== entry.digest ||
           receipt.rawBase64 !== original.toString("base64") || receipt.revision !== row.revision ||
-          !notes.search(entry.slug, now).some(hit => hit.subject === row.subject)) {
+          receipt.id !== row.subject || receipt.slug !== entry.slug) {
         throw Error("Project note reconciliation failed.");
       }
     }

@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isUtf8 } from "node:buffer";
 import { nonBlank, normalize } from "./engine.ts";
-import { inventoryEngineeringMemory } from "./inventory.ts";
+import { inventory, type RegistrySnapshot } from "./inventory.ts";
 import { evidenceReader } from "./project-evidence.ts";
 
 export function digest(value: string | Buffer) {
@@ -58,21 +58,16 @@ function parsePage(file: string, project: string, bytes: Buffer) {
 
 export type Page = ReturnType<typeof parsePage>;
 
-export async function scanSource(root: string, tools: readonly { name: string }[], projects: string[], scoped = false) {
-  const { entries } = await inventoryEngineeringMemory(root, tools, "migration", scoped ? projects[0] : undefined);
-  const registry = await readFile(join(root, "data/state/projects.json")).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== "ENOENT") throw error;
-    return Buffer.from("[]");
-  });
-  const owners = new Set(
-    JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(registry)).map((row: { id: string }) => row.id),
-  );
+export async function scanSource(root: string, tools: readonly { name: string }[], projects: string[], pinned?: RegistrySnapshot) {
+  const { report: { entries }, registry } = await inventory(root, tools, "migration",
+    pinned ? { project: projects[0]!, registry: pinned } : undefined);
   const blocked: { file: string; reason: string; detail?: string }[] = [];
   const aliases = new Map<string, Page[]>();
+  const pages = new Map(projects.map(id => [id, [] as Page[]]));
   for (const { file, owner, action } of entries) {
     if (action === "quarantine") blocked.push({ file, reason: "quarantine" });
     if (action !== "stage" || !owner) continue;
-    if (!projects.includes(owner)) {
+    if (!pages.has(owner)) {
       blocked.push({ file, reason: "missing destination" });
       continue;
     }
@@ -91,25 +86,24 @@ export async function scanSource(root: string, tools: readonly { name: string }[
       blocked.push({ file, reason: "malformed page", detail: (error as Error).message });
     }
   }
-  const pages: Page[] = [];
   for (const group of aliases.values()) {
     for (const page of group) {
       if (group.length > 1) blocked.push({ file: page.file, reason: "duplicate slug" });
       else if (page.file !== `data/state/projects/${page.project}/memory/pages/${page.slug}.md`) {
         blocked.push({ file: page.file, reason: "slug mismatch" });
-      } else pages.push(page);
+      } else pages.get(page.project)!.push(page);
     }
   }
   const readEvidence = await evidenceReader(root);
   const scopes = await Promise.all(
     projects.map(async (project) => {
-      if (!owners.has(project)) throw Error("Unknown project destination");
+      if (!registry.owners.has(project)) throw Error("Unknown project destination");
       return {
         project,
         evidence: await readEvidence(project),
-        pages: pages.filter((page) => page.project === project),
+        pages: pages.get(project)!,
       };
     }),
   );
-  return { scopes, blocked, registry: digest(registry) };
+  return { scopes, blocked, registry };
 }

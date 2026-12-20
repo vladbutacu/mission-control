@@ -1,3 +1,4 @@
+import { inboxCount } from "../../../../assistant/personal/contract.ts";
 import { render } from "preact";
 import { viewerSession } from "./session.js";
 import { Reader } from "./reader.js";
@@ -30,7 +31,7 @@ function Locked({ message }: { message: string }) {
 const session = viewerSession((state, message = "") => {
   if (location.hash === "#recent") {
     render(typeof state !== "string" && state.personal && state.chat
-      ? <PrivateRail chat={state.chat} dashboard={state.personal.dashboard} count={state.personal.inbox?.length ?? 0} />
+      ? <PrivateRail chat={state.chat} dashboard={state.personal.dashboard} count={inboxCount(state.personal) ?? 0} />
       : null, root);
     return;
   }

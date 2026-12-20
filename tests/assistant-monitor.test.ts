@@ -466,7 +466,7 @@ it("acknowledges only successful context-sized batches and retries the remainder
   expect((await store.read()).feeds[0]?.pending).toEqual([]);
 });
 
-it("subdivides monitoring when a provider rejects context without a configured size", async () => {
+it.each(["context", "tool burst"])("subdivides monitoring on provider limit %s", async kind => {
   const { createReviewer } = await import("../src/assistant/personal/advice.ts");
   const { createInference } = await import("../src/assistant/personal/inference.ts");
   const { store, mail } = await setup();
@@ -474,7 +474,12 @@ it("subdivides monitoring when a provider rejects context without a configured s
   await store.update(data => {
     data.feeds = [{ key: "mail", pending: ["a", "b"].map(id => ({ id, revision: "1", deleted: false })) }];
   });
-  const calls = vi.fn().mockResolvedValueOnce(Response.json({ error: { code: "context_length_exceeded" } }, { status: 400 }))
+  const burst = Array.from({ length: 65 }, (_, i) => ({
+    id: String(i), function: { name: "propose_for_inbox", arguments: "{}" },
+  }));
+  const calls = vi.fn().mockResolvedValueOnce(kind === "context"
+    ? Response.json({ error: { code: "context_length_exceeded" } }, { status: 400 })
+    : Response.json({ choices: [{ message: { tool_calls: burst } }] }))
     .mockImplementation(async () => Response.json({ choices: [{ message: { content: "Ok" } }] }));
   vi.stubGlobal("fetch", calls);
   onTestFinished(() => { vi.unstubAllGlobals(); });
@@ -596,4 +601,74 @@ it("retires advice when a correction in the same thread lands in a later batch",
   }, "UTC", 1);
   await review([{ key: "mail", source: mail }], new AbortController().signal);
   expect((await store.read()).advice).toEqual([]);
+});
+
+it("withholds Inbox counts while a successful poll is awaiting review", async () => {
+  const { store, mail } = await setup();
+  let ready!: () => void;
+  let resume!: () => void;
+  const entered = new Promise<void>(resolve => { ready = resolve; });
+  const blocked = new Promise<void>(resolve => { resume = resolve; });
+  const notify = vi.fn();
+  const monitor = createMonitor({ store, sources: async () => [mail], notify,
+    async review() { ready(); await blocked; },
+  });
+  onTestFinished(() => monitor.close());
+  const checking = monitor.check();
+  try {
+    await entered;
+    expect(notify).toHaveBeenCalled();
+    expect(monitor.project().monitoring).toBe("checking");
+  } finally {
+    resume();
+    await checking;
+  }
+  expect(monitor.project().monitoring).toBe("current");
+});
+
+it("resumes a large Gmail backlog from durable progress without rereading completed batches", async () => {
+  const s = await setup();
+  s.set([s.mail]);
+  const ids = Array.from({ length: 400 }, (_, i) => String(i));
+  const fetched: string[] = [];
+  let histories = 0;
+  let offline = true;
+  s.poll.mockImplementation(googleReads({ gmail: true, calendar: false }, async url => {
+    if (url.pathname.endsWith("/profile")) return { historyId: "100" };
+    if (url.pathname.endsWith("/history")) {
+      histories++;
+      return { historyId: "600", history: [{ messagesAdded: ids.map(id => ({ message: { id } })) }] };
+    }
+    const id = url.pathname.split("/").at(-1)!;
+    if (offline && id === "64") throw Error("offline");
+    fetched.push(id);
+    return { id, threadId: id, historyId: "500", labelIds: ["INBOX"], payload: {} };
+  }).changes);
+  for (let i = 0; i < 10 && s.monitor.status("mail").state === "checking"; i++) await s.monitor.check();
+  expect(s.monitor.status("mail").state).toBe("delayed");
+  expect((await s.store.read()).feeds[0]?.pending).toHaveLength(64);
+  await s.stop();
+  offline = false;
+  const restarted = await s.start();
+  for (let i = 0; i < 30 && restarted.monitor.status("mail").state === "checking"; i++) await restarted.monitor.check();
+  expect(restarted.monitor.status("mail").state).toBe("current");
+  const feed = (await restarted.store.read()).feeds[0]!;
+  expect(feed.cursor).toBe("600");
+  expect(feed.pending.map(item => item.id)).toEqual(ids);
+  expect(fetched).toEqual(ids);
+  expect(histories).toBe(1);
+});
+
+it("does not multiply the tool budget after reads have started", async () => {
+  const { createReviewer } = await import("../src/assistant/personal/advice.ts");
+  const { ToolLimitExceeded } = await import("../src/assistant/personal/provider.ts");
+  const { store, mail } = await setup();
+  await store.update(data => {
+    data.feeds = [{ key: "mail", pending: ["a", "b"].map(id => ({ id, revision: "1", deleted: false })) }];
+  });
+  const infer = vi.fn().mockRejectedValue(new ToolLimitExceeded());
+  await expect(createReviewer(store, infer, "UTC")([{ key: "mail", source: mail }], new AbortController().signal))
+    .rejects.toThrow();
+  expect(infer).toHaveBeenCalledTimes(1);
+  expect((await store.read()).feeds[0]?.pending).toHaveLength(2);
 });

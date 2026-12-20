@@ -4,6 +4,7 @@ import type { Inference, Request } from "./inference.ts";
 import { channel } from "node:diagnostics_channel";
 
 export class ContextExceeded extends Error {}
+export class ToolLimitExceeded extends Error {}
 
 const usage = channel("mission-control.assistant.usage");
 
@@ -77,11 +78,12 @@ function chat(reply: Row) {
 export function provider(profile: Inference, url: string, request: Request, signal: AbortSignal) {
   const { model, apiKey, reasoning, maxTokens } = profile;
   const native = profile.api === "openai-responses";
-  const history: Row[] = request.turns.flatMap(({ text, answer }) => [
+  const history: Row[] = [{ role: "user", content: request.text }];
+  const exchanges = request.turns.map(({ text, answer }) => [
     { role: "user", content: text }, { role: "assistant", content: answer },
   ]);
-  history.push({ role: "user", content: request.text });
-  if (!native) history.unshift({ role: "system", content: request.instructions });
+  let start = 0;
+  let rounds = 0;
   const names = new Set(request.tools.map(tool => tool.name));
   check(names.size === request.tools.length);
   const tools = request.tools.map(({ name, description, parameters }) => {
@@ -89,6 +91,11 @@ export function provider(profile: Inference, url: string, request: Request, sign
     return native ? { type: "function", ...declaration, strict: false } : { type: "function", function: declaration };
   });
   const seen = new Set<string>();
+
+  function rejectOversizedBatch(): never {
+    // Background callers split and restart only before any tool effects.
+    throw seen.size ? new ToolLimitExceeded() : new ContextExceeded();
+  }
 
   function parseCall(item: Row): AgentToolCall {
     const { id, name, arguments: raw } = item;
@@ -102,25 +109,47 @@ export function provider(profile: Inference, url: string, request: Request, sign
     return { type: "toolCall", id, name, arguments: row(args) as AgentToolCall["arguments"] };
   }
 
-  async function next() {
-    signal.throwIfAborted();
+  function body(messages: Row[]) {
     const options = native
-      ? { input: history, instructions: request.instructions, store: false, max_output_tokens: maxTokens,
+      ? { input: messages, instructions: request.instructions, store: false, max_output_tokens: maxTokens,
         include: tools.length && (reasoning || new URL(url).hostname === "api.openai.com")
           ? ["reasoning.encrypted_content"] : undefined,
         reasoning: reasoning && { effort: reasoning } }
-      : { messages: history, max_completion_tokens: maxTokens, reasoning_effort: reasoning };
-    const response = await fetch(url, {
-      method: "POST", redirect: "error", signal,
-      headers: { "Content-Type": "application/json", ...(apiKey && { Authorization: "Bearer " + apiKey }) },
-      body: JSON.stringify({ model, stream: false, tools: tools.length ? tools : undefined, ...options }),
-    });
-    if (response.status === 413) throw new ContextExceeded();
-    if (response.status === 400 || response.status === 422) {
-      const problem = await response.json().catch(() => undefined);
-      if (problem?.error?.code === "context_length_exceeded") throw new ContextExceeded();
+      : { messages: [{ role: "system", content: request.instructions }, ...messages],
+        max_completion_tokens: maxTokens, reasoning_effort: reasoning };
+    return JSON.stringify({ model, stream: false, tools: tools.length ? tools : undefined, ...options });
+  }
+
+  async function send() {
+    // Budget whole exchanges conservatively. Tool results stay with the active turn on retry.
+    if (profile.contextWindow && start < exchanges.length) {
+      const window = profile.contextWindow;
+      let remaining = 3 * (window - (maxTokens ?? Math.ceil(window / 4))) - Buffer.byteLength(body(history));
+      for (let i = exchanges.length - 1; i >= start; i--) {
+        remaining -= Buffer.byteLength(JSON.stringify(exchanges[i]));
+        if (remaining < 0) { start = i + 1; break; }
+      }
     }
-    check(response.ok);
+    while (true) {
+      signal.throwIfAborted();
+      if (++rounds > 40) throw new ToolLimitExceeded();
+      const response = await fetch(url, {
+        method: "POST", redirect: "error", signal,
+        headers: { "Content-Type": "application/json", ...(apiKey && { Authorization: "Bearer " + apiKey }) },
+        body: body([...exchanges.slice(start).flat(), ...history]),
+      });
+      if (response.ok) return response;
+      if (response.status === 400 || response.status === 422) {
+        const problem = await response.json().catch(() => undefined);
+        check(problem?.error?.code === "context_length_exceeded");
+      } else check(response.status === 413);
+      if (start === exchanges.length) rejectOversizedBatch();
+      start += Math.ceil((exchanges.length - start) / 2);
+    }
+  }
+
+  async function next() {
+    const response = await send();
     const reply = row(await response.json());
     signal.throwIfAborted();
     completed(reply);
@@ -136,6 +165,7 @@ export function provider(profile: Inference, url: string, request: Request, sign
     check(actual === undefined || actual === model || (typeof actual === "string" &&
       actual.startsWith(model + "-") && /^\d{4}-\d{2}-\d{2}$/.test(actual.slice(model.length + 1))));
     const result = native ? responses(reply) : chat(reply);
+    if (seen.size + result.calls.length > 64) rejectOversizedBatch();
     const calls = result.calls.map(parseCall);
     if (calls.length) {
       if ("output" in result) history.push(...result.output);

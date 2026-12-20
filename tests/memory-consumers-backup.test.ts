@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createStateBackup, restoreStateBackup } from "../src/core/backup/archive.ts";
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 import { onboardProject } from "../src/core/projects/registry.ts";
@@ -213,4 +213,39 @@ it.each([false, true])("restores unrelated notes after loss of a search-only dat
   await runBackupCommand(["restore", archive, target], root);
   expect(await getMemoryPage(target, projectId, note.slug)).toEqual(saved);
   expect(await searchMemoryIndex(target, second.id, "anything")).toEqual([]);
+});
+
+it("backs up the committed notes after an interrupted enrollment update", async () => {
+  const identity = await import("../src/memory/project-identity.ts");
+  const saved = await captureMemoryPage(root, projectId, note);
+  const persist = identity.saveIdentity;
+  const fault = vi.spyOn(identity, "saveIdentity").mockImplementationOnce(async (...args) => {
+    await persist(...args);
+    throw Error("power loss");
+  });
+  await expect(captureMemoryPage(root, projectId, {
+    ...note, id: saved.id, expectedRevision: saved.revision, content: "Uncommitted"
+  })).rejects.toThrow("power loss");
+  fault.mockRestore();
+  await ensureHarnessRepository(root);
+  await createStateBackup(root, archive);
+  await rm(identity.projectFiles(root, projectId).database);
+  await runBackupCommand(["restore", archive, target], root);
+  expect(await getMemoryPage(target, projectId, note.slug)).toEqual(saved);
+});
+
+it("publishes the committed enrollment after interruption before the final rename", async () => {
+  const { projectFiles } = await import("../src/memory/project-identity.ts");
+  const files = projectFiles(root, projectId);
+  const first = await captureMemoryPage(root, projectId, note);
+  const previous = await readFile(files.identity);
+  const saved = await captureMemoryPage(root, projectId, {
+    ...note, id: first.id, expectedRevision: first.revision, content: "Committed"
+  });
+  await writeFile(files.pending, await readFile(files.identity), { mode: 0o600 });
+  await writeFile(files.identity, previous);
+  await createStateBackup(root, archive);
+  await rm(files.database);
+  await runBackupCommand(["restore", archive, target], root);
+  expect(await getMemoryPage(target, projectId, note.slug)).toEqual(saved);
 });

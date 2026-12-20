@@ -179,3 +179,27 @@ it("can stop monitoring when the calendar list fails to load", async () => {
     host.remove();
   }
 });
+
+it("offers replacement of an unused imported Google client alongside sign-in", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  route.query = new URLSearchParams("provider=gmail");
+  catalog.providers = [{ id: "gmail", displayName: "Gmail" }];
+  api.mockReset().mockResolvedValue({ configured: true, canReplaceClient: true, accounts: [] });
+  try {
+    await act(async () => render(h(ConnectorsPanel, {}), host));
+    await act(async () => Promise.resolve());
+    expect(host.querySelector(".google-sign-in")).toBeTruthy();
+    expect(host.textContent).toContain("Replace client JSON");
+    const input = host.querySelector<HTMLInputElement>("input[type=file]")!;
+    const installed = { client_id: "correct", client_secret: "fixture" };
+    Object.defineProperty(input, "files", { value: [{ text: async () => JSON.stringify({ installed }) }] });
+    await act(async () => { input.dispatchEvent(new window.Event("change")); });
+    expect(api).toHaveBeenCalledWith("/api/connectors/google/client", {
+      method: "POST", body: JSON.stringify({ installed, replace: true }),
+    });
+  } finally {
+    act(() => render(null, host));
+    host.remove();
+  }
+});

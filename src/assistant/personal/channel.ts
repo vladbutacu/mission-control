@@ -18,7 +18,7 @@ import { createMonitor } from "./monitor.ts";
 import { createChatQueue } from "./chat-queue.ts";
 import { memoryMaintenance } from "./memory-maintenance.ts";
 import { memoryTools } from "./memory.ts";
-import { linkVersion } from "./memory-link-review.ts";
+import { connectionRequest, linkVersion } from "./memory-link-review.ts";
 import { createDecisions, grantsFor, oneProposal } from "./decisions.ts";
 import type { PersonalProposal } from "./contract.ts";
 import { inventory, routineTool } from "./routines.ts";
@@ -43,19 +43,18 @@ export function providerOwner(inference: SamConfig["inference"]) {
   return fingerprint([inference.api, new URL(inference.baseUrl).href, inference.model, inference.apiKey]);
 }
 
-function reviewedAnswer(request: string, answer: string, proposal?: PersonalProposal) {
+function reviewedAnswer(request: string, answer: string, attemptedLink: boolean, proposal?: PersonalProposal) {
   if (proposal && "connection" in proposal && proposal.connection) {
     const verb = proposal.connection.action === "add" ? "add" : "remove";
     return `Review the request to ${verb} this connection. The saved memory stays unchanged.`;
   }
-  const graph = /\b(?:graph|connections?|relationships?|links?|connect|disconnect|unlink)\b/iu;
+  const needsCard = attemptedLink || !!connectionRequest(request);
+  const graph = /\b(?:graph|connections?|relationships?|links? between|unlink)\b/iu;
   const memoryReview = proposal && ["fact", "preference", "follow-up"].includes(proposal.kind);
   const memory = /\bmemor(?:y|ies)\b/iu;
-  if (!graph.test(request) && !graph.test(answer) && (memoryReview || (!memory.test(request) && !memory.test(answer)))) return answer;
+  if (!needsCard && !graph.test(request) && !graph.test(answer) && (memoryReview || (!memory.test(request) && !memory.test(answer)))) return answer;
   const submitted = /\b(?:I|we)(?:['’]ve| have)?\s+(?:just |now )?(?:proposed|submitted|queued|prepared|created)\s+(?!no\b)/iu;
   const pending = /\b(?:proposal|review card) (?:is ready|has been created)|\b(?:awaiting|pending) (?:your )?(?:confirmation|approval)|\bconfirm (?:it |this |the change )?in Sam\b/iu;
-  const directEdit = /^(?:please\s+|(?:can|could|would) you (?:please )?)?(?:add|remove|delete|connect|disconnect|link|unlink)\b/iu;
-  const needsCard = directEdit.test(request.trim()) && /\b(?:graph|connections?|relationships?|links?)\b/iu.test(request);
   const clarification = /\?\s*$|\b(?:please (?:specify|clarify)|which one|no changes|couldn['’]t|cannot|unable|not found|no matching)\b/iu;
   const review = /^(?:please )?(?:review|confirm|approve) (?:the |this |my )?(?:request|change|proposal|card|removal)\b/iu;
   if (!submitted.test(answer) && !pending.test(answer) && !review.test(answer) &&
@@ -274,7 +273,7 @@ export async function openChannel(config: SamConfig, read: () => Promise<ViewerS
             const routines = inventory(space);
             if (!valid() || signal.aborted) throw Error("Context changed");
             const offer = oneProposal(proposal => { draft = proposal; });
-            const memory = memoryTools(notes, offer);
+            const memory = memoryTools(notes, offer, inference.contextWindow && inference.contextWindow - (inference.maxTokens ?? 0));
             const activity = activityTurn(sources, timeZone);
             const view = presentations(activity);
             let readSource = !!advice;
@@ -296,7 +295,7 @@ export async function openChannel(config: SamConfig, read: () => Promise<ViewerS
                 reminderTool(offer, timeZone, !!desktopReminder), routineTool(offer, routines)] }, signal);
             if (topic && !await attached()) throw Error("Item changed");
             const { answer, title } = splitTitle(raw);
-            const result = view.finish(reviewedAnswer(message.text, answer, draft), readSource);
+            const result = view.finish(reviewedAnswer(message.text, answer, memory.attemptedLink, draft), readSource);
             const chatTitle = advice?.item.title ?? title;
             if (!chatTitle && !memory.consulted.size) return result;
             return { ...(typeof result === "string" ? { answer: result, activity: false } : result),
