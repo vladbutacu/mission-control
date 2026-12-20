@@ -104,9 +104,6 @@ export async function importProjectMemory(input: Input) {
   const receipts: Receipt[] = [];
   let imported = 0;
   let rebuilt = 0;
-  async function checkSource() {
-    if (!isDeepStrictEqual(await scan(), snapshot)) throw Error("Project source changed during import");
-  }
   for (const [index, store] of destinations.entries()) {
     const { pages, evidence } = snapshot.scopes[index]!;
     const result = await withProjectNotes(store, async (notes) => {
@@ -114,13 +111,19 @@ export async function importProjectMemory(input: Input) {
       if ((await lstat(store.path)).nlink !== 1) throw Error("Unexpected project store link");
       const result = reconcile(notes, store, pages);
       notes.setMetadata("project-evidence", JSON.stringify(evidence));
-      await checkSource();
+      const project = store.scope.project;
+      const current = await scanSource(source, tools, [project], true);
+      const blocked = snapshot.blocked.filter(({ file }) =>
+        !file.startsWith("data/state/projects/") || file.startsWith(`data/state/projects/${project}/`));
+      if (!isDeepStrictEqual(current, { registry: snapshot.registry, blocked, scopes: [snapshot.scopes[index]] })) {
+        throw Error("Project source changed during import");
+      }
       return result;
     });
     receipts.push(...result.receipts);
     if (result.fresh) imported += pages.length;
     rebuilt += evidence.length;
   }
-  await checkSource();
+  if (!isDeepStrictEqual(await scan(), snapshot)) throw Error("Project source changed during import");
   return { imported, unchanged: receipts.length - imported, blocked: snapshot.blocked, receipts, rebuilt };
 }

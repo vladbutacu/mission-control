@@ -62,7 +62,6 @@ export async function openPersonalStore(directory: string, stateRoot?: string, o
       ownsLegacy = (await tx.all("SELECT 1 FROM legacy_owner WHERE scope=?", [scope])).length > 0;
       await tx.run("INSERT OR IGNORE INTO personal VALUES (?,?)", [scope, JSON.stringify({ feeds: [] })]);
     });
-    store.create = false;
   } catch (error) {
     store.key.fill(0);
     throw error;

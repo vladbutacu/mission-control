@@ -12,7 +12,7 @@ it("discards buffered lines after quitting and restores the terminal once", asyn
     input.write("q\n\n");
     await closed;
     expect(issueGrant).not.toHaveBeenCalled();
-    expect(output.read().toString().split("\x1b[?1049l")).toEqual([expect.any(String), ""]);
+    expect(output.read(output.readableLength).toString().split("\x1b[?1049l")).toEqual([expect.any(String), ""]);
     expect(vi.getTimerCount()).toBe(0);
   } finally {
     vi.useRealTimers();
@@ -36,21 +36,21 @@ it("offers a one-time code only after Return in the trusted terminal", async () 
   vi.useFakeTimers();
   try {
     const closed = host.showViewerCodes(viewer, input, output, { dashboardPort: 4827 });
-    expect(output.read().toString()).toContain("Return");
+    expect(output.read(output.readableLength).toString()).toContain("Return");
     expect(grant).not.toHaveBeenCalled();
     input.write("\n");
-    const issued = output.read().toString();
+    const issued = output.read(output.readableLength).toString();
     expect(issued).toContain("synthetic-entry");
     expect(issued).toContain("http://127.0.0.1:4827/#/assistant");
     vi.advanceTimersByTime(60000);
-    const expired = output.read().toString();
+    const expired = output.read(output.readableLength).toString();
     expect(expired).not.toContain("synthetic-entry");
     expect(expired).toContain("Return");
     input.write("\n");
     expect(grant).toHaveBeenCalledTimes(2);
     input.end();
     await closed;
-    expect(output.read().toString()).toContain("\x1b[?1049l");
+    expect(output.read(output.readableLength).toString()).toContain("\x1b[?1049l");
     expect(vi.getTimerCount()).toBe(0);
   } finally {
     vi.useRealTimers();

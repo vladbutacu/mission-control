@@ -197,3 +197,20 @@ it("recovers unrelated state without enrollment while discarding notes and pausi
   await ensureHarnessRepository(target);
   await expect(getMemoryPage(target, projectId, note.slug)).rejects.toThrow("not found");
 });
+
+it.each([false, true])("restores unrelated notes after loss of a search-only database, interrupted creation %s", async interrupted => {
+  const { searchMemoryIndex } = await import("../src/memory/index.ts");
+  const { projectFiles, newProjectStore, saveIdentity } = await import("../src/memory/project-identity.ts");
+  const saved = await captureMemoryPage(root, projectId, note);
+  const repoPath = join(root, "second");
+  execFileSync("git", ["init", "-q", repoPath]);
+  const second = await onboardProject(root, { repoPath });
+  const files = projectFiles(root, second.id);
+  if (interrupted) await saveIdentity(files.pending, second, newProjectStore(root, second));
+  await searchMemoryIndex(root, second.id, "anything");
+  await createStateBackup(root, archive);
+  await rm(files.database);
+  await runBackupCommand(["restore", archive, target], root);
+  expect(await getMemoryPage(target, projectId, note.slug)).toEqual(saved);
+  expect(await searchMemoryIndex(target, second.id, "anything")).toEqual([]);
+});

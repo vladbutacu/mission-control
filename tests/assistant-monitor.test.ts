@@ -549,3 +549,42 @@ it("retains both read evidence and explicitly cited supporting changes", async (
   const second = (await store.read()).advice?.find(row => row.id === "b");
   expect(second?.evidence).toEqual(expect.arrayContaining(["a", "b", "c"].map(id => JSON.stringify(["mail", false, id]))));
 });
+
+it("reports current coverage and later review failures separately from a past gap", async () => {
+  const { store, mail, poll } = await setup();
+  let time = Date.now();
+  const review = vi.fn(async () => {});
+  const monitor = createMonitor({ store, sources: async () => [mail], now: () => time, notify() {}, review });
+  onTestFinished(() => monitor.close());
+  await monitor.check();
+  time += 360_000;
+  poll.mockRejectedValueOnce(new GoogleReset());
+  await monitor.check();
+  expect(monitor.project().monitoring).toBe("gap");
+  await monitor.check();
+  expect(monitor.status("mail").state).toBe("current");
+  expect(monitor.project()).toMatchObject({ monitoring: "current", previousGap: true, inbox: [] });
+  time += 360_000;
+  review.mockRejectedValueOnce(Error("offline"));
+  await monitor.check();
+  expect(monitor.project()).toMatchObject({ monitoring: "review-failed", previousGap: true });
+});
+
+it("retires advice when a correction in the same thread lands in a later batch", async () => {
+  const { createReviewer } = await import("../src/assistant/personal/advice.ts");
+  const { store, mail } = await setup();
+  await store.update(data => {
+    data.feeds = [{ key: "mail", pending: ["initial", "correction"].map(id =>
+      ({ id, threadId: "shared", revision: "1", deleted: false })) }];
+  });
+  const review = createReviewer(store, async ({ text, tools }, signal) => {
+    if (JSON.parse(text).changes[0].id === "initial") {
+      await tools.find(tool => tool.name === "propose_for_inbox")!.execute({
+        source: "1", title: "Reply today", detail: "Confirm the time",
+      }, signal);
+    }
+    return "Complete";
+  }, "UTC", 1);
+  await review([{ key: "mail", source: mail }], new AbortController().signal);
+  expect((await store.read()).advice).toEqual([]);
+});

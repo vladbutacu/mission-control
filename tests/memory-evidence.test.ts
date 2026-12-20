@@ -71,3 +71,24 @@ it("reads MCP capture and correction from the current revision without persistin
   ]);
   expect(await withEngineeringNotes(root, projectId, readProjectEvidence)).toEqual([]);
 });
+
+it("shares simultaneous searches while reading fresh evidence on a subsequent request", async () => {
+  const store = await import("../src/memory/project-store.ts");
+  const tasks = join(root, "data/state/tasks.json");
+  await writeFile(tasks, JSON.stringify(Array.from({ length: 100 }, (_, i) =>
+    ({ projectId, id: String(i), title: "searchtoken", description: "x".repeat(500) }))));
+  await buildMemoryIndex(root, projectId);
+  const transaction = vi.spyOn(store, "withProjectNotes");
+  try {
+    const results = await Promise.all(Array.from({ length: 8 }, () => searchMemoryIndex(root, projectId, "searchtoken")));
+    expect(results.map(hits => hits.length)).toEqual(Array(8).fill(100));
+    expect(transaction).toHaveBeenCalledTimes(1);
+    await writeFile(tasks, "broken");
+    await expect(searchMemoryIndex(root, projectId, "searchtoken")).rejects.toThrow("tasks.json");
+    expect(transaction).toHaveBeenCalledTimes(1);
+    await writeFile(tasks, "[]");
+    expect(await searchMemoryIndex(root, projectId, "searchtoken")).toEqual([]);
+  } finally {
+    transaction.mockRestore();
+  }
+});

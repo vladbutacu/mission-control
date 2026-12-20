@@ -29,8 +29,8 @@ export function initialState(projects: ProjectSummary[]): AppState {
 
 export function routeDomains({ view, projectTab, settingsSection }: UIState): StateDomain[] {
   switch (view) {
-    case "home":
-    case "tasks": return ["tasks"];
+    case "home": return ["tasks"];
+    case "tasks":
     case "task": return ["tasks", "runs", "settings"];
     case "project":
       if (projectTab === "memory") return ["tasks", "memory"];

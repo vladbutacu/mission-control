@@ -266,3 +266,29 @@ it("refuses an unrelated hard link without changing the note store or sibling", 
   expect(await readFile(alpha.path)).toEqual(before);
   expect(await store.withProjectNotes(alpha, (notes) => notes.revision)).toBe(0);
 });
+
+it("validates each populated destination without rescanning all projects per transaction", async () => {
+  const projects = Array.from({ length: 8 }, (_, i) => ({ id: i ? "other" + i : "alpha" }));
+  await seed("data/state/projects.json", JSON.stringify(projects));
+  await seed("data/state/tasks.json", JSON.stringify(projects.flatMap(({ id: projectId }) =>
+    Array.from({ length: 100 }, (_, i) => ({ projectId, id: String(i), title: "title", description: "x".repeat(500) }))
+  )));
+  for (const { id } of projects) await writeLegacyPage(root, id, page);
+  const scan = vi.spyOn(source, "scanSource");
+  expect(await stage(...projects.map(({ id }) => destination(id)))).toMatchObject({ imported: 8, rebuilt: 800 });
+  expect(scan.mock.calls.filter(args => args[2].length === projects.length)).toHaveLength(2);
+});
+
+it("rechecks earlier projects before accepting a multi-project import", async () => {
+  const scan = source.scanSource;
+  let changed = false;
+  vi.spyOn(source, "scanSource").mockImplementation(async (...args) => {
+    const snapshot = await scan(...args);
+    if (args[2][0] === "beta" && !changed) {
+      changed = true;
+      await writeLegacyPage(root, "alpha", { ...page, content: "changed" });
+    }
+    return snapshot;
+  });
+  await expect(stage(alpha, beta)).rejects.toThrow("source changed");
+});

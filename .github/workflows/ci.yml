@@ -97,10 +97,13 @@ jobs:
       - name: Setup Node 22
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version: "22.19.0"
           cache: npm
       - name: Install dependencies
         run: npm ci
+      - name: Exercise platform-specific assistant behavior
+        if: runner.os == 'macOS'
+        run: node .agents/skills/isolated-test-gate/scripts/run.mjs focus tests/assistant-*.test.ts tests/assistant-*.test.tsx
       - run: npm run test:packed
 
   check:

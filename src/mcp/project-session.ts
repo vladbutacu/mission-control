@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { createServer } from "node:net";
+import { createServer, type Socket } from "node:net";
 import { isDeepStrictEqual } from "node:util";
 import { integer, label, requireValid } from "../memory/engine.ts";
 import { executeProjectOperation } from "../memory/project-operations.ts";
@@ -57,11 +57,16 @@ export async function openProjectSession(options: RunSession) {
   }
 
   await check();
+  const sockets = new Set<Socket>();
   const host = createServer(socket => {
+    sockets.add(socket);
+    socket.once("close", () => sockets.delete(socket));
     void readMessage(socket)
       .then(input => answer(input as ProjectRequest))
       .catch(() => ({}))
-      .then(reply => socket.end(JSON.stringify(reply) + "\n"));
+      .then(reply => {
+        if (!socket.destroyed) socket.end(JSON.stringify(reply) + "\n", () => socket.destroy());
+      });
   });
   await new Promise<void>((resolve, reject) => {
     host.once("error", reject);
@@ -76,6 +81,7 @@ export async function openProjectSession(options: RunSession) {
     async close() {
       if (closed) return;
       closed = true;
+      for (const socket of sockets) socket.destroy();
       await new Promise<void>(resolve => host.close(() => resolve()));
       store.key.fill(0);
     }

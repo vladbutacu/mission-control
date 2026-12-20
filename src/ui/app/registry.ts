@@ -38,7 +38,7 @@ export const VIEW_REGISTRY: Record<ViewName, () => Promise<ViewRegistryEntry>> =
   },
   tasks: async () => {
     const { renderTasksView, updateTasksView } = await import("@ui/features/tasks/page.js");
-    return scoped(renderTasksView, ["tasks"], updateTasksView);
+    return scoped(renderTasksView, ["tasks", "runs", "settings"], updateTasksView);
   },
   task: async () => {
     const detail = await import("@ui/features/tasks/detail/page.js");

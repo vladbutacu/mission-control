@@ -22,6 +22,7 @@ export type PersonalProfile = {
   routines?: PersonalRoutine[];
   notices?: Notice[];
   briefing?: { at: number; refs: string[] };
+  previousGap?: boolean;
   monitoring?: "current" | "checking" | "delayed" | "gap" | "review-failed";
 };
 
@@ -55,6 +56,7 @@ export type MemorySubject = { id: string; name: string };
 export type MemoryLink = { subject: MemorySubject; relation: string; object: MemorySubject };
 export type PersonalRecord = MemoryEntry & {
   links?: MemoryLink[];
+  linkVersion?: string;
   unlinked?: boolean;
   reviewedLinks?: boolean;
   review?: "expired" | "conflict";

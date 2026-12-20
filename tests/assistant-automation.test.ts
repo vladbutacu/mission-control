@@ -65,7 +65,11 @@ describe("disposable Chat planner", () => {
   it("previews and edits a linked review without creating a job, exposing private identifiers or changing files", async () => {
     const planner = vi.fn().mockResolvedValueOnce(watch).mockResolvedValueOnce({ ...watch, time: "08:30" });
     const { send, input } = await chat(planner);
-    const before = await readdir(root, { recursive: true });
+    const settledFiles = async () => {
+      await vi.waitFor(async () => expect(await readdir(join(root, "data/state/.backup-writers"))).toEqual([]));
+      return readdir(root, { recursive: true });
+    };
+    const before = await settledFiles();
     const initial = await send().expect(200);
     expect(initial.body).toMatchObject({ kind: "preview", draft: { version: 1, enabled: false,
       scope: { project: grant.enrollment, target: grant.resource, revision: input.choice.revision },
@@ -81,7 +85,7 @@ describe("disposable Chat planner", () => {
     for (const secret of [grant.projectId, grant.taskId, "PRIVATE_CANARY", input.choice.mapping]) {
       expect(JSON.stringify([planner.mock.calls, initial.body, updated.body])).not.toContain(secret);
     }
-    expect(await readdir(root, { recursive: true })).toEqual(before);
+    expect(await settledFiles()).toEqual(before);
     expect(await readFile(state("tasks"), "utf8")).toEqual(JSON.stringify([task]));
   });
 

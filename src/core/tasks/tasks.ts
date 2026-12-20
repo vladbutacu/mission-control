@@ -41,12 +41,6 @@ import {
   loadWorkflow,
   stepSupportsEffort
 } from "../workflows/index.ts";
-import { captureFromOperatorMessage } from "../../memory/auto-capture.ts";
-import { requireAttachments } from "../attachments/store.ts";
-import {
-  taskMessagesScope,
-  taskScopes
-} from "../infra/state-bus.ts";
 import type {
   ToolId,
   EffortLevel,
@@ -64,6 +58,7 @@ import { approveVersionedPlan, PlanDecisionConflict } from "./plan-decisions.ts"
 import { omitTaskKeys, patchTaskExecution, setTaskResolution } from "./execution-state.ts";
 export { patchTaskExecution, setTaskResolution, type TaskExecutionPatch } from "./execution-state.ts";
 export { approveTask } from "./approval.ts";
+export { addTaskMessage } from "./messages.ts";
 export { createTask } from "./create.ts";
 export { updateTaskFields } from "./plan-decisions.ts";
 export { deleteTask, getTask, listTasks, repointProjectTasks, updateTask, updateTaskActivity } from "./store.ts";
@@ -93,37 +88,6 @@ export async function rehydrateTaskTargets(root: string, task: HarnessTask): Pro
     targets: extracted,
     updatedAt: now()
   }));
-}
-
-export async function addTaskMessage(
-  root: string,
-  taskId: string,
-  input: Pick<HarnessMessage, "author" | "body" | "stepId"> & { attachmentIds?: string[] }
-): Promise<HarnessMessage> {
-  const attachments = input.attachmentIds?.length
-    ? await requireAttachments(root, input.attachmentIds)
-    : [];
-  const message: HarnessMessage = {
-    id: crypto.randomUUID(),
-    author: input.author,
-    body: input.body.trim(),
-    createdAt: now(),
-    ...(input.stepId ? { stepId: input.stepId } : {}),
-    ...(attachments.length ? { attachments } : {})
-  };
-  if (!message.body) {
-    throw new Error("Message body is required.");
-  }
-  await updateTask(root, taskId, (task) => ({
-    ...task,
-    messages: [...(task.messages ?? []), message],
-    updatedAt: now()
-  }), { scopes: [...taskScopes(taskId), taskMessagesScope(taskId)] });
-  if (message.author === "operator") {
-    const task = await getTask(root, taskId);
-    if (task) void captureFromOperatorMessage(root, task, message.body).catch(() => {});
-  }
-  return message;
 }
 
 export async function preparePlanRefinementTurn(root: string, taskId: string): Promise<HarnessTask | null> {

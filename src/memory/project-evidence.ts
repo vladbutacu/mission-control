@@ -6,7 +6,7 @@ import { isProposalTicket } from "../core/proposals/ticket.ts";
 import { isRunId } from "../core/tasks/run-id.ts";
 import { deriveExecution } from "../core/tasks/status.ts";
 import type { HarnessTask, HarnessRun } from "../core/types.ts";
-import { label, requireValid } from "./engine.ts";
+import { label, nonBlank, requireValid } from "./engine.ts";
 import type { ProjectNotes } from "./project-store.ts";
 
 export interface Evidence {
@@ -29,9 +29,18 @@ function missing(error: NodeJS.ErrnoException) {
 async function records<T>(path: string): Promise<T[]> {
   const resolved = await realpath(path).catch(missing);
   if (!resolved) return [];
-  requireValid(resolved === path && (await stat(path)).nlink === 1);
-  const rows = JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(await readFile(path)));
-  requireValid(Array.isArray(rows));
+  if (resolved !== path || (await stat(path)).nlink !== 1) throw Error(path + " must be an unlinked file.");
+  const bytes = await readFile(path);
+  let rows: unknown;
+  try {
+    rows = JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes));
+  } catch {
+    throw Error(path + " must contain a UTF-8 JSON array.");
+  }
+  if (!Array.isArray(rows)) throw Error(path + " must contain a JSON array.");
+  for (const [index, row] of rows.entries()) {
+    if (!row || typeof row !== "object" || Array.isArray(row)) throw Error(path + " record " + (index + 1) + " must be an object.");
+  }
   return rows;
 }
 
@@ -57,15 +66,33 @@ async function artifactDocument(root: string, run: HarnessRun, artifact: string,
   };
 }
 
-export async function collectEvidence(root: string, project: string, mode: "import" | "live" = "import") {
-  requireValid(label(project) && !/[\\/\0]/.test(project) && project !== "." && project !== "..");
-  const documents: Evidence[] = [];
+export async function evidenceReader(root: string) {
   const base = await realpath(root);
   const state = join(base, "data/state");
   const tasks = await records<HarnessTask>(join(state, "tasks.json"));
-  for (const task of tasks) {
+  return (project: string, mode: "import" | "live" = "import") => projectEvidence(base, tasks, project, mode);
+}
+
+export async function collectEvidence(root: string, project: string, mode: "import" | "live" = "import") {
+  const read = await evidenceReader(root);
+  return read(project, mode);
+}
+
+async function projectEvidence(base: string, tasks: HarnessTask[], project: string, mode: "import" | "live") {
+  requireValid(label(project) && !/[\\/\0]/.test(project) && project !== "." && project !== "..");
+  const documents: Evidence[] = [];
+  const state = join(base, "data/state");
+  for (const [index, task] of tasks.entries()) {
     if (task.projectId !== project) continue;
-    requireValid(label(task.id) && label(task.title));
+    if (!label(task.id) || !nonBlank(task.title)) {
+      throw Error(`data/state/tasks.json record ${index + 1} has an invalid ${label(task.id) ? "title" : "id"}.`);
+    }
+    if (task.description != null && typeof task.description !== "string") {
+      throw Error(`data/state/tasks.json record ${index + 1} has an invalid description.`);
+    }
+    if (task.messages != null && (!Array.isArray(task.messages) || task.messages.some(message => typeof message?.body !== "string"))) {
+      throw Error(`data/state/tasks.json record ${index + 1} has invalid messages.`);
+    }
     const sourceType = isProposalTicket(task) ? "proposal" : "task";
     const content = [
       task.title, task.description, task.source,
@@ -79,22 +106,26 @@ export async function collectEvidence(root: string, project: string, mode: "impo
     });
   }
   const runs = await records<HarnessRun>(join(state, "projects", project, "runs.json"));
-  for (const run of runs) {
+  for (const [index, run] of runs.entries()) {
     if (mode === "live" && (run.projectId !== project || !isRunId(run.id))) continue;
-    requireValid(run.projectId === project && isRunId(run.id) && label(run.taskTitle));
+    const location = `data/state/projects/${project}/runs.json record ${index + 1}`;
+    if (run.projectId !== project || !isRunId(run.id)) throw Error(location + " has an invalid project or run ID.");
+    if (!nonBlank(run.taskTitle)) throw Error(location + " has an invalid taskTitle.");
     const content = [run.taskTitle, run.agent, run.status, run.blockedReason, run.command].filter(Boolean).join("\n");
     const tags = [run.status, run.agent].filter(label);
     documents.push({
       id: "run:" + run.id, sourceType: "run", title: run.taskTitle, content, tags,
       updatedAt: run.completedAt ?? run.startedAt ?? ""
     });
-    requireValid(run.artifacts === undefined || Array.isArray(run.artifacts));
+    if (run.artifacts !== undefined && !Array.isArray(run.artifacts)) throw Error(location + " has invalid artifacts.");
     for (const artifact of new Set(run.artifacts ?? [])) {
       const doc = await artifactDocument(base, run, artifact, tags);
       if (doc) documents.push(doc);
     }
   }
-  requireValid(new Set(documents.map((doc) => doc.id)).size === documents.length);
+  if (new Set(documents.map(doc => doc.id)).size !== documents.length) {
+    throw Error(`Duplicate evidence ID in tasks.json or projects/${project}/runs.json.`);
+  }
   return documents;
 }
 

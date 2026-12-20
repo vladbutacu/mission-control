@@ -4,6 +4,7 @@ import { lstat, readFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { redactValue } from "../inventory/redact.ts";
 import type { StateBackupFile } from "./archive.ts";
+import { derivedFile, verifyLegacyLayout } from "./legacy.ts";
 import { generationPath } from "../bootstrap/project-generation.ts";
 import { archivedGeneration, verifyProjectInventory } from "./project-memory.ts";
 
@@ -35,11 +36,10 @@ const EXCLUDED_TREES = [
   "data/state/.backup-exclusive.lock"
 ];
 
-function isExcluded(relativePath: string): boolean {
+function isExcluded(relativePath: string, legacy = false): boolean {
   if (/^data\/state\/sam(?:-|\/|$)/.test(relativePath) ||
-      /^data\/state\/(?:projects\/[^/]+\/)?memory-index(?:\/|$)/.test(relativePath) ||
-      /^data\/state\/projects\/[^/]+\/notes\.db[.-]/.test(relativePath) ||
-      /^data\/runs\/[^/]+\/prompt\.md$/.test(relativePath)) return true;
+      (!legacy && derivedFile(relativePath)) ||
+      /^data\/state\/projects\/[^/]+\/notes\.db[.-]/.test(relativePath)) return true;
   if (EXCLUDED_PATHS.has(relativePath)) return true;
   if (EXCLUDED_TREES.some((tree) => relativePath === tree || relativePath.startsWith(`${tree}/`))) return true;
   const basename = path.posix.basename(relativePath);
@@ -50,7 +50,7 @@ function isIncluded(relativePath: string): boolean {
   return INCLUDED_ROOTS.some((root) => relativePath === root || relativePath.startsWith(`${root}/`));
 }
 
-export function assertArchivePath(value: unknown): asserts value is string {
+export function assertArchivePath(value: unknown, legacy = false): asserts value is string {
   if (typeof value !== "string" || value.length === 0 || value.includes("\\") || value.includes("\0")) {
     throw new Error("Backup contains an unsafe path.");
   }
@@ -59,7 +59,7 @@ export function assertArchivePath(value: unknown): asserts value is string {
     throw new Error("Backup contains a path that escapes its state root.");
   }
   if (value === archivedGeneration) return;
-  if (!isIncluded(value) || isExcluded(value) || value === generationPath) {
+  if (!isIncluded(value) || isExcluded(value, legacy) || value === generationPath) {
     throw new Error(`Backup contains a path outside the supported restore scope: ${value}`);
   }
 }
@@ -80,7 +80,7 @@ async function walkFiles(root: string, dir: string, files: string[]): Promise<vo
   }
 }
 
-export async function inventory(root: string): Promise<{ files: StateBackupFile[]; overrides: Map<string, Buffer> }> {
+export async function inventory(root: string): Promise<{ files: StateBackupFile[]; overrides: Map<string, Buffer>; legacy: boolean }> {
   const paths: string[] = [];
   for (const includedRoot of INCLUDED_ROOTS) {
     try {
@@ -93,7 +93,13 @@ export async function inventory(root: string): Promise<{ files: StateBackupFile[
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
   }
-  await verifyProjectInventory(root, paths);
+  const legacy = !paths.includes(generationPath) &&
+    await lstat(path.join(root, generationPath)).then(info => info.isDirectory(), (error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+      return false;
+    });
+  if (legacy) await verifyLegacyLayout(root, paths);
+  else await verifyProjectInventory(root, paths);
   paths.sort((a, b) => a.localeCompare(b));
   const files: StateBackupFile[] = [];
   const overrides = new Map<string, Buffer>();
@@ -125,5 +131,5 @@ export async function inventory(root: string): Promise<{ files: StateBackupFile[
     files.push({ path: relativePath === generationPath ? archivedGeneration : relativePath, size, sha256: hash.digest("hex") });
   }
   if (files.length > MAX_MANIFEST_ENTRIES) throw new Error("State contains too many files to back up safely.");
-  return { files, overrides };
+  return { files, overrides, legacy };
 }

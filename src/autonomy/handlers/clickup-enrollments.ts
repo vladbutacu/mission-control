@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+import type { ClickUpConnectionConfig } from "../../core/connector-types.ts";
 import { getConnectorAccessToken } from "../../connectors/connections.ts";
 import { listConnections, resolveConnection } from "../../connectors/store.ts";
 import type { ConnectorVault } from "../../connectors/vault/index.ts";
@@ -32,6 +34,10 @@ export async function syncOwners(root: string, options: ClickUpSyncOptions) {
     .map(owner => owner.id);
 }
 
+function enrollment({ cachedResources: _resources, resourcesSyncedAt: _updated, ...config }: ClickUpConnectionConfig = {}) {
+  return config;
+}
+
 export async function syncEnrollment(
   root: string, connectionId: string, options: ClickUpSyncOptions, visit: (deps: ClickUpSyncDeps) => Promise<void>
 ) {
@@ -46,7 +52,7 @@ export async function syncEnrollment(
     const current = await resolveConnection(root, "clickup", connectionId);
     if (!current || current.identity?.generation !== owner.identity?.generation ||
         current.credentialId !== owner.credentialId ||
-        JSON.stringify(current.config.clickup) !== JSON.stringify(owner.config.clickup)) {
+        !isDeepStrictEqual(enrollment(current.config.clickup), enrollment(owner.config.clickup))) {
       throw new EnrollmentChanged();
     }
   };

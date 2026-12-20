@@ -22,12 +22,20 @@ export function readMessage(socket: Socket): Promise<unknown> {
   return new Promise((resolve, reject) => {
     let line = "";
     socket.setEncoding("utf8");
-    socket.setTimeout(15000, () => socket.destroy());
+    let bytes = 0;
+    const deadline = setTimeout(() => socket.destroy(), 15_000);
+    socket.once("close", () => clearTimeout(deadline));
     socket.once("error", reject);
     socket.once("close", () => reject(Error(unavailable)));
     socket.on("data", (chunk: string) => {
+      bytes += Buffer.byteLength(chunk);
+      if (bytes > 8 * 1024 * 1024) {
+        socket.destroy();
+        return;
+      }
       line += chunk;
       if (!chunk.includes("\n")) return;
+      clearTimeout(deadline);
       socket.pause();
       try {
         resolve(JSON.parse(line));

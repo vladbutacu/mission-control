@@ -136,6 +136,7 @@ export async function startPrivateViewer(service: Service, { reply, sampleChat, 
     const maxLength = personal && req.url === "/v1/chat/draft" ? 51200 :
       personal && /^\/v1\/chat\/(new|select|version|rename|delete|discuss)$/.test(req.url ?? "") ? 24576 :
       personal && (req.url === "/v1/personal/edit-routine" || req.url === "/v1/personal/edit-reminder") ? 8192 :
+      personal && req.url === "/v1/personal/unlink" ? 128 :
       personal && req.url === "/v1/personal/remove-reminder" ? 64 :
       personal && req.url === "/v1/personal/revise" ? 49152 : editing ? 24576 :
       req.url === "/v1/chat" || req.url === "/v1/memory/records" || (personal && req.url === "/v1/personal/correct") ? 8192 : 0;

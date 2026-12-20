@@ -78,8 +78,7 @@ export function reminderTool(offer: Offer, zone: string, desktop = false) {
       const due = Date.parse(when);
       if (text.length > 1024 || !/^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/.test(when) ||
           !Number.isFinite(due) || due <= Date.now()) throw Error("Future time required");
-      offer({ ref: randomUUID(), kind: "reminder", text, due, quiet: quiet(due, zone), desktop });
-      return { status: "Pending confirmation. No reminder has been scheduled." };
+      return offer({ ref: randomUUID(), kind: "reminder", text, due, quiet: quiet(due, zone), desktop }) ?? { status: "Pending confirmation. No reminder has been scheduled." };
     });
 }
 

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { integer, label, requireValid, scoreQuery } from "./engine.ts";
+import { integer, label, nonBlank, requireValid, scoreQuery } from "./engine.ts";
 import type { ProjectScope } from "./notes.ts";
 import { readProjectEvidence } from "./project-evidence.ts";
 import type { ProjectNotes } from "./project-store.ts";
@@ -58,7 +58,7 @@ export function saveProjectNote(notes: ProjectNotes, scope: ProjectScope, proven
   const rationale = string(args["rationale"]).trim();
   const type = "type" in args ? string(args["type"]) : previous?.assertion.type ?? "note";
   const tags = "tags" in args ? args["tags"] : previous?.assertion.tags ?? [];
-  if (!Array.isArray(tags) || !tags.every(label)) throw Error("Expected tags");
+  if (!Array.isArray(tags) || !tags.every(nonBlank)) throw Error("Expected tags");
   const body = rationale ? content + "\n\n## Rationale\n\n" + rationale : content;
   const textChange = previous && previous.assertion.body && body.startsWith(previous.assertion.body)
     ? { appendTo: previous.revision, body: body.slice(previous.assertion.body.length) }

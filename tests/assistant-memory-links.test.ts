@@ -1,6 +1,11 @@
 import { expect, it } from "vitest";
-import { memoryTools, saveMemory } from "../src/assistant/personal/memory.ts";
+import { oneProposal } from "../src/assistant/personal/decisions.ts";
+import { memoryTools as createTools, saveMemory } from "../src/assistant/personal/memory.ts";
 import type { PersonalRecord, PersonalProposal, MemoryProposal } from "../src/assistant/personal/contract.ts";
+
+function memoryTools(rows: PersonalRecord[], save: (proposal: PersonalProposal) => void) {
+  return createTools(rows, oneProposal(save));
+}
 
 const person = { id: "p", name: "Mira" };
 const partner = { id: "j", name: "Jules" };

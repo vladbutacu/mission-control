@@ -1,5 +1,5 @@
 import {
-  exact, integer, label, normalize, requireValid, revisionEngine, scoreQuery,
+  exact, integer, label, nonBlank, normalize, requireValid, revisionEngine, scoreQuery,
   type RevisionEvent, type RevisionState,
 } from "./engine.ts";
 
@@ -24,9 +24,9 @@ function validateScope(scope: ProjectScope) {
 function validateAssertion(note: ProjectNote) {
   exact(note, "title", "body", "type", "tags", "aliases", "provenance", ...("appendTo" in note ? ["appendTo"] : []));
   if ("appendTo" in note) requireValid(integer(note.appendTo!) && note.appendTo! > 0);
-  requireValid(label(note.title) && typeof note.body === "string" && label(note.type) && label(note.provenance));
-  requireValid(Array.isArray(note.tags) && [...note.tags].every(label));
-  requireValid(Array.isArray(note.aliases) && note.aliases.length > 0 && [...note.aliases].every(label));
+  requireValid(nonBlank(note.title) && typeof note.body === "string" && nonBlank(note.type) && nonBlank(note.provenance));
+  requireValid(Array.isArray(note.tags) && [...note.tags].every(nonBlank));
+  requireValid(Array.isArray(note.aliases) && note.aliases.length > 0 && [...note.aliases].every(nonBlank));
 }
 
 function history() {

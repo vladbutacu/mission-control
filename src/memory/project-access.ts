@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { withStateWriteLease } from "../core/backup/coordination.ts";
 import { withFileLock } from "../core/infra/fs.ts";
 import { getProject, type ProjectRecord } from "../core/projects/registry.ts";
+import { collectEvidence, type Evidence } from "./project-evidence.ts";
 import { inspectFile, newProjectStore, projectFiles, readIdentity, saveIdentity } from "./project-identity.ts";
 import { withProjectNotes, type ProjectNotes, type ProjectStore } from "./project-store.ts";
 
@@ -51,7 +52,8 @@ async function provision(root: string, project: ProjectRecord) {
     await mkdir(dirname(files.database), { recursive: true });
     const store = pending ?? newProjectStore(root, project);
     if (!pending) await saveIdentity(files.pending, project, store);
-    await withProjectNotes({ ...store, create: true }, () => undefined);
+    const version = await withProjectNotes({ ...store, create: true }, notes => notes.version);
+    await saveIdentity(files.pending, project, store, version);
     await rename(files.pending, files.identity);
     return store;
   }
@@ -74,12 +76,31 @@ export function ensureProjectStore(root: string, projectId: string) {
 
 export function withEngineeringNotes<T>(root: string, projectId: string,
   work: (notes: ProjectNotes, store: ProjectStore) => T | Promise<T>) {
-  return withProjectAccess(root, projectId, (store, project) => withProjectNotes(store, async notes => {
+  return withProjectAccess(root, projectId, (store, project) => transact(root, project, store, work));
+}
+
+export function withProjectEvidence<T>(root: string, projectId: string,
+  work: (notes: ProjectNotes, evidence: Evidence[]) => T | Promise<T>) {
+  return withProjectAccess(root, projectId, async (store, project) => {
+    // Serialize refreshes under the enrollment lock without holding a SQLite writer during file reads.
+    const evidence = await collectEvidence(root, projectId, "live");
+    const serialized = JSON.stringify(evidence);
+    return transact(root, project, store, notes => {
+      notes.setMetadata("project-evidence", serialized);
+      return work(notes, evidence);
+    });
+  });
+}
+
+function transact<T>(root: string, project: ProjectRecord, store: ProjectStore,
+  work: (notes: ProjectNotes, store: ProjectStore) => T | Promise<T>) {
+  const projectId = project.id;
+  return withProjectNotes(store, async notes => {
     const revision = notes.revision;
     const result = await work(notes, store);
     if (!isDeepStrictEqual(store, await currentProjectStore(root, projectId))) throw Error("Project enrollment changed.");
     // Record a new version before commit so losing the database cannot make an older backup appear current.
     if (notes.revision !== revision) await saveIdentity(projectFiles(root, projectId).identity, project, store, notes.version);
     return result;
-  }));
+  });
 }

@@ -19,7 +19,7 @@ it("keeps drafts separate while inspecting, discussing and dismissing advice", a
     await act(async () => render(h(PersonalReader, {
       profile: {
         dashboard: "https://dashboard.invalid", model: "fixture", destination: "model.invalid",
-        context: "one", name: "Sam", timeZone: "UTC", sources: [], monitoring: "delayed",
+        context: "one", name: "Sam", timeZone: "UTC", sources: [], monitoring: "delayed", previousGap: true,
         inbox: [{ ref: "one", title: "Lunch moved", detail: "Check the time", at: 123456789,
           source: { provider: "Calendar", account: "fixture@example.invalid", calendar: "Team", summary: "Lunch at noon" } }],
       },
@@ -32,6 +32,7 @@ it("keeps drafts separate while inspecting, discussing and dismissing advice", a
     });
     await click("Inbox");
     expect(root.textContent).toContain("delayed");
+    expect(root.textContent).toContain("earlier updates");
     expect(root.textContent).not.toContain("Check the time");
     await click("Lunch moved");
     expect(root.querySelector("details")?.textContent).toContain("Lunch at noon");

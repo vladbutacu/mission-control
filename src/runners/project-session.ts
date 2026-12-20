@@ -3,8 +3,7 @@ import { readJsonFile } from "../core/infra/fs.ts";
 import { getProject } from "../core/projects/registry.ts";
 import { runsPathFor } from "../core/tasks/runs.ts";
 import type { HarnessRun, HarnessTask } from "../core/types.ts";
-import { currentProjectStore, ensureProjectStore, withEngineeringNotes } from "../memory/project-access.ts";
-import { refreshProjectEvidence } from "../memory/project-evidence.ts";
+import { currentProjectStore, ensureProjectStore, withEngineeringNotes, withProjectEvidence } from "../memory/project-access.ts";
 import { openProjectSession } from "../mcp/project-session.ts";
 import type { AgentTurnRequest, AgentTurnResult } from "./types.ts";
 
@@ -34,10 +33,9 @@ async function openTurn(request: AgentTurnRequest, agent: string, reviewer: bool
   const store = await ensureProjectStore(root, projectId);
   return openProjectSession({
     root, runId, store, readonly,
-    withNotes: (operation, work) => withEngineeringNotes(root, projectId, async notes => {
-      if (operation === "project_evidence_search") await refreshProjectEvidence(root, projectId, notes);
-      return work(notes);
-    }),
+    withNotes: (operation, work) => operation === "project_evidence_search"
+      ? withProjectEvidence(root, projectId, work)
+      : withEngineeringNotes(root, projectId, work),
     current: async () => {
       const active = await matchingRun();
       if (!active || active.startedAt !== run.startedAt || active.stepId !== run.stepId ||

@@ -22,8 +22,22 @@ it("organizes only after confirmation, persists links and lets the user remove t
     (await post("personal/" + action, undefined, { ...auth, "X-Target": ref })).status;
   expect(await act("confirm", review.proposal.ref)).toBe(204);
   await vi.waitFor(async () => expect((await read()).records[0]?.links).toEqual([link]), { timeout: 3500 });
-  const { ref } = (await read()).records[0];
-  expect(await act("unlink", ref)).toBe(204);
+  const { ref, linkVersion } = (await read()).records[0];
+  const unlink = (body: string) => post("personal/unlink", { body }, { ...auth, "X-Target": ref });
+  expect(await act("unlink", ref)).toBe(409);
+  const other = await enter();
+  const view = async () => (await (await other("inbox")).json()).personal;
+  const second = headers((await view()).context);
+  script.push(tool("read_memory", { query: "Iris" }), tool("propose_memory_link", {
+    action: "add", ref, subject: "i", object: "j", relation: "employed by",
+  }));
+  expect((await other("chat", { text: "Add another relation" }, second)).status).toBe(204);
+  const target = (await view()).proposal.ref;
+  expect((await other("personal/confirm", undefined, { ...second, "X-Target": target })).status).toBe(204);
+  expect((await unlink(linkVersion)).status).toBe(409);
+  const updated = (await read()).records[0];
+  expect(updated.links).toEqual([link, { ...link, relation: "employed by" }]);
+  expect((await unlink(updated.linkVersion)).status).toBe(204);
   expect((await read()).records).toMatchObject([{ text: fact, links: [] }]);
   expect(await act("unlink", ref)).toBe(409);
   expect(await act("forget", ref)).toBe(204);

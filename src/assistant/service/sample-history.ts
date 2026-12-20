@@ -122,7 +122,6 @@ export async function openSampleHistory(root: string, scope: MemoryScope, stateR
       file = await open(name, flags | (created ? constants.O_CREAT : 0), 0o600);
       await recover(tx, profile, file, name);
     });
-    store.create = false;
   } catch (error) {
     await file?.close();
     key.fill(0);

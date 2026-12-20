@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { memoryKey, type MemoryLink, type MemoryProposal, type MemorySubject, type PersonalRecord } from "./contract.ts";
 import { preservesOwner, requestedPair, shortName, sourceConnection } from "./memory-relationship.ts";
 import { tool } from "./tools.ts";
@@ -40,6 +40,10 @@ function mentions(text: string, name: string) {
 
 export function linkSnapshot(row: PersonalRecord) {
   return JSON.stringify([row.links ?? [], !!row.unlinked, !!row.reviewedLinks]);
+}
+
+export function linkVersion(row: PersonalRecord) {
+  return createHash("sha256").update(linkSnapshot(row)).digest("hex");
 }
 
 function sameLink(a: MemoryLink, b: MemoryLink) {
