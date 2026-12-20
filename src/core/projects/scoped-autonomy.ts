@@ -6,7 +6,7 @@ import { getProject, projectDir, listProjects as listAllProjects } from "./regis
 import type { ProjectRecord } from "./registry.ts";
 import { withDefaults, parseSchedule } from "../../autonomy/job-schedule.ts";
 import type { AutonomyJob, AutonomyJobStatus, AutonomyRunMode } from "../../autonomy/job-types.ts";
-import type { AutonomyJobHandler } from "../../autonomy/registry.ts";
+import { registeredJobHandler, type AutonomyJobHandler } from "../../autonomy/registry.ts";
 import { availableJob, runClaimedJob, type JobInvocation } from "../../autonomy/job-claims.ts";
 import { runAutonomyAgentTurn } from "../../autonomy/agent-run.ts";
 import { listTasks } from "../tasks/tasks.ts";
@@ -219,7 +219,7 @@ export async function runProjectJob(
       return job;
     },
     async execute(job) {
-      const handler = PROJECT_JOB_HANDLERS[jobName];
+      const handler = registeredJobHandler(PROJECT_JOB_HANDLERS, jobName);
       if (handler) return handler(root, { project });
       if (job.instructions) return runCustomProjectJob(root, project, job, options.runner);
       return {
@@ -252,8 +252,7 @@ export async function defineProjectJob(
   if (!validation.ok) return { ok: false, errors: validation.errors };
   const definition = validation.job;
 
-  const hasHandler = Object.prototype.hasOwnProperty.call(PROJECT_JOB_HANDLERS, definition.id);
-  if (!hasHandler && !definition.instructions) {
+  if (!registeredJobHandler(PROJECT_JOB_HANDLERS, definition.id) && !definition.instructions) {
     return { ok: false, errors: ["instructions is required for jobs without a built-in handler."] };
   }
 

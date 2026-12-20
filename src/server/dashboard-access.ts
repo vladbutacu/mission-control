@@ -1,8 +1,9 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { hash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
 import express from "express";
+import { rateLimit } from "express-rate-limit";
 
 function secret() {
   return randomBytes(32).toString("base64url");
@@ -47,7 +48,15 @@ async function installationToken(root: string) {
 }
 
 export function dashboardAccess(root: string) {
-  const session = secret();
+  const sessions = new Set<string>();
+
+  function issueSession() {
+    const id = randomUUID();
+    sessions.add(hash("sha256", id));
+    if (sessions.size > 32) sessions.delete(sessions.values().next().value!);
+    return id;
+  }
+
   let host = "";
   let cookie = "";
   let token = "";
@@ -86,7 +95,7 @@ export function dashboardAccess(root: string) {
         (site !== undefined && site !== "same-origin" && site !== "none")) return 403;
     if (authorization !== undefined) return token && matches(authorization, "Bearer " + token) ? 200 : 401;
     const value = req.headers.cookie?.split(/;\s*/).find(item => item.startsWith(cookie + "="));
-    if (!matches(value, cookie + "=" + session)) return 401;
+    if (!value || !sessions.has(hash("sha256", value.slice(cookie.length + 1)))) return 401;
     if ((upgrade || !["GET", "HEAD"].includes(req.method ?? "")) && !origin) return 403;
     return 200;
   }
@@ -99,7 +108,8 @@ export function dashboardAccess(root: string) {
       next();
     });
     const parse = express.urlencoded({ extended: false, limit: 128, inflate: false });
-    outer.post("/auth/session", (req, res) => {
+    const signIn = rateLimit({ windowMs: 60_000, limit: 30, skipSuccessfulRequests: true });
+    outer.post("/auth/session", signIn, (req, res) => {
       res.set("Cache-Control", "no-store");
       if (req.headers.origin !== "null") return res.status(403).end();
       parse(req, res, (error?: unknown) => {
@@ -107,19 +117,24 @@ export function dashboardAccess(root: string) {
         // Consume before yielding so concurrent submissions cannot both succeed.
         code = "";
         void rotate().then(() => {
-          res.cookie(cookie, session, { path: "/api", httpOnly: true, sameSite: "strict" });
+          res.cookie(cookie, issueSession(), { path: "/api", httpOnly: true, sameSite: "strict" });
           res.redirect(303, "/");
         }).catch(() => res.status(503).send("Restart Mission Control to sign in."));
       });
     });
+    // All clients share the loopback IP. Only refusals should consume its budget.
+    const failedRequests = rateLimit({ windowMs: 60_000, limit: 30 });
     outer.use("/api", (req, res, next) => {
       res.set("Cache-Control", "no-store");
       // The paired viewer redeems a registered proof without a dashboard cookie.
       if (req.method === "POST" && req.originalUrl === "/api/assistant/access/redeem") return next();
       const status = authorize(req);
       if (status === 200) return next();
-      if (status === 401) res.set("WWW-Authenticate", "Bearer");
-      res.status(status).json({ error: status === 401 ? "Open Mission Control to sign in." : "Request not allowed." });
+      failedRequests(req, res, (error?: unknown) => {
+        if (error) return next(error);
+        if (status === 401) res.set("WWW-Authenticate", "Bearer");
+        res.status(status).json({ error: status === 401 ? "Open Mission Control to sign in." : "Request not allowed." });
+      });
     });
     outer.use(app);
     return outer;

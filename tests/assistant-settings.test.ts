@@ -7,10 +7,18 @@ import { createGoogleConnectors } from "../src/connectors/google/index.ts";
 import { MemoryConnectorVault } from "../src/connectors/vault/memory.ts";
 import request from "supertest";
 import { createServer } from "../src/server/app.ts";
+import { providerOwner } from "../src/assistant/personal/channel.ts";
 import * as runtime from "../src/assistant/personal/start.ts";
 import { openAssistantSettings } from "../src/assistant/personal/settings.ts";
 
 const endpoint = { source: "endpoint", api: "openai-completions", model: "acorn", baseUrl: "https://example.invalid/v1", timeZone: "UTC" } as const;
+
+it("preserves the provider identifier used by existing encrypted records across upgrades", () => {
+  const profile = { ...endpoint, name: "Synthetic", apiKey: "synthetic-token" };
+  const id = providerOwner(profile);
+  expect(id).toBe("e6ab1e2427fefc5e23277df1a9e2ec44ac07e052c5b789e55b54b5d4ccea38c9");
+  expect(providerOwner({ ...profile, apiKey: "another-token" })).not.toBe(id);
+});
 
 async function fixture() {
   const home = await mkdtemp(join(tmpdir(), "sam-settings-"));
@@ -66,7 +74,9 @@ it("retains the original viewer and saved credential when replacement activation
   expect(close).toHaveBeenCalledOnce();
   expect(settings.origin).toBe(previous);
   expect(await settings.read()).toEqual(saved);
-  expect((await fetch(previous + "/")).status).toBe(200);
+  const pairing = await fetch(previous + "/v1/dashboard");
+  expect(pairing.status).toBe(200);
+  expect(await pairing.json()).toEqual({ origin: "http://127.0.0.1:8123" });
   await settings.stop();
   expect((await (await open()).read()).current).toEqual(saved.current);
 });

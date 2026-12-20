@@ -1,3 +1,4 @@
+import { stubEnabledAgentToolsAsInstalled } from "./helpers/installed-agent-tools.ts";
 import * as storage from "../src/core/infra/fs.ts";
 import { projectDir } from "../src/core/projects/registry.ts";
 import { listTasks } from "../src/core/tasks/tasks.ts";
@@ -6,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import request from "supertest";
 import { createServer } from "../src/server/app.ts";
 import { onboardProject } from "../src/core/projects/registry.ts";
-import { pickDueProjectJob, runProjectJob, setProjectJobRunMode } from "../src/core/projects/scoped-autonomy.ts";
+import { defineProjectJob, pickDueProjectJob, runProjectJob, setProjectJobRunMode } from "../src/core/projects/scoped-autonomy.ts";
 import { setAutonomyJobRunMode, setAutonomyJobStatus } from "../src/autonomy/jobs.ts";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -159,4 +160,34 @@ it("prevents a delayed project handler from creating or approving work after exp
   expect(await listTasks(root)).toHaveLength(0);
   expect(await readJsonFile(root, debt, [])).toEqual(items);
   expect(await readJsonFile(root, autonomyRunsPath(root), [])).toHaveLength(0);
+});
+
+it("dispatches a project job named constructor through its custom instructions", async () => {
+  stubEnabledAgentToolsAsInstalled();
+  const repoPath = join(root, "fixture");
+  execFileSync("git", ["init", "-q", repoPath]);
+  const { id: project } = await onboardProject(root, { repoPath, name: "Fixture" });
+  const definition = await defineProjectJob(root, project, {
+    id: "constructor", title: "Constructor review", description: "Review constructors.",
+    schedule: "every-1d", runMode: "manual", approvalPolicy: "read-only", instructions: "Review constructors."
+  });
+  expect(definition.ok).toBe(true);
+  const runTurn = vi.fn(async () => ({ reply: "Reviewed.", command: "fixture", exitCode: 0, rawLog: "" }));
+  await runProjectJob(root, project, "constructor", { runner: { agent: "codex", runTurn, abort() {} } });
+  expect(runTurn).toHaveBeenCalledOnce();
+});
+
+it("blocks a global job when its only handler would be inherited", async () => {
+  const original = Object.getPrototypeOf(AUTONOMY_JOB_HANDLERS);
+  const handler = AUTONOMY_JOB_HANDLERS[id]!;
+  const inherited = vi.fn().mockResolvedValue(result);
+  try {
+    delete AUTONOMY_JOB_HANDLERS[id];
+    Object.setPrototypeOf(AUTONOMY_JOB_HANDLERS, { [id]: inherited });
+    expect((await runAutonomyJob(root, id)).status).toBe("blocked");
+    expect(inherited).not.toHaveBeenCalled();
+  } finally {
+    Object.setPrototypeOf(AUTONOMY_JOB_HANDLERS, original);
+    AUTONOMY_JOB_HANDLERS[id] = handler;
+  }
 });

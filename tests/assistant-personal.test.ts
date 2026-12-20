@@ -34,17 +34,27 @@ it("keeps personal history outside Mission Control's state and backups", async (
   await expect(result).rejects.toThrow("outside");
 });
 
+function isGmailCall(path: string) {
+  return path.split("/", 1)[0] === "gmail.googleapis.com";
+}
+
+it("counts only calls to the Gmail host in the monitoring fixture", () => {
+  expect(isGmailCall("example.invalid/gmail.googleapis.com")).toBe(false);
+  expect(isGmailCall("other.gmail.googleapis.com/messages")).toBe(false);
+  expect(isGmailCall("gmail.googleapis.com/messages")).toBe(true);
+});
+
 it("requires a separate background grant and clears it on a fresh Google sign-in", async () => {
   const { connect, share, calls, state, api, origin, accountPath } = await settings();
   const id = await connect("gmail");
   await share(id);
   const initial = await state();
   expect(initial.accounts[0]?.monitoring).toBeUndefined();
-  expect(calls.some(path => path.includes("gmail.googleapis.com"))).toBe(false);
+  expect(calls.some(isGmailCall)).toBe(false);
   const access = accountPath(id);
   await api.patch(access).set(origin).send({ share: false, monitor: true }).expect(400);
   await api.patch(access).set(origin).send({ share: true, target: initial.sam!.id, monitor: true }).expect(204);
-  await vi.waitFor(() => expect(calls.some(path => path.includes("gmail.googleapis.com"))).toBe(true));
+  await vi.waitFor(() => expect(calls.some(isGmailCall)).toBe(true));
   await vi.waitFor(async () => expect((await state()).accounts[0]?.monitoring?.state).toBe("delayed"));
   await api.patch(access).set(origin).send({ share: true, target: initial.sam!.id, monitor: false }).expect(204);
   const stopped = (await state()).accounts[0]!;

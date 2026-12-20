@@ -10,7 +10,7 @@ import {
   type AutonomyRunResult
 } from "./job-types.ts";
 import { parseSchedule, withDefaults } from "./job-schedule.ts";
-import { AUTONOMY_JOB_HANDLERS } from "./registry.ts";
+import { AUTONOMY_JOB_HANDLERS, registeredJobHandler } from "./registry.ts";
 
 export type { AutonomyJob, AutonomyJobStatus, AutonomyRunMode, AutonomyRunResult } from "./job-types.ts";
 
@@ -100,7 +100,7 @@ export async function runAutonomyJob(
       return job;
     },
     async execute() {
-      const handler = AUTONOMY_JOB_HANDLERS[jobId];
+      const handler = registeredJobHandler(AUTONOMY_JOB_HANDLERS, jobId);
       return handler ? handler(root) :
         { jobId, status: "blocked", summary: "Unknown autonomy job", proposalsCreated: 0 };
     },

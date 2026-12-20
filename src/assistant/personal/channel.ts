@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { hash, randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import type { GoogleConnectors, GoogleSource } from "../../connectors/google/index.ts";
@@ -35,9 +35,10 @@ export type PersonalChannel = {
 };
 
 function fingerprint(parts: unknown[]) {
-  return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+  return hash("sha256", JSON.stringify(parts));
 }
 
+// This stable identifier scopes encrypted history. Changing it strands existing records.
 export function providerOwner(inference: SamConfig["inference"]) {
   return fingerprint([inference.api, new URL(inference.baseUrl).href, inference.model, inference.apiKey]);
 }

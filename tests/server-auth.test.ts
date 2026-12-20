@@ -121,3 +121,26 @@ it("rejects the default HTTP port because browsers omit it from the paired origi
   const { root } = await fixture();
   await expect(dashboardAccess(root).initialize(80)).rejects.toThrow(/port 80/i);
 });
+
+it("limits failed sign-ins and API requests without locking out active browsers or scripts", async () => {
+  const { api, login, token } = await (await fixture()).start();
+  const cookie = (await login().expect(303)).get("Set-Cookie")![0]!.split(";")[0]!;
+  for (let i = 0; i < 30; i++) {
+    await login("invalid").expect(403);
+    await api.get("/api/state/shell").auth("wrong", { type: "bearer" }).expect(401);
+  }
+  await login("invalid").expect(429);
+  await api.get("/api/state/shell").auth("wrong", { type: "bearer" }).expect(429);
+  await api.get("/api/state/shell").set("Cookie", cookie).expect(200);
+  await api.get("/api/state/shell").auth(token, { type: "bearer" }).expect(200);
+});
+
+it("issues a separate opaque session per launch and keeps earlier browsers signed in", async () => {
+  const { start, launch } = await fixture();
+  const { api, login } = await start();
+  const first = (await login().expect(303)).get("Set-Cookie")![0]!.split(";")[0]!;
+  const next = (await readFile(launch, "utf8")).match(/name="code" value="([\w-]{43})"/)?.[1];
+  const second = (await login(next).expect(303)).get("Set-Cookie")![0]!.split(";")[0]!;
+  expect(first === second).toBe(false);
+  for (const cookie of [first, second]) await api.get("/api/state/shell").set("Cookie", cookie).expect(200);
+});

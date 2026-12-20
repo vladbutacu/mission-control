@@ -15,6 +15,12 @@ export type AutonomyJobHandler = (
   context?: AutonomyJobContext
 ) => Promise<AutonomyRunResult>;
 
+export function registeredJobHandler(
+  handlers: Record<string, AutonomyJobHandler>, id: string
+): AutonomyJobHandler | undefined {
+  return Object.getOwnPropertyDescriptor(handlers, id)?.value;
+}
+
 /**
  * Cross-cutting daemon-maintenance jobs that operate on harness-wide resources
  * and have no per-project equivalent. The harness guidance sweep is no longer
