@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { checkDashboardPort, launchFile } from "./dashboard-access.ts";
 import { isPidAlive, readRunningServerInfo, readServerInfo } from "./control.ts";
 
 const LABEL = "io.github.vladbutacu.mission-control";
@@ -96,6 +97,7 @@ export async function runMacApp(
   if (command === "install") {
     const port = Number(process.env["PORT"] ?? 4827);
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("PORT must be between 1 and 65535.");
+    checkDashboardPort(port);
     if (loaded(target) || existsSync(registration)) throw new Error("The Mission Control service is already installed.");
     if (await readRunningServerInfo(root)) {
       throw new Error("Stop the running Mission Control server before installing the app.");
@@ -204,6 +206,6 @@ exec /usr/bin/osascript -e 'on run argv' -e 'display alert "Mission Control" mes
   const { root: registeredRoot, port } = JSON.parse(await readFile(config, "utf8")) as { root: string; port: number };
   if (!loaded(target)) launchctl("bootstrap", domain, registration);
   await startService(target, registeredRoot, port);
-  execFileSync("/usr/bin/open", [`http://127.0.0.1:${port}`], COMMAND_OPTIONS);
+  execFileSync("/usr/bin/open", [launchFile(registeredRoot)], COMMAND_OPTIONS);
   return "";
 }

@@ -17,7 +17,7 @@ export function showDestination() {
   </ViewShell>, root);
 }
 
-export function showRouteStatus(status: "unavailable" | "failed", retry?: () => void): void {
+export function showRouteStatus(status: "unavailable" | "failed", retry?: () => void, message?: string): void {
   const root = $("#viewContent");
   if (!root) return;
   const label = ui.view[0]?.toUpperCase() + ui.view.slice(1);
@@ -31,7 +31,7 @@ export function showRouteStatus(status: "unavailable" | "failed", retry?: () => 
         <button class="btn" onClick={() => navigate("settings", null, { settingsSection: "assistant" })}>Set up Assistant</button>
       </>}
       {status === "failed" && <>
-        <p>Couldn’t load this page.</p>
+        <p>{message ?? "Couldn’t load this page."}</p>
         <button class="btn" onClick={retry}>Retry</button>
       </>}
     </div>, root

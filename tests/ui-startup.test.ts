@@ -17,7 +17,8 @@ it("reserves Assistant through failure, recovers in place and ignores an obsolet
   const fetcher = vi.fn(async (path: string) => {
     if (path === "/api/state/shell") {
       attempts++;
-      if (attempts === 1) return new Response(null, { status: 503 });
+      if (attempts === 1) return new Response(null, { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
+      if (attempts === 2) return new Response(null, { status: 503 });
       return Response.json(shell);
     }
     if (path === "/api/assistant/settings") return delayed;
@@ -30,6 +31,9 @@ it("reserves Assistant through failure, recovers in place and ignores an obsolet
     await import("../src/ui/app/bootstrap.ts");
     const page = document.querySelector("#viewContent")!;
     expect(ui.view).toBe("assistant");
+    await vi.waitFor(() => expect(page.textContent).toContain("startup link"));
+    page.querySelector("button")!.click();
+    await vi.waitFor(() => expect(page.textContent).toContain("Couldn’t load"));
     await vi.waitFor(() => expect(page.querySelector("button")?.textContent).toBe("Retry"));
     page.querySelector("button")!.click();
     await vi.waitFor(() => expect(page.querySelector("button")?.textContent).toBe("Set up Assistant"));

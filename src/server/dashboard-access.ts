@@ -1,0 +1,128 @@
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import type { IncomingMessage } from "node:http";
+import { join } from "node:path";
+import express from "express";
+
+function secret() {
+  return randomBytes(32).toString("base64url");
+}
+
+function matches(value: unknown, expected: string) {
+  if (!expected || typeof value !== "string") return false;
+  const bytes = Buffer.from(value);
+  return bytes.length === expected.length && timingSafeEqual(bytes, Buffer.from(expected));
+}
+
+export function checkDashboardPort(port: number) {
+  if (port === 80) throw Error("Browsers omit port 80 from the dashboard origin. Choose another PORT.");
+}
+
+export function launchFile(root: string) {
+  return join(root, "data", "auth", "open.html");
+}
+
+async function requirePrivate(path: string, directory: boolean) {
+  const info = await lstat(path);
+  if (!(directory ? info.isDirectory() : info.isFile()) ||
+      (process.getuid && (info.uid !== process.getuid() || (info.mode & 0o077)))) {
+    throw Error("Mission Control authentication files must be private and owned by the current user.");
+  }
+}
+
+async function installationToken(root: string) {
+  const dir = join(root, "data", "auth");
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  await requirePrivate(dir, true);
+  const path = join(dir, "token");
+  try {
+    await writeFile(path, secret(), { mode: 0o600, flag: "wx" });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+  }
+  await requirePrivate(path, false);
+  const token = await readFile(path, "utf8");
+  if (!/^[\w-]{43}$/.test(token)) throw Error("Invalid Mission Control API token file.");
+  return token;
+}
+
+export function dashboardAccess(root: string) {
+  const session = secret();
+  let host = "";
+  let cookie = "";
+  let token = "";
+  let code = "";
+
+  async function rotate() {
+    const next = secret();
+    const file = launchFile(root);
+    const temporary = file + "." + secret();
+    const html = `<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer">
+<title>Mission Control</title>
+<form action="http://${host}/auth/session" method="post" autocomplete="off">
+<input type="hidden" name="code" value="${next}"><button>Open Mission Control</button></form>
+<script>document.forms[0].submit()</script>`;
+    try {
+      await writeFile(temporary, html, { mode: 0o600, flag: "wx" });
+      await rename(temporary, file);
+      code = next;
+    } finally {
+      await rm(temporary, { force: true });
+    }
+  }
+
+  async function initialize(port: number) {
+    checkDashboardPort(port);
+    host = "127.0.0.1:" + port;
+    cookie = "mc_" + port;
+    token = await installationToken(root);
+    await rotate();
+  }
+
+  function authorize(req: IncomingMessage, upgrade = false) {
+    const { origin, authorization } = req.headers;
+    const site = req.headers["sec-fetch-site"];
+    if (!host || req.headers.host !== host || (origin !== undefined && origin !== "http://" + host) ||
+        (site !== undefined && site !== "same-origin" && site !== "none")) return 403;
+    if (authorization !== undefined) return token && matches(authorization, "Bearer " + token) ? 200 : 401;
+    const value = req.headers.cookie?.split(/;\s*/).find(item => item.startsWith(cookie + "="));
+    if (!matches(value, cookie + "=" + session)) return 401;
+    if ((upgrade || !["GET", "HEAD"].includes(req.method ?? "")) && !origin) return 403;
+    return 200;
+  }
+
+  function protect(app: express.Express) {
+    const outer = express();
+    outer.use((req, res, next) => {
+      res.set("X-Frame-Options", "DENY");
+      if (!host || req.headers.host !== host) return res.status(403).end();
+      next();
+    });
+    const parse = express.urlencoded({ extended: false, limit: 128, inflate: false });
+    outer.post("/auth/session", (req, res) => {
+      res.set("Cache-Control", "no-store");
+      if (req.headers.origin !== "null") return res.status(403).end();
+      parse(req, res, (error?: unknown) => {
+        if (error || !matches(req.body?.code, code)) return res.status(403).send("Reopen Mission Control to sign in.");
+        // Consume before yielding so concurrent submissions cannot both succeed.
+        code = "";
+        void rotate().then(() => {
+          res.cookie(cookie, session, { path: "/api", httpOnly: true, sameSite: "strict" });
+          res.redirect(303, "/");
+        }).catch(() => res.status(503).send("Restart Mission Control to sign in."));
+      });
+    });
+    outer.use("/api", (req, res, next) => {
+      res.set("Cache-Control", "no-store");
+      // The paired viewer redeems a registered proof without a dashboard cookie.
+      if (req.method === "POST" && req.originalUrl === "/api/assistant/access/redeem") return next();
+      const status = authorize(req);
+      if (status === 200) return next();
+      if (status === 401) res.set("WWW-Authenticate", "Bearer");
+      res.status(status).json({ error: status === 401 ? "Open Mission Control to sign in." : "Request not allowed." });
+    });
+    outer.use(app);
+    return outer;
+  }
+  return { initialize, protect, authorizeUpgrade: (req: IncomingMessage) => authorize(req, true) === 200 };
+}

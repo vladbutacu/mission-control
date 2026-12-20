@@ -1,3 +1,9 @@
+export class DashboardLoginRequired extends Error {
+  constructor() {
+    super("Open Mission Control from Applications or use the startup link in Terminal. Then retry.");
+  }
+}
+
 export async function apiWithHeaders<T = unknown>(
   path: string,
   options: RequestInit = {}
@@ -14,6 +20,9 @@ export async function apiWithHeaders<T = unknown>(
     throw new Error(`Network error calling ${path}: ${(e as Error).message}. Is the backend running on port 4827?`);
   }
 
+  if (response.status === 401 && response.headers.get("WWW-Authenticate") === "Bearer") {
+    throw new DashboardLoginRequired();
+  }
   if (response.status === 204) return { data: null, headers: response.headers };
 
   const text = await response.text();

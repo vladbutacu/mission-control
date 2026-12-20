@@ -48,6 +48,9 @@ it("checks each monitored resource without a viewer and resumes pending changes 
 
 it("retains a failed page's cursor, advances the other account and clears pending evidence on reset", async () => {
   const s = await setup();
+  // Hold the immediate reset retry while inspecting the interrupted feed.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => { vi.useRealTimers(); });
   await s.monitor.check();
   s.advance();
   s.poll.mockRejectedValueOnce(Error("partial page"));
@@ -62,6 +65,12 @@ it("retains a failed page's cursor, advances the other account and clears pendin
   expect(after.feeds[0]?.cursor).toBe("c");
   expect(after.feeds[1]?.pending).toEqual([]);
   expect(s.monitor.status("agenda").state).toBe("gap");
+  expect(vi.getTimerCount()).toBe(1);
+  vi.advanceTimersByTime(0);
+  expect(vi.getTimerCount()).toBe(0);
+  await s.monitor.check();
+  expect(s.monitor.status("agenda").state).toBe("current");
+  expect(s.monitor.project().previousGap).toBe(true);
 });
 
 it("aborts an in-flight poll on withdrawal and discards late results, including after a restart", async () => {

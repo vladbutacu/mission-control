@@ -10,12 +10,18 @@ This page lists the MCP tools and the HTTP API that Mission Control exposes. Eac
 
 ## Access rules
 
-The HTTP API binds to `127.0.0.1` only. Requests are accepted only when the Host header is a loopback name (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`), and a cross-site Origin is refused with 403 on non-GET requests.
+Mission Control listens on `127.0.0.1` and expects the exact host and port. Use it on a trusted personal machine. Local software and other accounts on the machine are inside the trust boundary.
+
+Open the macOS shortcut or the private `file://` link printed at startup. The launch file posts a single-use code to `/auth/session`. The browser receives an HttpOnly, SameSite=Strict cookie for `/api`. Reopen the shortcut or file when the server restarts.
+
+API clients can read `data/auth/token` under the Mission Control root and send `Authorization: Bearer <token>`. Keep the token out of URLs, logs and command arguments. It grants full API access, including terminal sessions. To rotate it, stop the server, remove the token file and restart.
+
+API reads, writes, event streams and terminal WebSockets require authentication. Browser writes and WebSocket connections require the dashboard origin. Sam redeems a separate single-use proof through its paired viewer.
 
 ### Common response rules
 
 - Any error thrown by a handler returns status 400 with `{ "error": "<message>" }`. Individual routes return other statuses where they are listed.
-- Host or Origin refusals return 403 with `{ "error": "..." }`. Unknown `/api` paths return 404 with `{ "error": "API endpoint not found" }`.
+- Missing or invalid API credentials return 401. Host or Origin refusals return 403. Unknown `/api` paths return 404 with `{ "error": "API endpoint not found" }`.
 - JSON bodies are limited to 1 MB; `/api/attachments` accepts up to 32 MB. A larger body returns 400.
 - Routes marked "rate limited" return 429 once their per-minute limit is exceeded.
 - Paths use `:name` for path parameters. Route ids are the values the server stores; they are not documented here.

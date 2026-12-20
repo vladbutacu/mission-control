@@ -26,7 +26,7 @@ npm install -g @vladbutacu/mission-control
 mission-control
 ```
 
-Open `http://127.0.0.1:4827`.
+Open the `file://` link printed at startup. Reopen it after a server restart.
 
 To run it without a global install:
 
@@ -92,7 +92,7 @@ npm install
 npm start
 ```
 
-Open `http://127.0.0.1:4827`. Press `Ctrl+C` to stop.
+Open the `file://` link printed at startup. Reopen it after a server restart. Press `Ctrl+C` to stop.
 
 On macOS and Linux, `./mc` is a shorthand for `npm start`. Running from source uses the Node version in `.nvmrc` and runs TypeScript in strip-only mode, so `src/` uses erasable syntax only: no parameter properties, enums or namespaces.
 

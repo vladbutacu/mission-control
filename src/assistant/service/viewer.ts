@@ -115,11 +115,10 @@ export async function startPrivateViewer(service: Service, { reply, sampleChat, 
   }
 
   async function serve(req: IncomingMessage, res: ServerResponse) {
-    const access = dashboard ? " " + dashboard + "/api/assistant/access" : "";
     const parent = req.method === "GET" && req.url === "/" ? dashboard : undefined;
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'" +
-      access + "; frame-ancestors " + (parent ?? "'none'") + "; form-action 'none'; base-uri 'none'");
+      "; frame-ancestors " + (parent ?? "'none'") + "; form-action 'none'; base-uri 'none'");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
     res.setHeader("Cross-Origin-Resource-Policy", "same-origin");

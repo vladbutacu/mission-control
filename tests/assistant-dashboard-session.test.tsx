@@ -1,14 +1,18 @@
 // @vitest-environment happy-dom
-/* global document */
+/* global document, window */
 import { createHash } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
 import { viewerSession } from "../src/ui/features/assistant/viewer/session.ts";
 
 const origin = "http://127.0.0.1:4021";
 function paired() {
+  const postMessage = vi.fn((_data: unknown, _origin: string, [port]: MessagePort[]) => {
+    port!.postMessage(true);
+    port!.close();
+  });
+  vi.spyOn(window, "parent", "get").mockReturnValue({ postMessage } as unknown as typeof window);
   const request = vi.fn(async (path: string, _init: RequestInit) => {
     if (path === "/v1/dashboard") return Response.json({ origin });
-    if (path === origin + "/api/assistant/access") return new Response(null, { status: 204 });
     if (path === "/v1/session") return Response.json({ token: "sample", expiresAt: Date.now() + 10000 });
     if (path === "/v1/updates") return new Response(new ReadableStream());
     return new Response(null, { status: 204 });
@@ -17,7 +21,7 @@ function paired() {
   const display = vi.fn();
   const client = viewerSession(display);
   afterEachCleanup = client.lock;
-  return { client, request, display };
+  return { client, request, display, postMessage };
 }
 let afterEachCleanup: () => void;
 afterEach(() => {
@@ -27,20 +31,33 @@ afterEach(() => {
 });
 
 it("opens with a digest at Mission Control and a fresh proof at Sam", async () => {
-  const { client, request } = paired();
+  const { client, request, postMessage } = paired();
   await client.open();
   expect(request.mock.calls.map(([url]) => url)).toEqual([
-    "/v1/dashboard", origin + "/api/assistant/access", "/v1/session", "/v1/updates",
+    "/v1/dashboard", "/v1/session", "/v1/updates",
   ]);
-  const [, access, grant] = request.mock.calls;
+  const [, grant] = request.mock.calls;
   const raw = new Headers(grant![1].headers).get("Authorization")!.slice(7);
   expect(raw).toMatch(/^[a-f0-9]{64}$/);
   expect(grant![1].body).toBeUndefined();
-  expect(access![1].body).toBe(createHash("sha256").update(raw).digest("hex"));
-  expect(new Headers(access![1].headers).has("Authorization")).toBe(false);
+  expect(postMessage).toHaveBeenCalledWith({
+    type: "sam-access", digest: createHash("sha256").update(raw).digest("hex")
+  }, origin, [expect.anything()]);
   for (const [, init] of request.mock.calls) {
     expect(init).toMatchObject({ credentials: "omit", redirect: "error", cache: "no-store" });
   }
+});
+
+it("keeps the proof private if the parent refuses or the viewer locks during registration", async () => {
+  const { client, request, postMessage } = paired();
+  postMessage.mockImplementationOnce((_, __, [port]) => { port!.postMessage(false); port!.close(); });
+  await client.open();
+  postMessage.mockImplementationOnce(() => {});
+  const opening = client.open();
+  await vi.waitFor(() => expect(postMessage).toHaveBeenCalledTimes(2));
+  client.lock();
+  await opening;
+  expect(request.mock.calls.map(([url]) => url)).toEqual(["/v1/dashboard", "/v1/dashboard"]);
 });
 
 it("sends a confirmed reminder edit intact and keeps text corrections in their own field", async () => {
@@ -71,16 +88,15 @@ it("discards a late grant after cancellation and stays closed on return", async 
   const { client, request, display } = paired();
   let resolve!: (response: Response) => void;
   request.mockResolvedValueOnce(Response.json({ origin }))
-    .mockResolvedValueOnce(new Response(null, { status: 204 }))
     .mockImplementationOnce(() => new Promise(done => { resolve = done; }));
   const opening = client.open();
-  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
   client.lock();
   resolve(Response.json({ token: "late", expiresAt: Date.now() + 10000 }));
   await opening;
   document.dispatchEvent(new Event("visibilitychange"));
   expect(display).toHaveBeenLastCalledWith("locked", "");
-  expect(request).toHaveBeenCalledTimes(3);
+  expect(request).toHaveBeenCalledTimes(2);
 });
 
 it("waits for visibility and restores once after freeze without replaying chat", async () => {
@@ -90,15 +106,15 @@ it("waits for visibility and restores once after freeze without replaying chat",
   expect(request).not.toHaveBeenCalled();
   hidden.mockReturnValue(false);
   document.dispatchEvent(new Event("visibilitychange"));
-  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(4));
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(3));
   await client.send({ text: "sample" });
   document.dispatchEvent(new Event("freeze"));
   expect(request.mock.lastCall?.[0]).toBe("/v1/lock");
   document.dispatchEvent(new Event("resume"));
   document.dispatchEvent(new Event("visibilitychange"));
-  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(10));
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(8));
   expect(request.mock.calls.filter(([url]) => url === "/v1/chat")).toHaveLength(1);
-  expect(request.mock.calls[1]![1].body).not.toBe(request.mock.calls[7]![1].body);
+  expect(request.mock.calls[1]![1].headers).not.toEqual(request.mock.calls[6]![1].headers);
 });
 
 it("renews an expired session on foreground return", async () => {
@@ -108,7 +124,7 @@ it("renews an expired session on foreground return", async () => {
   await client.open();
   clock.mockReturnValue(now + 11000);
   document.dispatchEvent(new Event("visibilitychange"));
-  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(8));
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(6));
   expect(request.mock.lastCall?.[0]).toBe("/v1/updates");
 });
 
@@ -116,7 +132,6 @@ it("drops a lost stream while hidden and obtains a new session on return", async
   const { client, request } = paired();
   let end!: () => void;
   request.mockResolvedValueOnce(Response.json({ origin }))
-    .mockResolvedValueOnce(new Response(null, { status: 204 }))
     .mockResolvedValueOnce(Response.json({ token: "sample", expiresAt: Date.now() + 10000 }))
     .mockResolvedValueOnce(new Response(new ReadableStream({ start(controller) { end = () => controller.close(); } })));
   await client.open();
@@ -126,8 +141,8 @@ it("drops a lost stream while hidden and obtains a new session on return", async
   await vi.waitFor(() => expect(request.mock.lastCall?.[0]).toBe("/v1/lock"));
   hidden.mockReturnValue(false);
   document.dispatchEvent(new Event("visibilitychange"));
-  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(9));
-  expect(request.mock.calls[5]![0]).toBe("/v1/dashboard");
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(7));
+  expect(request.mock.calls[4]![0]).toBe("/v1/dashboard");
 });
 
 async function shortSession(nextUpdate = "update") {

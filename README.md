@@ -49,7 +49,7 @@ npm install -g @vladbutacu/mission-control
 mission-control
 ```
 
-Open `http://127.0.0.1:4827`.
+Open the `file://` link printed at startup. Reopen it after a server restart.
 
 Prefer not to install globally? Run it on demand:
 
@@ -104,7 +104,7 @@ npm install
 npm start
 ```
 
-Open `http://127.0.0.1:4827`. Press `Ctrl+C` to stop.
+Open the `file://` link printed at startup. Reopen it after a server restart. Press `Ctrl+C` to stop.
 
 On macOS and Linux, `./mc` is a shorthand for `npm start`.
 
@@ -153,7 +153,7 @@ The runtime state directory contains settings, tasks, runs, generated indexes, s
 | `HARNESS_PROJECTS_ROOT` | Settings value | Root used for target suggestions and container-accessible project paths. |
 | `HARNESS_VAULT` | Platform default | Connector token store: `keychain`, `file`, or `memory`. |
 
-The server binds to loopback (127.0.0.1) only. It rejects requests with an unexpected Host or Origin header.
+Mission Control is for a trusted personal machine. It listens only on `127.0.0.1`. Keep the launch file and [API token](./docs/reference/interfaces.md#access-rules) private. Other local software and accounts must be trusted.
 
 ## Configure Sam
 

@@ -5,6 +5,10 @@ const channel = "harness:assistant-changed";
 let revision = 0;
 let receiver: BroadcastChannel | undefined;
 
+export function simulationActive() {
+  return ui.simulationEnabled && new URLSearchParams(window.location.search).has("simulation");
+}
+
 export function assistantDashboardUrl() {
   if (window.location.hostname === "127.0.0.1") return;
   const url = new URL("/", window.location.origin);

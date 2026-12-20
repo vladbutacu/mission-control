@@ -84,3 +84,55 @@ it("shows each reply status beside its chat in recent chats and history", async 
   check(".chat-choice > button:first-child");
   render(null, root);
 });
+
+it("registers digests only for the paired chat and recent frames", async () => {
+  const viewer = "http://[::1]:4911";
+  const ui = { simulationEnabled: false, assistantEnabled: true, viewerOrigin: viewer, view: "assistant" };
+  vi.doMock("@ui/app/state.js", () => ({ ui }));
+  vi.doMock("@ui/app/router.js", () => ({ navigate: vi.fn() }));
+  const { syncSamRail } = await import("../src/ui/shell/sam-rail.ts");
+  const fetch = vi.fn().mockResolvedValueOnce({ status: 204 }).mockResolvedValueOnce({ status: 401 });
+  vi.stubGlobal("fetch", fetch);
+  const rail = document.createElement("div");
+  rail.append(document.createElement("div"));
+  const chat = document.createElement("iframe");
+  vi.spyOn(document, "querySelector").mockImplementation(selector =>
+    selector === "#viewContent iframe.sam-frame" ? chat : null);
+  const digest = "a".repeat(64);
+  function send(source: Window, origin = viewer, value = digest) {
+    const port = { postMessage: vi.fn(), close: vi.fn() };
+    window.dispatchEvent(new MessageEvent("message", {
+      source, origin, data: { type: "sam-access", digest: value }, ports: [port as unknown as MessagePort]
+    }));
+    return port;
+  }
+  try {
+    window.history.replaceState(null, "", "?simulation=1");
+    syncSamRail(rail);
+    expect(rail.querySelector("iframe")).toBeTruthy();
+    const main = {} as Window;
+    const recent = {} as Window;
+    Object.defineProperty(chat, "contentWindow", { value: main });
+    Object.defineProperty(rail.querySelector("iframe"), "contentWindow", { value: recent });
+    send(window);
+    send(main, "http://[::1]:4912");
+    send(main, viewer, "invalid");
+    expect(fetch).not.toHaveBeenCalled();
+    const accepted = send(main);
+    const rejected = send(recent);
+    await vi.waitFor(() => expect(accepted.postMessage).toHaveBeenCalledWith(true));
+    expect(rejected.postMessage).toHaveBeenCalledWith(false);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenCalledWith("/api/assistant/access", expect.objectContaining({
+      method: "POST", body: digest, headers: { "Content-Type": "text/plain", "X-Sam-Viewer-Origin": viewer }
+    }));
+  } finally {
+    window.history.replaceState(null, "", "/");
+    ui.assistantEnabled = false;
+    syncSamRail(rail);
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.doUnmock("@ui/app/state.js");
+    vi.doUnmock("@ui/app/router.js");
+  }
+});
