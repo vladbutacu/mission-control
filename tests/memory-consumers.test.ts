@@ -69,9 +69,10 @@ it("retains two simultaneous completion summaries without overwriting authored c
   const { createTask } = await import("../src/core/tasks/tasks.ts");
   const { captureMemoryPage } = await import("../src/memory/store.ts");
   await captureMemoryPage(root, projectId, { ...note, slug: "overview" });
-  const task = await createTask(root, { title: "Keep both results", description: "Synthetic delivery", projectId, source: "manual" });
+  // Assign the project only to completions so task creation cannot start a background context write.
+  const task = await createTask(root, { title: "Keep both results", description: "Synthetic delivery", source: "manual" });
   await Promise.all(["Orchid", "Peony"].map((item, index) => captureTaskCompletion(root, { ...task,
-    id: task.id + index, title: item }, item + " was recorded. " + "The verified result remains visible to the project reviewer. ".repeat(2))));
+    projectId, id: task.id + index, title: item }, item + " was recorded. " + "The verified result remains visible to the project reviewer. ".repeat(2))));
   const page = await getMemoryPage(root, projectId, "overview");
   expect(page.content).toContain(note.content);
   expect(page.content).toContain("Orchid was recorded.");
