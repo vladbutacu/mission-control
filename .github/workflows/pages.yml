@@ -5,6 +5,10 @@ name: Pages
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "tests/**"
+      - ".changeset/**"
+      - ".agents/**"
   pull_request:
   workflow_dispatch:
 
@@ -17,7 +21,7 @@ concurrency:
 
 jobs:
   build:
-    name: build
+    name: Pages build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,7 +36,7 @@ jobs:
         run: npm ci
       - name: Set up Pages
         id: pages
-        if: github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - name: Build the site
         env:
@@ -40,14 +44,14 @@ jobs:
           SITE_BASE: /mission-control/
         run: npm run site:build
       - name: Upload the site
-        if: github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: _site
 
   deploy:
     name: deploy
-    if: github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     # Only this job may write to Pages. The repository's Pages source must be "GitHub Actions".
