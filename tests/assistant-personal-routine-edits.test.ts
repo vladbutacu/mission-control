@@ -13,7 +13,14 @@ async function fixture() {
   const { enter, restart } = await setup(undefined, script);
   await restart("same");
   let post = await enter();
-  const read = async () => (await (await post("inbox")).json()).personal;
+  async function read(restarting = false) {
+    const response = restarting ? await vi.waitUntil(async () => {
+      const result = await post("inbox");
+      return result.status === 503 ? undefined : result;
+    }, { message: "Inbox remained unavailable after restart" }) : await post("inbox");
+    expect(response.status).toBe(200);
+    return (await response.json()).personal;
+  }
   const row = async () => (await read()).routines[0];
   const act = async (op: string, ref: string, body?: object) => (await post("personal/" + op, body,
     { ...headers((await read()).context), "X-Target": ref })).status;
@@ -28,7 +35,7 @@ async function fixture() {
       clock.mockReturnValue(now);
       await restart("same");
       post = await enter();
-      return row();
+      return (await read(true)).routines[0];
     },
   };
 }
