@@ -26,30 +26,35 @@ concurrency:
 
 jobs:
   verify-ci:
-    name: Require CI for this commit
+    name: Verify the tested tree
     runs-on: ubuntu-latest
-    timeout-minutes: 15
     permissions:
+      contents: read
       actions: read
+      pull-requests: read
+    outputs:
+      verified: ${{ steps.verify.outputs.verified }}
     steps:
-      - name: Wait for push CI on the release commit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: verify
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          while true; do
-            result=$(gh run list --workflow ci.yml --branch main --event push --commit "$GITHUB_SHA" \
-              --limit 1 --json status,conclusion --jq '.[0] | select(.status == "completed") | .conclusion')
-            case "$result" in
-              success) break ;;
-              "") sleep 10 ;;
-              *) echo "CI for $GITHUB_SHA finished with $result." >&2; exit 1 ;;
-            esac
-          done
+          BEFORE: ${{ github.event.before }}
+        run: node .github/scripts/verified-ci.mjs
+
+  fresh-ci:
+    needs: verify-ci
+    if: needs.verify-ci.outputs.verified != 'true'
+    uses: ./.github/workflows/ci.yml
 
   release:
     name: Version or publish
-    needs: verify-ci
+    needs: [verify-ci, fresh-ci]
+    if: >-
+      !cancelled() && needs.verify-ci.result == 'success' &&
+      (needs.verify-ci.outputs.verified == 'true' || needs.fresh-ci.result == 'success')
     runs-on: ubuntu-latest
     permissions:
       contents: write # tag commits and create GitHub Releases
@@ -93,3 +98,4 @@ jobs:
         run: |
           gh workflow run ci.yml --ref changeset-release/main
           gh workflow run changeset-check.yml --ref changeset-release/main
+          gh workflow run pages.yml --ref changeset-release/main

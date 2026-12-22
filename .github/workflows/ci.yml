@@ -1,8 +1,8 @@
 name: CI
+run-name: ${{ github.event_name == 'pull_request' && format('CI PR {0} @ {1}', github.event.number, github.sha) || format('CI @ {0}', github.sha) }}
 
 on:
-  push:
-    branches: [main]
+  workflow_call:
   pull_request:
   workflow_dispatch:
 
@@ -11,7 +11,7 @@ permissions:
 
 # Cancel superseded runs on the same ref.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -138,6 +138,7 @@ jobs:
         with:
           node-version: "26"
           cache: npm
+      - run: node --test .github/scripts/verified-ci.test.mjs
       - name: Install dependencies
         run: npm ci
       - name: Start the server from source
