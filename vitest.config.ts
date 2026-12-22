@@ -4,8 +4,7 @@ import { unitFiles } from "./vitest.units.ts";
 import { defineConfig } from "vitest/config";
 
 const cpus = typeof os.availableParallelism === "function" ? os.availableParallelism() : os.cpus().length;
-// CI runners are ~2 vCPU; oversubscribing flakes and slows the suite. Locally use more workers.
-const maxWorkers = process.env.CI ? 2 : Math.min(8, Math.max(4, cpus - 1));
+const maxWorkers = process.env.CI ? Math.min(4, cpus) : Math.min(8, Math.max(4, cpus - 1));
 
 const allFiles = ["tests/**/*.test.{ts,tsx}"];
 const focused = process.argv.includes("related") || process.argv.some(arg => arg.startsWith("--changed") || /\.test\.tsx?$/.test(arg));
