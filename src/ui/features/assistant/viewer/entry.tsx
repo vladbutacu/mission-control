@@ -1,6 +1,6 @@
 import { inboxCount } from "../../../../assistant/personal/contract.ts";
 import { render } from "preact";
-import { viewerSession } from "./session.js";
+import { viewerSession } from "@ui/features/assistant/viewer/session.js";
 import { Reader } from "./reader.js";
 import "../../../theme.css";
 import { Sun } from "../topic.js";

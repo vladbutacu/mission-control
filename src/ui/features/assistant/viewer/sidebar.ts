@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { dashboardOrigin } from "../../../../assistant/service/viewer-origin.js";
+import { dashboardOrigin } from "@ui/app/assistant-host.js";
 import type { Chat } from "./private-chat.js";
 
 export function sidebarCommand(event: MessageEvent, dashboard: string): string | null {

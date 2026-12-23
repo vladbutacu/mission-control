@@ -6,7 +6,7 @@ order: 5
 
 # Sam personal assistant
 
-Sam is optional. Ask a question, save a follow-up or review your day without opening a project or creating a ticket. [Try the demo](https://vladbutacu.github.io/mission-control/demo/?sam) with fictional meetings and reminders. It uses preset replies and resets when you reload.
+Sam is optional. Ask a question, save a follow-up or review your day without opening a project or creating a ticket. [Try the demo](https://vladbutacu.github.io/mission-control/demo/#/assistant) with fictional meetings and reminders. It uses preset replies and resets when you reload.
 
 ## Choose a model
 

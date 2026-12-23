@@ -114,6 +114,8 @@ describe("demo fetch shim", () => {
     const fake = { fetch: realFetch, location: { href: "https://example.test/demo/", origin: "https://example.test" } } as unknown as typeof globalThis;
     installDemoBackend(createDemoBackend(), fake);
 
+    const shell = await fake.fetch("/api/state/shell");
+    expect(shell.headers.get("X-Sam-Viewer-Origin")).toBe(fake.location.origin);
     const state = (await (await fake.fetch("/api/state")).json()) as AppState;
     expect(state.tasks.length).toBeGreaterThanOrEqual(9);
     expect(realFetch).not.toHaveBeenCalled();
@@ -127,4 +129,17 @@ it("provides the same lightweight preferences as the dashboard", () => {
   const backend = createDemoBackend();
   const state = load(backend);
   expect(get(backend, "/api/state/preferences").json).toEqual({ root: state.root, settings: state.settings });
+});
+
+it("previews the preset Sam provider without connecting to external services", () => {
+  const backend = createDemoBackend();
+  const path = "/api/assistant/settings";
+  const request = (op: string, body: unknown) =>
+    backend.handle({ method: "POST", path: path + "/" + op, query: new URLSearchParams(), body });
+  expect(get(backend, "/api/connectors/google").json).toMatchObject({ accounts: [] });
+  const settings = get(backend, path).json as { configured: unknown };
+  expect(request("test", settings.configured).json).toEqual({ ok: true });
+  const preview = request("preview", settings.configured).json as { review: string };
+  expect(request("apply", { review: preview.review }).json).toEqual(settings);
+  expect(request("test", { source: "endpoint" }).status).toBe(400);
 });

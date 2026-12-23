@@ -13,6 +13,8 @@ export default defineConfig({
   base: `${siteBase}demo/`,
   resolve: {
     alias: {
+      "@ui/app/assistant-host.js": path.resolve(__dirname, "src/ui/demo/backend/assistant-host.ts"),
+      "@ui/features/assistant/viewer/session.js": path.resolve(__dirname, "src/ui/demo/backend/sam-session.ts"),
       "@harness/core": path.resolve(__dirname, "src/core"),
       "@ui/app": path.resolve(__dirname, "src/ui/app"),
       "@ui/data": path.resolve(__dirname, "src/ui/data"),
@@ -27,6 +29,7 @@ export default defineConfig({
     emptyOutDir: true,
     target: "es2022",
     rollupOptions: {
+      input: ["index.html", "sam.html"].map(file => path.resolve(__dirname, "src/ui/demo", file)),
       output: {
         manualChunks(id) {
           if (id.includes("node_modules/@xterm")) return "xterm";
