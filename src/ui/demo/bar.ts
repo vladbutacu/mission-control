@@ -17,6 +17,10 @@ export function mountDemoBar(backend: DemoBackend, doc: Document = document): vo
   reset.textContent = "Reset";
   reset.addEventListener("click", () => backend.reset());
 
-  bar.append(label, reset);
+  const sam = doc.createElement("a");
+  sam.className = "demo-bar-reset";
+  sam.href = "?sam";
+  sam.textContent = "Try Sam";
+  bar.append(label, sam, reset);
   doc.body.prepend(bar);
 }

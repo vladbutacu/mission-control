@@ -13,6 +13,7 @@ Mission Control reads a few environment variables and keeps its state outside th
 | Variable | Default | Description |
 | --- | --- | --- |
 | `PORT` | `4827` | HTTP port. |
+| `HARNESS_SAM_CONFIG` | Unset | Path to a private [Sam startup file](../guides/sam.md#startup-configuration). You can also choose a provider in Settings. |
 | `HARNESS_ROOT` | Platform default | Runtime state directory. |
 | `HARNESS_AUTONOMY` | `1` | Enables scheduled autonomy jobs. Set `0` to disable. |
 | `HARNESS_INTERACTIVE` | `1` | Interactive PTY and TUI for plan and authoring steps. Set `0` to force headless for those steps too. |

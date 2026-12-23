@@ -77,3 +77,23 @@ describe("site docs build", () => {
     expect(nestedPage).toMatch(/<img[^>]*class="[^"]*logo[^"]*"[^>]*src="[^"]*\/docs\/mission-control\.svg"/);
   }, 60_000);
 });
+
+it("links the Sam guide and simulation from the public site", () => {
+  const sidebar = docsSidebar(path.join(repoRoot, "docs"));
+  expect(sidebar.flatMap(group => group.items).map(item => item.link)).toContain("/guides/sam");
+  const home = readFileSync(path.join(repoRoot, "site/home/index.html"), "utf8");
+  expect(home).toContain('href="docs/guides/sam.html"');
+  expect(home).toContain('href="demo/?sam"');
+});
+
+it("publishes the package minimum Node version across installation surfaces", () => {
+  const read = (file: string) => readFileSync(path.join(repoRoot, file), "utf8");
+  const minimum = JSON.parse(read("package.json")).engines.node.slice(2);
+  for (const file of ["README.md", "docs/getting-started/install.md"]) {
+    expect(read(file).includes(`Node.js \`>=${minimum}\``), file).toBe(true);
+  }
+  for (const file of ["site/home/index.html", "site/.vitepress/config.ts"]) {
+    const versions = Array.from(read(file).matchAll(/Node ([\d.]+) or newer/g), match => match[1]);
+    expect(versions, file).toEqual(file.endsWith(".html") ? [minimum, minimum] : [minimum]);
+  }
+});

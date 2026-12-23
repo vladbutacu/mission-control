@@ -6,7 +6,7 @@ order: 0
 
 # Mission Control documentation
 
-Mission Control is a local-first control panel for running AI coding agents against your own repositories. These pages cover how to install it, how it behaves, and why it is built the way it is.
+Mission Control is a local-first control panel for running AI coding agents against your own repositories. You can also [set up Sam](./guides/sam.md), an optional personal assistant for conversations, reminders and calendar reviews.
 
 ## Sections
 

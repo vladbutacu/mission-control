@@ -95,6 +95,9 @@ function Editor({ data, close }: { data: AssistSettings; close: (next?: AssistSe
 }
 
 export function AssistantSettings() {
+  if (document.documentElement.classList.contains("is-demo")) {
+    return <a class="btn" href="?sam">Try Sam with made-up data</a>;
+  }
   const local = assistantDashboardUrl();
   return local ? <a class="btn" href={local}>Open Assistant settings at 127.0.0.1</a> : <ProviderSettings />;
 }
