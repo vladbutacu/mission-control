@@ -1,3 +1,4 @@
+import { localDashboard } from "@ui/app/assistant-host.js";
 import { readShell } from "@ui/data/route-state.js";
 import { ui } from "./state.js";
 
@@ -10,7 +11,7 @@ export function simulationActive() {
 }
 
 export function assistantDashboardUrl() {
-  if (window.location.hostname === "127.0.0.1") return;
+  if (localDashboard()) return;
   const url = new URL("/", window.location.origin);
   url.hostname = "127.0.0.1";
   url.hash = window.location.hash;

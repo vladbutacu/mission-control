@@ -1,4 +1,4 @@
-import { viewerOrigin } from "../../assistant/service/viewer-origin.ts";
+import { localDashboard, viewerOrigin } from "@ui/app/assistant-host.js";
 import type { StateDomain } from "../../shared/state-scopes.ts";
 import type { UIState } from "@ui/app/state.js";
 import type { AppState, ProjectSummary } from "@ui/app/types.js";
@@ -16,7 +16,7 @@ export async function readShell(signal: AbortSignal) {
     throw new Error("Invalid dashboard shell");
   }
   const simulationEnabled = headers.get("X-Sam-Simulation") === "1";
-  const origin = window.location.hostname === "127.0.0.1" ? viewerOrigin(headers.get("X-Sam-Viewer-Origin")) : null;
+  const origin = localDashboard() ? viewerOrigin(headers.get("X-Sam-Viewer-Origin")) : null;
   return { ...data, simulationEnabled, viewerOrigin: origin, assistantEnabled: simulationEnabled || !!origin };
 }
 

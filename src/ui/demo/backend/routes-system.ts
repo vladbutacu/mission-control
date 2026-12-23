@@ -19,6 +19,21 @@ export function handleSystem(ctx: DemoContext, req: DemoRequest): DemoResponse |
   const state = ctx.state;
   let m: RegExpExecArray | null;
 
+  if (path === "/api/connectors/google" && method === "GET") return ok({ configured: false, accounts: [] });
+  if (path.startsWith("/api/assistant/settings")) {
+    const provider = {
+      source: "configured", model: "Preset replies", api: "openai-completions",
+      baseUrl: "https://demo.invalid/v1", timeZone: "UTC", credential: false
+    };
+    const settings = { profiles: [], revision: "demo", current: provider, configured: provider };
+    if (method === "GET") return ok(settings);
+    const body = bodyOf(req);
+    if (path.endsWith("/apply") && body["review"] === "demo") return ok(settings);
+    if (body["source"] !== "configured") return fail(400, "Only the preset provider is available in the demo.");
+    if (path.endsWith("/test")) return ok({ ok: true });
+    if (path.endsWith("/preview")) return ok({ review: "demo", changed: false, next: provider });
+    return notInDemo();
+  }
   if (path === "/api/plugins/agentkit" && method === "GET") {
     return ok({ mode: "disconnected", installedVersion: null, sharedVersion: null, fingerprint: "demo", affectedWorkflows: [] });
   }

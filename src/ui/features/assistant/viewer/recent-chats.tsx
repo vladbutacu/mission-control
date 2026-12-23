@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "../topic.js";
 import type { Chat } from "./private-chat.js";
-import { dashboardOrigin } from "../../../../assistant/service/viewer-origin.js";
+import { dashboardOrigin } from "@ui/app/assistant-host.js";
 import "./recent-chats.css";
 
 type Rows = NonNullable<Chat["conversations"]>;

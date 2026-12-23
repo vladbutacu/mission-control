@@ -1,3 +1,4 @@
+import { viewerUrl } from "@ui/app/assistant-host.js";
 import { simulationActive } from "@ui/app/assistant-capability.js";
 import { render } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -42,7 +43,7 @@ function Page({ refresh }: { refresh: number }) {
 
 function Embedded({ origin }: { origin: string }) {
   return <>
-    <iframe class="sam-frame" title="Sam" src={origin + "/"} referrerPolicy="no-referrer"
+    <iframe class="sam-frame" title="Sam" src={viewerUrl(origin)} referrerPolicy="no-referrer"
       sandbox="allow-scripts allow-same-origin allow-forms allow-top-navigation-by-user-activation" />
     {ui.simulationEnabled && <a class="btn" href="/?simulation=1#/assistant">Open simulation</a>}
   </>;

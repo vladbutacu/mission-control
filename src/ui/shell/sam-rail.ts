@@ -1,7 +1,7 @@
 import { simulationActive } from "@ui/app/assistant-capability.js";
 import { ui } from "@ui/app/state.js";
 import { navigate } from "@ui/app/router.js";
-import { viewerOrigin } from "../../assistant/service/viewer-origin.js";
+import { viewerOrigin, viewerUrl } from "@ui/app/assistant-host.js";
 import "./sam-rail.css";
 
 let origin: string | null;
@@ -129,7 +129,7 @@ export function syncSamRail(rail: HTMLElement) {
       recent.title = "Assistant chats";
       recent.referrerPolicy = "no-referrer";
       recent.sandbox.add("allow-scripts", "allow-same-origin");
-      recent.src = origin + "/#recent";
+      recent.src = viewerUrl(origin) + "#recent";
       window.addEventListener("message", receive);
       rail.firstElementChild?.after(recent);
       appearance = new MutationObserver(() => { layout(); update(); });

@@ -83,7 +83,7 @@ it("links the Sam guide and simulation from the public site", () => {
   expect(sidebar.flatMap(group => group.items).map(item => item.link)).toContain("/guides/sam");
   const home = readFileSync(path.join(repoRoot, "site/home/index.html"), "utf8");
   expect(home).toContain('href="docs/guides/sam.html"');
-  expect(home).toContain('href="demo/?sam"');
+  expect(home).toContain('href="demo/#/assistant"');
 });
 
 it("publishes the package minimum Node version across installation surfaces", () => {

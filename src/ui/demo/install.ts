@@ -28,7 +28,9 @@ export function installDemoBackend(backend: DemoBackend, target: typeof globalTh
     if (result.text !== undefined) {
       return new Response(result.text, { status: result.status, headers: { "content-type": "text/markdown; charset=utf-8" } });
     }
-    return new Response(JSON.stringify(result.json ?? {}), { status: result.status, headers: { "content-type": "application/json" } });
+    const headers = new Headers({ "content-type": "application/json" });
+    if (url.pathname === "/api/state/shell") headers.set("X-Sam-Viewer-Origin", url.origin);
+    return new Response(JSON.stringify(result.json ?? {}), { status: result.status, headers });
   };
 
   target.EventSource = class DemoEventSource extends EventTarget {
