@@ -27,13 +27,13 @@
 <symbol id="agent-cursor" viewBox="0 0 24 24"><path fill="currentColor" d="M4.5 2.5l15.2 8.2c.7.4.7 1.4 0 1.8L13 16.1l-2.4 5.6c-.3.7-1.3.7-1.6 0L4.5 2.5z" /></symbol>
 </defs></svg><header class="site-head"><div class="wrap head-in">
 <a class="logo" href="./" aria-label="Mission Control home"><img src="./mission-control.svg" alt="" width="26" height="26"><span>Mission Control</span></a>
-<nav class="nav" aria-label="Main"><a href="docs/">Docs</a><a href="demo/">Demo</a><a href="https://github.com/VladButacu/mission-control">GitHub <svg class="ico " aria-hidden="true"><use href="#i-ext"/></svg></a></nav>
+<nav class="nav" aria-label="Main"><a href="docs/">Docs</a><a href="demo/">Demo</a><a href="#sam">Sam</a><a href="https://github.com/VladButacu/mission-control">GitHub <svg class="ico " aria-hidden="true"><use href="#i-ext"/></svg></a></nav>
 <span class="sp"></span>
 <a class="search-btn" data-search href="docs/?search" aria-label="Search docs"><svg class="ico " aria-hidden="true"><use href="#i-search"/></svg><span>Search docs</span><kbd>⌘K</kbd></a>
 <button class="icon-btn" data-theme-toggle type="button" aria-label="Switch light or dark theme"><svg class="ico " aria-hidden="true"><use href="#i-sun"/></svg></button>
 <button class="icon-btn menu-btn" data-menu-btn="nav" aria-expanded="false" aria-label="Menu" type="button"><svg class="ico " aria-hidden="true"><use href="#i-menu"/></svg></button>
 </div>
-<div class="menu" data-menu="nav" data-open="false"><div class="wrap"><a href="docs/">Docs</a><a href="demo/">Demo</a><a href="https://github.com/VladButacu/mission-control">GitHub</a></div></div></header><main><section class="wrap h7"><h1>Run AI coding agents on your own repositories.</h1><p class="sub">Describe the work. An agent plans it, you approve, it opens the pull request.</p><div class="h7-cta"><a class="btn primary" href="demo/">Try the demo</a><a class="btn" href="docs/">Read the docs</a></div><div class="h7-cmd" id="install"><div class="cmd"><code><span class="pr">$</span> npm install -g @vladbutacu/mission-control</code><button type="button" data-copy="npm install -g @vladbutacu/mission-control"><span>Copy</span></button></div></div><figure class="h7-media"><video src="assets/mission-control.mp4" poster="assets/mission-control-poster.jpg" width="1920" height="1080" controls playsinline muted loop preload="metadata" aria-label="Mission Control overview video"></video></figure></section>
+<div class="menu" data-menu="nav" data-open="false"><div class="wrap"><a href="docs/">Docs</a><a href="demo/">Demo</a><a href="#sam">Sam</a><a href="https://github.com/VladButacu/mission-control">GitHub</a></div></div></header><main><section class="wrap h7"><h1>Run AI coding agents on your own repositories.</h1><p class="sub">Describe the work. An agent plans it, you approve, it opens the pull request.</p><div class="h7-cta"><a class="btn primary" href="demo/">Try the demo</a><a class="btn" href="docs/">Read the docs</a></div><div class="h7-cmd" id="install"><div class="cmd"><code><span class="pr">$</span> npm install -g @vladbutacu/mission-control</code><button type="button" data-copy="npm install -g @vladbutacu/mission-control"><span>Copy</span></button></div></div><figure class="h7-media"><video src="assets/mission-control.mp4" poster="assets/mission-control-poster.jpg" width="1920" height="1080" controls playsinline muted loop preload="metadata" aria-label="Mission Control overview video"></video></figure></section>
 <section class="wrap s7-agents" aria-labelledby="supported-agents">
   <h2 class="agent-ticker-heading" id="supported-agents">Supported agents</h2>
   <div class="agent-ticker-window">
@@ -59,6 +59,20 @@
 <li><span class="s7-num">4</span><h3>Pull request</h3><p>The agent builds it, checks run, then it opens the PR or MR.</p></li>
 </ol></section>
 
+<section class="wrap s7" id="sam" aria-labelledby="sam-title">
+  <div class="s7-local">
+    <div>
+      <h2 id="sam-title">Meet Sam, your personal assistant</h2>
+      <p>Find a gap between meetings, chart your week or set a reminder. Sam is optional. You choose the model and decide whether it can read Gmail or Google Calendar.</p>
+      <div class="sam-links"><a class="btn primary" href="demo/?sam">Try Sam</a><a class="btn" href="docs/guides/sam.html">Set up Sam</a></div>
+    </div>
+    <div class="s7-card sam-example">
+      <strong>You</strong><p>When can I write up the design review?</p>
+      <strong>Sam</strong><p>Your review ends at 11:00. You have two hours before lunch with Maya at 13:00.</p>
+    </div>
+  </div>
+</section>
+
 <section class="wrap s7" id="features"><div class="s7-head"><h2>Built around what needs you</h2></div>
 <div class="s7-grid">
 <article class="s7-card"><span class="s7-ic"><svg class="ico" aria-hidden="true"><use href="#i-inbox"/></svg></span><h3>One queue</h3><p>Everything waiting on you in one list. Blocked work first, finished work leaves.</p></article>
@@ -74,12 +88,12 @@
 <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Agents work from your local repositories.</li>
 <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Runtime state lives outside your checkout.</li>
 <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Connectors are optional.</li>
-<li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Node 22.6 or newer, npm 10 or newer, git, and one agent CLI.</li>
+<li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Node 22.19.0 or newer, npm 10 or newer, git, and one agent CLI.</li>
 </ul></div>
-<div class="s7-term" role="img" aria-label="Terminal: npm install -g @vladbutacu/mission-control, then mission-control, which opens http://127.0.0.1:4827"><div class="s7-term-bar" aria-hidden="true"><i></i><i></i><i></i><span>Terminal</span></div><pre aria-hidden="true"><span class="p">$</span> npm install -g @vladbutacu/mission-control
+<div class="s7-term" role="img" aria-label="Terminal: npm install -g @vladbutacu/mission-control, then mission-control, which opens Open the private file:// link"><div class="s7-term-bar" aria-hidden="true"><i></i><i></i><i></i><span>Terminal</span></div><pre aria-hidden="true"><span class="p">$</span> npm install -g @vladbutacu/mission-control
 <span class="p">$</span> mission-control
 <span class="g">✓</span> Mission Control is running
-<span class="m">→</span> http://127.0.0.1:4827</pre></div>
+<span class="m">→</span> Open the private file:// link</pre></div>
 </div></section>
 
 <section class="wrap"><div class="s7-end"><h2>See it before you install</h2><p>The demo runs the real app with made-up projects and tickets.</p><div class="h7-cta"><a class="btn primary" href="demo/">Try the demo</a><a class="btn" href="https://github.com/VladButacu/mission-control">View on GitHub</a></div></div></section>
@@ -87,4 +101,4 @@
 <div class="fc-brand"><span class="logo"><img src="./mission-control.svg" alt="" width="26" height="26"><span>Mission Control</span></span><p>Run AI coding agents on your own repositories.</p></div>
 <div class="fc-col"><h2>Learn</h2><ul><li><a href="docs/">Quick start</a></li><li><a href="docs/reference">Interface list</a></li><li><a href="docs/decisions/0001-settings-layout">Design notes</a></li></ul></div>
 <div class="fc-col"><h2>Project</h2><ul><li><a href="https://github.com/VladButacu/mission-control/issues">Issues</a></li><li><a href="https://www.npmjs.com/package/@vladbutacu/mission-control">npm</a></li></ul></div>
-<p class="fc-legal">MIT licence · Node 22.6 or newer</p></div></footer><script>(function(){var v=document.querySelector(".h7-media video");if(v&&!matchMedia("(prefers-reduced-motion: reduce)").matches){v.autoplay=true;v.play().catch(function(){})}})()</script></body></html>
+<p class="fc-legal">MIT licence · Node 22.19.0 or newer</p></div></footer><script>(function(){var v=document.querySelector(".h7-media video");if(v&&!matchMedia("(prefers-reduced-motion: reduce)").matches){v.autoplay=true;v.play().catch(function(){})}})()</script></body></html>

@@ -94,3 +94,10 @@
   .dir-c .s7-num{grid-row:span 2;width:40px;height:40px;margin:0;font-size:var(--t-base)}
   .dir-c .s7-steps h3{margin:6px 0 2px}
 }
+
+.dir-c #sam {scroll-margin-top:5rem}
+.dir-c #sam p {color:var(--ink-muted);font-size:var(--t-lg);margin:var(--s-4) 0}
+.dir-c .sam-links {display:flex;flex-wrap:wrap;gap:var(--s-3);margin-top:var(--s-6)}
+.dir-c .sam-example strong {color:var(--accent)}
+.dir-c #sam .sam-example p {margin:var(--s-2) 0 0;color:var(--ink)}
+.dir-c .sam-example p+strong {display:block;margin-top:var(--s-6)}

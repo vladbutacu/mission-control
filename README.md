@@ -12,6 +12,7 @@ It is designed for agentic workflows you can inspect: projects run from local ch
 
 ## What You Can Do
 
+- [Use Sam](#configure-sam) to review your calendar, track follow-ups and set reminders.
 - Add local git repositories as projects and keep tasks scoped to a real repo.
 - Run workflows for bug fixes, features, docs, incident response, frontend changes, research, and more.
 - Use Claude Code, Codex, Grok, OpenCode, Kiro, Cursor, or [FreeHand](./docs/getting-started/install.md#freehand).
@@ -157,59 +158,13 @@ Mission Control is for a trusted personal machine. It listens only on `127.0.0.1
 
 ## Configure Sam
 
-Sam uses the model you choose. Run Mission Control on the computer where you open the dashboard. The model can run there, on another machine, or at a hosted service. Mission Control requires Pi agent core and SQLCipher even when Sam is off.
+Sam is an optional personal assistant. You can chat, compare figures in a chart and confirm reminders without connecting any accounts.
 
-Save a private JSON file outside the checkout and Mission Control state. Set `baseUrl` to the API root and `model` to the model ID your server accepts.
+1. Open **Settings → Agents → Assistant → Set up Assistant** on the computer running Mission Control.
+2. Choose a **Pi profile** or a **Custom endpoint**. Select **Test connection**, then **Preview**. Check where your data will go before you select **Save**.
+3. Open **Assistant** in the sidebar. Try “Remind me tomorrow at 11:15 to send the review notes.”
 
-```json
-{
-  "inference": {
-    "api": "openai-completions",
-    "baseUrl": "http://127.0.0.1:8080/v1",
-    "model": "my-model"
-  }
-}
-```
-
-Choose **Settings → Assistant → Set up Assistant** to review and save a provider. Mission Control reopens that provider on restart. To use a startup file, launch Mission Control with the following command and select **Assistant** in the sidebar.
-
-```sh
-HARNESS_SAM_CONFIG="$HOME/.config/mission-control/sam.json" mission-control
-```
-
-From a checkout, use `npm start` in place of `mission-control`. For a new macOS app installation, use `mission-control app install` instead. The app remembers the configuration path and any explicit Pi profile directory. Use `apiKeyFile` for a service that needs a key. The installer does not copy credentials or shell variables containing keys.
-
-- For a hosted service, set its HTTPS API root, choose `openai-responses` or `openai-completions`, and set `apiKeyFile` to a private text file or `apiKeyEnv` to the name of an environment variable. Keep keys out of JSON. HTTP outside loopback requires an explicit `allowInsecureHttp: true` and sends the key and content unencrypted.
-- To reuse a Pi profile, replace the `inference` object with `{"piProvider":"provider-name","model":"model-id"}`. Sam reads the matching entry from `models.json` and its API key from `auth.json` in `PI_CODING_AGENT_DIR` or `~/.pi/agent`. It never runs credential commands. You can override `api`, `reasoning`, `contextWindow` and `maxTokens` for the chosen model.
-- Set the top-level `timeZone` to an IANA zone to override the computer’s time zone. Relative file paths resolve from the JSON file.
-
-### Connect Gmail or Google Calendar
-
-1. Open **Settings → Connectors** and choose **Gmail** or **Google Calendar**. Both work with Sam turned off.
-2. Select **Sign in with Google**, choose an account and approve access. Sign in separately for each service. Choose **New account** to add another.
-3. For Calendar, open **Access** and select the calendars you want to share. You can include shared calendars you can read.
-4. To use a source in chat, open **Access**, check the displayed model and destination, enable **Allow Sam to read** and save. Sam needs a model that supports function calls. It can search and read mail and list events. It cannot send mail or change events.
-5. To have Sam check for changes with Chat closed, enable **Monitor changes in the background** for that account. While Mission Control runs, Sam checks for new mail and changes to selected calendars about every five minutes. Check **Access** for the last successful check or any gaps.
-
-Mission Control stores Google credentials in the connector vault. Sam sends your questions, eligible chat history, saved context and requested results to the chosen endpoint. Monitoring also sends changes and related evidence for review. In **Inbox**, open a suggestion to see its source, discuss it or dismiss it. You can edit proposed emails and event times locally. Google access remains read-only.
-
-Use **Sources** in Sam to return to Settings. In **Access**, turn off monitoring to keep only interactive reads, turn off sharing to stop future reads or choose **Disconnect** to remove the account from that connector. If another connector uses the same Google account, Mission Control keeps its access intact.
-
-### Use memory and reminders
-
-Ask Sam to remember a fact, track a follow-up or remind you at a particular time. Review and confirm the proposal in Chat. Use **Memory** to correct or forget saved items. Saved items and schedules belong to the current model and set of account permissions. Check them before changing access.
-
-**Schedule** shows reminders and missed alerts. A focused Sam window can show an alert. On macOS, the running Mission Control service can also request a generic desktop alert when the browser is closed. A sleeping Mac checks overdue reminders after waking. **Sent to macOS** records a handoff. Notification settings and Focus determine whether you see the alert. Other platforms require a focused Sam window. Quiet hours run from 22:00 to 08:00 in the configured time zone. The 08:30 briefing groups open Inbox items. You can also ask for a recurring count of open Inbox items and follow-ups, then pause or remove it in Schedule. Recurring reviews run inside Mission Control for up to 60 runs or 30 days.
-
-Chat stays encrypted until you clear it. The default storage directory is `~/.local/share/mission-control-sam`. Set `dataDirectory` to change this location. Keep it private because it holds the database and its key. Each endpoint, model, key, Google account and permission selection has separate history. **Delete** removes one chat. **Clear all chats** permanently deletes every chat and draft in the current assistant profile. There’s no recovery backup. The model provider may have its own retention policy.
-
-#### Google sign-in for publishers
-
-Register one [Google Desktop app](https://developers.google.com/identity/protocols/oauth2/native-app) for Mission Control. Enable the Gmail and Google Calendar APIs, configure consent and complete the applicable [Google verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification) before public distribution. [Gmail read access](https://developers.google.com/workspace/gmail/api/auth/scopes) is restricted. Include any transfer of mail to hosted models in the review.
-
-Set the GitHub Actions repository variable `HARNESS_GOOGLE_CLIENT_ID` to the public desktop client ID. The release build embeds the ID. Keep secrets, client JSON and user tokens out of the release. For local development, set the same variable before `npm start` or `npm run build:server`.
-
-For private builds without a publisher ID, an operator can use **Advanced setup → Import client JSON** once for both connectors or set `"google": {"clientFile":"desktop.json"}` beside `inference` in Sam’s configuration.
+The [Sam guide](./docs/guides/sam.md) covers memory, schedules, Gmail, Google Calendar and privacy. For a file-based setup, see the [advanced JSON configuration](./docs/guides/sam.md#startup-configuration).
 
 ## Architecture
 

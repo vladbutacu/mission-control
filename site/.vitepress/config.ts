@@ -108,6 +108,6 @@ export default defineConfig({
     outline: { level: [2, 3], label: "On this page" },
     editLink: { pattern: `${repoUrl}/edit/main/:path`, text: "Edit this page on GitHub" },
     socialLinks: [{ icon: "github", link: repoUrl }],
-    footer: { message: "MIT licence · Node 22.6 or newer" }
+    footer: { message: "MIT licence · Node 22.19.0 or newer" }
   }
 });

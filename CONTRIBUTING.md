@@ -9,7 +9,7 @@ Use the Node version in [`.nvmrc`](./.nvmrc). Run `npm ci`, then `npm start`. Se
 1. Open an issue to discuss changes beyond a small fix.
 2. Branch from `main` and keep each pull request focused on one change.
 3. For a user-facing change, run `npm run changeset` and describe the change for the changelog. For docs or tooling changes that need no release, run `npm run changeset -- --empty` to satisfy the changeset check.
-4. Run `npm run check` before pushing. It runs the same quality gate as [CI](./.github/workflows/ci.yml).
+4. Run `npm run check` before pushing. It runs lint, type checks, unit tests, unused code checks and builds. [Pull request CI](./.github/workflows/ci.yml) also checks offline tooling, splits integration tests across two jobs, tests the packed installation on Linux and macOS, and checks startup from source on Node 26. The [release workflow](./.github/workflows/release.yml) verifies that the merged tree passed CI and reruns checks when it cannot reuse that result.
 5. Sign off your commits with `git commit -s` for the Developer Certificate of Origin ([DCO](https://developercertificate.org)).
 6. Open a PR against `main` using the [pull request template](./.github/PULL_REQUEST_TEMPLATE.md).
 
