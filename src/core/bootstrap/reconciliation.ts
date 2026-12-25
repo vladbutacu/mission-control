@@ -1,3 +1,4 @@
+import { interruptPreviousJobs } from "../../autonomy/runtime.ts";
 import { recoverStructuredAttempt } from "./steering-recovery.ts";
 import { runTaskTurn } from "../../daemon/processor.ts";
 import { markMergeRequestReadyAtHandoff } from "../../daemon/forge-handoff.ts";
@@ -99,8 +100,17 @@ export async function reconcileStuckPushedTasks(
  * Flip each to `interrupted`, mark its run, and clear `currentActivity`.
  */
 export async function reconcileInterruptedTasks(root: string): Promise<{ reconciled: number }> {
+  await interruptPreviousJobs(root);
   const [tasks, runs] = await Promise.all([listTasks(root), listAllRuns(root)]);
   let reconciled = 0;
+  for (const run of runs) {
+    if (run.status !== "running" || !run.taskId.startsWith("autonomy:")) continue;
+    await updateRun(root, run.id, {
+      status: "interrupted", completedAt: now(),
+      blockedReason: "Mission Control restarted before the job recorded its result."
+    });
+    reconciled++;
+  }
   for (const task of tasks) {
     const taskRuns = runs.filter((candidate) => candidate.taskId === task.id);
     if (await recoverStructuredAttempt(root, task, taskRuns)) {

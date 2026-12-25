@@ -49,10 +49,14 @@ it("recovers an expired agent turn without accepting its result and actually run
   expect((await dispatch()).status).toBe("blocked");
   expect(turn).toHaveBeenCalledOnce();
   const [interrupted] = await listAllRuns(root);
+  expect(interrupted).toMatchObject({ status: "interrupted", blockedReason: expect.stringMatching(/expired/i) });
+  const { listJobReviews } = await import("../src/autonomy/runtime.ts");
+  expect(await listJobReviews(root)).toMatchObject([{ jobId }]);
   expect(await pathExists(root, join(root, "data/runs", interrupted!.id, "summary.md"))).toBe(false);
   expect(afterTurn).not.toHaveBeenCalled();
   const lease = (await inspectJobDispatch(root, target))!;
   expect(await reconcileJobDispatch(root, target, lease, "retry")).toBe(true);
+  expect(await listJobReviews(root)).toEqual([]);
   expect(await listAllRuns(root)).toMatchObject([{ id: interrupted!.id, status: "interrupted" }]);
   expect(await readJsonFile(root, join(root, "data/state", stateFileName), null)).toEqual({});
   expect(await dispatch()).toMatchObject({ status: "completed", summary: "Ran" });
@@ -80,4 +84,60 @@ it("keeps a newer project lock and unrelated turns and refuses a cross-project s
   await reconcileAgentRun(root, lease);
   expect(await readJsonFile(root, state, null)).toEqual(newer);
   expect(await readJsonFile(root, file, [])).toEqual([next, expect.objectContaining({ id: "original", status: "interrupted" })]);
+});
+
+it("blocks a zero-exit turn with rejected MCP requests and keeps its review backlog", async () => {
+  const afterTurn = vi.fn(async () => {});
+  const runner = new DeterministicAgentRunner();
+  vi.spyOn(runner, "runTurn").mockResolvedValue({
+    command: "codex", reply: "Finished", exitCode: 0, rawLog: JSON.stringify({
+      type: "item.completed", item: { type: "tool_call", server: "mission-control", tool: "list_tasks",
+        error: { message: "MCP tool call cancelled: interactive approval is unavailable in exec mode" } }
+    })
+  });
+  const result = await runAutonomyAgentTurn(root, {
+    taskId: "autonomy:test", taskTitle: "Test", stateFileName, buildContext: async () => "", buildPrompt: () => "Review",
+    skipSummary: "Skipped", blockedSummary: reason => reason, completedSummary: () => "Done", afterTurn
+  }, { runner });
+  expect(result).toMatchObject({ status: "blocked", summary: expect.stringContaining("list_tasks") });
+  expect(afterTurn).not.toHaveBeenCalled();
+});
+
+it("keeps the backlog when a review reports that an action requires approval", async () => {
+  const afterTurn = vi.fn(async () => {});
+  const runner = new DeterministicAgentRunner();
+  vi.spyOn(runner, "runTurn").mockResolvedValue({
+    command: "fixture", reply: "Reviewing recent runs.\n\nNEEDS_APPROVAL Capture the proposed fix", exitCode: 0, rawLog: ""
+  });
+  const result = await runAutonomyAgentTurn(root, {
+    taskId: "autonomy:test", taskTitle: "Test", stateFileName, buildContext: async () => "", buildPrompt: () => "Review",
+    skipSummary: "Skipped", blockedSummary: reason => reason, completedSummary: () => "Done", afterTurn
+  }, { runner });
+  expect(result).toMatchObject({ status: "blocked", summary: expect.stringContaining("proposed fix") });
+  expect(afterTurn).not.toHaveBeenCalled();
+});
+
+it("runs an approved retry after a crash between locking and creating the run", async () => {
+  const runner = new DeterministicAgentRunner();
+  const turn = vi.spyOn(runner, "runTurn");
+  const { commitAttempt } = await import("../src/core/infra/commit.ts");
+  const handler = vi.spyOn(AUTONOMY_JOB_HANDLERS, jobId);
+  handler.mockImplementationOnce(async () => {
+    await writeJsonFile(root, join(root, "data/state", stateFileName), {
+      runningSince: new Date().toISOString(), runningAttempt: commitAttempt()
+    });
+    throw Error("Interrupted before run creation");
+  }).mockImplementationOnce(async () => ({
+    jobId, ...await runAutonomyAgentTurn(root, {
+      taskId: "autonomy:synthetic", taskTitle: "Synthetic", stateFileName,
+      buildContext: async () => "", buildPrompt: () => "Review",
+      skipSummary: "Skipped", blockedSummary: () => "Blocked", completedSummary: () => "Ran"
+    }, { runner })
+  }));
+  const dispatch = () => runAutonomyJob(root, jobId, { requestId: "retry" });
+  expect((await dispatch()).status).toBe("blocked");
+  const lease = (await inspectJobDispatch(root, target))!;
+  expect(await reconcileJobDispatch(root, target, lease, "retry")).toBe(true);
+  expect(await dispatch()).toMatchObject({ status: "completed", summary: "Ran" });
+  expect(turn).toHaveBeenCalledOnce();
 });

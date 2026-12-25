@@ -1,3 +1,4 @@
+import type { JobReview } from "../../shared/job-review.js";
 import { DashboardLoginRequired } from "@ui/data/api.js";
 import { readDashboardShell, watchAssistant } from "./assistant-capability.js";
 import { toast } from "@ui/overlays/toast.js";
@@ -42,9 +43,21 @@ const refresh = createScopedRefresh(() => ui.data, (next, scopes) => {
   else applyScopes(affected);
 }, loadDestination);
 
+let reviewRefresh: number | undefined;
+
 function applyState(data: AppState): void {
+  // CLI review decisions happen outside the server event stream.
+  if (!data.jobReviews?.length) {
+    window.clearTimeout(reviewRefresh);
+    reviewRefresh = undefined;
+  } else if (reviewRefresh === undefined) {
+    reviewRefresh = window.setTimeout(() => {
+      reviewRefresh = undefined;
+      refresh.schedule(["tasks", "autonomy"]);
+    }, 30_000);
+  }
   ui.data = data;
-  if (ui.tasksReady) void browserNotificationController.sync(data.tasks);
+  if (ui.tasksReady) void browserNotificationController.sync(data.tasks, data.jobReviews);
   document.dispatchEvent(new Event("harness:state-applied"));
   setWorkflowChoices((data.workflows ?? []).filter(w => !w.supersededBy).map((w) => ({ id: w.id, name: w.name })));
   const theme = data.settings?.theme;
@@ -235,13 +248,20 @@ document.addEventListener("harness:open-task", (event) => {
   if (detail?.taskId) navigate("task", detail.taskId);
 });
 
+document.addEventListener("harness:open-job", (event) => {
+  const { projectId, jobId } = (event as CustomEvent<JobReview>).detail;
+  if (projectId) navigate("project", projectId, { projectTab: "autonomy" });
+  else if (jobId === "clickup-ticket-sync") window.location.hash = "#/settings?section=connectors&provider=clickup";
+  else navigate("maintenance");
+});
+
 document.addEventListener("harness:open-settings", () => {
   navigate("settings");
 });
 
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
-    void browserNotificationController.sync(ui.data?.tasks ?? []);
+    void browserNotificationController.sync(ui.data?.tasks ?? [], ui.data?.jobReviews);
   } else if (!userIsEditing()) {
     refresh.full();
   }

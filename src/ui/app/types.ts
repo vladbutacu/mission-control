@@ -1,3 +1,4 @@
+import type { JobReview } from "../../shared/job-review.js";
 import type { ReviewRemediation } from "../../core/review/rework.ts";
 import type { ReviewBeforePush } from "../../core/workflows/local-review.ts";
 import type { HarnessSettings } from "../../core/settings.ts";
@@ -123,6 +124,7 @@ export interface HarnessMessage {
 }
 
 export interface HarnessRun {
+  projectId?: string;
   authorResult?: AuthorAttemptResult;
   id: string;
   taskId: string;
@@ -193,6 +195,8 @@ export interface AutonomyJob {
   approvalPolicy: string;
   lastRunAt?: string;
   lastSummary?: string;
+  needsReview?: boolean;
+  lastStatus?: "blocked" | "completed";
   isRunning?: boolean;
   activeRunId?: string;
   scope: "harness" | "project";
@@ -344,6 +348,7 @@ export interface AppState {
   runs: HarnessRun[];
   memoryPages: MemoryPage[];
   autonomyJobs: AutonomyJob[];
+  jobReviews?: JobReview[];
   projects?: ProjectSummary[];
   workflows?: WorkflowSummary[];
   workflow?: WorkflowMetadata;

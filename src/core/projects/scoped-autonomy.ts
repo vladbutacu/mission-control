@@ -263,6 +263,7 @@ export async function defineProjectJob(
     const materialized = withDefaults({
       ...definition,
       status: existing?.status ?? "active",
+      ...(existing?.lastStatus ? { lastStatus: existing.lastStatus } : {}),
       ...(existing?.lastRunAt ? { lastRunAt: existing.lastRunAt } : {}),
       ...(existing?.lastSummary !== undefined ? { lastSummary: existing.lastSummary } : {})
     });

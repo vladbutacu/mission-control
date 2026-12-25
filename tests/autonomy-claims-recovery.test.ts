@@ -111,3 +111,14 @@ it.each([true, false])("limits project recovery to the matching schedule (edited
   }
   expect(await job()).toEqual(current);
 });
+
+it("exposes a killed dispatch for review at startup before its lease expires", async () => {
+  await crash();
+  expect(await inspectJobDispatch(root, target)).toBeUndefined();
+  const { reconcileInterruptedTasks } = await import("../src/core/bootstrap/reconciliation.ts");
+  await reconcileInterruptedTasks(root);
+  const lease = await inspectJobDispatch(root, target);
+  expect(lease?.key.lineage).toBe(jobId);
+  await reconcileInterruptedTasks(root);
+  expect(await inspectJobDispatch(root, target)).toEqual(lease);
+});

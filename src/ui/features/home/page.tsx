@@ -40,7 +40,8 @@ function HomeView() {
   const tasks = ui.data?.tasks ?? [];
   const sections = attentionSections(tasks);
   const tools = useToolConditions();
-  const total = sections.reduce((sum, section) => sum + section.tasks.length, 0) + tools.length;
+  const reviews = ui.data?.jobReviews ?? [];
+  const total = reviews.length + sections.reduce((sum, section) => sum + section.tasks.length, 0) + tools.length;
   const wide = total >= 8;
   // Tools sit between Stalled and Resume in the urgency order.
   const beforeTools = sections.filter((s) => s.id !== "resumable");
@@ -65,6 +66,12 @@ function HomeView() {
         {total > 0 ? (
           <div class={`queue${wide ? " is-wide" : ""}`}>
             {beforeTools.map((section) => <AttentionSectionBlock key={section.id} section={section} />)}
+            {reviews.map(review => (
+              <button key={review.id} type="button" class="home-link"
+                onClick={() => document.dispatchEvent(new CustomEvent("harness:open-job", { detail: review }))}>
+                Review background job · {review.label}
+              </button>
+            ))}
             <ToolsGroup entries={tools} />
             {afterTools.map((section) => <AttentionSectionBlock key={section.id} section={section} />)}
           </div>

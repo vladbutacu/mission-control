@@ -18,6 +18,7 @@ export interface AutonomyJob {
   lastRunAt?: string;
   nextRunAt?: string;
   lastSummary?: string;
+  lastStatus?: "blocked" | "completed";
 }
 
 export interface AutonomyRunResult {

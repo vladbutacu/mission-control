@@ -1,4 +1,5 @@
-import { projectToolActivity } from "../../shared/project-tool-names.ts";
+import { isReadTool } from "../../mcp/read-tools.ts";
+import { missionTool } from "../../mcp/tool-outcome.ts";
 import { turnEnvironment, withTurnSession } from "../project-session.ts";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
@@ -103,15 +104,25 @@ export class AcpAgentRunner implements AgentRunner {
     });
 
     let permissionFailure: string | undefined;
+    const unattended = request.task.source === "autonomy" && planMode;
+    const calls = new Map<string, string>();
+    const failed = (name: string) => { permissionFailure = `Mission Control tool failed or was denied: ${name}.`; };
     this.registerClientHandlers(connection, request.cwd, planMode, () => {
       permissionFailure = "Read-only mode could not reject an unrecognized ACP tool.";
       if (this.sessionId) connection.notify("session/cancel", { sessionId: this.sessionId });
       connection.close();
       signalProvider(child, processGroup, "SIGTERM");
-    });
+    }, unattended ? failed : undefined);
 
     let reply = "";
     connection.onNotification((method, params) => {
+      if (unattended && method === "session/update") {
+        const update = (params as Json)["update"] as Json | undefined;
+        const id = String(update?.["toolCallId"] ?? "");
+        const name = missionTool(update?.["title"]) ?? calls.get(id);
+        if (name && id) calls.set(id, name);
+        if (name && update?.["status"] === "failed") failed(name);
+      }
       const events = method === "session/update"
         ? runEventsFromAcpUpdate((params as Json)["update"])
         : runEventsFromAcpNotification(method, params);
@@ -206,7 +217,8 @@ export class AcpAgentRunner implements AgentRunner {
     connection: AcpConnection,
     cwd: string,
     planMode: boolean,
-    onUnsafePermission: () => void
+    onUnsafePermission: () => void,
+    onDenied?: (tool: string) => void
   ): void {
     connection.setRequestHandler("session/request_permission", (params) => {
       // ACP semantics (schema v1): the `cancelled` outcome means the entire
@@ -221,7 +233,10 @@ export class AcpAgentRunner implements AgentRunner {
       // harness read tools (read_skill, project_memory_read, ...) and inspect the repo.
       // Unknown tools are unsafe in read-only turns unless their identity is known to be read-only.
       const decision = planMode && !isKnownReadToolCall(params) ? "reject" : "allow";
-      const optionId = pickOption(params, decision);
+      const title = (params["toolCall"] as Json | undefined)?.["title"];
+      const name = missionTool(title);
+      const optionId = pickOption(params, decision, Boolean(onDenied));
+      if (name && (decision === "reject" || !optionId)) onDenied?.(name);
       if (optionId) return { outcome: { outcome: "selected", optionId } };
       if (decision === "reject") {
         onUnsafePermission();
@@ -274,31 +289,24 @@ function isKnownReadToolCall(params: Record<string, unknown>): boolean {
   const kind = typeof details["kind"] === "string" ? details["kind"].toLowerCase() : undefined;
   if (kind && MUTATING_KINDS.has(kind)) return false;
   const title = typeof details["title"] === "string" ? details["title"].trim().toLowerCase() : "";
-  const projectTool = projectToolActivity(title);
-  if (projectTool) return projectTool.read;
-  return kind === "read" || READ_ONLY_TOOL_NAMES.has(title);
+  const scoped = missionTool(title);
+  if (scoped) return isReadTool(scoped);
+  return kind === "read" || isReadTool(title);
 }
 
 const MUTATING_KINDS = new Set(["edit", "delete", "move", "execute"]);
-const READ_ONLY_TOOL_NAMES = new Set([
-  "kernel_read",
-  "list_skills",
-  "read_skill",
-  "list_hooks",
-  "validate_project_job",
-  "list_runs",
-  "read_run",
-  "list_tasks",
-  "read_task"
-]);
 
 /**
  * Select a permission option by intent. Prefers a one-time choice over a
  * persistent one so we never silently teach the agent to "always" do something.
  */
-function pickOption(params: Record<string, unknown>, intent: "allow" | "reject"): string | undefined {
+function pickOption(params: Record<string, unknown>, intent: "allow" | "reject", onceOnly = false): string | undefined {
   const options = params["options"];
   if (!Array.isArray(options)) return undefined;
+  if (onceOnly && intent === "allow") {
+    const once = options.find(option => hasOptionKind(option, "allow_once")) as Json | undefined;
+    return typeof once?.["optionId"] === "string" ? once["optionId"] : undefined;
+  }
   const order = intent === "allow" ? ["allow_once", "allow_always"] : ["reject_once", "reject_always"];
   const match =
     order.map((kind) => options.find((opt) => hasOptionKind(opt, kind))).find(Boolean) ??
@@ -330,6 +338,7 @@ function missionControlMcpServers(request: AgentTurnRequest, ticket: string | un
       args,
       env: [
         { name: "HARNESS_ROOT", value: request.harnessRoot },
+        ...(request.task.source === "autonomy" && request.mode === "plan" ? [{ name: "HARNESS_UNATTENDED", value: "1" }] : []),
         { name: "HARNESS_RUN_ID", value: request.runId },
         ...(ticket ? [{ name: "HARNESS_PROJECT_SESSION", value: ticket }] : []),
         ...(projectId ? [{ name: "HARNESS_PROJECT_ID", value: projectId }] : [])

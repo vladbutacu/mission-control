@@ -1,8 +1,9 @@
-import { readFile } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
+import { containedPath } from "../../core/paths/contained.ts";
 import path from "node:path";
 
 import { deriveLegacyStatus } from "../../core/tasks/status.ts";
-import { listAllRuns } from "../../core/tasks/runs.ts";
+import { listAllRuns, listRuns } from "../../core/tasks/runs.ts";
 import { parseRunId } from "../../core/tasks/run-id.ts";
 import { getTask, listTasks } from "../../core/tasks/tasks.ts";
 import { EntityNotFoundError } from "../../core/tasks/errors.ts";
@@ -41,7 +42,9 @@ export const taskTools: McpToolModule = {
     list_runs: async (ctx, args) => {
       const taskId = typeof args["taskId"] === "string" ? args["taskId"] : undefined;
       const limit = Number(args["limit"] ?? 50);
-      const runs = await listAllRuns(ctx.root);
+      const runs = ctx.projectId || ctx.unattended
+        ? (await listRuns(ctx.root, ctx.projectId)).filter(run => run.projectId === ctx.projectId)
+        : await listAllRuns(ctx.root);
       const filtered = taskId ? runs.filter((r) => r.taskId === taskId) : runs;
       return asText(
         filtered.slice(0, limit).map((r) => ({
@@ -61,14 +64,20 @@ export const taskTools: McpToolModule = {
       if (!/^(prompt\.md|log\.txt|summary\.md)$/.test(file)) {
         throw new Error("file must be one of prompt.md, log.txt, summary.md");
       }
-      const fullPath = path.join(ctx.root, "data", "runs", id, file);
+      if ((ctx.projectId || ctx.unattended) && !(await listRuns(ctx.root, ctx.projectId)).some(run =>
+        run.id === id && run.projectId === ctx.projectId)) throw new EntityNotFoundError("run", id);
+      const dir = path.join(ctx.root, "data", "runs", id);
+      const fullPath = containedPath(dir, path.join(dir, file));
+      if (!fullPath || !(await lstat(dir)).isDirectory() || (await lstat(fullPath)).nlink !== 1) {
+        throw new EntityNotFoundError("run", id);
+      }
       const content = await readFile(fullPath, "utf8");
       return asText({ runId: id, file, content });
     },
     list_tasks: async (ctx, args) => {
       const status = typeof args["status"] === "string" ? args["status"] : undefined;
       const limit = Number(args["limit"] ?? 50);
-      const tasks = await listTasks(ctx.root);
+      const tasks = (await listTasks(ctx.root)).filter(task => (!ctx.projectId && !ctx.unattended) || task.projectId === ctx.projectId);
       const workflowCache = new Map<string, Awaited<ReturnType<typeof loadWorkflow>>>();
       const enriched = await Promise.all(
         tasks.map(async (task) => {
@@ -97,7 +106,7 @@ export const taskTools: McpToolModule = {
     read_task: async (ctx, args) => {
       const id = String(args["id"]);
       const task = await getTask(ctx.root, id);
-      if (!task) throw new EntityNotFoundError("task", id);
+      if (!task || ((ctx.projectId || ctx.unattended) && task.projectId !== ctx.projectId)) throw new EntityNotFoundError("task", id);
       return asText(task);
     }
   }

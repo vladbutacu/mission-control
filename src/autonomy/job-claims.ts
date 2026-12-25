@@ -1,7 +1,10 @@
+import { fullWake, sleepCounter } from "./power.ts";
+import { attemptId, jobClaimKey } from "./job-identity.ts";
+import { reconcileAgentRun } from "./job-effect-recovery.ts";
 import { randomUUID } from "node:crypto";
 import { withCommitScope } from "../core/infra/commit.ts";
 import {
-  acquireClaim, claimStatus, engineeringBusy, enqueueClaim, markDispatched, readClaimLease, settleClaim, type ClaimKey, type Lease
+  acquireClaim, extendSleepingDispatch, claimStatus, engineeringBusy, enqueueClaim, markDispatched, readClaimLease, settleClaim, type Lease
 } from "../core/storage/claims.ts";
 import { readJsonFileLocked } from "../core/infra/fs.ts";
 import { emitStateChange } from "../core/infra/state-bus.ts";
@@ -12,13 +15,9 @@ import { appendRun } from "./job-metadata.ts";
 
 export type JobInvocation = { scheduledAt?: string; requestId?: string };
 
-const owner = "maintenance";
-const effect = "handler";
+export { attemptId, jobClaimKey };
+const { owner, effect } = jobClaimKey("*", "*");
 const leaseMs = 60 * 60 * 1000;
-
-export function jobClaimKey(lineage: string, occurrence: string): ClaimKey {
-  return { domain: "engineering", owner, lineage, occurrence, effect };
-}
 
 export function manualRequest(value: unknown): JobInvocation | undefined {
   if (value === undefined) return {};
@@ -33,19 +32,35 @@ export async function availableJob(root: string, lineage: string, scheduledAt: s
   });
 }
 
-export function attemptId(lease: Lease) {
-  return JSON.stringify([lease.key.lineage, lease.key.occurrence, lease.generation]);
+interface JobLease extends Lease {
+  initialDeadline: number;
+  sleepAtStart: number | undefined;
 }
 
-function effectScope(root: string, lease: Lease) {
-  return <T>(commit: () => Promise<T>) => withJobClaims(root, async tx => {
-    const current = await readClaimLease(tx, lease.key);
-    if (!current || current.generation !== lease.generation || current.expiresAt !== lease.expiresAt ||
-        await claimStatus(tx, lease.key, Date.now()) !== "dispatched") {
-      throw Error("Run is no longer current.");
-    }
-    return commit();
-  });
+async function accountForSleep(root: string, lease: JobLease) {
+  if (lease.sleepAtStart === undefined || Date.now() < lease.expiresAt - 1000) return;
+  const counter = await sleepCounter();
+  if (counter === undefined) return;
+  const slept = counter - lease.sleepAtStart;
+  if (slept < 1000) return;
+  const deadline = lease.initialDeadline + slept;
+  // Commit renewal independently so a failed effect cannot roll it back.
+  const extended = await withJobClaims(root, tx => extendSleepingDispatch(tx, lease, deadline, Date.now()));
+  if (extended) lease.expiresAt = deadline;
+}
+
+function effectScope(root: string, lease: JobLease) {
+  return async <T>(commit: () => Promise<T>) => {
+    await accountForSleep(root, lease);
+    return withJobClaims(root, async tx => {
+      const current = await readClaimLease(tx, lease.key);
+      if (!current || current.generation !== lease.generation || current.expiresAt !== lease.expiresAt ||
+          await claimStatus(tx, lease.key, Date.now()) !== "dispatched") {
+        throw Error("Run is no longer current.");
+      }
+      return commit();
+    });
+  };
 }
 
 interface Dispatch {
@@ -64,7 +79,11 @@ export async function runClaimedJob({
   const { scheduledAt, requestId } = invocation;
   if (!manualRequest(requestId)) throw Error("Invalid job request ID");
   const key = jobClaimKey(lineage, scheduledAt === undefined ? "manual:" + (requestId ?? randomUUID()) : "due:" + scheduledAt);
+  if (scheduledAt !== undefined && !await fullWake()) {
+    return { jobId: lineage, status: "blocked", proposalsCreated: 0, summary: "Deferred until the Mac fully wakes." };
+  }
   const selected = await current();
+  const sleepAtStart = await sleepCounter();
   const admitted = await withJobClaims(root, tx =>
     readJsonFileLocked(root, file, [] as AutonomyJob[], async jobs => {
       const job = jobs.find(row => row.id === selected.id);
@@ -76,7 +95,7 @@ export async function runClaimedJob({
       await enqueueClaim(tx, key, now);
       const lease = await acquireClaim(tx, key, now, leaseMs);
       if (!lease || !await markDispatched(tx, lease, now)) return;
-      return { lease, job };
+      return { lease: { ...lease, initialDeadline: lease.expiresAt, sleepAtStart }, job };
     })
   );
   const blocked = (summary: string): AutonomyRunResult =>
@@ -95,8 +114,15 @@ export async function runClaimedJob({
       const message = error instanceof Error ? error.message : String(error);
       result = blocked(`Job ${lineage} failed: ${message}. Check the outcome before retrying.`);
     }
+    await accountForSleep(root, admitted.lease);
     const accepted = await withJobClaims(root, async tx => {
-      if (!await settleClaim(tx, admitted.lease, Date.now(), uncertain ? "uncertain" : "committed")) return false;
+      const settled = await settleClaim(tx, admitted.lease, Date.now(), uncertain ? "uncertain" : "committed");
+      if (!settled || uncertain) {
+        await reconcileAgentRun(root, admitted.lease, settled
+          ? "Job failed before recording its result. Review the outcome before retrying."
+          : "Job expired before recording its result. Review the outcome before retrying.");
+      }
+      if (!settled) return false;
       // Retain the writer lock across the projections. On an interrupted projection
       // the dispatched marker survives and forces reconciliation before another run.
       if (!uncertain) await record(result);
@@ -106,6 +132,6 @@ export async function runClaimedJob({
     return accepted ? result : blocked("The run expired. Check its outcome before retrying.");
   } finally {
     clearAutonomyJobRunning(lineage);
-    emitStateChange(["autonomy"]);
+    emitStateChange(["autonomy", "runs", "tasks"]);
   }
 }

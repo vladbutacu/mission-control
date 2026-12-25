@@ -3,7 +3,7 @@ import type { AppState } from "@ui/app/types.js";
 import { api } from "./api.js";
 
 const fields: Record<StateDomain, (keyof AppState)[]> = {
-  tasks: ["tasks", "inflightTaskIds", "interactiveSessions"],
+  tasks: ["tasks", "jobReviews", "inflightTaskIds", "interactiveSessions"],
   chrome: ["projects", "inflightTaskIds", "interactiveSessions"],
   runs: ["runs", "autonomyJobs"],
   autonomy: ["autonomyJobs"],
@@ -24,7 +24,7 @@ export function domainsOverlap(active: StateDomain[], pending: StateDomain[]): b
 }
 
 const arrays = new Set<keyof AppState>([
-  "tasks", "runs", "inflightTaskIds", "interactiveSessions", "projects", "agents",
+  "tasks", "jobReviews", "runs", "inflightTaskIds", "interactiveSessions", "projects", "agents",
   "workflows", "autonomyJobs", "memoryPages", "editors"
 ]);
 
@@ -51,6 +51,7 @@ export async function readStatePages(domains: StateDomain[], signal: AbortSignal
     for (const key of keys) {
       const value = page.data[key];
       if (arrays.has(key)) {
+        if (key === "jobReviews" && value === undefined) continue;
         if (part && value === undefined) continue;
         if (!Array.isArray(value)) throw new Error("Missing state array");
         if (!part) Object.assign(patch, { [key]: value });

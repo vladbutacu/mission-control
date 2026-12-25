@@ -390,7 +390,12 @@ export function parseAgentOutput(stdout: string, agent: string): ParsedAgentOutp
       const record = event as Record<string, unknown>;
       const sid = extractSessionIdFromStreamEvent(event);
       if (sid) sessionId = sid;
-      if (record["type"] === "result" || record["type"] === "final") {
+      if (agent === "opencode" && record["type"] === "text") {
+        const part = record["part"];
+        if (part && typeof part === "object" && "text" in part && typeof part.text === "string") {
+          assistantTexts.push(part.text);
+        }
+      } else if (record["type"] === "result" || record["type"] === "final") {
         resultReply =
           firstString(record, ["result", "response", "text", "content"]) ?? resultReply;
       } else {

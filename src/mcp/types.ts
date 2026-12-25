@@ -16,6 +16,7 @@ export interface McpToolDefinition {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  annotations?: { readOnlyHint: boolean };
 }
 
 export interface McpToolContext {
@@ -23,6 +24,7 @@ export interface McpToolContext {
   runId: string;
   projectId?: string;
   projectSession?: string;
+  unattended?: boolean;
 }
 
 export type McpToolHandler = (

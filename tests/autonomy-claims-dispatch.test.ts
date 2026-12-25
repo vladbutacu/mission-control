@@ -10,7 +10,7 @@ import { onboardProject } from "../src/core/projects/registry.ts";
 import { defineProjectJob, pickDueProjectJob, runProjectJob, setProjectJobRunMode } from "../src/core/projects/scoped-autonomy.ts";
 import { setAutonomyJobRunMode, setAutonomyJobStatus } from "../src/autonomy/jobs.ts";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -175,6 +175,7 @@ it("dispatches a project job named constructor through its custom instructions",
   const runTurn = vi.fn(async () => ({ reply: "Reviewed.", command: "fixture", exitCode: 0, rawLog: "" }));
   await runProjectJob(root, project, "constructor", { runner: { agent: "codex", runTurn, abort() {} } });
   expect(runTurn).toHaveBeenCalledOnce();
+  expect(runTurn).toHaveBeenCalledWith(expect.objectContaining({ cwd: await realpath(repoPath) }));
 });
 
 it("blocks a global job when its only handler would be inherited", async () => {
@@ -190,4 +191,63 @@ it("blocks a global job when its only handler would be inherited", async () => {
     Object.setPrototypeOf(AUTONOMY_JOB_HANDLERS, original);
     AUTONOMY_JOB_HANDLERS[id] = handler;
   }
+});
+
+it("defers scheduled jobs during a maintenance wake without consuming their occurrence", async () => {
+  const power = await import("../src/autonomy/power.ts");
+  const wake = vi.spyOn(power, "fullWake").mockResolvedValue(false);
+  const due = (await pickDueAutomaticJob(root))!;
+  const handler = vi.spyOn(AUTONOMY_JOB_HANDLERS, id).mockResolvedValue(result);
+  const invocation = { scheduledAt: due.nextRunAt! };
+  expect((await runAutonomyJob(root, id, invocation)).status).toBe("blocked");
+  expect(handler).not.toHaveBeenCalled();
+  wake.mockResolvedValue(true);
+  expect((await runAutonomyJob(root, id, invocation)).status).toBe("completed");
+  expect(handler).toHaveBeenCalledOnce();
+});
+
+it("discounts verified sleep exactly once at a guarded write and settlement", async () => {
+  const power = await import("../src/autonomy/power.ts");
+  const { checkCommit } = await import("../src/core/infra/commit.ts");
+  const now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+  const sleep = vi.spyOn(power, "sleepCounter").mockResolvedValue(1000);
+  vi.spyOn(AUTONOMY_JOB_HANDLERS, id).mockImplementation(async () => {
+    clock.mockReturnValue(now + 6 * 3600000 + 30000);
+    sleep.mockResolvedValue(1000 + 6 * 3600000);
+    const { listJobReviews } = await import("../src/autonomy/runtime.ts");
+    expect(await listJobReviews(root)).toEqual([]);
+    const { availableJob } = await import("../src/autonomy/job-claims.ts");
+    expect(await availableJob(root, id, new Date(now).toISOString())).toBe(false);
+    const { guardedCommit } = await import("../src/core/infra/commit.ts");
+    await expect(guardedCommit(async () => { throw Error("Write failed"); })).rejects.toThrow("Write failed");
+    await checkCommit();
+    await checkCommit();
+    return result;
+  });
+  expect((await runAutonomyJob(root, id)).status).toBe("completed");
+  expect(await readJsonFile(root, autonomyRunsPath(root), [])).toHaveLength(1);
+});
+
+it("never revives a reviewed or interrupted owner across sleep", async () => {
+  const power = await import("../src/autonomy/power.ts");
+  const { interruptPreviousJobs } = await import("../src/autonomy/runtime.ts");
+  const now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+  const sleep = vi.spyOn(power, "sleepCounter").mockResolvedValue(0);
+  vi.spyOn(AUTONOMY_JOB_HANDLERS, id).mockImplementation(async () => {
+    clock.mockReturnValue(now + 7200000);
+    sleep.mockResolvedValue(7200000);
+    await interruptPreviousJobs(root);
+    return result;
+  });
+  expect((await runAutonomyJob(root, id)).status).toBe("blocked");
+  expect(await readJsonFile(root, autonomyRunsPath(root), [])).toEqual([]);
+});
+
+it("distinguishes a graphics wake from maintenance or unknown power state", async () => {
+  const { hasGraphics } = await import("../src/autonomy/power.ts");
+  expect(hasGraphics('"System Capabilities" = 15')).toBe(true);
+  expect(hasGraphics('"System Capabilities" = 13')).toBe(false);
+  expect(hasGraphics("")).toBe(false);
 });

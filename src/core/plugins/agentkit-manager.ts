@@ -1,3 +1,4 @@
+import { getProject } from "../projects/registry.ts";
 import { createHash } from "node:crypto";
 import { lstat, mkdir, mkdtemp, realpath, rename, rm } from "node:fs/promises";
 import path from "node:path";
@@ -178,8 +179,12 @@ export class AgentKitManager {
       return await withAgentKitActivation(this.root, async () => {
         if ((await this.status()).fingerprint !== change.fingerprint)
           throw new PluginConflict("The plugin or affected workflows changed. Review them again.");
-        if ((await listAllRuns(this.root)).some((r) => r.status === "running"))
-          throw new PluginConflict("A run is active. Try again after it finishes.");
+        const active = (await listAllRuns(this.root)).find(run => run.status === "running");
+        if (active) {
+          const project = active.projectId ? await getProject(this.root, active.projectId) : undefined;
+          const scope = project?.name ?? active.projectId ?? "Mission Control";
+          throw new PluginConflict(`A run is active. Wait for “${active.taskTitle}” in ${scope} to finish.`);
+        }
         const previous = await agentKitSelection(this.root);
         let next: AgentKitSelection = previous;
         if (change.action !== "cleanup") {

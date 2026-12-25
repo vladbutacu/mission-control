@@ -1,3 +1,4 @@
+import { isReadTool } from "./read-tools.ts";
 import { projectOperations } from "../memory/project-operations.ts";
 import { projectSessionHint } from "./project-client.ts";
 import { appendFile, mkdir } from "node:fs/promises";
@@ -9,14 +10,21 @@ import { withStateWriteLease } from "../core/backup/archive.ts";
 import { callTool, TOOL_DEFS } from "./tool-registry.ts";
 import type { JsonRpcRequest, JsonRpcResponse } from "./types.ts";
 
-const rootCandidate = process.env["HARNESS_ROOT"] ?? process.argv[2];
-const runId = process.env["HARNESS_RUN_ID"] ?? process.argv[3] ?? "ad-hoc";
-const projectId = process.env["HARNESS_PROJECT_ID"] ?? process.argv[4];
+const rootCandidate = process.argv[2] ?? process.env["HARNESS_ROOT"];
+const runId = process.argv[3] ?? process.env["HARNESS_RUN_ID"] ?? "ad-hoc";
+const projectId = process.argv[4] ?? process.env["HARNESS_PROJECT_ID"];
 if (!rootCandidate) {
   process.stderr.write("HARNESS_ROOT must be set or passed as the first argument\n");
   process.exit(1);
 }
 const root: string = rootCandidate;
+if (!/^[a-zA-Z0-9_-]+$/.test(runId)) {
+  throw Error("Invalid Mission Control scope.");
+}
+const scopeConflict = [process.env["HARNESS_ROOT"], process.env["HARNESS_RUN_ID"], process.env["HARNESS_PROJECT_ID"]]
+  .some((value, i) => value !== undefined && value !== [root, runId, projectId][i]);
+const unattended = process.env["HARNESS_UNATTENDED"] === "1";
+const tools = unattended ? TOOL_DEFS.filter(tool => isReadTool(tool.name)) : TOOL_DEFS;
 const projectSession = projectSessionHint(root, runId, projectId);
 
 const auditDir = path.join(root, "data", "state", "mcp-audit");
@@ -52,7 +60,7 @@ async function handle(req: JsonRpcRequest): Promise<JsonRpcResponse | null> {
     };
   }
   if (req.method === "tools/list") {
-    return { jsonrpc: "2.0", id, result: { tools: TOOL_DEFS } };
+    return { jsonrpc: "2.0", id, result: { tools } };
   }
   if (req.method === "tools/call") {
     const params = (req.params ?? {}) as { name?: string; arguments?: Record<string, unknown> };
@@ -63,8 +71,11 @@ async function handle(req: JsonRpcRequest): Promise<JsonRpcResponse | null> {
         const projectMemory = projectOperations.some(tool => tool.name === name);
         await audit({ kind: "call", name, ...(!projectMemory && { args }) });
         try {
+          if (scopeConflict || (projectId !== undefined && !/^[a-zA-Z0-9_-]+$/.test(projectId))) {
+            throw Error("Invalid Mission Control scope.");
+          }
           const result = await callTool({
-            root, runId, ...(projectId && { projectId }), ...(projectSession && { projectSession })
+            root, runId, unattended, ...(projectId && { projectId }), ...(projectSession && { projectSession })
           }, name, args);
           await audit({ kind: "result", name, ok: true });
           return { jsonrpc: "2.0", id, result };

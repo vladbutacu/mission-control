@@ -57,8 +57,10 @@ it("previews affected workflows, preserves a disconnected shared installation an
     expect(partial.affectedWorkflows.map(w => w.id)).toContain("code-feature");
     expect(partial.unavailableWorkflows.map(w => w.id)).toContain("code-feature");
     await writeFile(practice, savedPractice);
+    await writeFile(path.join(root, "data/state/projects.json"), JSON.stringify([{ id: "proj-fixture", name: "Fixture project", status: "active" }]));
     const active = await createRun(root, {
-      taskId: "plugin-fixture",
+      taskId: "autonomy:project:proj-fixture:self-improvement",
+      projectId: "proj-fixture",
       taskTitle: "Plugin fixture",
       agent: "codex",
       status: "running",
@@ -66,7 +68,7 @@ it("previews affected workflows, preserves a disconnected shared installation an
       artifacts: []
     });
     await expect(manager.apply({ action: "disconnect", fingerprint: start.fingerprint })).rejects.toThrow(
-      /run is active/i
+      /run is active.*Plugin fixture.*Fixture project/i
     );
     await updateRun(root, active.id, { status: "completed" });
     const disconnected = await manager.apply({ action: "disconnect", fingerprint: start.fingerprint });

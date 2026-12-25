@@ -1,3 +1,4 @@
+import { containedPath } from "../../core/paths/contained.ts";
 import path from "node:path";
 
 import { createProposal } from "../../core/proposals/proposals.ts";
@@ -176,13 +177,15 @@ export const proposalTools: McpToolModule = {
       return asText({ id: proposal.id, status: proposal.status, targetPath: proposal.targetPath });
     },
     tech_debt_capture: async (ctx, args) => {
-      const projectId = typeof args["projectId"] === "string" ? args["projectId"] : undefined;
+      const projectId = ctx.projectId ?? (typeof args["projectId"] === "string" ? args["projectId"] : undefined);
+      let repoPath: string | undefined;
       let ledgerPath = path.join(ctx.root, "data", "state", "tech-debt.json");
 
       if (projectId) {
         const { getProject, projectDir } = await import("../../core/projects/registry.ts");
         const project = await getProject(ctx.root, projectId);
         if (!project) throw new Error(`Project not found: ${projectId}`);
+        repoPath = project.repoPath;
         const { ensureDir } = await import("../../core/infra/fs.ts");
         const dir = projectDir(ctx.root, projectId);
         await ensureDir(ctx.root, dir);
@@ -194,11 +197,13 @@ export const proposalTools: McpToolModule = {
           ? args["agent"]
           : undefined;
       const targets = Array.isArray(args["targets"])
-        ? args["targets"].map((t: { path?: unknown; kind?: unknown }) => ({
-            raw: `@${t.path}`,
-            path: String(t.path),
-            kind: t.kind === "file" ? ("file" as const) : ("directory" as const)
-          }))
+        ? args["targets"].map((t: { path?: unknown; kind?: unknown }) => {
+            const target = repoPath ? path.resolve(repoPath, String(t?.path)) : String(t.path);
+            if (repoPath && (typeof t?.path !== "string" || !t.path || !containedPath(repoPath, target))) {
+              throw Error("Debt target is outside the current project.");
+            }
+            return { raw: `@${target}`, path: target, kind: t.kind === "file" ? ("file" as const) : ("directory" as const) };
+          })
         : undefined;
       const item: TechDebtItem = {
         id: uuid(),

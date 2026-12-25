@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "@ui/data/api.js";
 import { icon } from "@ui/shell/icons.js";
-import { groupRunsByTask, type RunTaskGroup } from "@ui/features/runs/groups.js";
+import { groupRunsByTask, runsForProject, type RunTaskGroup } from "@ui/features/runs/groups.js";
 import { ui, relativeTime, modelPoolDisplayName } from "@ui/app/state.js";
 import { navigate } from "@ui/app/router.js";
 import { toast, errorToast } from "@ui/overlays/toast.js";
@@ -26,7 +26,8 @@ function TailHost({ id }: { id: string }) {
 }
 
 function RunItem({ run }: { run: HarnessRun }) {
-  const summaryArtifact = run.artifacts.includes("summary.md")
+  const summaryArtifact = run.status === "interrupted" && run.artifacts.includes("log.txt")
+    ? "log.txt" : run.artifacts.includes("summary.md")
     ? "summary.md"
     : (run.artifacts[0] ?? "summary.md");
   const otherArtifacts = run.artifacts.filter((file) => file !== summaryArtifact);
@@ -136,7 +137,7 @@ function RunGroup({
             <span>{relativeTime(group.lastActivityAt)}</span>
           </div>
         </div>
-        <button
+        {!group.taskId.startsWith("autonomy:") && <button
           class="btn btn-icon btn-ghost"
           type="button"
           data-open-task={group.taskId}
@@ -147,7 +148,7 @@ function RunGroup({
           }}
         >
           <Icon name="external-link" size={14} />
-        </button>
+        </button>}
       </div>
       <div class="run-group-body">
         <div class="run-history">
@@ -201,7 +202,7 @@ export function RunsPanel({ projectId }: { projectId: string }) {
       .filter((task) => task.projectId === projectId)
       .map((task) => task.id)
   );
-  const runs = (ui.data?.runs ?? []).filter((run) => scopedTaskIds.has(run.taskId));
+  const runs = runsForProject(ui.data?.runs ?? [], projectId, scopedTaskIds);
   const groups = groupRunsByTask(runs);
   const turnLabel = runs.length === 1 ? "turn" : "turns";
   const taskLabel = groups.length === 1 ? "task" : "tasks";

@@ -1,3 +1,4 @@
+import { unattendedTool } from "../../../runners/unattended.ts";
 import { loadHarnessSettings } from "../../settings.ts";
 import type { EffortLevel } from "../../types.ts";
 import { enrichRouteRequest } from "../stage-routing.ts";
@@ -12,9 +13,11 @@ export async function resolveOperationLaunch(
   operation: string,
   options?: { legacy?: AiPreference; launch?: AiPreference; autoFallback?: boolean; cwd?: string }
 ): Promise<ResolvedLaunch & { effort?: EffortLevel }> {
-  const [settings, bundle, usage] = await Promise.all([
+  const [settings, configured, usage] = await Promise.all([
     loadHarnessSettings(root), loadAgentConfig(root), loadUsageSnapshots(root)
   ]);
+  const unattended = operation.startsWith("autonomy:");
+  const bundle = unattended ? { ...configured, tools: configured.tools.map(unattendedTool) } : configured;
   const choice = effectiveAiPreference(settings, bundle, operation, options?.launch, options?.legacy);
   const preferredToolId = choice.toolId;
   const light = jobTier(settings, operation) === "light" ? settings.aiPreferences?.["light"] : undefined;
@@ -30,6 +33,7 @@ export async function resolveOperationLaunch(
   const request = await enrichRouteRequest(root, bundle, {
     role: "author", capability: "author", preferredToolId,
     ...(preferredPoolId ? { preferredPoolId } : {}),
+    ...(unattended ? { executionMode: "plan" as const } : {}),
     ...(operation === "intake" ? { target: "light", maximum: "advanced", executionMode: "classify" } : {})
   }, options?.cwd);
   if (!allowFallback && request.installedToolIds) {

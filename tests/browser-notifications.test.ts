@@ -12,7 +12,7 @@ import {
 } from "../src/ui/features/home/browser-notifications.ts";
 import type { ProviderConditionEntry, ProviderConditionSnapshot } from "../src/core/agents/provider-conditions.ts";
 import { NotificationControl, alertsView } from "../src/ui/features/home/notification-control.tsx";
-import type { HarnessTask } from "../src/ui/app/types.ts";
+import type { HarnessTask, AutonomyJob } from "../src/ui/app/types.ts";
 
 function task(id: string, extra: Record<string, unknown> = {}): HarnessTask {
   return {
@@ -224,4 +224,40 @@ describe("browser notifications", () => {
     controller.sync([artifact]);
     expect(runtime.shown).toHaveLength(1);
   });
+});
+
+it("alerts once per job attempt and opens its project for review", async () => {
+  const { env, shown } = environment();
+  const openJob = vi.fn();
+  const controller = createBrowserNotificationController(env, vi.fn(), vi.fn(), openJob);
+  await controller.enable();
+  const review = { id: "attempt-1", jobId: "project-self-improvement", projectId: "proj-a", label: "Self-improvement in A" };
+  await controller.sync([], [review]);
+  await controller.sync([], [review]);
+  expect(shown.map(item => item.request.kind)).toEqual(["job-review"]);
+  shown[0]!.onClick?.();
+  expect(openJob).toHaveBeenCalledWith(review);
+  const connector = { id: "attempt-2", jobId: "clickup-ticket-sync", label: "ClickUp" };
+  await controller.sync([], [connector]);
+  shown[1]!.onClick?.();
+  expect(openJob).toHaveBeenCalledWith(connector);
+});
+
+vi.mock("@ui/app/router.js", () => ({ navigate: vi.fn() }));
+
+it("renders job status and disables repeat dispatch until reviewed", async () => {
+  const { AutonomyJobRow } = await import("../src/ui/features/autonomy/page.tsx");
+  const job = {
+    id: "project-self-improvement", title: "Self-improvement", description: "Review project",
+    scope: "project" as const, scopeId: "proj-a", approvalPolicy: "read-only", status: "active",
+    schedule: "every-1d", runMode: "automatic"
+  };
+  const render = (state: Partial<AutonomyJob>) =>
+    renderToString(h(AutonomyJobRow, { job: { ...job, ...state }, scopeId: "proj-a" }));
+  expect(render({ isRunning: true })).toContain("Running");
+  expect(render({ lastStatus: "blocked" })).toContain("Failed");
+  const review = render({ needsReview: true });
+  expect(review).toContain("Awaiting review");
+  expect(review).toContain("jobs inspect project-self-improvement --project proj-a");
+  expect(review).toMatch(/data-run-job="project-self-improvement"[^>]*disabled/);
 });
