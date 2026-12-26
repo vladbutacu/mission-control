@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.24.1
+
+### Patch Changes
+
+- 76d7c6e: Keep scheduled jobs from timing out during Mac sleep and flag interrupted runs for review so they no longer block plugin updates. Unattended agents can read Mission Control data within their project without interactive approval. Failed tool calls now block the review and preserve its backlog.
+
 ## 0.24.0
 
 ### Minor Changes
