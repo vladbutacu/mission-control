@@ -1,3 +1,5 @@
+import { missionControlEnvironment } from "../mcp/launcher-mission-control.ts";
+import { runWithJobReads } from "./job-reads.ts";
 import { turnEnvironment, withTurnSession } from "./project-session.ts";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import path from "node:path";
@@ -136,10 +138,16 @@ export class HeadlessAgentRunner implements AgentRunner {
 
   async runTurn(request: AgentTurnRequest): Promise<AgentTurnResult> {
     this.aborted = false;
-    return withTurnSession(request, this.agent, this.reviewer, ticket => this.launchTurn(request, ticket));
+    return withTurnSession(request, this.agent, this.reviewer, ticket => {
+      if (request.mode === "plan" && request.task.source === "autonomy" &&
+          (this.tool.adapter === "grok" || this.tool.adapter === "generic")) {
+        return runWithJobReads(request, ticket, turn => this.launchTurn(turn, undefined, true));
+      }
+      return this.launchTurn(request, ticket);
+    });
   }
 
-  private async launchTurn(request: AgentTurnRequest, ticket: string | undefined): Promise<AgentTurnResult> {
+  private async launchTurn(request: AgentTurnRequest, ticket: string | undefined, hostReads = false): Promise<AgentTurnResult> {
     const processGroup = Boolean(request.onProcessSpawn) && process.platform !== "win32";
     this.trackedProcessGroup = processGroup;
     const probe = await probeAgentRuntime(this.tool, { cwd: request.cwd });
@@ -165,10 +173,17 @@ export class HeadlessAgentRunner implements AgentRunner {
     let extraEnv: Record<string, string> = {};
     let prefixArgs: string[] = [];
     const needsMcp = Boolean(request.harnessRoot && request.runId && request.runDir);
-    if (needsMcp) {
+    if (needsMcp && hostReads) {
+      // A client may already have a persistent Mission Control registration.
+      extraEnv = missionControlEnvironment({
+        harnessRoot: request.harnessRoot!, runId: request.runId!, unattended: true,
+        ...(request.task.projectId ? { projectId: request.task.projectId } : {})
+      });
+    } else if (needsMcp) {
       const projectId = request.task.projectId;
       const mcp = await writeLaunchExtensions({
         tool: this.tool,
+        unattended: request.task.source === "autonomy" && request.mode === "plan",
         harnessRoot: request.harnessRoot!,
         runId: request.runId!,
         runDir: request.runDir!,
@@ -186,7 +201,7 @@ export class HeadlessAgentRunner implements AgentRunner {
       args,
       env: { ...launch.env, ...extraEnv }
     });
-    const fullCommand = [plan.command, ...args].join(" ");
+    const fullCommand = hostReads ? plan.command : [plan.command, ...args].join(" ");
     if (!plan.available || this.aborted) {
       const reason = this.aborted ? "Stopped by operator" : plan.diagnostics[0]?.message ?? `Failed to resolve ${this.agent}`;
       return { reply: "", exitCode: 1, command: fullCommand, blockedReason: reason, rawLog: reason };
@@ -263,7 +278,7 @@ export class HeadlessAgentRunner implements AgentRunner {
         resolve({
           reply: "",
           exitCode: 1,
-          command: [plan.command, ...args].join(" "),
+          command: fullCommand,
           blockedReason: `Failed to start ${this.agent}: ${err.message}`,
           rawLog: `${stdout}\n${stderr}`
         });
@@ -293,7 +308,7 @@ export class HeadlessAgentRunner implements AgentRunner {
           reply: parsed.reply,
           ...(sessionId !== undefined ? { sessionId } : {}),
           exitCode: code,
-          command: [plan.command, ...args].join(" "),
+          command: fullCommand,
           ...(blockedReason !== undefined ? { blockedReason } : {}),
           rawLog: stdout + (stderr ? `\n[stderr]\n${stderr}` : "")
         });

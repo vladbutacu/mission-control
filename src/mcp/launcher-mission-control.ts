@@ -1,3 +1,5 @@
+import { reviewAgent } from "../runners/unattended.ts";
+import { readTools } from "./read-tools.ts";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -77,22 +79,31 @@ export async function ensureGrokMcp(harnessRoot: string, command: string): Promi
   await exec(agentCommand, addArgs, { cwd: harnessRoot, timeout: 15_000, maxBuffer: 1024 * 1024 });
 }
 
+export function missionControlEnvironment(opts: {
+  harnessRoot: string; runId: string; projectId?: string; unattended?: boolean;
+}) {
+  const envOverrides: Record<string, string> = {
+    HARNESS_ROOT: opts.harnessRoot,
+    HARNESS_RUN_ID: opts.runId
+  };
+  if (opts.unattended) envOverrides["HARNESS_UNATTENDED"] = "1";
+  if (opts.projectId) {
+    envOverrides["HARNESS_PROJECT_ID"] = opts.projectId;
+  }
+  return envOverrides;
+}
+
 export async function writeMissionControlMcpConfig(opts: {
   tool: AgentToolConfig;
   harnessRoot: string;
   runId: string;
   runDir: string;
   projectId?: string;
+  unattended?: boolean;
 }): Promise<McpConfigArgs> {
   const launch = resolveMissionControlLauncher();
   const { command, args } = launch;
-  const envOverrides: Record<string, string> = {
-    HARNESS_ROOT: opts.harnessRoot,
-    HARNESS_RUN_ID: opts.runId
-  };
-  if (opts.projectId) {
-    envOverrides["HARNESS_PROJECT_ID"] = opts.projectId;
-  }
+  const envOverrides = missionControlEnvironment(opts);
 
   if (opts.tool.adapter === "grok") {
     await ensureGrokMcp(opts.harnessRoot, opts.tool.command);
@@ -104,8 +115,22 @@ export async function writeMissionControlMcpConfig(opts: {
     const file = adapter === "claude" ? "mcp-config.json" : "opencode-mcp.json";
     const configPath = path.join(opts.runDir, file);
     const config = await registerRunClient(opts.harnessRoot, configPath, adapter, launch, envOverrides);
+    const cliArgs = adapter === "claude" ? ["--mcp-config", configPath] : [];
+    if (opts.unattended && adapter === "claude") {
+      cliArgs.push("--allowedTools", readTools.map(name => "mcp__mission-control__" + name).join(","));
+    }
+    if (opts.unattended && adapter === "opencode") {
+      const reads = Object.fromEntries(readTools.map(name => ["mission-control_" + name, "allow"]));
+      if (opts.tool.readOnlyCommandTemplate?.includes(reviewAgent)) {
+        config["agent"] = {
+          [reviewAgent]: { mode: "primary", description: "Review project evidence", permission: { "*": "deny", ...reads } }
+        };
+      } else {
+        config["permission"] = reads;
+      }
+    }
     return {
-      cliArgs: adapter === "claude" ? ["--mcp-config", configPath] : [],
+      cliArgs,
       env: adapter === "claude" ? envOverrides : { ...envOverrides, OPENCODE_CONFIG_CONTENT: JSON.stringify(config) },
       configPath
     };
@@ -118,8 +143,12 @@ export async function writeMissionControlMcpConfig(opts: {
     "-c",
     `mcp_servers.mission-control.args=[${mcpArgs.map((a) => JSON.stringify(a)).join(", ")}]`
   ];
-  if (opts.tool.adapter === "codex" && opts.projectId) {
-    cliArgs.push("-c", 'mcp_servers.mission-control.env_vars=["HARNESS_PROJECT_SESSION"]');
+  if (opts.unattended && adapter === "codex") {
+    for (const name of readTools) cliArgs.push("-c", `mcp_servers.mission-control.tools.${name}.approval_mode="approve"`);
+  }
+  if (opts.tool.adapter === "codex" && (opts.projectId || opts.unattended)) {
+    const variables = opts.unattended ? ["HARNESS_PROJECT_SESSION", "HARNESS_UNATTENDED"] : ["HARNESS_PROJECT_SESSION"];
+    cliArgs.push("-c", "mcp_servers.mission-control.env_vars=" + JSON.stringify(variables));
   }
   return { cliArgs, env: envOverrides };
 }

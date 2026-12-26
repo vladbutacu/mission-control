@@ -499,3 +499,11 @@ describe("agent output normalization", () => {
     expect(parseAgentOutput(stdout, "claude").errorReason).toContain("Budget exceeded");
   });
 });
+
+it("reads OpenCode text parts without treating tool output as the answer", () => {
+  const events = [
+    { type: "tool_use", part: { text: "not the answer" } },
+    { type: "text", part: { type: "text", text: "Evidence verified." } }
+  ];
+  expect(parseAgentOutput(events.map(event => JSON.stringify(event)).join("\n"), "opencode").reply).toBe("Evidence verified.");
+});

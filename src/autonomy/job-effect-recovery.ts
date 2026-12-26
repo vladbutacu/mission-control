@@ -4,9 +4,9 @@ import type { Lease } from "../core/storage/claims.ts";
 import { runsPathFor } from "../core/tasks/runs.ts";
 import type { HarnessRun } from "../core/types.ts";
 import type { AutonomyAgentState } from "./agent-run.ts";
-import { attemptId } from "./job-claims.ts";
+import { attemptId } from "./job-identity.ts";
 
-export async function reconcileAgentRun(root: string, lease: Lease) {
+export async function reconcileAgentRun(root: string, lease: Lease, reason?: string) {
   const id = attemptId(lease);
   const projectId = /^project:([a-zA-Z0-9_-]+):/.exec(lease.key.lineage)?.[1];
   const file = runsPathFor(root, projectId);
@@ -26,6 +26,7 @@ export async function reconcileAgentRun(root: string, lease: Lease) {
     });
     if (run.status !== "running") return;
     run.status = "interrupted";
+    if (reason) run.blockedReason = reason;
     run.completedAt = new Date().toISOString();
     await writeJsonFile(root, file, runs);
   });

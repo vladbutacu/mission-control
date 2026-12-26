@@ -19,10 +19,14 @@ it("publishes the project operations and preserves all independent tools without
   await launch({ HARNESS_ROOT: root }, async request => {
     expect((await request("initialize")).result.serverInfo.name).toBe("mission-control");
     const { tools } = (await request("tools/list")).result;
-    expect(tools.slice(0, 5)).toEqual(projectOperations);
+    const definitions = tools.map(({ annotations, ...definition }) => {
+      expect(typeof annotations?.readOnlyHint).toBe("boolean");
+      return definition;
+    });
+    expect(definitions.slice(0, 5)).toEqual(projectOperations);
     expect(tools).toHaveLength(19);
     // Pin the complete independent tool definitions from the previous server.
-    expect(createHash("sha256").update(JSON.stringify(tools.slice(5))).digest("hex"))
+    expect(createHash("sha256").update(JSON.stringify(definitions.slice(5))).digest("hex"))
       .toBe("d86d5325eb8147bcedf91204a250663004ce0414b454f1b83608864a2e075901");
     await deniedAll(request);
   });

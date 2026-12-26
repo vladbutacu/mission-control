@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { groupRunsByTask, rollUpRunStatus } from "../src/ui/features/runs/groups.ts";
+import { runsForProject, groupRunsByTask, rollUpRunStatus } from "../src/ui/features/runs/groups.ts";
 import type { HarnessRun } from "../src/ui/app/types.ts";
 
 function run(partial: Partial<HarnessRun> & Pick<HarnessRun, "id" | "taskId" | "status" | "startedAt">): HarnessRun {
@@ -13,6 +13,11 @@ function run(partial: Partial<HarnessRun> & Pick<HarnessRun, "id" | "taskId" | "
 }
 
 describe("run-groups", () => {
+  it("includes taskless project jobs only in their own project", () => {
+    const job = run({ id: "r", taskId: "autonomy:project:p:self-improvement", projectId: "p", status: "running", startedAt: "2026-12-21" });
+    expect(runsForProject([job], "p", new Set())).toEqual([job]);
+    expect(runsForProject([job], "q", new Set())).toEqual([]);
+  });
   it("groups runs by taskId and sorts groups by latest activity", () => {
     const groups = groupRunsByTask([
       run({ id: "r1", taskId: "a", status: "completed", startedAt: "2026-06-06T10:00:00.000Z" }),

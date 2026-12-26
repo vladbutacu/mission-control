@@ -78,7 +78,10 @@ async function busy(tx: Transaction, scope: string, now: number) {
 
 export async function engineeringBusy(tx: Transaction, owner: string, lineage: string, effect: string, now: number) {
   const [scope] = identity({ domain: "engineering", owner, lineage, effect, occurrence: "*" });
-  return busy(tx, scope, now);
+  // Only the owner or explicit recovery may expire dispatched work. A scheduler
+  // probe can arrive before the first post-wake write accounts for sleep.
+  const dispatched = await tx.all("SELECT 1 FROM automation_claims WHERE scope = ? AND status = 'dispatched'", [scope]);
+  return dispatched.length > 0 || busy(tx, scope, now);
 }
 
 export async function acquireClaim(tx: Transaction, key: ClaimKey, now: number, leaseMs: number) {
@@ -126,4 +129,34 @@ export async function uncertainEngineeringLease(
   const [row] = await tx.all<{ occurrence: string }>(
     "SELECT occurrence FROM automation_claims WHERE scope = ? AND status = 'uncertain'", [scope]);
   return row && readClaimLease(tx, { ...key, occurrence: row.occurrence });
+}
+
+export async function interruptEngineeringDispatches(tx: Transaction, owner: string, effect: string) {
+  const dispatched = await tx.all<{ scope: string }>("SELECT scope FROM automation_claims WHERE status = 'dispatched'");
+  for (const { scope } of dispatched) {
+    const [domain, storedOwner, , storedEffect] = JSON.parse(scope);
+    if (domain === "engineering" && storedOwner === owner && storedEffect === effect) {
+      await tx.run("UPDATE automation_claims SET status = 'uncertain' WHERE scope = ? AND status = 'dispatched'", [scope]);
+    }
+  }
+}
+
+export async function engineeringReviews(tx: Transaction, owner: string, effect: string, now: number) {
+  checkTime(now);
+  const rows = await tx.all<{ scope: string; occurrence: string; generation: number }>(
+    `SELECT scope, occurrence, generation FROM automation_claims
+     WHERE status = 'uncertain' OR (status = 'dispatched' AND expiresAt <= ?)`, [now]);
+  return rows.flatMap(row => {
+    const [domain, storedOwner, lineage, storedEffect] = JSON.parse(row.scope);
+    if (domain !== "engineering" || storedOwner !== owner || storedEffect !== effect) return [];
+    return [{ lineage: String(lineage), occurrence: row.occurrence, generation: row.generation }];
+  });
+}
+
+export async function extendSleepingDispatch(tx: Transaction, lease: Lease, deadline: number, now: number) {
+  checkTime(deadline);
+  if (lease.key.domain !== "engineering" || deadline <= now || deadline <= lease.expiresAt) return false;
+  return await tx.run(`UPDATE automation_claims SET expiresAt = ? WHERE ${match}
+    AND generation = ? AND status = 'dispatched' AND expiresAt = ?`,
+    [deadline, ...identity(lease.key), lease.generation, lease.expiresAt]) === 1;
 }

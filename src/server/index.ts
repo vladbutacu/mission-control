@@ -90,7 +90,7 @@ await loadAllWorkflows(root);
 const reconciled = await reconcileInterruptedTasks(root);
 await reconcileTaskConditions(root).catch(error => console.warn("Could not retire deleted task warnings", error));
 if (reconciled.reconciled > 0) {
-  console.log(`Reconciled ${reconciled.reconciled} interrupted task(s) from previous session.`);
+  console.log(`Reconciled ${reconciled.reconciled} interrupted task(s) or job(s) from previous session.`);
 }
 
 const stuckPushed = await reconcileStuckPushedTasks(root);

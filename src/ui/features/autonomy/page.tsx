@@ -44,7 +44,10 @@ function jobsForScope(jobs: AutonomyJob[], scope: AutonomyScope): AutonomyJob[] 
 }
 
 export function AutonomyJobRow({ job, scopeId }: { job: AutonomyJob; scopeId?: string }) {
-  const lastLine = job.lastSummary ?? job.description;
+  const lastLine = job.needsReview
+    ? `Review with mission-control jobs inspect ${job.id}${scopeId ? " --project " + scopeId : ""}`
+    : job.lastSummary ?? job.description;
+  const status = job.isRunning ? "Running" : job.needsReview ? "Awaiting review" : job.lastStatus === "blocked" ? "Failed" : "";
   const when = job.lastRunAt ? relativeTime(job.lastRunAt) : "never";
   const canStop = Boolean(job.isRunning && job.activeRunId);
   const isProject = job.scope === "project" && scopeId;
@@ -116,6 +119,7 @@ export function AutonomyJobRow({ job, scopeId }: { job: AutonomyJob; scopeId?: s
         <span class="autonomy-title" title={job.description}>
           {job.title}
         </span>
+        {status && <strong class="chip">{status}</strong>}
         <span class="autonomy-policy chip">{job.approvalPolicy.replace(/-/g, " ")}</span>
       </div>
       <div class="autonomy-schedule chip mono" title={job.schedule}>
@@ -180,6 +184,7 @@ export function AutonomyJobRow({ job, scopeId }: { job: AutonomyJob; scopeId?: s
             class="btn btn-sm btn-ghost"
             type="button"
             data-run-job={job.id}
+            disabled={job.needsReview}
             title="Run now"
             aria-label="Run now"
             onClick={(e) => void withPending(e.currentTarget as HTMLButtonElement, handleRunNow)}

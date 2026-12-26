@@ -1,3 +1,5 @@
+import { attemptLineage } from "./job-identity.ts";
+import { failedMissionTool } from "../mcp/tool-outcome.ts";
 import { checkCommit, commitAttempt, guardedCommit } from "../core/infra/commit.ts";
 import { appendFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -52,7 +54,7 @@ export interface AutonomyAgentJobSpec {
   buildPrompt: (context: string) => string;
   /** Return a summary to exit before spawning an agent. */
   preflight?: (root: string) => Promise<string | null>;
-  /** Called after a completed or blocked agent turn. */
+  /** Advance review cursors only when the agent completed its work. */
   afterTurn?: (root: string) => Promise<void>;
 }
 
@@ -91,21 +93,21 @@ async function acquireLock(
     return { acquired: false, activeRunId: activeRun.id };
   }
 
-  let state = await readState(root, spec.stateFileName);
+  const attempt = commitAttempt();
+  const state = await readState(root, spec.stateFileName);
   if (state.runningSince) {
     const ageMs = Date.now() - Date.parse(state.runningSince);
-    if (ageMs < AUTONOMY_AGENT_STALE_LOCK_MS) {
+    // A new dispatch owns this lineage exclusively, even if its predecessor died before creating a run.
+    const lineage = attemptLineage(attempt);
+    const superseded = lineage && attempt !== state.runningAttempt && lineage === attemptLineage(state.runningAttempt);
+    if (!superseded && ageMs < AUTONOMY_AGENT_STALE_LOCK_MS) {
       console.log(`${spec.taskId} skipped: already running (${state.runningSince})`);
       return { acquired: false };
     }
-    console.log(`${spec.taskId} stale guard expired (runningSince=${state.runningSince}), proceeding`);
-    const { runningSince: _stale, runningAttempt: _old, ...cleared } = state;
-    state = cleared;
-    await writeState(root, spec.stateFileName, state);
   }
 
-  const attempt = commitAttempt();
-  await writeState(root, spec.stateFileName, { ...state, runningSince: now(), ...(attempt ? { runningAttempt: attempt } : {}) });
+  const { runningAttempt: _old, ...rest } = state;
+  await writeState(root, spec.stateFileName, { ...rest, runningSince: now(), ...(attempt ? { runningAttempt: attempt } : {}) });
   return { acquired: true };
 }
 
@@ -152,7 +154,10 @@ export async function runAutonomyAgentTurn(
     const state = await readState(root, spec.stateFileName);
     const proposalsBefore = (await listProposalTasks(root)).length;
     const context = await spec.buildContext(root);
-    const prompt = spec.buildPrompt(context);
+    const prompt = spec.buildPrompt(context) +
+      "\n\nThis unattended review has read-only Mission Control access. Report proposed writes instead of filing them. " +
+      "If a required action needs approval or a required tool is unavailable, start your reply with NEEDS_APPROVAL " +
+      "and include the action and supporting evidence.";
     const startedAt = now();
     const turnNumber = (state.turnCount ?? 0) + 1;
     const modelPool: ModelPoolId = launch.pool.id;
@@ -213,7 +218,7 @@ export async function runAutonomyAgentTurn(
       mode: "plan",
       task: stubTask,
       prompt,
-      cwd: root,
+      cwd: spec.projectId && spec.repoPath ? spec.repoPath : runDir,
       turnNumber,
       ...(canResume && state.sessionId !== undefined ? { sessionId: state.sessionId } : {}),
       harnessRoot: root,
@@ -229,6 +234,10 @@ export async function runAutonomyAgentTurn(
       clearInflightTurn(spec.taskId, run.id);
     }
 
+    const approval = result.reply.search(/^[ \t]*NEEDS_APPROVAL\b/m);
+    const failure = failedMissionTool(result.rawLog) ??
+      (approval >= 0 ? result.reply.slice(approval, approval + 500).trim() : undefined);
+    if (failure && !result.blockedReason) result = { ...result, blockedReason: failure };
     const completedAt = now();
     const reply = result.reply.trim() || result.blockedReason || "(no reply)";
     await guardedCommit(() => writeFile(path.join(runDir, "summary.md"), `${reply}\n`, "utf8"));
@@ -247,7 +256,7 @@ export async function runAutonomyAgentTurn(
     });
 
     const sessionId =
-      result.exitCode === 0
+      status === "completed"
         ? (result.sessionId ?? (canResume ? state.sessionId : undefined))
         : undefined;
     await writeState(root, spec.stateFileName, {
@@ -258,7 +267,7 @@ export async function runAutonomyAgentTurn(
       turnCount: turnNumber
     });
 
-    if (spec.afterTurn) {
+    if (status === "completed" && spec.afterTurn) {
       await checkCommit();
       await spec.afterTurn(root);
     }

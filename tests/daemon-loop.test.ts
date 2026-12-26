@@ -1,3 +1,4 @@
+import { fullWake } from "../src/autonomy/power.ts";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -19,6 +20,8 @@ vi.mock("../src/core/projects/quality-gate-generation.ts", () => ({
 vi.mock("../src/core/tasks/forge-review.ts", () => ({ refreshForgeReviews: vi.fn() }));
 vi.mock("../src/daemon/processor.ts", () => ({ processAllApprovedTasks: vi.fn(async () => []) }));
 
+vi.mock("../src/autonomy/power.ts", () => ({ fullWake: vi.fn(async () => true) }));
+
 describe("daemon loop", () => {
   let root: string;
   const summary = { scanned: 0, ready: 0, changesRequested: 0, staleOrUnverified: 0, skipped: 0, failed: 0 };
@@ -33,6 +36,20 @@ describe("daemon loop", () => {
   afterEach(async () => {
     vi.useRealTimers();
     await rmRoot(root);
+  });
+
+  it("defers background work during dark wake and resumes on the next full wake", async () => {
+    vi.mocked(fullWake).mockResolvedValueOnce(false);
+    vi.mocked(refreshForgeReviews).mockResolvedValue(summary);
+    const daemon = startDaemonLoop({ root, intervalMs: 100, autonomy: false });
+    try {
+      await vi.waitFor(() => expect(fullWake).toHaveBeenCalledOnce());
+      expect(refreshForgeReviews).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(100);
+      await vi.waitFor(() => expect(processAllApprovedTasks).toHaveBeenCalled());
+    } finally {
+      await daemon.stop();
+    }
   });
 
   it("skips overlapping ticks, recovers after a failed sweep, and waits for shutdown", async () => {

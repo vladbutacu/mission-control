@@ -22,6 +22,12 @@ export function isMaintenanceRun(run: HarnessRun): boolean {
   return run.taskId.startsWith("autonomy:") && !run.taskId.startsWith("autonomy:project:");
 }
 
+export function runsForProject(runs: HarnessRun[], projectId: string, taskIds: Set<string>): HarnessRun[] {
+  return runs.filter(run => run.taskId.startsWith("autonomy:")
+    ? run.projectId === projectId && run.taskId.startsWith(`autonomy:project:${projectId}:`)
+    : taskIds.has(run.taskId));
+}
+
 function runActivityAt(run: HarnessRun): string {
   return run.completedAt ?? run.startedAt;
 }

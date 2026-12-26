@@ -2,6 +2,7 @@ import type { NotificationKind } from "./browser-notifications.js";
 
 /** Violet for anything you decide on, amber for a tool warning. Same hues as the queue; the OS may still ignore colour. */
 const KIND_STYLE: Record<NotificationKind, { fill: string; glyph: string }> = {
+  "job-review": { fill: "#b45309", glyph: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>' },
   plan: { fill: "#6d28d9", glyph: '<path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5M9 14l2 2 4-4"/>' },
   artifact: { fill: "#6d28d9", glyph: '<path d="M3 7.5L12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5L12 12l9-4.5M12 12v9"/>' },
   forge: { fill: "#6d28d9", glyph: '<circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="18" r="2.2"/><path d="M6 8.2v7.6M18 15.8V10a3 3 0 00-3-3h-3"/>' },

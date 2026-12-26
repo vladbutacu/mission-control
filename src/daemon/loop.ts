@@ -1,3 +1,4 @@
+import { fullWake } from "../autonomy/power.ts";
 import { pickDueAutomaticJob, runAutonomyJob } from "../autonomy/jobs.ts";
 import { reconcileStuckPushedTasks } from "../core/bootstrap/reconciliation.ts";
 import { recoverStoppedStructuredAttempts } from "../core/bootstrap/steering-recovery.ts";
@@ -110,6 +111,7 @@ export function startDaemonLoop(options: DaemonOptions): DaemonHandle {
   function tick(): void {
     if (stopped || inflightTick) return;
     inflightTick = withStateWriteLease(options.root, "daemon tick", async () => {
+      if (!await fullWake() || stopped) return;
       await tickReconciliation();
       await tickQualityGateRecovery();
       await tickTasks();

@@ -1,3 +1,4 @@
+import { commitAttempt } from "../core/infra/commit.ts";
 import { join } from "node:path";
 import { readJsonFile } from "../core/infra/fs.ts";
 import { getProject } from "../core/projects/registry.ts";
@@ -13,6 +14,8 @@ async function openTurn(request: AgentTurnRequest, agent: string, reviewer: bool
 
   if (!await getProject(root, projectId)) return;
 
+  const attempt = commitAttempt();
+  const autonomy = request.task.source === "autonomy" && taskId.startsWith("autonomy:");
   const matchingRun = async () => {
     // Normal task loading can acquire locks and write migrations inside a memory transaction.
     const [runs, tasks] = await Promise.all([
@@ -22,6 +25,10 @@ async function openTurn(request: AgentTurnRequest, agent: string, reviewer: bool
     const run = runs.find(row => row.id === runId);
     if (!run || run.status !== "running" || run.completedAt || run.projectId !== projectId ||
       run.agent !== agent || run.taskId !== taskId) return;
+    if (autonomy) {
+      return request.mode === "plan" && attempt && run.autonomyAttempt?.id === attempt &&
+        taskId.startsWith(`autonomy:project:${projectId}:`) ? run : undefined;
+    }
     const task = tasks.find(row => row.id === taskId);
     if (task?.projectId === projectId && task.runId === runId && !task.resolution && !task.upstream?.closedAt) return run;
   };

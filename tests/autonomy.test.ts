@@ -251,6 +251,26 @@ describe("autonomy jobs", () => {
     });
   });
 
+  it("shows a scoped running job and recovers its taskless run on restart", async () => {
+    const projectId = "proj-test";
+    await writeJsonFile(root, path.join(root, "data/state/projects.json"), [{ id: projectId, name: "Test", repoPath: root, status: "active" }]);
+    const run = await createRun(root, {
+      projectId, taskId: "autonomy:project:proj-test:self-improvement", taskTitle: "Self-improvement",
+      autonomyAttempt: { id: JSON.stringify(["project:proj-test:project-self-improvement", "manual:x", 1]), stateFileName: "proj-test/self-improvement.json" },
+      agent: "codex", status: "running", startedAt: new Date().toISOString(), artifacts: []
+    });
+    const { reconcileInterruptedTasks } = await import("../src/core/bootstrap/reconciliation.ts");
+    const app = createServer({ root });
+    const snapshot = async () => (await request(app).get("/api/state/scopes?scope=autonomy&scope=runs").expect(200)).body.data;
+    const before = await snapshot();
+    expect(before.autonomyJobs).toContainEqual(expect.objectContaining({
+      scopeId: projectId, id: "project-self-improvement", isRunning: true, activeRunId: run.id
+    }));
+    await reconcileInterruptedTasks(root);
+    expect((await snapshot()).runs).toContainEqual(expect.objectContaining({ id: run.id, status: "interrupted" }));
+    expect((await reconcileInterruptedTasks(root)).reconciled).toBe(0);
+  });
+
   it("exposes running autonomy jobs through mission-control state", async () => {
     const app = createServer({ root });
     markAutonomyJobRunning("worktree-cleanup-sweep");
@@ -286,4 +306,40 @@ describe("autonomy jobs", () => {
       .expect(200);
     expect(activated.body.status).toBe("active");
   });
+});
+
+it("reports an expired project dispatch on Home and Autonomy until reviewed", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "project-job-review-"));
+  try {
+    await ensureHarnessRepository(root);
+    const projectId = "proj-test";
+    const jobId = "project-self-improvement";
+    await writeJsonFile(root, path.join(root, "data/state/projects.json"), [{ id: projectId, name: "Example", repoPath: root, status: "active" }]);
+    const { runClaimedJob } = await import("../src/autonomy/job-claims.ts");
+    const { listProjectJobs, projectJobsPath, scopedJobId } = await import("../src/core/projects/scoped-autonomy.ts");
+    const { inspectJobDispatch, reconcileJobDispatch } = await import("../src/autonomy/job-recovery.ts");
+    const job = (await listProjectJobs(root, projectId)).find(item => item.id === jobId)!;
+    const record = vi.fn();
+    await runClaimedJob({
+      root, lineage: scopedJobId(projectId, jobId), file: projectJobsPath(root, projectId),
+      current: async () => job, record,
+      execute: async () => {
+        vi.spyOn(Date, "now").mockReturnValue(Date.now() + 7200000);
+        return { jobId, status: "completed", proposalsCreated: 0, summary: "Done" };
+      }
+    });
+    expect(record).not.toHaveBeenCalled();
+    const app = createServer({ root, testMode: true });
+    const read = async () => (await request(app).get("/api/state/scopes?scope=tasks&scope=autonomy").expect(200)).body.data;
+    const state = await read();
+    expect(state.jobReviews).toMatchObject([{ projectId, jobId, label: expect.stringContaining("Example") }]);
+    expect(state.autonomyJobs).toContainEqual(expect.objectContaining({ id: jobId, scopeId: projectId, needsReview: true, isRunning: false }));
+    const target = { role: "operator", scope: "project", projectId, jobId } as const;
+    const lease = await inspectJobDispatch(root, target);
+    expect(await reconcileJobDispatch(root, target, lease!, "retry")).toBe(true);
+    expect((await read()).jobReviews).toBeUndefined();
+  } finally {
+    vi.restoreAllMocks();
+    await rm(root, { recursive: true, force: true });
+  }
 });

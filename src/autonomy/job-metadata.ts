@@ -30,7 +30,7 @@ export async function updateJob(
 
 export function recordRun(job: AutonomyJob, result: AutonomyRunResult): AutonomyJob {
   const lastRunAt = now();
-  const next = { ...job, lastRunAt, lastSummary: result.summary };
+  const next = { ...job, lastRunAt, lastStatus: result.status, lastSummary: result.summary };
   const due = nextRunFor(job.schedule, lastRunAt);
   if (due) next.nextRunAt = due;
   else delete next.nextRunAt;

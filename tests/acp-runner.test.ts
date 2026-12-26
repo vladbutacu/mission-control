@@ -258,6 +258,16 @@ describe("AcpAgentRunner (fake ACP server)", () => {
     expect(result.reply).not.toContain("cancelled");
   });
 
+  it("allows only scoped reads and surfaces rejected unattended mutations", async () => {
+    const runner = new AcpAgentRunner("kiro", { tool: kiroTool(script), pool: kiroPool() });
+    const turn = (name: string) => runner.runTurn(request({
+      mode: "plan", task: { source: "autonomy", targets: [] } as unknown as HarnessTask,
+      prompt: "GENERICKIND " + name
+    }));
+    expect((await turn("mcp__mission-control__list_tasks")).reply).toContain("approved");
+    expect((await turn("project_memory_capture")).blockedReason).toContain("project_memory_capture");
+  });
+
   it("approves read-only tools in plan mode (by kind)", async () => {
     const runner = new AcpAgentRunner("kiro", { tool: kiroTool(script), pool: kiroPool() });
     const result = await runner.runTurn(request({ mode: "plan", prompt: "READTOOL please" }));

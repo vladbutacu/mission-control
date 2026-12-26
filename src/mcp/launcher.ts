@@ -1,6 +1,6 @@
 import type { AgentToolConfig } from "../core/agents/config/types.ts";
 import type { ToolExtension } from "../core/agents/extensions/types.ts";
-import { writeClaudeExtensionConfig } from "../core/agents/extensions/inject-claude.ts";
+import { buildClaudeEnabledPlugins, writeClaudeExtensionConfig } from "../core/agents/extensions/inject-claude.ts";
 import {
   buildCodexExtensionOverrides,
   codexOverridesToCliArgs
@@ -21,6 +21,7 @@ export interface LaunchExtensionsInput {
   runDir: string;
   cwd: string;
   projectId?: string;
+  unattended?: boolean;
   /** Resolved extension entries for this tool. */
   extensions: ToolExtension[];
   /** Extension ids enabled for this launch. */
@@ -31,6 +32,7 @@ export interface LaunchExtensionsInput {
 export async function writeLaunchExtensions(opts: LaunchExtensionsInput): Promise<McpConfigArgs> {
   const mcp = await writeMissionControlMcpConfig({
     tool: opts.tool,
+    unattended: opts.unattended === true,
     harnessRoot: opts.harnessRoot,
     runId: opts.runId,
     runDir: opts.runDir,
@@ -38,6 +40,10 @@ export async function writeLaunchExtensions(opts: LaunchExtensionsInput): Promis
   });
 
   if (opts.tool.adapter === "claude" && opts.extensions.length > 0) {
+    if (opts.unattended) {
+      const enabledPlugins = buildClaudeEnabledPlugins(opts.extensions, opts.enabledExtensionIds);
+      return { ...mcp, cliArgs: [...mcp.cliArgs, "--settings", JSON.stringify({ enabledPlugins })] };
+    }
     const claude = await writeClaudeExtensionConfig({
       cwd: opts.cwd,
       allPlugins: opts.extensions,

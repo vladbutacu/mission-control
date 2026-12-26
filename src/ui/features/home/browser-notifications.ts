@@ -1,3 +1,4 @@
+import type { JobReview } from "../../../shared/job-review.js";
 import { reviewRequestsForTask } from "../../../core/tasks/review-identity.ts";
 import type { ProviderConditionEntry, ProviderConditionSnapshot } from "../../../core/agents/provider-conditions.ts";
 import { fetchWarningPage, readWarnings } from "./tool-conditions.js";
@@ -6,12 +7,13 @@ import type { HarnessTask } from "@ui/app/types.js";
 
 export type BrowserNotificationPermission = "default" | "granted" | "denied" | "unsupported";
 type GrantedPermission = Exclude<BrowserNotificationPermission, "unsupported">;
-export type NotificationKind = "plan" | "forge" | "artifact" | "provider-condition";
+export type NotificationKind = "plan" | "forge" | "artifact" | "provider-condition" | "job-review";
 
 export interface NotificationRequest {
   id: string;
   taskId?: string;
   target?: "settings";
+  review?: JobReview;
   kind: NotificationKind;
   title: string;
   body: string;
@@ -38,7 +40,7 @@ export interface BrowserNotificationState {
 export interface BrowserNotificationController {
   enable(): Promise<void>;
   disable(): void;
-  sync(tasks: HarnessTask[]): Promise<void>;
+  sync(tasks: HarnessTask[], reviews?: JobReview[]): Promise<void>;
   getState(): BrowserNotificationState;
   subscribe(listener: (state: BrowserNotificationState) => void): () => void;
 }
@@ -92,7 +94,9 @@ export function notificationRequestsFor(tasks: HarnessTask[], conditions: Provid
 export function createBrowserNotificationController(
   environment: BrowserNotificationEnvironment,
   openTask: (taskId: string) => void,
-  openSettings: () => void = dispatchNotificationSettings
+  openSettings: () => void = dispatchNotificationSettings,
+  openJob: (review: JobReview) => void = review =>
+    document.dispatchEvent(new CustomEvent("harness:open-job", { detail: review }))
 ): BrowserNotificationController {
   const listeners = new Set<(state: BrowserNotificationState) => void>();
   let permission = environment.getPermission();
@@ -134,7 +138,8 @@ export function createBrowserNotificationController(
       try {
         environment.show(request, () => {
           environment.focus();
-          if (request.taskId) openTask(request.taskId);
+          if (request.review) openJob(request.review);
+          else if (request.taskId) openTask(request.taskId);
           else if (request.target === "settings") openSettings();
         });
       } catch {
@@ -173,9 +178,16 @@ export function createBrowserNotificationController(
       safelyWriteEnabled(environment.storage, false);
       publish();
     },
-    async sync(tasks) {
+    async sync(tasks, reviews = []) {
       if (refreshPermission()) publish();
       if (!coordinationAvailable || !enabled || permission !== "granted" || !environment.isHidden()) return;
+      for (const review of reviews) {
+        await notify({
+          id: "job-review:" + review.id, kind: "job-review",
+          review,
+          title: "Background job needs review", body: review.label
+        });
+      }
       let conditions: ProviderConditionEntry[] = [];
       if (environment.listProviderConditions) {
         try {

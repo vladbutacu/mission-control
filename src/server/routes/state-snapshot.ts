@@ -1,7 +1,7 @@
 import { withPreparedRepository } from "../../core/bootstrap/repository.ts";
 
 import { listAutonomyJobs } from "../../autonomy/jobs.ts";
-import { attachAutonomyJobRuntime } from "../../autonomy/runtime.ts";
+import { attachAutonomyJobRuntime, listJobReviews } from "../../autonomy/runtime.ts";
 import { listProjects } from "../../core/projects/registry.ts";
 import { listProjectJobs } from "../../core/projects/scoped-autonomy.ts";
 import { loadStageAgentOverrides } from "../../core/agents/stage-agents.ts";
@@ -52,15 +52,15 @@ async function settingsState({root, testMode}: ServerOptions) {
 }
 
 async function autonomyState(root: string, runs: Awaited<ReturnType<typeof listAllRuns>>,
-  projects: Awaited<ReturnType<typeof listProjects>>) {
+  projects: Awaited<ReturnType<typeof listProjects>>, reviews: Awaited<ReturnType<typeof listJobReviews>>) {
   const [jobs, ...projectJobs] = await Promise.all([
     listAutonomyJobs(root),
     ...projects.map(async project => (await listProjectJobs(root, project.id)).map(job => ({
       ...job, scope: "project" as const, scopeId: project.id, scopeLabel: project.name
     })))
   ] as const);
-  const runtime = await attachAutonomyJobRuntime(root, jobs, runs);
-  return [...runtime.map(job => ({ ...job, scope: "harness" as const })), ...projectJobs.flat()];
+  const scoped = [...jobs.map(job => ({ ...job, scope: "harness" as const })), ...projectJobs.flat()];
+  return attachAutonomyJobRuntime(root, scoped, runs, reviews);
 }
 
 export function loadStateSnapshot(options: ServerOptions, domains: readonly StateDomain[]) {
@@ -81,10 +81,12 @@ async function readSnapshot(options: ServerOptions, domains: readonly StateDomai
     has("connectors") && loadConnectorsState(root),
     has("settings") && settingsState(options)
   ]);
+  const jobReviews = autonomy || tasks ? await listJobReviews(root) : [];
   return {
     ...(tasks && { tasks }),
+    ...(tasks && jobReviews.length > 0 && { jobReviews }),
     ...(has("runs") && { runs }),
-    ...(runs && projects && { autonomyJobs: await autonomyState(root, runs, projects) }),
+    ...(runs && projects && { autonomyJobs: await autonomyState(root, runs, projects, jobReviews) }),
     ...(registry && { projects }),
     ...(memoryPages && { memoryPages }),
     ...(intakeSession && { intakeSession }),
