@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
+import { parse } from "yaml";
 
 it("installs server imports and encrypted storage when optional dependencies are omitted", () => {
   const manifest = JSON.parse(readFileSync("package.json", "utf8"));
@@ -30,4 +31,18 @@ it("gates the packed package on the minimum Node release and macOS assistant tes
   expect(ci).toContain('node-version: "22.19.0"');
   expect(ci).toContain("focus tests/assistant-*.test.ts");
   expect(ci).toContain("if: runner.os == 'macOS'");
+});
+
+it("starts native release PR checks without dispatching duplicate workflows", () => {
+  const { jobs } = parse(readFileSync(".github/workflows/release.yml", "utf8"));
+  const release = jobs.release;
+  expect(release.permissions.actions).toBeUndefined();
+  expect(release.environment).toBe("release");
+  expect(release.steps.some((step: { run?: string }) => step.run?.includes("gh workflow run"))).toBe(false);
+  const app = release.steps.find((step: { id?: string }) => step.id === "release-app");
+  expect(app.with["permission-contents"]).toBe("write");
+  expect(app.with["permission-pull-requests"]).toBe("write");
+  expect(app.with.owner).toBeUndefined();
+  const version = release.steps.find((step: { id?: string }) => step.id === "version");
+  expect(version.with["github-token"]).toContain("steps.release-app.outputs.token");
 });

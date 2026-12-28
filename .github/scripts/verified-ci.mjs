@@ -11,22 +11,15 @@ export function verifiedCI(get, push, before) {
   if (merged.parents.length !== 1 || merged.parents[0].sha !== before) return false;
 
   const head = pr.head.sha;
-  const run = get(`actions/workflows/ci.yml/runs?head_sha=${head}&per_page=1`)?.workflow_runs[0];
+  const run = get(`actions/workflows/ci.yml/runs?head_sha=${head}&event=pull_request&per_page=1`)?.workflow_runs[0];
   if (!run || run.head_sha !== head || run.path !== ".github/workflows/ci.yml" ||
       run.status !== "completed" || run.conclusion !== "success") return false;
 
-  let tested;
-  if (run.event === "pull_request") {
-    const match = /^CI PR (\d+) @ ([0-9a-f]{40})$/.exec(run.display_title);
-    if (!match || Number(match[1]) !== pr.number) return false;
-    tested = get(`git/commits/${match[2]}`);
-    if (tested.parents.length !== 2 || tested.parents[1].sha !== head) return false;
-  } else if (run.event === "workflow_dispatch" && run.head_branch === "changeset-release/main" &&
-      pr.head.ref === run.head_branch && pr.head.repo?.id === pr.base.repo.id) {
-    tested = get(`git/commits/${head}`);
-    if (tested.parents.length !== 1) return false;
-  } else return false;
-
+  if (run.event !== "pull_request") return false;
+  const match = /^CI PR (\d+) @ ([0-9a-f]{40})$/.exec(run.display_title);
+  if (!match || Number(match[1]) !== pr.number) return false;
+  const tested = get(`git/commits/${match[2]}`);
+  if (tested.parents.length !== 2 || tested.parents[1].sha !== head) return false;
   if (tested.parents[0].sha !== before || tested.tree.sha !== merged.tree.sha) return false;
   const gate = get(`actions/runs/${run.id}/jobs`).jobs.find(job => job.name === "check");
   return gate?.conclusion === "success" && run.id;

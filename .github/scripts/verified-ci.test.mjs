@@ -18,9 +18,8 @@ function fixture() {
   const data = {
     [`commits/${push}/pulls`]: [pr],
     [`git/commits/${push}`]: { tree: { sha: tree }, parents: [{ sha: base }] },
-    [`actions/workflows/ci.yml/runs?head_sha=${head}&per_page=1`]: { workflow_runs: [run] },
+    [`actions/workflows/ci.yml/runs?head_sha=${head}&event=pull_request&per_page=1`]: { workflow_runs: [run] },
     [`git/commits/${merge}`]: tested,
-    [`git/commits/${head}`]: { tree: { sha: tree }, parents: [{ sha: base }] },
     "actions/runs/42/jobs": { jobs: [{ name: "check", conclusion: "success" }] },
   };
   return { data, pr, run, tested, verify: () => verifiedCI(path => data[path], push, base) };
@@ -30,13 +29,15 @@ test("a successful fork PR validates the identical squash tree", () => {
   assert.equal(fixture().verify(), 42);
 });
 
-test("only the repository's version branch can reuse a dispatch", () => {
-  const { pr, run, verify } = fixture();
-  Object.assign(run, { event: "workflow_dispatch", head_branch: "changeset-release/main" });
-  pr.head.ref = run.head_branch;
-  assert.equal(verify(), false);
-  pr.head.repo = repo;
+test("a manual dispatch cannot mask the release PR result", () => {
+  const { data, pr, run, verify } = fixture();
+  pr.head = { ...pr.head, repo, ref: "changeset-release/main" };
+  const dispatch = { ...run, event: "workflow_dispatch", head_branch: pr.head.ref, status: "queued" };
+  data[`actions/workflows/ci.yml/runs?head_sha=${head}&per_page=1`] = { workflow_runs: [dispatch] };
   assert.equal(verify(), 42);
+  dispatch.status = "completed";
+  run.conclusion = "failure";
+  assert.equal(verify(), false);
 });
 
 for (const [reason, change] of Object.entries({
@@ -47,7 +48,7 @@ for (const [reason, change] of Object.entries({
   "different head": f => f.tested.parents[1].sha = base,
   "different tree": f => f.tested.tree.sha = head,
   "multi-commit push": f => f.data[`git/commits/${push}`].parents[0].sha = head,
-  "missing run": f => delete f.data[`actions/workflows/ci.yml/runs?head_sha=${head}&per_page=1`],
+  "missing run": f => delete f.data[`actions/workflows/ci.yml/runs?head_sha=${head}&event=pull_request&per_page=1`],
   "failed run": f => f.run.conclusion = "failure",
   "cancelled run": f => f.run.conclusion = "cancelled",
   "different workflow": f => f.run.path = ".github/workflows/pages.yml",
