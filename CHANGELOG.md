@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.25.0
+
+### Minor Changes
+
+- 04e2796: Use Pi as a workflow agent for interactive authoring, unattended execution, and read-only planning and review. Mission Control detects available Pi models and tracks session activity and token usage.
+
 ## 0.24.1
 
 ### Patch Changes
