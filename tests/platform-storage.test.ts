@@ -1,9 +1,11 @@
+import fs from "node:fs/promises";
+import sql from "@journeyapps/sqlcipher";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { withTransaction, type Transaction } from "../src/core/storage/transactions.ts";
 
 let root: string;
@@ -30,6 +32,34 @@ async function inspectArtifacts() {
   }
   return files;
 }
+
+it("waits for the first native open before starting independent SQLCipher connections", async () => {
+  const options = store();
+  await withTransaction(options, async () => {});
+  vi.resetModules();
+  const { withTransaction: coldTransaction } = await import("../src/core/storage/transactions.ts");
+  // Let both callers reach the driver without depending on filesystem scheduling.
+  const info = await fs.lstat(options.path);
+  vi.spyOn(fs, "lstat").mockResolvedValueOnce(info).mockResolvedValueOnce(info);
+  let hold!: (release: () => void) => void;
+  const opened = new Promise<() => void>(resolve => { hold = resolve; });
+  const { Database } = sql;
+  const opens = vi.spyOn(sql, "Database").mockImplementationOnce(class extends Database {
+    constructor(path: string, mode?: number, done?: (error: Error | null) => void) {
+      super(path, mode, error => hold(() => done?.(error)));
+    }
+  });
+  const writes = [1, 2].map(id => coldTransaction(options,
+    tx => tx.run("INSERT INTO claims VALUES (?, 'committed')", [id])));
+  const release = await opened;
+  await vi.dynamicImportSettled();
+  const pending = opens.mock.calls.length;
+  release();
+  expect(await Promise.all(writes)).toEqual([1, 1]);
+  expect(pending).toBe(1);
+  expect(opens).toHaveBeenCalledTimes(2);
+  expect(await withTransaction(options, tx => tx.all("SELECT id FROM claims ORDER BY id"))).toEqual([{ id: 1 }, { id: 2 }]);
+});
 
 it("encrypts committed rows and the live rollback journal, with memory-only temporary tables", async () => {
   const options = store();

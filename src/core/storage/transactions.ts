@@ -85,12 +85,23 @@ async function configure(tx: Transaction, key: Buffer) {
   }
 }
 
-async function connected<T>(path: string, key: Buffer, work: (tx: Transaction) => Promise<T>) {
+// SQLite marks itself ready before SQLCipher's extra initialization finishes.
+// Wait for the first native open callback, even across different store paths.
+let firstOpen: Promise<void> | undefined;
+
+async function openDatabase(path: string) {
   const { default: sql } = await import("@journeyapps/sqlcipher");
-  const db = await new Promise<Database>((resolve, reject) => {
+  if (firstOpen) await firstOpen;
+  const opening = new Promise<Database>((resolve, reject) => {
     const handle = new sql.Database(path, sql.OPEN_READWRITE | sql.OPEN_PRIVATECACHE,
       error => error ? reject(error) : resolve(handle));
   });
+  firstOpen ??= opening.then(() => undefined, () => undefined);
+  return opening;
+}
+
+async function connected<T>(path: string, key: Buffer, work: (tx: Transaction) => Promise<T>) {
+  const db = await openDatabase(path);
   try {
     db.configure("busyTimeout", 1500);
     const tx = statements(db);
