@@ -272,7 +272,8 @@ The dashboard and browser devtools probe use paths outside `/api`. The `Input` c
 
 | Method | Path | Input | Response | Errors |
 | --- | --- | --- | --- | --- |
-| POST | `/api/connectors/:providerId/connect` | path `providerId` (`github`, `gitlab` or `clickup`); body `method` (`token`, default, or `gh`); `token` string | Connection record | 400 unknown provider, or `gh` for a non-GitHub provider |
+| POST | `/api/connectors/:connectionId/gh-preview` | `connectionId` of an unverified GitHub CLI connection | Active CLI account’s `login` and numeric ID as a `subject` string. Does not change the connection. | 400 if the connection is ineligible or the CLI account cannot be checked |
+| POST | `/api/connectors/:providerId/connect` | `providerId` (`github`, `gitlab` or `clickup`). Body: `method` (`token` by default) and `token`, or `method: gh` for GitHub CLI. Use `enroll: true` for a new account or `connectionId` to select an existing one. For CLI verification send the confirmed `verifySubject` string. For refresh send the current `refreshGeneration` integer instead. | Connection record | 400 for invalid input, an account mismatch or a stale generation |
 | PATCH | `/api/connectors/:connectionId` | path `connectionId`; body `config` object | Updated connection | 400 |
 | DELETE | `/api/connectors/:connectionId` | path `connectionId` | 204 with no body | 404 not found |
 | GET | `/api/connectors/:connectionId/resources` | path `connectionId`; query `refresh` (`1` or `true`), optional | Resource list | 400 |

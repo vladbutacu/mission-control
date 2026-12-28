@@ -375,6 +375,11 @@ button.catalog-group-head[aria-expanded="true"] .catalog-group-chevron {
   box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.14);
 }
 
+.catalog-item-status.is-warn {
+  background: var(--a-warn);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--a-warn) 14%, transparent);
+}
+
 .catalog-item-status.is-err {
   background: var(--status-blocked);
   box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.14);
@@ -513,6 +518,12 @@ button.catalog-group-head[aria-expanded="true"] .catalog-group-chevron {
   color: var(--status-completed);
   border-color: rgba(34, 197, 94, 0.3);
   background: rgba(34, 197, 94, 0.08);
+}
+
+.catalog-badge.is-warn {
+  color: var(--a-warn);
+  border-color: color-mix(in srgb, var(--a-warn) 30%, transparent);
+  background: color-mix(in srgb, var(--a-warn) 8%, transparent);
 }
 
 .catalog-badge.is-err {

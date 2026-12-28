@@ -88,9 +88,23 @@ describe("engineering enrollment", () => {
     await expect(connectWithGhCli(root, { ...target, ...account(1, "other"), verifySubject: "1" })).rejects.toThrow();
     const upgraded = await connectWithGhCli(root, { ...target, verifySubject: "1" });
     expect(upgraded).toMatchObject({ id: legacy.id, config: legacy.config, identity: { subject: "1" } });
+    const refreshed = await connectWithGhCli(root, { ...target, refreshGeneration: 1 });
+    expect(refreshed).toMatchObject({ id: legacy.id, config: legacy.config, identity: { subject: "1", generation: 2 } });
+    await expect(connectWithGhCli(root, { ...target, refreshGeneration: 1 })).rejects.toThrow(/changed/i);
+    await expect(connectWithGhCli(root, { ...target, ...account(2), refreshGeneration: 2 })).rejects.toThrow(/different account.*gh auth switch/i);
+    expect(await getConnection(root, legacy.id)).toEqual(refreshed);
     await reconcileLinkedIssues(root, { vault, fetchImpl: async url => String(url).endsWith("/user")
       ? Response.json({ id: 1, login: "same" }) : Response.json({ number: 17, state: "closed" }) });
     expect(await getTask(root, task.id)).toMatchObject({ resolution: "cancelled", upstream: { connectionId: legacy.id } });
+  });
+
+  it("does not turn a selected token connection back into CLI during a stale refresh", async () => {
+    const cli = await connectWithGhCli(root, account(1));
+    const target = { ...account(1), connectionId: cli.id };
+    const changed = await connectWithToken(root, "github", "new-token", target);
+    await expect(connectWithGhCli(root, target)).rejects.toThrow(/CLI/);
+    expect(await listConnections(root)).toEqual([changed]);
+    expect(await getConnectorAccessToken(cli.id, { root, vault })).toBe("new-token");
   });
 
   it("rechecks CLI subject on each access", async () => {
