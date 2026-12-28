@@ -10,7 +10,7 @@ import { startToolConditions } from "@ui/features/home/tool-conditions.js";
 import { bindStatusPills, updateStatusPills } from "@ui/shell/status-pills.js";
 import { taskIsComplete, uiLegacyStatus } from "@ui/app/task-status.js";
 import type { HarnessTask } from "@ui/app/types.js";
-import { updatePillHtml, bindUpdatePill } from "@ui/shell/update-pill.js";
+import { renderUpdatePill } from "@ui/shell/update-pill.js";
 
 let eventsConnected = true;
 const PROJECT_COLLAPSE_KEY = "harness:rail:collapsed-projects";
@@ -62,7 +62,6 @@ export function renderAppBar(): void {
       <img class="brand-mark" src="${missionControlLogo}" alt="" width="26" height="26" />
       <span class="brand-wordmark">Mission Control</span>
     </button>
-    ${updatePillHtml()}
     <div class="app-bar-spacer"></div>
     <button class="palette-trigger" id="paletteTrigger" title="Open command palette" aria-label="Search">
       ${icon("search", 14)}
@@ -86,7 +85,7 @@ export function renderAppBar(): void {
   bindStatusPills();
   startToolConditions();
 
-  bindUpdatePill();
+  renderUpdatePill();
 }
 
 interface RailItem {

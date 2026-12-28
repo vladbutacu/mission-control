@@ -6,7 +6,7 @@ import { navigate } from "../src/ui/app/router.ts";
 import { VIEW_REGISTRY } from "../src/ui/app/registry.ts";
 
 vi.mock("@ui/data/events.js", () => ({ connectStateEvents: vi.fn(), onConnectionChange: vi.fn() }));
-vi.mock("@ui/shell/update-pill.js", () => ({ startVersionPolling: vi.fn(), bindUpdatePill: vi.fn(), updatePillHtml: () => "" }));
+vi.mock("@ui/shell/update-pill.js", () => ({ startVersionPolling: vi.fn(), renderUpdatePill: vi.fn() }));
 
 it("navigates from Metrics to Settings without a global snapshot or loading replacement", async () => {
   document.body.innerHTML = '<nav id="appRail"></nav><main id="viewContent"></main>';

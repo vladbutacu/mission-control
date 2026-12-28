@@ -38,19 +38,15 @@ let pollTimer: number | null = null;
 const POLL_MS = 10 * 60 * 1000;
 const toastedAt = new Set<string>();
 
-/** Markup for the update pill, empty when the install is current. */
-export function updatePillHtml(): string {
+export function renderUpdatePill(): void {
+  $("#updatePill")?.remove();
   const model = updatePillModel(status);
-  if (!model.visible) return "";
+  if (!model.visible) return;
   const target = model.latest ? escapeHtml(model.latest) : "latest";
-  return `<button class="update-pill" id="updatePill" type="button" title="A newer Mission Control is available" aria-label="Update Mission Control to version ${target}">
+  $("#brandHome")?.insertAdjacentHTML("afterend", `<button class="update-pill" id="updatePill" type="button" title="A newer Mission Control is available" aria-label="Update Mission Control to version ${target}">
     ${icon("arrow-up", 12)}
     <span>Update to v${target}</span>
-  </button>`;
-}
-
-/** Wire the pill click after renderAppBar rebuilds the bar. */
-export function bindUpdatePill(): void {
+  </button>`);
   $("#updatePill")?.addEventListener("click", () => {
     if (status) openUpdateModal(status);
   });
@@ -220,7 +216,7 @@ function rememberVersionStatus(next: VersionStatus): void {
     toastOutcome(next.lastUpdate);
   }
   if (previous.visible !== next.behind || (next.behind && previous.latest !== next.latest)) {
-    document.dispatchEvent(new CustomEvent("harness:refresh-render"));
+    renderUpdatePill();
   }
 }
 
