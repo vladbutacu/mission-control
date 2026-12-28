@@ -1,3 +1,4 @@
+import { buildInteractiveLaunch } from "../src/terminal/interactive-launch.ts";
 import { describe, expect, it } from "vitest";
 
 import { buildLaunchArgs, type LaunchRequest } from "../src/runners/adapter.ts";
@@ -260,5 +261,45 @@ describe("session isolation by tool and model pool", () => {
     expect(canResumeAgentSession(task, { agent: "claude", modelPool: "claude-zai", conversation: false })).toBe(true);
     expect(canResumeAgentSession(task, { agent: "claude", modelPool: "claude-default", conversation: false })).toBe(false);
     expect(canResumeAgentSession(task, { agent: "codex", modelPool: "claude-zai", conversation: false })).toBe(false);
+  });
+});
+
+describe("Pi runner adapter", () => {
+  const bundle = builtinAgentConfigBundle();
+  const tool = bundle.tools.find(t => t.id === "pi")!;
+  const pool = bundle.pools.find(p => p.id === "pi-default")!;
+
+  const caps = { piTools: true, piNoExtensions: true, piNoMcp: true, piNoApprove: true };
+  it("blocks unverified read-only launches", () => {
+    expect(() => buildLaunchArgs(tool, pool, { ...request, mode: "plan" })).toThrow(/upgrade Pi/i);
+  });
+
+  it("keeps Pi sessions outside project settings and supports nested provider model IDs", () => {
+    const model = { ...pool, modelArgs: ["--model", "cloudflare-workers-ai/@cf/team/model"] };
+    const plan = buildLaunchArgs(tool, model, { ...request, mode: "plan" }, caps);
+    expect(plan.env["PI_CODING_AGENT_SESSION_DIR"]).toMatch(/sessions\/mission-control/);
+    expect(plan.args.slice(-4)).toEqual(["--provider", "cloudflare-workers-ai", "--model", "@cf/team/model"]);
+    const terminal = buildInteractiveLaunch({ ...tool, command: process.execPath }, model, process.cwd(), request);
+    expect(terminal?.env["PI_CODING_AGENT_SESSION_DIR"]).toBe(plan.env["PI_CODING_AGENT_SESSION_DIR"]);
+  });
+
+  it("uses the chosen model, effort and exact session in both modes", () => {
+    const sessionId = "f9618720-eedd-44ff-bbbe-0db5981aa998";
+    const model = { ...pool, modelArgs: ["--model", "local/qwen"] };
+    const options = { ...request, effort: "high" as const, sessionId };
+    const args = ["--provider", "local", "--model", "qwen", "--thinking", "high", "--session-id", sessionId];
+    expect(buildLaunchArgs(tool, model, options).args).toEqual(["--print", "--mode", "json", "--no-approve", ...args]);
+    const terminal = { ...tool, command: process.execPath };
+    expect(buildInteractiveLaunch(terminal, model, process.cwd(), options)?.args).toEqual([...args, "--", "do it"]);
+    expect(() => buildInteractiveLaunch(terminal, model, process.cwd(), { mode: "plan" })).toThrow(/read-only/);
+    expect(() => buildLaunchArgs(tool, pool, { ...request, sessionId: "../other" })).toThrow(/session/i);
+  });
+
+  it.each(["plan", "classify"] as const)("restricts Pi %s runs", mode => {
+    expect(tool).toBeDefined();
+    const spec = buildLaunchArgs(tool, pool, { ...request, mode }, caps);
+    expect(spec.args).toEqual(expect.arrayContaining(["--print", "--no-extensions", "--no-mcp", "--no-approve", "--tools", "read,grep,find,ls"]));
+    expect(spec.promptOnStdin).toBe(true);
+    expect(() => buildLaunchArgs(tool, { ...pool, modelArgs: ["--tools", "bash"] }, { ...request, mode }, caps)).toThrow(/model/i);
   });
 });

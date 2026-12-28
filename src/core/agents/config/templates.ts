@@ -130,6 +130,31 @@ const OPENCODE_TOOL: AgentToolConfig = {
   usage: { kind: "unavailable" }
 };
 
+const PI_TOOL: AgentToolConfig = {
+  id: "pi",
+  displayName: "Pi",
+  command: "pi",
+  adapter: "pi",
+  enabled: true,
+  builtin: true,
+  supportsEffort: true,
+  cli: { outputFormat: "json", effortFlag: "--thinking" },
+  promptTransport: "stdin",
+  promptInputFormat: "text",
+  fallbackCommands: [],
+  versionArgs: ["--version"],
+  helpArgs: ["--offline", "--no-extensions", "--no-mcp", "--no-approve", "--help"],
+  capabilityFlags: {
+    "--tools": "piTools", "--no-extensions": "piNoExtensions",
+    "--no-mcp": "piNoMcp", "--no-approve": "piNoApprove"
+  },
+  streamFormat: "json-event-stream",
+  eventParser: "pi",
+  supportsCustomModel: true,
+  resumesSessionViaCli: true,
+  usage: { kind: "unavailable" }
+};
+
 const CODEX_POOL: PoolTemplate = {
   id: "codex-default",
   toolId: "codex",
@@ -408,7 +433,7 @@ const FREEHAND_POOL: PoolTemplate = {
 
 export function builtinAgentConfigBundle(): AgentConfigBundle {
   return normalizeBundle({
-    tools: [CODEX_TOOL, CLAUDE_TOOL, GROK_TOOL, OPENCODE_TOOL, KIRO_TOOL, CURSOR_TOOL, FREEHAND_TOOL],
+    tools: [CODEX_TOOL, CLAUDE_TOOL, GROK_TOOL, OPENCODE_TOOL, KIRO_TOOL, CURSOR_TOOL, FREEHAND_TOOL, PI_TOOL],
     pools: [
       CODEX_POOL,
       CLAUDE_DEFAULT_POOL,
@@ -420,7 +445,8 @@ export function builtinAgentConfigBundle(): AgentConfigBundle {
       ...KIRO_POOLS,
       CURSOR_DEFAULT_POOL,
       ...CURSOR_POOLS,
-      FREEHAND_POOL
+      FREEHAND_POOL,
+      { ...OPENCODE_POOL, id: "pi-default", toolId: "pi", displayName: "Pi (default)" }
     ],
     profiles: DEFAULT_PROFILES
   });

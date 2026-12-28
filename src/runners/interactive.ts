@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { turnEnvironment, withTurnSession } from "./project-session.ts";
 import { dependencyEnvironment } from "../core/worktrees/dependency-runtime.ts";
 import { appendFile } from "node:fs/promises";
@@ -76,12 +77,13 @@ export class InteractiveAgentRunner implements AgentRunner {
   }
 
   private async launchTurn(request: AgentTurnRequest, ticket: string | undefined, outcomePromise: ReturnType<typeof beginInteractiveWait>): Promise<AgentTurnResult> {
+    const sessionId = request.sessionId ?? (this.tool.adapter === "pi" ? randomUUID() : undefined);
     const effort = request.task.effort;
     const promptFile = request.runDir ? path.join(request.runDir, "prompt.md") : undefined;
     const launch = buildInteractiveLaunch(this.tool, this.pool, request.cwd, {
       ...(effort !== undefined ? { effort } : {}),
       ...(request.mode !== undefined ? { mode: request.mode } : {}),
-      ...(request.sessionId !== undefined ? { sessionId: request.sessionId } : {}),
+      ...(sessionId !== undefined ? { sessionId } : {}),
       prompt: request.prompt,
       ...(promptFile !== undefined ? { promptFile } : {})
     });
@@ -280,6 +282,7 @@ export class InteractiveAgentRunner implements AgentRunner {
       command: fullCommand,
       rawLog: "",
       interactive: true,
+      ...(this.tool.adapter === "pi" && sessionId ? { sessionId } : {}),
       operatorOutcome: "done"
     };
   }

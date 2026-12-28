@@ -40,7 +40,8 @@ import {
 import { stepSkillReferenceError } from "../core/workflows/skill-validation.ts";
 import {
   findImplementationStepId,
-  loadWorkflow
+  loadWorkflow,
+  stepRunnerMode
 } from "../core/workflows/index.ts";
 import type { HarnessTask } from "../core/types.ts";
 import { isWorkflowPlanningStep, reviewPlanArtifact, usesStructuredExecution } from "../core/workflows/review-policy.ts";
@@ -354,6 +355,7 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
       ...(structured ? { interactive: false } : {}),
       stepContext: {
         stepKind: step.kind,
+        mode: stepRunnerMode(step),
         reviewer: false,
         checksRemediation: false
       }

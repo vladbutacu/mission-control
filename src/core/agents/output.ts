@@ -3,6 +3,7 @@
  * Handles codex NDJSON streams, literal \\n escapes, and planning turn headers.
  */
 
+import { parsePiOutput } from "./pi-output.ts";
 import { repairStreamedTables } from "../infra/markdown-tables.ts";
 import { extractPlanBody, hasPlanMarker, unwrapPlanContent } from "../prompts/plan-markers.ts";
 import { inferAgentFailureReason } from "./provider-failure.ts";
@@ -349,7 +350,7 @@ export function extractSessionIdFromStreamEvent(event: unknown): string | undefi
   }
 
   const type = String(record["type"] ?? record["event"] ?? "");
-  if (type === "session_configured" || type === "session.created" || type === "thread.started") {
+  if (type === "session" || type === "session_configured" || type === "session.created" || type === "thread.started") {
     return (
       firstString(record, ["session_id", "thread_id", "id"]) ??
       firstString(record["session"], ["id", "session_id", "thread_id"])
@@ -365,6 +366,7 @@ export function extractSessionIdFromStreamEvent(event: unknown): string | undefi
 
 /** Parse full agent stdout (all supported CLI formats). */
 export function parseAgentOutput(stdout: string, agent: string): ParsedAgentOutput {
+  if (agent === "pi") return parsePiOutput(stdout);
   const direct = structuredReply(stdout);
   if (direct) return { reply: direct };
   const lines = stdout

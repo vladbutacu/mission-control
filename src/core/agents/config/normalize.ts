@@ -28,7 +28,7 @@ import type {
 } from "./types.ts";
 import { isEffortLevel } from "../../types.ts";
 
-const VALID_ADAPTERS = new Set<RunnerAdapter>(["codex", "claude", "grok", "opencode", "acp", "generic"]);
+const VALID_ADAPTERS = new Set<RunnerAdapter>(["codex", "claude", "grok", "opencode", "pi", "acp", "generic"]);
 const VALID_PROMPT_TRANSPORTS = new Set<PromptTransport>(["stdin", "argv", "file"]);
 const VALID_PROMPT_INPUT_FORMATS = new Set<PromptInputFormat>(["text", "stream-json"]);
 const VALID_EXTERNAL_MCP_INJECTIONS = new Set(["claude-mcp-json", "acp-merge", "opencode-env-content"]);
@@ -200,7 +200,7 @@ export function normalizeTool(raw: unknown): AgentToolConfig {
   const label = `tool "${id}"`;
   const adapter = (str(record["adapter"]) ?? "generic") as RunnerAdapter;
   if (!VALID_ADAPTERS.has(adapter)) {
-    throw new Error(`tool "${id}" adapter must be codex, claude, grok, opencode, acp, or generic.`);
+    throw new Error(`tool "${id}" adapter must be codex, claude, grok, opencode, pi, acp, or generic.`);
   }
   const supportsEffort = record["supportsEffort"] === true;
   const commandTemplate = stringArray(record["commandTemplate"]);

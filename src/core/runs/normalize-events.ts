@@ -16,7 +16,9 @@ export function runEventsFromStreamEvent(agent: ToolId, event: unknown): RunEven
   const sessionId = extractSessionIdFromStreamEvent(event);
   if (sessionId) events.push({ type: "session_id", sessionId });
 
-  if (agent === "grok") {
+  if (agent === "pi") {
+    events.push(...piEvents(record));
+  } else if (agent === "grok") {
     events.push(...grokEvents(record));
   } else if (agent === "claude" || agent === "opencode") {
     events.push(...claudeStyleEvents(record));
@@ -27,6 +29,23 @@ export function runEventsFromStreamEvent(agent: ToolId, event: unknown): RunEven
   const usage = parseUsageFromStreamEvent(agent, event);
   if (usage) events.push(usage);
   return events;
+}
+
+function piEvents(record: Record<string, unknown>): RunEventInput[] {
+  const tool = str(record["toolName"]);
+  switch (record["type"]) {
+    case "tool_execution_start":
+      return tool ? [{ type: "tool_call", tool, toolInput: record["args"] }] : [];
+    case "tool_execution_end":
+      return [{ type: "tool_result", toolResult: record["result"] }];
+    case "message_update": {
+      const update = record["assistantMessageEvent"] as Record<string, unknown> | undefined;
+      const delta = update?.["delta"];
+      if (update?.["type"] === "text_delta" && typeof delta === "string") return [{ type: "text_delta", text: delta }];
+      if (update?.["type"] === "thinking_delta") return [{ type: "thinking_delta" }];
+    }
+  }
+  return [];
 }
 
 function grokEvents(record: Record<string, unknown>): RunEventInput[] {

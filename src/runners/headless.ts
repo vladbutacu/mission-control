@@ -250,8 +250,9 @@ export class HeadlessAgentRunner implements AgentRunner {
               const evt = tryJson(line);
               if (isTerminalResultEvent(evt)) endLiveStdin();
             }
-            processAgentStreamLine(line, this.agent, {
-              ...(request.onSessionId !== undefined ? { onSessionId: request.onSessionId } : {}),
+            // Commit Pi session identity with its route and pool only after a successful exit.
+            processAgentStreamLine(line, this.tool.adapter === "pi" ? "pi" : this.agent, {
+              ...(this.tool.adapter !== "pi" && request.onSessionId !== undefined ? { onSessionId: request.onSessionId } : {}),
               ...(request.onEvent !== undefined ? { onEvent: request.onEvent } : {}),
               onActivity: emitActivity
             });
@@ -289,13 +290,17 @@ export class HeadlessAgentRunner implements AgentRunner {
         this.current = null;
         this.liveStdinOpen = false;
         this.currentOnEvent = undefined;
-        const code = !startFailure && typeof exitCode === "number" ? exitCode : 1;
         const parsed = this.parseOutput(stdout, stderr);
+        const pi = this.tool.adapter === "pi";
+        const mismatch = pi && request.sessionId && parsed.sessionId !== request.sessionId;
+        const failure = parsed.errorReason ?? (mismatch ? "Pi did not resume the requested session." : undefined);
+        const invalid = pi && (this.aborted || failure) && exitCode === 0;
+        const code = !startFailure && !invalid && typeof exitCode === "number" ? exitCode : 1;
         const blockedReason = startFailure ?? (this.aborted
           ? "Stopped by operator"
           : code === 0
           ? undefined
-          : parsed.errorReason ?? `${this.agent} exited with code ${code}`);
+          : failure ?? `${this.agent} exited with code ${code}`);
 
         if (code !== 0) {
           console.error(`[${this.agent}] exited ${code}: ${blockedReason}`);
@@ -303,9 +308,10 @@ export class HeadlessAgentRunner implements AgentRunner {
           console.log(`[${this.agent}] exited 0 (${(stdout.length / 1024).toFixed(1)} KB output)`);
         }
 
-        const sessionId = parsed.sessionId ?? request.sessionId;
+        const failedPi = pi && code !== 0;
+        const sessionId = failedPi ? undefined : parsed.sessionId ?? request.sessionId;
         resolve({
-          reply: parsed.reply,
+          reply: failedPi ? "" : parsed.reply,
           ...(sessionId !== undefined ? { sessionId } : {}),
           exitCode: code,
           command: fullCommand,
@@ -342,7 +348,7 @@ export class HeadlessAgentRunner implements AgentRunner {
       if (dir) allowedDirs.push(dir);
     }
     return buildLaunchArgs(this.tool, this.pool, {
-      mode: request.mode === "plan" ? "plan" : request.mode === "classify" ? "classify" : "execute",
+      mode: this.tool.adapter === "pi" && this.reviewer ? "plan" : request.mode ?? "execute",
       prompt: request.prompt,
       cwd: request.cwd,
       allowedDirs,
@@ -365,7 +371,8 @@ export class HeadlessAgentRunner implements AgentRunner {
    * what came back.
    */
   private parseOutput(stdout: string, stderr: string): { reply: string; sessionId?: string; errorReason?: string } {
-    const parsed = parseAgentOutput(stdout, this.agent);
+    const parsed = parseAgentOutput(stdout, this.tool.adapter === "pi" ? "pi" : this.agent);
+    if (this.tool.adapter === "pi" && !parsed.errorReason) return parsed;
     const hasStructuredReply = parsed.reply !== stdout.trim();
     // A structured error event from the agent (codex turn.failed / grok
     // type:error) is the authoritative failure reason; fall back to trailing

@@ -16,6 +16,7 @@ const SECRET = "sk-test-SECRETVALUE-0123456789";
 const bundle = normalizeBundle({
   tools: [
     { id: "claude", command: "claude", adapter: "claude" },
+    { id: "pi", command: "pi", adapter: "pi" },
     { id: "opencode", command: "opencode", adapter: "opencode" },
     { id: "codex", command: "codex", adapter: "codex" },
     { id: "kiro", command: "kiro-cli", adapter: "acp" },
@@ -113,6 +114,13 @@ describe("agent tool detection", () => {
     expect(result!.status).toBe("read-error");
     expect(result!.error).toBe("Couldn't read ~/.claude/settings.json");
     expect(JSON.stringify(result)).not.toContain(SECRET);
+  });
+
+  it("discovers Pi provider-qualified models offline", async () => {
+    outputs["--offline --no-extensions --no-mcp --no-approve --list-models"] =
+      "provider  model  context  max-out  thinking  images\nlocal  qwen  32K  4K  yes  no\nproxy  team/model  64K  8K  no  yes";
+    const [result] = await createDetector(deps()).detect(tool("pi"), []);
+    expect(result?.models.map(model => model.id)).toEqual(["local/qwen", "proxy/team/model"]);
   });
 
   it("reads opencode models, auth names and local provider host", async () => {
@@ -326,7 +334,7 @@ describe("GET /api/agent-config/detected", () => {
     const res = await request(app).get("/api/agent-config/detected");
     expect(res.status).toBe(200);
     expect(res.body.map((t: { toolId: string }) => t.toolId).sort()).toEqual(
-      ["claude", "codex", "cursor", "freehand", "grok", "kiro", "opencode"]
+      ["claude", "codex", "cursor", "freehand", "grok", "kiro", "opencode", "pi"]
     );
     expect(res.body[0]).toEqual(expect.objectContaining({ status: "not-installed", supersededPoolIds: [], models: [] }));
     expect((await request(app).get("/api/agent-config/detected?tool=kiro&refresh=1")).body).toHaveLength(1);

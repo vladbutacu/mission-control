@@ -17,6 +17,7 @@ export interface CreateRunnerOptions {
   /** Workflow step context for dual-mode interactive vs headless selection. */
   stepContext?: {
     stepKind: WorkflowStep["kind"];
+    mode?: "plan" | "execute";
     reviewer?: boolean;
     checksRemediation?: boolean;
   };
@@ -48,7 +49,8 @@ function realRunner(
   if (launch.tool.adapter === "acp") {
     return new AcpAgentRunner(agent, launch, reviewer);
   }
-  if (resolveInteractive(launch, options)) {
+  const piReadOnly = launch.tool.adapter === "pi" && (reviewer || options.stepContext?.mode === "plan" || options.stepContext?.stepKind === "conversation");
+  if (!piReadOnly && resolveInteractive(launch, options)) {
     return new InteractiveAgentRunner(agent, launch, reviewer);
   }
   return new HeadlessAgentRunner(agent, launch, reviewer);

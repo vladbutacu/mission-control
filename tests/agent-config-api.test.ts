@@ -30,7 +30,8 @@ describe("agent config API", () => {
       "freehand",
       "grok",
       "kiro",
-      "opencode"
+      "opencode",
+      "pi"
     ]);
     expect(response.body.agentUsageSnapshots.snapshots).toEqual([]);
   });

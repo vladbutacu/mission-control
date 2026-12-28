@@ -15,6 +15,16 @@ import type { ToolId } from "../core/types.ts";
  */
 export function describeAgentEvent(agent: ToolId, event: unknown): string | null {
   if (!event || typeof event !== "object") return null;
+  if (agent === "pi") {
+    const row = event as Record<string, unknown>;
+    if (row["type"] === "tool_execution_start" && typeof row["toolName"] === "string") {
+      const name = row["toolName"].replace(/^./, c => c.toUpperCase());
+      return labelForTool(name, (row["args"] ?? {}) as Record<string, unknown>);
+    }
+    if (row["type"] === "tool_execution_end") return "reviewing results";
+    const update = row["assistantMessageEvent"] as Record<string, unknown> | undefined;
+    return update?.["type"] === "text_delta" ? "writing a response" : null;
+  }
   if (agent === "grok") {
     const grokLabel = describeGrokStreamingEvent(event as Record<string, unknown>);
     if (grokLabel) return grokLabel;

@@ -28,7 +28,8 @@ import { resolveStepExtensions } from "../core/agents/extensions/launch.ts";
 import { getCurrentStep } from "../core/workflows/run.ts";
 import {
   getStep,
-  loadWorkflow
+  loadWorkflow,
+  stepRunnerMode
 } from "../core/workflows/index.ts";
 import { createRunnerForRouting } from "../runners/index.ts";
 import type { AgentActivity } from "../runners/types.ts";
@@ -359,6 +360,7 @@ export async function scheduleAuthorRerun(
       ...(usesStructuredExecution(task.workflowRun) ? { interactive: false } : {}),
       stepContext: {
         stepKind: step.kind,
+        mode: stepRunnerMode(step),
         reviewer: false,
         checksRemediation: Boolean(meta?.checksRemediation)
       }

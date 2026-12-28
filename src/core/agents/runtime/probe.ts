@@ -1,3 +1,4 @@
+import { parse } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
@@ -48,13 +49,15 @@ export async function probeAgentRuntime(
   }
 
   const env = buildLaunchEnv(resolved.command);
+  // Even --help runs Pi project migrations before applying trust flags.
+  const cwd = tool.adapter === "pi" ? parse(process.cwd()).root : input.cwd;
   const [version, capabilities] = await Promise.all([
-    probeVersion(resolved.command, Array.isArray(tool.versionArgs) ? tool.versionArgs : [], input.cwd, env),
+    probeVersion(resolved.command, Array.isArray(tool.versionArgs) ? tool.versionArgs : [], cwd, env),
     probeCapabilities(
       resolved.command,
       Array.isArray(tool.helpArgs) ? tool.helpArgs : [],
       tool.capabilityFlags ?? {},
-      input.cwd,
+      cwd,
       env
     )
   ]);

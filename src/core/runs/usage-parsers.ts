@@ -99,6 +99,16 @@ export function parseUsageFromStreamEvent(agent: ToolId, event: unknown): RunEve
   const record = event as Record<string, unknown>;
 
   try {
+    if (agent === "pi") {
+      const message = record["message"] as Record<string, unknown> | undefined;
+      if (record["type"] !== "message_end" || message?.["role"] !== "assistant") return null;
+      const usage = message["usage"] as Record<string, unknown> | undefined;
+      if (!usage) return null;
+      return parseFromUsageObject({
+        inputTokens: usage["input"], outputTokens: usage["output"],
+        cachedInputTokens: usage["cacheRead"], cacheWriteTokens: usage["cacheWrite"]
+      }, "delta");
+    }
     if (agent === "grok") {
       return grokUsageEvent(record) ?? claudeStyleUsageEvent(record);
     }
