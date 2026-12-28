@@ -1,3 +1,4 @@
+import { piArgs, piEnvironment } from "./pi.ts";
 import path from "node:path";
 
 import type { EffortLevel } from "../core/types.ts";
@@ -53,6 +54,7 @@ export function launchModeFailure(
       return (tool.cli.permissionModes?.plan ?? "read-only") === "read-only"
         ? undefined
         : `Codex planning mode is not read-only (configured sandbox: ${tool.cli.permissionModes?.plan}).`;
+    case "pi":
     case "claude":
       return undefined;
     case "acp":
@@ -223,6 +225,8 @@ export function buildLaunchArgs(
       return claudeArgs(tool, pool, request, runtimeCapabilities);
     case "codex":
       return codexArgs(tool, pool, request);
+    case "pi":
+      return { args: piArgs(pool.modelArgs, request, runtimeCapabilities), env: piEnvironment(pool.modelEnv), promptOnStdin: true };
     case "opencode":
       return opencodeArgs(tool, pool, request);
     case "generic":

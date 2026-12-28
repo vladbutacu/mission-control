@@ -171,7 +171,8 @@ describe("agent config store", () => {
       "freehand",
       "grok",
       "kiro",
-      "opencode"
+      "opencode",
+      "pi"
     ]);
     const unsupportedTools = ["grok", "kiro", "opencode", "cursor"];
     for (const id of unsupportedTools) {

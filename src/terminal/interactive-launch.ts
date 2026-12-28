@@ -1,3 +1,4 @@
+import { piArgs, piEnvironment } from "../runners/pi.ts";
 import type { AgentToolConfig, ModelPoolConfig } from "../core/agents/config/types.ts";
 import { resolveRuntimeCommand, buildLaunchEnv } from "../core/agents/runtime/launch.ts";
 import type { EffortLevel } from "../core/types.ts";
@@ -86,7 +87,7 @@ export function buildInteractiveLaunch(
   const modelEnv = pool?.modelEnv ?? {};
   const args = interactiveArgsForAdapter(tool, modelArgs, options);
   const envRecord: Record<string, string> = {};
-  const merged = buildLaunchEnv(resolved.command, modelEnv);
+  const merged = buildLaunchEnv(resolved.command, tool.adapter === "pi" ? piEnvironment(modelEnv) : modelEnv);
   for (const [key, value] of Object.entries(merged)) {
     if (value !== undefined) envRecord[key] = value;
   }
@@ -154,6 +155,9 @@ function interactiveArgsForAdapter(
       args.push(...promptArgv);
       return args;
     }
+    case "pi":
+      if (mode !== "execute") throw new Error("Use headless Pi for read-only steps.");
+      return [...piArgs(modelArgs, options), ...(promptArgv.length ? ["--", ...promptArgv] : [])];
     case "opencode": {
       // Bare `opencode` enters the TUI (not `run`).
       args.push(...effortArgs(tool, effort));

@@ -101,6 +101,7 @@ export async function writeMissionControlMcpConfig(opts: {
   projectId?: string;
   unattended?: boolean;
 }): Promise<McpConfigArgs> {
+  if (opts.tool.adapter === "pi") return { cliArgs: [], env: {} };
   const launch = resolveMissionControlLauncher();
   const { command, args } = launch;
   const envOverrides = missionControlEnvironment(opts);

@@ -66,6 +66,7 @@ export const ADAPTER_CAPABILITY_DEFAULTS: Record<RunnerAdapter, AgentCapabilitie
     nativeSandbox: true,
     rawTerminalFallback: true
   },
+  pi: { ...GENERIC, streamOutput: true, streamTools: true, sessionResume: true, rawTerminalFallback: true },
   opencode: {
     streamOutput: true,
     streamTools: true,

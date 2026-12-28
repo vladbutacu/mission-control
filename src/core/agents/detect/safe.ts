@@ -15,8 +15,9 @@ export const LIST_TIMEOUT_MS = 5_000;
 export const SECRET_NAME = /KEY|TOKEN|SECRET|AUTH|HEADER/i;
 
 /** Run a list command: argv array, no shell, 5 s timeout. */
-export async function runList(command: string, args: string[], timeoutMs = LIST_TIMEOUT_MS): Promise<string> {
+export async function runList(command: string, args: string[], timeoutMs = LIST_TIMEOUT_MS, cwd?: string): Promise<string> {
   const { stdout } = await execFileAsync(command, args, {
+    cwd,
     env: buildLaunchEnv(command),
     timeout: timeoutMs,
     maxBuffer: 4 * 1024 * 1024

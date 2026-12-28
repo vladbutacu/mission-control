@@ -507,3 +507,38 @@ it("reads OpenCode text parts without treating tool output as the answer", () =>
   ];
   expect(parseAgentOutput(events.map(event => JSON.stringify(event)).join("\n"), "opencode").reply).toBe("Evidence verified.");
 });
+
+describe("Pi JSON streams", () => {
+  const sessionId = "f9618720-eedd-44ff-bbbe-0db5981aa998";
+  const header = { type: "session", id: sessionId };
+  const end = { type: "agent_end", willRetry: false };
+  const settled = { type: "agent_settled", aborted: false };
+  const message = (stopReason: string) => ({
+    type: "message_end", message: { role: "assistant", stopReason,
+      content: [{ type: "thinking", thinking: "private" }, { type: "text", text: "answer" }],
+      usage: { input: 20, output: 5, cacheRead: 3, cacheWrite: 2, totalTokens: 30 } }
+  });
+  const parse = (...events: unknown[]) => parseAgentOutput(events.map(event => JSON.stringify(event)).join("\n"), "pi");
+  it("requires a finished turn and a successful final assistant message", () => {
+    expect(parse(header, message("stop"), end, settled)).toEqual({ sessionId, reply: "answer" });
+    expect(parse(header, message("stop"), end).errorReason).toBeTruthy();
+    expect(parse(header, message("stop"), end, { ...settled, aborted: true }).errorReason).toMatch(/aborted/);
+    expect(parse(header, message("stop"), { ...end, willRetry: true }, settled).errorReason).toBeTruthy();
+    expect(parse(header, message("stop")).errorReason).toBeTruthy();
+    for (const reason of ["aborted", "error", "length", "toolUse"]) {
+      expect(parse(header, message("stop"), message(reason), end, settled)).toMatchObject({ reply: "", errorReason: expect.any(String) });
+    }
+  });
+  it("streams text and tools and counts only completed message usage", () => {
+    const events: unknown[] = [];
+    for (const row of [header, { type: "message_update", usage: { totalTokens: 10 },
+      assistantMessageEvent: { type: "text_delta", delta: "hi" } },
+      { type: "tool_execution_start", toolName: "read", args: { path: "x" } },
+      { type: "tool_execution_end", result: "ok" }, message("stop")]) {
+      processAgentStreamLine(JSON.stringify(row), "pi", { onEvent: e => events.push(e) });
+    }
+    expect(events).toMatchObject([{ type: "session_id", sessionId }, { type: "text_delta", text: "hi" },
+      { type: "tool_call", tool: "read" }, { type: "tool_result", toolResult: "ok" },
+      { type: "usage", usageMode: "delta", usage: { inputTokens: 20, outputTokens: 5, cachedInputTokens: 3, cacheWriteTokens: 2 } }]);
+  });
+});

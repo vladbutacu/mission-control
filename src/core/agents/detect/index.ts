@@ -8,6 +8,7 @@ import { claudeFiles, readClaude } from "./claude.ts";
 import { codexFiles, readCodex } from "./codex.ts";
 import { FREEHAND_SCAN_TIMEOUT_MS, readFreehand } from "./freehand.ts";
 import { readCursor, readKiro } from "./kiro-cursor.ts";
+import { readPi } from "./pi.ts";
 import { opencodeFiles, readOpencode } from "./opencode.ts";
 import { displayPath, mtimeOf, runList, safeError, withTimeout } from "./safe.ts";
 import { supersededPoolIds } from "./superseded.ts";
@@ -22,6 +23,7 @@ type Reader = (ctx: DetectContext) => Promise<ReaderResult>;
 /** Tools with a reader. `files` are the fixed config paths whose mtimes bust the cache. */
 const READERS: Record<string, { read: Reader; files: (ctx: { home: string; projectDir?: string }) => string[]; configOnly?: true; timeoutMs?: number }> = {
   claude: { read: readClaude, files: claudeFiles, configOnly: true },
+  pi: { read: readPi, files: () => [] },
   opencode: { read: readOpencode, files: opencodeFiles },
   codex: { read: readCodex, files: codexFiles, configOnly: true },
   kiro: { read: readKiro, files: () => [] },
