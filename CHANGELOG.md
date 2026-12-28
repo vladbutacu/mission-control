@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.25.2
+
+### Patch Changes
+
+- f05020e: Home now shows background job reviews as color-coded rows in Needs you. In Settings, you can verify or refresh an existing GitHub CLI connection without losing project selections or linked issues.
+- 18c9ee0: Prevent an intermittent database error when multiple Assistant tasks open encrypted storage at startup.
+
 ## 0.25.1
 
 ### Patch Changes
