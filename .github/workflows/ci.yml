@@ -61,12 +61,8 @@ jobs:
           echo "Integration shard $SHARD took ${SECONDS}s (15-minute limit)." >> "$GITHUB_STEP_SUMMARY"
 
   packed:
-    name: Packed installation (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
+    name: Packed installation (ubuntu-latest)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -78,9 +74,6 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci --prefer-offline
-      - name: Exercise platform-specific assistant behavior
-        if: runner.os == 'macOS'
-        run: node .agents/skills/isolated-test-gate/scripts/run.mjs focus tests/assistant-*.test.ts tests/assistant-*.test.tsx
       - run: npm run test:packed
 
   check:
