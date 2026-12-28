@@ -7,7 +7,7 @@ import { ui } from "../src/ui/app/state.ts";
 import { connectStateEvents } from "../src/ui/data/events.ts";
 
 vi.mock("@ui/data/events.js", () => ({ connectStateEvents: vi.fn(), onConnectionChange: vi.fn() }));
-vi.mock("@ui/shell/update-pill.js", () => ({ startVersionPolling: vi.fn(), bindUpdatePill: vi.fn(), updatePillHtml: () => "" }));
+vi.mock("@ui/shell/update-pill.js", () => ({ startVersionPolling: vi.fn(), renderUpdatePill: vi.fn() }));
 
 function pending<T>() {
   let resolve!: (value: T) => void;

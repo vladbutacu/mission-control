@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import { ui } from "../src/ui/app/state.ts";
 
 vi.mock("@ui/data/events.js", () => ({ connectStateEvents: vi.fn(), onConnectionChange: vi.fn() }));
-vi.mock("@ui/shell/update-pill.js", () => ({ startVersionPolling: vi.fn(), bindUpdatePill: vi.fn(), updatePillHtml: () => "" }));
+vi.mock("@ui/shell/update-pill.js", () => ({ startVersionPolling: vi.fn(), renderUpdatePill: vi.fn() }));
 
 it("reserves Assistant through failure, recovers in place and ignores an obsolete page response", async () => {
   document.body.innerHTML = '<nav id="appRail"></nav><main id="viewContent"></main>';
