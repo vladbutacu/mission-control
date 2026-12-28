@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.25.1
+
+### Patch Changes
+
+- 26b23ec: Show the update button in the header as soon as an automatic or manual check finds a newer version.
+
 ## 0.25.0
 
 ### Minor Changes
