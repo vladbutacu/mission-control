@@ -1,4 +1,5 @@
 import type { DiscoveryResult } from "../../shared/connector-coverage.ts";
+import { previewGhAccount } from "../../connectors/gh-session.ts";
 import { ProjectSelectionChanged } from "../../connectors/store.ts";
 import { randomUUID } from "node:crypto";
 import { Router } from "express";
@@ -32,13 +33,20 @@ function discoveryResponse<T>(result: DiscoveryResult<T>, detailed: boolean) {
 export function createConnectorsRouter(options: ServerOptions): Router {
   const router = Router();
 
+  router.post("/connectors/:connectionId/gh-preview", asyncRoute(async (req, res) => {
+    const id = param(req.params["connectionId"], "connectionId");
+    res.set("Cache-Control", "no-store").json(await previewGhAccount(options.root, id));
+  }));
+
   router.post(
     "/connectors/:providerId/connect",
     asyncRoute(async (req, res) => {
       const providerId = asConnectorProviderId(param(req.params["providerId"], "providerId"));
-      const { connectionId, enroll, verifySubject, method = "token" } = req.body ?? {};
+      const { connectionId, enroll, verifySubject, refreshGeneration, method = "token" } = req.body ?? {};
       if ((verifySubject !== undefined && (method !== "gh" || !connectionId ||
           typeof verifySubject !== "string" || !/^[1-9]\d*$/.test(verifySubject))) ||
+          (refreshGeneration !== undefined && (method !== "gh" || !connectionId || verifySubject !== undefined ||
+            !Number.isSafeInteger(refreshGeneration) || refreshGeneration < 1)) ||
           (method !== "gh" && method !== "token") ||
           (connectionId !== undefined && (typeof connectionId !== "string" || !connectionId.trim())) ||
           (enroll !== undefined && (enroll !== true || connectionId !== undefined))) {
@@ -53,7 +61,7 @@ export function createConnectorsRouter(options: ServerOptions): Router {
           res.status(400).json({ error: "GitHub CLI auth is only available for GitHub." });
           return;
         }
-        res.json(await connectWithGhCli(options.root, { ...intent, verifySubject }));
+        res.json(await connectWithGhCli(options.root, { ...intent, verifySubject, refreshGeneration }));
         return;
       }
 

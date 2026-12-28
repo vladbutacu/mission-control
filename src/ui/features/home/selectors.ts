@@ -2,7 +2,7 @@ import { hasActiveReviewWork } from "../../../core/tasks/review-identity.ts";
 import { forgeReviewIsInactive } from "../../../core/merge-request/review-lifecycle.ts";
 import { liveness } from "@ui/app/state.js";
 import { isMergePending, taskIsProcessing, uiLegacyStatus } from "@ui/app/task-status.js";
-import type { AttentionKind } from "@ui/shared/attention.js";
+import { ATTENTION_ICON, type AttentionKind } from "@ui/shared/attention.js";
 import type { HarnessTask } from "@ui/app/types.js";
 
 export type AttentionSectionId =
@@ -13,6 +13,7 @@ export type AttentionSectionId =
   | "awaiting"
   | "merge"
   | "stalled"
+  | "job_review"
   | "tools"
   | "resumable";
 
@@ -25,6 +26,7 @@ export const ATTENTION_GROUPS: ReadonlyArray<{ id: AttentionSectionId; title: st
   { id: "awaiting", title: "Reply", kind: "reply", icon: "reply" },
   { id: "merge", title: "Merge", kind: "merge", icon: "merge" },
   { id: "stalled", title: "Stalled", kind: "degraded", icon: "clock" },
+  { id: "job_review", title: "Review background job", kind: "review", icon: ATTENTION_ICON.review },
   { id: "tools", title: "Tools", kind: "degraded", icon: "wrench" },
   { id: "resumable", title: "Resume", kind: "idle", icon: "pause" }
 ];

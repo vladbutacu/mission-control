@@ -86,10 +86,10 @@ function ConnectorsView({ state }: { state: ConnectorsState }) {
     document.dispatchEvent(new CustomEvent("harness:refresh"));
   }
 
-  async function handleConnectGh(verification?: { connectionId: string; verifySubject: string }): Promise<void> {
+  async function handleConnectGh(): Promise<void> {
     const result = await api<ConnectorConnection>("/api/connectors/github/connect", {
       method: "POST",
-      body: JSON.stringify({ method: "gh", ...(verification ?? { enroll: true }) })
+      body: JSON.stringify({ method: "gh", enroll: true })
     });
     if (result?.id) choose("github", result.id);
     toast("GitHub connected via CLI.", { tone: "success" });
@@ -211,7 +211,6 @@ function ConnectorsView({ state }: { state: ConnectorsState }) {
               syncing={!!selectedConnection && syncingClickUpConnectionIds.has(selectedConnection.id)}
               handlers={{
                 onConnectToken: handleConnectToken,
-                onVerifyGh: handleConnectGh,
                 onConnectGh: () => handleConnectGh().catch((err: unknown) => errorToast((err as Error).message)),
                 onProjects: handleProjects,
                 onDisconnect: handleDisconnect,

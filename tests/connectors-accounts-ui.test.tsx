@@ -72,7 +72,8 @@ it("requires a choice for duplicate names and never switches after revocation", 
 });
 
 async function click(label: string) {
-  const button = [...host.querySelectorAll<HTMLButtonElement>("button")].find((item) =>
+  const scope = host.querySelector("dialog[open]") ?? host;
+  const button = [...scope.querySelectorAll<HTMLButtonElement>("button")].find((item) =>
     item.getAttribute("aria-label") === label || item.textContent?.trim() === label);
   expect(button, label).toBeDefined();
   await act(async () => button!.click());
@@ -105,6 +106,7 @@ it("distinguishes replacing, adding and confirming a disconnect", async () => {
       field.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await click(action);
+    await vi.waitFor(() => expect(host.querySelector("dialog[open]")).toBeNull());
   }
   await click("Edit Sign-in method");
   await submit("Replace token");
@@ -229,21 +231,200 @@ it("allows narrowing automatic access to no projects", async () => {
   expect(host.textContent).toContain("None");
 });
 
-it("verifies the existing GitHub CLI connection without sending a replacement token", async () => {
+function legacyCli() {
   const prior = account("101", "github");
   delete prior.identity;
   prior.authMethod = "gh_cli";
-  await mount(prior);
-  await click("Edit Sign-in method");
-  const input = host.querySelector<HTMLInputElement>("dialog[open] #github-subject")!;
-  await act(async () => {
-    input.value = "42";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
+  return prior;
+}
+
+const preview = { login: "example", subject: "42" };
+const saves = () => api.mock.calls.filter(([url]) => url.endsWith("/github/connect"));
+
+it("uses warning rather than error styling for CLI verification in the rail and badge", async () => {
+  await mount(legacyCli());
+  for (const selector of [".catalog-item-status", ".catalog-badge"]) {
+    expect(host.querySelector(`${selector}.is-warn`)).toBeTruthy();
+    expect(host.querySelector(`${selector}.is-err`)).toBeNull();
+  }
+});
+
+it("keeps an open project draft through a background CLI session refresh", async () => {
+  const cli = { ...legacyCli(), identity: account("42").identity! };
+  await mount(cli);
+  await click("Edit Projects");
+  const box = () => host.querySelector<HTMLInputElement>("dialog[open] input[type=checkbox]");
+  await act(async () => box()!.click());
+  await mount({ ...cli, identity: { ...cli.identity, generation: 2 }, connectedAt: "2026-02-01" });
+  expect(box()?.checked).toBe(true);
+  await click("Save");
+  expect(api).toHaveBeenCalledWith("/api/connectors/101", {
+    method: "PATCH", body: JSON.stringify({ config: { projectIds: ["p"] }, expectedProjectIds: null })
   });
+});
+
+it("gates issue sync and requires explicit confirmation of the original CLI login and ID", async () => {
+  const prior = legacyCli();
+  await mount(prior);
+  expect(host.querySelector(".catalog-badge")?.textContent).toBe("Verification required");
+  expect(host.querySelector(".catalog-item-status.is-ok")).toBeNull();
+  expect(host.textContent).toMatch(/verify.*before syncing/i);
+  expect([...host.querySelectorAll("button")].some(b => b.textContent === "Sync issues" && !b.disabled)).toBe(false);
+  api.mockResolvedValueOnce(preview);
   await click("Verify account");
+  expect(api).toHaveBeenCalledWith("/api/connectors/101/gh-preview", { method: "POST" });
+  const dialog = host.querySelector("dialog[open]")!;
+  expect(dialog.textContent).toContain("example");
+  expect(dialog.textContent).toContain("42");
+  expect(dialog.textContent).toContain("original account");
+  expect(dialog.querySelector("input[type=password]")).toBeNull();
+  await click("Verify and save");
+  expect(saves()).toHaveLength(0);
+  await act(async () => dialog.querySelector<HTMLInputElement>("input[type=checkbox]")!.click());
+  const verified = { ...prior, identity: account("42").identity! };
+  api.mockResolvedValueOnce(verified);
+  await click("Verify and save");
   expect(api).toHaveBeenCalledWith("/api/connectors/github/connect", {
     method: "POST", body: JSON.stringify({ method: "gh", connectionId: "101", verifySubject: "42" })
   });
+  await mount(verified);
+  expect(host.querySelector(".catalog-badge")?.textContent).toBe("Connected");
+  await vi.waitFor(() => expect([...host.querySelectorAll("button")].some(b => b.textContent === "Sync issues" && !b.disabled)).toBe(true));
+  api.mockResolvedValueOnce({ items: [], coverage: { complete: true } });
+  await click("Sync issues");
+  expect(api).toHaveBeenCalledWith("/api/connectors/101/import?coverage=1", { method: "POST" });
+});
+
+it("drops late CLI previews and handles signed-out sessions without offering to save", async () => {
+  const prior = legacyCli();
+  await mount(prior, account("202", "github"));
+  await choose("101");
+  const delayed = Promise.withResolvers<unknown>();
+  api.mockReturnValueOnce(delayed.promise);
+  await click("Verify account");
+  await click("Close");
+  api.mockRejectedValueOnce(Error("Run gh auth login first."));
+  await click("Verify account");
+  await act(async () => delayed.resolve(preview));
+  expect(host.querySelector("dialog[open] [role=alert]")?.textContent).toContain("gh auth login");
+  expect(host.querySelector("dialog[open] input")).toBeNull();
+  expect(saves()).toHaveLength(0);
+});
+
+it("rejects a mismatched preview and clears confirmation when the method changes", async () => {
+  const prior = legacyCli();
+  await mount(prior);
+  api.mockResolvedValueOnce({ login: "other", subject: "42" });
+  await click("Verify account");
+  expect(host.querySelector("dialog[open] [role=alert]")?.textContent).toContain("gh auth switch");
+  expect(host.querySelector("dialog[open] [type=submit]")).toBeNull();
+  await click("Close");
+  api.mockResolvedValueOnce(preview);
+  await click("Verify account");
+  await act(async () => host.querySelector<HTMLInputElement>("dialog[open] input[type=checkbox]")!.click());
+  await mount(account("101", "github"));
+  expect(host.querySelector("dialog[open]")).toBeNull();
+  expect(saves()).toHaveLength(0);
+});
+
+it("blocks a second refresh when neither the save nor the state reload can be confirmed", async () => {
+  const cli = { ...legacyCli(), id: "uncertain", identity: account("42").identity! };
+  const other = { ...cli, id: "other", identity: account("43").identity! };
+  await mount(cli, other);
+  await choose(cli.id);
+  await click("Refresh");
+  api.mockRejectedValueOnce(Error("Lost response")).mockRejectedValueOnce(Error("Offline"));
+  await click("Refresh account");
+  await vi.waitFor(() => expect(host.querySelector("dialog[open] [role=alert]")?.textContent).toContain("Reload Settings"));
+  expect(host.querySelector("dialog[open] [type=submit]")).toBeNull();
+  await click("Close");
+  await choose(other.id);
+  await click("Refresh");
+  expect(host.querySelector("dialog[open]")?.textContent).toContain("GitHub ID 43");
+  await click("Cancel");
+  await choose(cli.id);
+  await click("Refresh");
+  expect(host.querySelector("dialog[open]")).toBeNull();
+  expect(saves()).toHaveLength(1);
+  expect(host.textContent).toContain("Reload Settings");
+  // Even remounting Settings with the same cached rows is not reconciliation.
+  act(() => render(null, host));
+  await mount(cli, other);
+  await choose(cli.id);
+  await click("Refresh");
+  expect(host.querySelector("dialog[open]")).toBeNull();
+  await mount({ ...cli, identity: { ...cli.identity, generation: 2 } }, other);
+  await click("Refresh");
+  expect(host.querySelector("dialog[open]")).toBeTruthy();
+});
+
+it("reconciles an interrupted verification before retrying and never resubmits a committed save", async () => {
+  const prior = legacyCli();
+  await mount(prior);
+  api.mockResolvedValueOnce(preview);
+  await click("Verify account");
+  await act(async () => host.querySelector<HTMLInputElement>("dialog[open] input[type=checkbox]")!.click());
+  const reload = Promise.withResolvers<unknown>();
+  api.mockRejectedValueOnce(Error("Lost response")).mockReturnValueOnce(reload.promise);
+  await click("Verify and save");
+  expect(api.mock.calls.at(-1)?.[0]).toBe("/api/state/scopes?scope=connectors");
+  expect(host.querySelector<HTMLButtonElement>("dialog[open] [type=submit]")?.disabled).toBe(true);
+  const verified = { ...prior, identity: account("42").identity! };
+  await act(async () => reload.resolve({ data: { connectors: { connections: [verified] } } }));
+  await vi.waitFor(() => expect(host.querySelector("dialog[open]")).toBeNull());
+  await click("Verify account");
+  expect(host.querySelector("dialog[open]")).toBeNull();
+  expect(api.mock.calls.filter(([url]) => url.endsWith("/gh-preview"))).toHaveLength(1);
+  expect(saves()).toHaveLength(1);
+  await mount(verified);
+  await click("Refresh");
+  expect(host.querySelector("dialog[open]")?.textContent).toContain("GitHub ID 42");
+});
+
+it("refreshes only the verified selection and ignores a late save after choosing another account", async () => {
+  const cli = { ...legacyCli(), identity: account("42").identity! };
+  await mount(cli, account("202", "github"));
+  await choose(cli.id);
+  const save = Promise.withResolvers<unknown>();
+  api.mockReturnValueOnce(save.promise);
+  await click("Refresh");
+  await click("Refresh account");
+  expect(api).toHaveBeenCalledWith("/api/connectors/github/connect", {
+    method: "POST", body: JSON.stringify({ method: "gh", connectionId: "101", refreshGeneration: 1 })
+  });
+  await choose("202");
+  await act(async () => save.resolve({ ...cli, identity: { ...cli.identity, generation: 2 } }));
+  expect(picker().value).toBe("202");
+  expect(host.querySelector("dialog[open]")).toBeNull();
+  await choose(cli.id);
+  await click("Refresh");
+  expect(host.querySelector("dialog[open]")).toBeNull();
+  expect(host.querySelector<HTMLButtonElement>('[aria-label="Edit Sign-in method"]')?.disabled).toBe(true);
+  await mount({ ...cli, identity: { ...cli.identity, generation: 2 } }, account("202", "github"));
+  await click("Refresh");
+  expect(host.querySelector("dialog[open]")).toBeTruthy();
+});
+
+it("locks the pending CLI save across selection changes and shows switch guidance on rejection", async () => {
+  const cli = { ...legacyCli(), id: "pending", identity: account("42").identity! };
+  await mount(cli, account("202", "github"));
+  await choose(cli.id);
+  const save = Promise.withResolvers<unknown>();
+  api.mockReturnValueOnce(save.promise);
+  await click("Refresh");
+  await click("Refresh account");
+  await choose("202");
+  await choose(cli.id);
+  await click("Refresh");
+  expect(host.querySelector("dialog[open]")).toBeNull();
+  const unchanged = { data: { connectors: { connections: [cli] } } };
+  api.mockResolvedValueOnce(unchanged);
+  await act(async () => save.reject(Error("Lost response")));
+  await vi.waitFor(() => expect(host.querySelector<HTMLButtonElement>('[aria-label="Edit Sign-in method"]')?.disabled).toBe(false));
+  await click("Refresh");
+  api.mockRejectedValueOnce(Error("Different account. Run `gh auth switch`.")).mockResolvedValueOnce(unchanged);
+  await click("Refresh account");
+  await vi.waitFor(() => expect(host.querySelector("dialog[open] [role=alert]")?.textContent).toContain("gh auth switch"));
 });
 
 it("drops retired project grants while comparing against the full saved selection", async () => {

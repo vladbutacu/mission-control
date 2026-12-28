@@ -6,7 +6,7 @@ import { $ } from "@ui/shell/dom.js";
 import { icon } from "@ui/shell/icons.js";
 import { RUNNING_MENU_EVENT } from "@ui/shell/running-menu.js";
 import { attentionSections, runningTasks } from "./selectors.js";
-import { AttentionSectionBlock, Icon } from "./attention-section.js";
+import { AttentionSectionBlock, Icon, JobReviewGroup } from "./attention-section.js";
 import { SetupChecklist } from "./setup-checklist.js";
 import { NotificationControl } from "./notification-control.js";
 import { ToolsGroup, useToolConditions } from "./tool-rows.js";
@@ -66,12 +66,7 @@ function HomeView() {
         {total > 0 ? (
           <div class={`queue${wide ? " is-wide" : ""}`}>
             {beforeTools.map((section) => <AttentionSectionBlock key={section.id} section={section} />)}
-            {reviews.map(review => (
-              <button key={review.id} type="button" class="home-link"
-                onClick={() => document.dispatchEvent(new CustomEvent("harness:open-job", { detail: review }))}>
-                Review background job · {review.label}
-              </button>
-            ))}
+            <JobReviewGroup reviews={reviews} />
             <ToolsGroup entries={tools} />
             {afterTools.map((section) => <AttentionSectionBlock key={section.id} section={section} />)}
           </div>

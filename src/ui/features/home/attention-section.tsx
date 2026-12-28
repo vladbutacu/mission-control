@@ -2,6 +2,7 @@ import { ui, relativeTime } from "@ui/app/state.js";
 import { navigate } from "@ui/app/router.js";
 import { icon } from "@ui/shell/icons.js";
 import type { HarnessTask } from "@ui/app/types.js";
+import type { JobReview } from "../../../shared/job-review.js";
 import { rowMeta } from "./row-meta.js";
 import { attentionGroup, type AttentionSection } from "./selectors.js";
 
@@ -9,12 +10,12 @@ export function Icon({ name, size = 16 }: { name: string; size?: number }) {
   return <span class="icon-slot" aria-hidden="true" dangerouslySetInnerHTML={{ __html: icon(name, size) }} />;
 }
 
-function projectName(task: HarnessTask): string | undefined {
+function projectName(task: Pick<HarnessTask, "projectId">): string | undefined {
   if (!task.projectId) return undefined;
   return ui.data?.projects?.find((project) => project.id === task.projectId)?.name;
 }
 
-/** One queue row. The whole row is the button: it opens the ticket, where the action happens. */
+/** The whole queue row is a button that opens the item needing attention. */
 export function QueueRow({
   title,
   project,
@@ -27,10 +28,10 @@ export function QueueRow({
   onOpen
 }: {
   title: string;
-  project: string | undefined;
-  detail: string;
-  hot: boolean;
-  age: string;
+  project?: string | undefined;
+  detail?: string;
+  hot?: boolean;
+  age?: string;
   groupTitle: string;
   kind: string;
   iconName: string;
@@ -63,6 +64,28 @@ export function GroupHead({ id, title, kind, iconName, count }: { id: string; ti
       <h2 id={id}>{title}</h2>
       <span class="queue-count">{count}</span>
     </div>
+  );
+}
+
+export function JobReviewGroup({ reviews }: { reviews: JobReview[] }) {
+  if (!reviews.length) return null;
+  const group = attentionGroup("job_review");
+  const headId = `home-section-${group.id}`;
+  return (
+    <section class="queue-group" aria-labelledby={headId} data-section={group.id} data-attn={group.kind}>
+      <GroupHead id={headId} title={group.title} kind={group.kind} iconName={group.icon} count={reviews.length} />
+      {reviews.map((review) => (
+        <QueueRow
+          key={review.id}
+          title={review.projectId ? review.jobId.replace(/-/g, " ") : review.label}
+          project={projectName(review) ?? review.projectId}
+          groupTitle={group.title}
+          kind={group.kind}
+          iconName={group.icon}
+          onOpen={() => document.dispatchEvent(new CustomEvent("harness:open-job", { detail: review }))}
+        />
+      ))}
+    </section>
   );
 }
 

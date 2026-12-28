@@ -3,7 +3,8 @@ import type { DiscoveryResult } from "../shared/connector-coverage.ts";
 import { isDeepStrictEqual } from "node:util";
 import { identityFor, knownProvider } from "./enrollment.ts";
 import { withCredentialStage } from "./rotation.ts";
-import { getGhToken, isGhAuthenticated } from "./auth/gh-cli.ts";
+import { readGhSession } from "./gh-session.ts";
+import { isGhAuthenticated } from "./auth/gh-cli.ts";
 import { CONNECTOR_PROVIDERS } from "./registry.ts";
 import {
   deleteConnection,
@@ -85,8 +86,7 @@ async function selectTarget(root: string, provider: ConnectorProviderId, options
 }
 
 async function verifyAccount(provider: ConnectorProviderId, active: ConnectorConnection | null,
-  token: string, fetchImpl: FetchLike, vault: ConnectorVault) {
-  const account = await resolveAccount(provider, token, fetchImpl);
+  account: ProviderAccount, fetchImpl: FetchLike, vault: ConnectorVault, method: ConnectorConnection["authMethod"]) {
   const identity = identityFor(provider, account.id, (active?.identity?.generation ?? 0) + 1);
   if (active) {
     let owner = active.identity;
@@ -96,9 +96,13 @@ async function verifyAccount(provider: ConnectorProviderId, active: ConnectorCon
       if (!prior) throw new Error("Cannot verify existing account.");
       owner = identityFor(provider, (await resolveAccount(provider, prior.accessToken, fetchImpl)).id, 1);
     }
-    if (owner.subject !== identity.subject) throw new Error("Replacement belongs to a different account.");
+    if (owner.subject !== identity.subject) {
+      throw new Error(method === "gh_cli"
+        ? "GitHub CLI is signed in to a different account. Run `gh auth switch` to select the original account, then try again."
+        : "Replacement belongs to a different account.");
+    }
   }
-  return { account, identity };
+  return identity;
 }
 
 function replacementLabel(current: ConnectorConnection | undefined, account: ProviderAccount): string {
@@ -142,7 +146,8 @@ async function retirePrevious(root: string, provider: ConnectorProviderId, vault
 
 function checkActive(current: ConnectorConnection | undefined, active: ConnectorConnection | null): void {
   if (current?.id !== active?.id || current?.credentialId !== active?.credentialId ||
-      current?.authMethod !== active?.authMethod || current?.connectedAt !== active?.connectedAt) {
+      current?.authMethod !== active?.authMethod || current?.connectedAt !== active?.connectedAt ||
+      current?.accountLabel !== active?.accountLabel || !isDeepStrictEqual(current?.identity, active?.identity)) {
     throw new Error("Connection changed during token validation.");
   }
 }
@@ -165,7 +170,8 @@ export async function connectWithToken(
   const credentialId = active ? crypto.randomUUID() : id;
   let committed = false;
   try {
-    const { account, identity } = await verifyAccount(providerId, active, trimmed, fetchImpl, vault);
+    const account = await resolveAccount(providerId, trimmed, fetchImpl);
+    const identity = await verifyAccount(providerId, active, account, fetchImpl, vault, "token");
     await retirePrevious(root, providerId, vault);
     return await withCredentialStage(root, providerId, credentialId, vault, async (markPublished) => {
       await vault.set(credentialId, { accessToken: trimmed });
@@ -219,21 +225,28 @@ export async function connectWithToken(
 
 export async function connectWithGhCli(
   root: string,
-  options?: ConnectOptions & { verifySubject?: string }
+  options?: ConnectOptions & { verifySubject?: string; refreshGeneration?: number }
 ): Promise<ConnectorConnection> {
   const vault = options?.vault ?? getConnectorVault();
   const fetchImpl = options?.fetchImpl ?? fetch;
   const active = await selectTarget(root, "github", options);
-  const token = await getGhToken();
   const verifying = options?.verifySubject !== undefined;
-  if (verifying && (!options.connectionId || active?.authMethod !== "gh_cli" || active.identity)) {
+  if (options?.connectionId !== undefined && active?.authMethod !== "gh_cli") {
+    throw new Error("Select a GitHub CLI connection. The sign-in method changed.");
+  }
+  if (options?.refreshGeneration !== undefined && (verifying || !options.connectionId ||
+      active?.identity?.generation !== options.refreshGeneration)) {
+    throw new Error("The GitHub CLI connection changed. Reload before refreshing.");
+  }
+  if (verifying && (!options.connectionId || !active || active.identity)) {
     throw Error("Select an unverified GitHub CLI connection.");
   }
-  const { account, identity } = await verifyAccount("github", verifying ? null : active, token, fetchImpl, vault);
-  if (verifying && (options.verifySubject !== identity.subject || account.accountLabel === "GitHub user" ||
+  const { account, subject } = await readGhSession(fetchImpl);
+  if (verifying && (options.verifySubject !== subject ||
       active?.accountLabel?.toLowerCase() !== account.accountLabel.toLowerCase())) {
-    throw Error("The GitHub CLI login and account ID must match the original account.");
+    throw Error("The GitHub CLI login and account ID must match the original account. Run `gh auth switch` and try again.");
   }
+  const identity = await verifyAccount("github", verifying ? null : active, account, fetchImpl, vault, "gh_cli");
   await retirePrevious(root, "github", vault);
   const connection = await saveConnection(root, (connections) => {
     const current = checkTarget(connections, "github", active, options);
@@ -299,9 +312,9 @@ export async function getConnectorAccessToken(
   let token: string | undefined;
   if (connection.authMethod === "gh_cli") {
     if (!connection.identity || connection.providerId !== "github") return null;
-    token = await getGhToken();
-    const profile = await fetchGithubAccount(token, options.fetchImpl ?? fetch);
-    if (identityFor("github", profile.id, 1).subject !== connection.identity.subject) return null;
+    const session = await readGhSession(options.fetchImpl ?? fetch);
+    if (session.subject !== connection.identity.subject) return null;
+    token = session.token;
   } else {
     const vault = options.vault ?? getConnectorVault();
     token = (await vault.get(connection.credentialId ?? connectionId))?.accessToken;
@@ -323,6 +336,13 @@ export async function patchConnectorConfig(
   expectedProjectIds?: ProjectSelection
 ): Promise<ConnectorConnection> {
   return updateConnectionConfig(root, connectionId, config, actor, expectedProjectIds);
+}
+
+function missingAccess(connection: ConnectorConnection) {
+  if (connection.authMethod !== "gh_cli") return new Error(`Missing token for connection: ${connection.id}`);
+  return new Error(connection.identity
+    ? "Switch to the original GitHub CLI account with `gh auth switch`, then refresh the connection."
+    : "Verify the original GitHub CLI account in Settings before syncing issues.");
 }
 
 export async function listConnectorResources(
@@ -348,9 +368,7 @@ export async function discoverResources(
     root,
     ...options
   });
-  if (!token) {
-    throw new Error(`Missing token for connection: ${connectionId}`);
-  }
+  if (!token) throw missingAccess(connection);
   const fetchImpl = options?.fetchImpl ?? fetch;
   if (connection.providerId === "github" || connection.providerId === "gitlab") {
     const github = connection.providerId === "github";
@@ -389,9 +407,7 @@ export async function importConnectorTasks(
     root,
     ...options
   });
-  if (!token) {
-    throw new Error(`Missing token for connection: ${connectionId}`);
-  }
+  if (!token) throw missingAccess(connection);
   const fetchImpl = options?.fetchImpl ?? fetch;
   const inputs = await importTasks(root, connection, token, fetchImpl, scan);
   return inputs.map(task => task.upstream ? { ...task, upstream: { ...task.upstream, connectionId } } : task);

@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import request from "supertest";
@@ -7,7 +7,8 @@ import { listTasks, updateTask } from "../src/core/tasks/tasks.ts";
 import { createServer } from "../src/server/app.ts";
 import { setGhExecImpl, resetGhExecImpl } from "../src/connectors/auth/gh-cli.ts";
 import { MemoryConnectorVault } from "../src/connectors/vault/memory.ts";
-import { saveConnection } from "../src/connectors/store.ts";
+import { dashboardAccess } from "../src/server/dashboard-access.ts";
+import { getConnection, saveConnection } from "../src/connectors/store.ts";
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 
 describe("connectors API", () => {
@@ -89,6 +90,69 @@ describe("connectors API", () => {
         .expect(200);
       expect(connected.body.authMethod).toBe("gh_cli");
       expect(connected.body.accountLabel).toBe("octocat");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("previews only the CLI login and ID, rejects a switch before confirmation and syncs after refresh", async () => {
+    const legacy = await saveConnection(root, {
+      id: "old", providerId: "github", status: "connected", authMethod: "gh_cli", accountLabel: "Example",
+      connectedAt: "fixture", config: { projectIds: ["p"], github: { owner: "example" } }
+    });
+    const access = dashboardAccess(root);
+    await access.initialize(4827);
+    const app = access.protect(createServer({ root, testMode: true, vault }));
+    const auth = await readFile(path.join(root, "data/auth/token"), "utf8");
+    const post = (url: string) => request(app).post(`/api/connectors/${url}`).set("Host", "127.0.0.1:4827");
+    const authorized = (url: string) => post(url).auth(auth, { type: "bearer" });
+    const preview = "old/gh-preview";
+    const confirm = { method: "gh", connectionId: "old", verifySubject: "42" };
+    const originalFetch = globalThis.fetch;
+    let user = { id: 42, login: "example" };
+    let signedIn = true;
+    setGhExecImpl(async () => {
+      if (!signedIn) throw Error("stderr secret-fixture");
+      return { stdout: "secret-fixture", stderr: "" };
+    });
+    globalThis.fetch = async input => {
+      const url = new URL(String(input));
+      if (url.pathname === "/user") return Response.json({ ...user, email: "private" });
+      if (url.pathname === "/user/repos") return Response.json([{ full_name: "example/app", owner: { login: "example" }, name: "app" }]);
+      if (url.pathname === "/repos/example/app/issues") return Response.json([
+        { number: 5, title: "Open issue", html_url: "https://github.com/example/app/issues/5" }
+      ]);
+      throw Error("unexpected request");
+    };
+    try {
+      await post(preview).expect(401);
+      const before = await authorized("old/import").expect(400);
+      expect(before.body.error).toMatch(/verify/i);
+      const response = await authorized(preview).expect(200);
+      expect(response.body).toEqual({ login: "example", subject: "42" });
+      for (user of [{ id: 43, login: "example" }, { id: 42, login: "other" }]) {
+        await authorized("github/connect").send(confirm).expect(400);
+      }
+      user = { id: 42, login: "user-secret-fixture" };
+      const unsafe = await authorized(preview).expect(400);
+      expect(unsafe.text).not.toContain("secret-fixture");
+      signedIn = false;
+      for (const result of [await authorized(preview).expect(400), await authorized("github/connect").send(confirm).expect(400)]) {
+        expect(result.body.error).toContain("gh auth login");
+        expect(result.text).not.toContain("secret-fixture");
+      }
+      expect(await getConnection(root, legacy.id)).toEqual(legacy);
+      signedIn = true;
+      user = { id: 42, login: "example" };
+      await authorized("github/connect").send(confirm).expect(200);
+      const refreshed = await authorized("github/connect").send({ method: "gh", connectionId: "old", refreshGeneration: 1 }).expect(200);
+      expect(refreshed.body).toMatchObject({ id: "old", config: legacy.config, identity: { subject: "42", generation: 2 } });
+      const issues = await authorized("old/import?coverage=1").expect(200);
+      expect(issues.body).toMatchObject({ items: [{ title: expect.stringContaining("Open issue") }], coverage: { complete: true } });
+      await authorized("github/connect").send({ method: "token", token: "fixture", connectionId: "old" }).expect(200);
+      await authorized(preview).expect(400);
+      await authorized("github/connect").send({ method: "gh", connectionId: "old", refreshGeneration: 2 }).expect(400);
+      expect((await getConnection(root, legacy.id))?.authMethod).toBe("token");
     } finally {
       globalThis.fetch = originalFetch;
     }

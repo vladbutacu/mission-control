@@ -1,6 +1,7 @@
 import type { ConnectorConnection, ConnectorProviderStatus } from "../../../core/types.ts";
 import type { ComponentChildren } from "preact";
-import { useState } from "preact/hooks";
+import { previewGhSession, saveGhSession, type GhPreview, type GhSaveStatus } from "./gh-session.js";
+import { useRef, useState } from "preact/hooks";
 import { EditDialog, EditField, EditGroup } from "@ui/shared/components/edit-dialog.js";
 import { EditRow, EditRowList, FactRow } from "@ui/shared/components/edit-row.js";
 
@@ -55,36 +56,70 @@ function TokenField({ provider, id, value, onInput }: { provider: ConnectorProvi
 }
 
 /** Connected provider: one "Connection" row opens the sign-in dialog, where Disconnect lives (lower left). */
-export function ConnectionSection({
-  provider,
-  connection,
-  name,
-  children,
-  onVerifyGh,
-  onConnectToken,
-  onDisconnect
-}: {
+export function ConnectionSection({ children, sessionKey, ...props }: {
+  sessionKey: string | undefined;
+  children?: ComponentChildren;
+} & SignInProps) {
+  const { connection, provider } = props;
+  const scopes = connection.scopes ?? [];
+  return (
+    <EditRowList title="Connection">
+      <SignInRow key={sessionKey} {...props} />
+      {children}
+      {provider.id === "clickup" ? (
+        <FactRow label="Lists synced" value={relativeTime(connection.config.clickup?.resourcesSyncedAt)} />
+      ) : (
+        <FactRow label="Token scopes" value={scopes.length ? scopes.join(" · ") : "-"} mono />
+      )}
+      {(connection.authMethod !== "gh_cli" || connection.identity) && <FactRow label="Connected" value={relativeTime(connection.connectedAt)} />}
+    </EditRowList>
+  );
+}
+
+interface SignInProps {
   provider: ConnectorProviderStatus;
   connection: ConnectorConnection;
   name: string;
-  children?: ComponentChildren;
-  onVerifyGh?: (verification: { connectionId: string; verifySubject: string }) => Promise<void>;
+  saveStatus: GhSaveStatus | undefined;
   onConnectToken: (providerId: string, token: string) => Promise<void>;
   onDisconnect: (connectionId: string) => Promise<void>;
-}) {
-  const [open, setOpen] = useState(false);
+}
+
+function SignInRow({ provider, connection, name, saveStatus, onConnectToken, onDisconnect }: SignInProps) {
+  const [mode, setMode] = useState<"token" | "cli" | null>(null);
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const isClickUp = provider.id === "clickup";
-  const verify = connection.authMethod === "gh_cli" && !connection.identity && onVerifyGh;
-  const scopes = connection.scopes ?? [];
+  const [preview, setPreview] = useState<GhPreview | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const reloadRequired = saveStatus === "unknown" || saveStatus === "saved";
+  const request = useRef(0);
+  const cli = connection.authMethod === "gh_cli";
+  const verify = cli && !connection.identity;
 
   function close(): void {
-    setOpen(false);
+    request.current++;
+    setMode(null);
+    setPreview(null);
+    setConfirmed(false);
     setToken("");
     setError(null);
   }
+
+  async function openCli() {
+    setMode("cli");
+    if (!verify) return;
+    const ticket = ++request.current;
+    try {
+      const account = await previewGhSession(connection.id);
+      if (ticket !== request.current) return;
+      setPreview(account);
+    } catch (err) {
+      if (ticket === request.current) setError((err as Error).message);
+    }
+  }
+
+  const mismatch = preview && preview.login.toLowerCase() !== connection.accountLabel?.toLowerCase();
 
   async function run(action: () => Promise<void>): Promise<void> {
     setBusy(true);
@@ -93,6 +128,10 @@ export function ConnectionSection({
       await action();
       close();
     } catch (err) {
+      if (mode === "cli" && verify) {
+        setConfirmed(false);
+        setPreview(null);
+      }
       setError((err as Error).message);
     } finally {
       setBusy(false);
@@ -100,35 +139,40 @@ export function ConnectionSection({
   }
 
   return (
-    <EditRowList title="Connection">
+    <>
       <EditRow
         label="Sign-in method"
-        value={verify ? "Verify GitHub CLI account" : authMethodLabel(connection.authMethod)}
-        onOpen={() => setOpen(true)}
+        value={authMethodLabel(connection.authMethod)}
+        hint={verify ? "Verify your original account before syncing issues." : null}
+        hintId="connection-verification"
+        disabled={!!saveStatus}
+        onOpen={() => verify ? void openCli() : setMode("token")}
+        aside={cli && <button class="btn" type="button" onClick={openCli} disabled={!!saveStatus}>
+          {verify ? "Verify account" : "Refresh"}
+        </button>}
       />
-      {children}
-      {isClickUp ? (
-        <FactRow label="Lists synced" value={relativeTime(connection.config.clickup?.resourcesSyncedAt)} />
-      ) : (
-        <FactRow label="Token scopes" value={scopes.length ? scopes.join(" · ") : "-"} mono />
-      )}
-      <FactRow label="Connected" value={relativeTime(connection.connectedAt)} />
+      {reloadRequired && <p role="alert">Reload Settings to check the current account.</p>}
 
       <EditDialog
-        open={open}
+        open={mode !== null}
         title={`${provider.displayName} · Connection`}
-        description={verify ? `Confirm the original account for ${name} to resume syncing linked issues.` : `Signed in as ${name} (${authMethodLabel(connection.authMethod)}). Paste a new token to replace it.`}
-        primaryLabel={verify ? "Verify account" : "Replace token"}
+        description={verify ? `Confirm the original account for ${name} to resume syncing linked issues.`
+          : mode === "cli" ? "Refresh the GitHub CLI session without changing projects or linked issues."
+          : `Signed in as ${name} (${authMethodLabel(connection.authMethod)}). Paste a new token to replace it.`}
+        primaryLabel={verify ? "Verify and save" : mode === "cli" ? "Refresh account" : "Replace token"}
+        readOnly={mode === "cli" && (reloadRequired || (verify && (!preview || !!mismatch)))}
         busy={busy}
         dirty={Boolean(token)}
-        error={error}
+        error={mismatch ? "The login does not match. Run `gh auth switch` to select the original account, then reopen this dialog." : error}
         onClose={close}
         onSubmit={() => {
-          const trimmed = token.trim();
-          if (verify) {
-            if (!/^[1-9]\d*$/.test(trimmed)) return setError("Enter the numeric GitHub account ID.");
-            return run(() => verify({ connectionId: connection.id, verifySubject: trimmed }));
+          if (mode === "cli") {
+            if (verify && !confirmed) return setError("Confirm that this is the original account first.");
+            const subject = connection.identity?.subject ?? preview?.subject;
+            if (subject) return run(() => saveGhSession(connection, subject));
+            return;
           }
+          const trimmed = token.trim();
           if (!trimmed) {
             setError("Paste a new token first, or press Cancel.");
             return;
@@ -143,14 +187,20 @@ export function ConnectionSection({
         }}
       >
         <EditGroup title="Sign-in">
-          {verify ? (
-            <EditField label="GitHub account ID" htmlFor="github-subject" hint={<span>Check your original account with <code>gh api user --jq .id</code></span>}>
-              <input id="github-subject" class="input" inputMode="numeric" value={token} onInput={e => setToken(e.currentTarget.value)} />
-            </EditField>
-          ) : <TokenField provider={provider} id={`token-${provider.id}`} value={token} onInput={setToken} />}
+          {mode === "token" && <TokenField provider={provider} id={`token-${provider.id}`} value={token} onInput={setToken} />}
+          {mode === "cli" && (connection.identity ? <FactRow label={name} value={`GitHub ID ${connection.identity.subject}`} />
+            : preview ? <>
+              <FactRow label={preview.login} value={`GitHub ID ${preview.subject}`} />
+              {!mismatch && <label class="edit-field-label">
+                <input type="checkbox" checked={confirmed} disabled={busy} onChange={event => {
+                  setConfirmed(event.currentTarget.checked);
+                  setError(null);
+                }} /> This is the original account for my linked issues.
+              </label>}
+            </> : !error && <span role="status">Checking GitHub CLI…</span>)}
         </EditGroup>
       </EditDialog>
-    </EditRowList>
+    </>
   );
 }
 

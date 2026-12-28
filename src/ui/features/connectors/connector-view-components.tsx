@@ -1,4 +1,5 @@
 import { Fragment } from "preact";
+import { useGhSaveStatus } from "./gh-session.js";
 import type {
   ConnectorConnection,
   ProjectSelection,
@@ -28,7 +29,14 @@ function SpinningIcon({ name, size = 16, spinning = false }: { name: string; siz
   return <span dangerouslySetInnerHTML={{ __html: icon(name, size, spinning ? "icon icon-spin" : "icon") }} />;
 }
 
-function StatusBadge({ connection }: { connection?: Pick<ConnectorConnection, "status" | "lastError"> }) {
+type CliState = Partial<Pick<ConnectorConnection, "authMethod" | "identity">>;
+type AccountStatus = Pick<ConnectorConnection, "status" | "lastError"> & CliState;
+
+function requiresVerification(account: CliState) {
+  return account.authMethod === "gh_cli" && !account.identity;
+}
+
+function StatusBadge({ connection }: { connection?: AccountStatus }) {
   if (!connection) {
     return (
       <span class="catalog-badge is-off">
@@ -36,6 +44,9 @@ function StatusBadge({ connection }: { connection?: Pick<ConnectorConnection, "s
         Not connected
       </span>
     );
+  }
+  if (requiresVerification(connection)) {
+    return <span class="catalog-badge is-warn"><span class="catalog-badge-dot" />Verification required</span>;
   }
   if (connection.status === "error") {
     return (
@@ -53,7 +64,7 @@ function StatusBadge({ connection }: { connection?: Pick<ConnectorConnection, "s
   );
 }
 
-type CatalogAccount = { providerId: ConnectorProviderStatus["id"]; accountLabel?: string };
+type CatalogAccount = CliState & { providerId: ConnectorProviderStatus["id"]; accountLabel?: string };
 
 function CatalogItem({
   provider,
@@ -68,7 +79,8 @@ function CatalogItem({
 }) {
   const connected = accounts.length > 0;
   const sub = accounts.length > 1 ? `${accounts.length} accounts` : accounts[0]?.accountLabel ?? (connected ? "Connected" : "Not connected");
-  const statusClass = connected ? "is-ok" : "is-off";
+  const verify = accounts.some(requiresVerification);
+  const statusClass = verify ? "is-warn" : "is-ok";
 
   return (
     <button
@@ -83,7 +95,7 @@ function CatalogItem({
       </span>
       <span class="catalog-item-meta">
         <span class="catalog-item-name">{provider.displayName}</span>
-        <span class="catalog-item-sub">{sub}</span>
+        <span class="catalog-item-sub">{verify ? "Verification required" : sub}</span>
       </span>
       {connected ? (
         <span class={`catalog-item-status ${statusClass}`} aria-hidden="true" />
@@ -150,7 +162,7 @@ export function Catalog({
       {connected.length ? (
         <div class="catalog-group">
           <div class="catalog-group-head">
-            Connected <span class="catalog-group-count">{connected.length}</span>
+            {connections.some(requiresVerification) ? "Configured" : "Connected"} <span class="catalog-group-count">{connected.length}</span>
           </div>
           {connected.map((provider) => {
             const accounts = connections.filter(row => row.providerId === provider.id);
@@ -195,7 +207,7 @@ export function Catalog({
   );
 }
 
-export function IdentityHeader({ provider, connection, choosing }: { choosing: boolean; provider: ConnectorProviderStatus; connection?: Pick<ConnectorConnection, "status" | "lastError"> }) {
+export function IdentityHeader({ provider, connection, choosing }: { choosing: boolean; provider: ConnectorProviderStatus; connection?: AccountStatus }) {
   return (
     <header class="catalog-id-head">
       <span class="catalog-id-logo">
@@ -216,7 +228,6 @@ export function IdentityHeader({ provider, connection, choosing }: { choosing: b
 
 export interface DetailHandlers {
   onConnectToken: (providerId: string, token: string) => Promise<void>;
-  onVerifyGh?: (verification: { connectionId: string; verifySubject: string }) => Promise<void>;
   onConnectGh: () => Promise<void>;
   onDisconnect: (connectionId: string) => Promise<void>;
   onProjects?: (connectionId: string, ids: string[], expectedProjectIds: ProjectSelection) => Promise<void>;
@@ -248,6 +259,11 @@ export function DetailPanel({
 }) {
   const connected = !!connection && connection.status === "connected";
   const isClickUp = provider.id === "clickup";
+  const saveStatus = useGhSaveStatus(connection);
+  // A session change invalidates any open confirmation and the old issue discovery scope.
+  const sessionKey = connection?.authMethod === "gh_cli"
+    ? JSON.stringify([connection.id, connection.accountLabel, connection.identity?.generation, connection.connectedAt])
+    : connection?.id;
 
   return (
     <div class="catalog-detail-inner">
@@ -256,11 +272,12 @@ export function DetailPanel({
       {connected && connection ? (
         <Fragment key={connection.id}>
           <ConnectionSection
+            sessionKey={sessionKey}
+            saveStatus={saveStatus}
             provider={provider}
             connection={connection}
             name={accountName(connection, picker?.accounts ?? [])}
             onConnectToken={handlers.onConnectToken}
-            {...(handlers.onVerifyGh && { onVerifyGh: handlers.onVerifyGh })}
             onDisconnect={handlers.onDisconnect}
           >
             {!isClickUp && picker && handlers.onProjects ? (
@@ -290,8 +307,10 @@ export function DetailPanel({
               </section>
             </>
           ) : null}
-          <IssueDiscoveryPanel key={connection.id} connectionId={connection.id} provider={connection.providerId}
-            disabled={connection.status !== "connected" || (isClickUp && subscribedListCount(connection) === 0)} />
+          {!requiresVerification(connection) && (
+            <IssueDiscoveryPanel key={sessionKey} connectionId={connection.id} provider={connection.providerId}
+              disabled={!!saveStatus || (isClickUp && subscribedListCount(connection) === 0)} />
+          )}
         </Fragment>
       ) : picker && picker.selected !== null ? null : (
         <ConnectSection provider={provider} onConnectToken={handlers.onConnectToken} onConnectGh={handlers.onConnectGh} />
