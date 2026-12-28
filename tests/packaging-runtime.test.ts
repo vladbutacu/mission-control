@@ -26,11 +26,23 @@ it("enforces the required Pi runtime at installation and both startup entry poin
   expect(readFileSync("bin/mc.js", "utf8")).toContain("scripts/check-node.mjs");
 });
 
-it("gates the packed package on the minimum Node release and macOS assistant tests", () => {
-  const ci = readFileSync(".github/workflows/ci.yml", "utf8");
-  expect(ci).toContain('node-version: "22.19.0"');
-  expect(ci).toContain("focus tests/assistant-*.test.ts");
-  expect(ci).toContain("if: runner.os == 'macOS'");
+it("keeps the minimum Node package check and all Linux gates independent of macOS", () => {
+  const { jobs } = parse(readFileSync(".github/workflows/ci.yml", "utf8"));
+  expect(jobs.check.needs).toEqual(["quality", "integration", "packed", "node26-from-source"]);
+  for (const job of Object.values(jobs)) expect(job).toMatchObject({ "runs-on": "ubuntu-latest" });
+  expect(jobs.packed.steps).toContainEqual(expect.objectContaining({ with: expect.objectContaining({ "node-version": "22.19.0" }) }));
+  expect(jobs.packed.steps).toContainEqual({ run: "npm run test:packed" });
+});
+
+it("runs macOS assistant and packed installation checks separately on main and on demand", () => {
+  const workflow = parse(readFileSync(".github/workflows/macos.yml", "utf8"));
+  expect(workflow.on).toEqual({ push: { branches: ["main"] }, workflow_dispatch: null });
+  const job = workflow.jobs.packed;
+  expect(job["runs-on"]).toBe("macos-latest");
+  expect(job.steps).toContainEqual(expect.objectContaining({
+    run: "node .agents/skills/isolated-test-gate/scripts/run.mjs focus tests/assistant-*.test.ts tests/assistant-*.test.tsx"
+  }));
+  expect(job.steps).toContainEqual({ run: "npm run test:packed" });
 });
 
 it("starts native release PR checks without dispatching duplicate workflows", () => {
