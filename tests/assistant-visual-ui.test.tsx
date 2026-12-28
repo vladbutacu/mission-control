@@ -2,8 +2,6 @@
 /* global document */
 import { h, render } from "preact";
 import { afterEach, expect, it, vi } from "vitest";
-
-
 import { act } from "preact/test-utils";
 import { PersonalReader } from "../src/ui/features/assistant/viewer/personal.js";
 import type { ActivitySurface, ActivityComponent } from "../src/shared/assistant-visual.ts";
@@ -16,24 +14,27 @@ const series = {
   rows: [["Research", -2], ["Prototype", 3.5], ["Launch", 0]],
 } satisfies ActivityComponent["series"];
 
-function display(overrides: Partial<ActivityComponent>, catalogId = "urn:mission-control:sam:activity:1") {
+async function display(overrides: Partial<ActivityComponent>, catalogId = "urn:mission-control:sam:activity:1") {
   const visual = {
     version: "1.0", createSurface: { surfaceId: "c2d01b72-2cde-4e06-b5c9-134e0c48d54c", catalogId, components: [{
       id: "root", component: "BarChart", xAxis: 0, yAxis: 1, labels: "value", orientation: "vertical", series, ...overrides,
     }] },
   } as ActivitySurface;
-  return act(async () => render(h(PersonalReader, {
+  await act(async () => render(h(PersonalReader, {
     profile: { dashboard: "https://dashboard.invalid", model: "fixture", destination: "model.invalid",
       context: "one", name: "Sam", timeZone: "UTC", sources: [] },
     chat: { id: "a", revision: 1, turns: [{ id: "one", text: "Chart", answer: "**Approved** figures", visual, answeredAt: 12345 }] },
     send: async () => {}, clearChat: async () => undefined,
   }), root));
+  // The first import renders the validated surface. Its effect starts the chart import.
+  await act(() => vi.dynamicImportSettled());
+  await act(() => vi.dynamicImportSettled());
 }
 
 it("replays generic data with Markdown and an accessible table before reply controls", async () => {
   await display({ orientation: "horizontal" });
   expect(root.querySelector(".reply-body strong")?.textContent).toBe("Approved");
-  await vi.waitFor(() => expect(root.querySelector(".activity-plot")).toBeTruthy());
+  expect(root.querySelector(".activity-plot")).toBeTruthy();
   const figure = root.querySelector(".activity-visual")!;
   expect(figure.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe("Project estimates");
   expect(figure.querySelector("table")?.textContent).toContain("Prototype");
@@ -45,7 +46,7 @@ it("replays generic data with Markdown and an accessible table before reply cont
   expect(figure.nextElementSibling?.querySelector('[aria-label="Copy reply"]')).toBeTruthy();
   await display({ component: "DataTable", yAxis: 0 });
   expect(root.querySelector(".activity-visual details")).toBeNull();
-  await vi.waitFor(() => expect(root.querySelectorAll(".activity-visual tbody tr")).toHaveLength(3));
+  expect(root.querySelectorAll(".activity-visual tbody tr")).toHaveLength(3);
   await display({}, "https://invalid.invalid/catalog");
   expect(root.querySelector(".activity-visual")).toBeNull();
   expect(root.textContent).toContain("Approved figures");
@@ -59,7 +60,7 @@ it("shows daily coverage and actual dates for an interrupted time series", async
     rows: [["2026-03-23", 2], ["2026-03-24", null], ["2026-03-25", 0], ["2026-03-26", null]],
     coverage: ["complete", "unavailable", "complete", "partial"],
   } });
-  await vi.waitFor(() => expect(root.querySelector(".activity-plot")).toBeTruthy());
+  expect(root.querySelector(".activity-plot")).toBeTruthy();
   const figure = root.querySelector(".activity-visual")!;
   expect(figure.textContent).toContain("Europe/Amsterdam");
   expect(figure.textContent).toContain("None so far");
@@ -73,8 +74,8 @@ it("retains the exact table if the chart module cannot load", async () => {
   vi.doMock("../src/ui/features/assistant/viewer/activity-plot.js", () => { throw Error("offline"); });
   try {
     await display({ series: { ...series, rows: [["A", Number.MAX_VALUE], ["B", -Number.MAX_VALUE]] } });
-    await vi.waitFor(() => expect(root.querySelector("table")).toBeTruthy());
-    await vi.waitFor(() => expect(root.querySelector("details")).toBeNull());
+    expect(root.querySelector("table")).toBeTruthy();
+    expect(root.querySelector("details")).toBeNull();
     expect(root.querySelectorAll("td.number")).toHaveLength(2);
     expect(root.querySelector("table")?.textContent).toContain(String(-Number.MAX_VALUE));
     expect(root.querySelector("th.number")?.textContent).toBe("Cost (EUR)");
@@ -85,7 +86,7 @@ it("keeps literal table data readable when the A2UI module is offline", async ()
   vi.doMock("../src/shared/assistant-visual.js", () => { throw Error("offline"); });
   try {
     await display({});
-    await vi.waitFor(() => expect(root.querySelector("table")?.textContent).toContain("Prototype"));
+    expect(root.querySelector("table")?.textContent).toContain("Prototype");
     expect(root.querySelector("details")).toBeNull();
   } finally { vi.doUnmock("../src/shared/assistant-visual.js"); }
 });
