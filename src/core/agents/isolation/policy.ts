@@ -1,3 +1,4 @@
+import { projectPolicyPath } from "../../projects/policy-path.ts";
 import { createHash } from "node:crypto";
 import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
@@ -37,17 +38,12 @@ export function isolationDigest(policy: IsolationPolicy): string {
   return createHash("sha256").update(JSON.stringify(parseIsolationPolicy(policy))).digest("hex");
 }
 
-function policyFile(root: string, projectId: string): string {
-  if (!/^[A-Za-z0-9_-]+$/.test(projectId)) throw new Error("Invalid project ID.");
-  return path.join(root, "data", "state", "projects", projectId, "isolation.json");
-}
-
 interface ApprovedIsolation { policy: IsolationPolicy; digest: string }
 
 export async function readIsolation(root: string, projectId: string | undefined): Promise<ApprovedIsolation | undefined> {
   if (!projectId) return;
   let raw: string;
-  try { raw = await readFile(policyFile(root, projectId), "utf8"); }
+  try { raw = await readFile(projectPolicyPath(root, projectId, "isolation.json"), "utf8"); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
     throw error;
@@ -62,7 +58,7 @@ export async function approveIsolation(root: string, projectId: string, policy: 
   digest: string, expected: string | null): Promise<void> {
   const normalized = parseIsolationPolicy(policy);
   if (digest !== isolationDigest(normalized)) throw new Error("Isolation proposal changed.");
-  const file = policyFile(root, projectId);
+  const file = projectPolicyPath(root, projectId, "isolation.json");
   await withFileLock(root, file, async () => {
     if (((await readIsolation(root, projectId))?.digest ?? null) !== expected)
       throw new Error("Isolation policy changed. Review it again.");
@@ -71,7 +67,7 @@ export async function approveIsolation(root: string, projectId: string, policy: 
 }
 
 export async function disableIsolation(root: string, projectId: string, expected: string): Promise<void> {
-  const file = policyFile(root, projectId);
+  const file = projectPolicyPath(root, projectId, "isolation.json");
   await withFileLock(root, file, async () => {
     if ((await readIsolation(root, projectId))?.digest !== expected) throw new Error("Isolation policy changed. Review it again.");
     await rm(file);

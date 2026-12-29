@@ -1,9 +1,9 @@
+import { projectPolicyPath } from "../projects/policy-path.ts";
 import { verifyCheckout, protectedCommand } from "./verification-checkout.ts";
 import { taskIsolation } from "../agents/isolation/boundary.ts";
 import { createHash } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { promisify } from "node:util";
 import { withFileLock, writeJsonFile } from "../infra/fs.ts";
 import { readIsolation } from "../agents/isolation/policy.ts";
@@ -33,11 +33,6 @@ function hash(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
-function policyPath(root: string, projectId: string): string {
-  if (!/^[A-Za-z0-9_-]+$/.test(projectId)) throw new Error("Invalid project ID.");
-  return path.join(root, "data", "state", "projects", projectId, "trusted-verification.json");
-}
-
 export function parseTrustedPolicy(value: unknown): TrustedVerificationPolicy {
   if (!value || typeof value !== "object") throw new Error("Invalid trusted verification policy.");
   const policy = value as Partial<TrustedVerificationPolicy>;
@@ -62,7 +57,7 @@ async function readPolicy(root: string, projectId: string | undefined): Promise<
   if (!projectId) return undefined;
   let raw: string;
   try {
-    raw = await readFile(policyPath(root, projectId), "utf8");
+    raw = await readFile(projectPolicyPath(root, projectId, "trusted-verification.json"), "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw error;
@@ -81,7 +76,7 @@ export async function approveTrustedVerification(
   const policy = parseTrustedPolicy(proposal);
   const digest = trustedPolicyDigest(policy);
   if (digest !== approvedDigest) throw new Error("The proposed policy changed before approval.");
-  const file = policyPath(root, projectId);
+  const file = projectPolicyPath(root, projectId, "trusted-verification.json");
   await withFileLock(root, file, async () => {
     const current = await readPolicy(root, projectId);
     if ((current?.digest ?? null) !== expectedDigest) throw new Error("The approved policy changed. Review it again.");

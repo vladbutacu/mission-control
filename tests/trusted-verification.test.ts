@@ -111,3 +111,21 @@ it("prevents a candidate import from exiting before protected assertions", async
   await approveTrustedVerification(f.root, "project", f.policy, trustedPolicyDigest(f.policy), null);
   expect((await runTrustedVerification(f.root, "project", f.cwd, revision))?.results[0]?.status).toBe("failed");
 });
+
+it("keeps both approved policies distinct for long project identifiers", async () => {
+  const { approveIsolation, isolationDigest, readIsolation, disableIsolation } = await import("../src/core/agents/isolation/policy.ts");
+  const f = await fixture();
+  const id = "project-" + "a".repeat(256);
+  const other = id + "b";
+  const profile = { version: 1 as const, image: "example/agent@sha256:" + "a".repeat(64),
+    network: "none" as const, credentialNames: [], memoryMb: 2048, cpus: 2, pids: 128 };
+  const digest = isolationDigest(profile);
+  await approveTrustedVerification(f.root, id, f.policy, trustedPolicyDigest(f.policy), null);
+  await approveIsolation(f.root, id, profile, digest, null);
+  expect(await readIsolation(f.root, other)).toBeUndefined();
+  expect(await recordedVerification(f.root, other, f.revision, undefined)).toBe("skipped");
+  expect((await readIsolation(f.root, id))?.digest).toBe(digest);
+  await disableIsolation(f.root, id, digest);
+  expect(await readIsolation(f.root, id)).toBeUndefined();
+  expect(await recordedVerification(f.root, id, f.revision, undefined)).toBe("unavailable");
+});
