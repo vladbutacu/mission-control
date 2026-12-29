@@ -26,7 +26,7 @@ function matches(task: HarnessTask, issue: UpstreamIssue): boolean {
 }
 
 export async function pickupLinkedIssue(root: string, input: CreateTaskInput, options?: {
-  restartClosed?: boolean;
+  restartClosed?: boolean | ((latest: HarnessTask) => boolean);
   automatic?: (retired: HarnessTask | undefined) => Promise<void>;
   create?: () => Promise<HarnessTask>;
 }): Promise<HarnessTask> {
@@ -39,7 +39,12 @@ export async function pickupLinkedIssue(root: string, input: CreateTaskInput, op
     if (current.length > 1) throw new Error("Multiple local tickets link to this source. Resolve the duplicate before starting work.");
     // Tasks are inserted newest first. The latest pickup sets the retirement boundary.
     const latest = linked[0];
-    const existing = current[0] ?? (options?.restartClosed ? undefined : latest);
+    const restart = options?.restartClosed;
+    let existing = current[0];
+    if (!existing && latest) {
+      const allowed = typeof restart === "function" ? restart(latest) : restart;
+      if (!allowed) existing = latest;
+    }
     if (existing) {
       if (existing.upstream || existing.resolution) return existing;
       return updateTask(root, existing.id, (task) => task.resolution ? task : { ...task, upstream: issue });

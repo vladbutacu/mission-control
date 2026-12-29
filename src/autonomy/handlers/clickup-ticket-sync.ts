@@ -208,7 +208,7 @@ async function syncClickUpTask(
     await syncTaskAttachments(root, options, task.id, existing.harnessTaskId);
     return;
   }
-  const retiredTime = retiredAt ? Date.parse(retiredAt) : undefined;
+  let retiredTime = retiredAt ? Date.parse(retiredAt) : undefined;
   const read = automationFetch(options);
   let source: AutomationSource | undefined;
   let signal: Awaited<ReturnType<typeof clickupSignal>>;
@@ -245,7 +245,11 @@ async function syncClickUpTask(
     targets: [{ raw: `@${assignment.repoPath}`, path: assignment.repoPath, kind: "directory" }]
   };
   const created = await pickupLinkedIssue(root, input, {
-    restartClosed: Boolean(retiredAt && selectedSignal.kind === "@mc comment"),
+    restartClosed: latest => {
+      // Manual discovery can retire a newer ticket before the scheduled link catches up.
+      retiredTime = Date.parse(latest.upstream?.closedAt ?? latest.completedAt ?? "");
+      return !!triggerComment && Number(triggerComment.date) > retiredTime;
+    },
     create: () => withProjectRegistryLock(root, async () => {
       await options.assertCurrent();
       const currentAccount = await getConnection(root, options.connectionId);
@@ -262,6 +266,7 @@ async function syncClickUpTask(
       return createTask(root, { ...input, ...(attachments.length ? { attachmentIds: attachments.map(a => a.id) } : {}) });
     })
   });
+  if (created.resolution || created.upstream?.closedAt) return;
   const synced: ClickUpSyncedTask = {
     clickUpTaskId: task.id,
     harnessTaskId: created.id,

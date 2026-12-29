@@ -644,6 +644,31 @@ describe("ClickUp polling sync", () => {
     expect(capture.commentBodies).toEqual([]);
   });
 
+  it("rejects a scheduled replay after a newer manual pickup has retired", async () => {
+    const upstream = { provider: "clickup" as const, id: "again", connectionId: "conn-clickup",
+      url: "https://app.clickup.com/t/again" };
+    const input = { source: "clickup" as const, title: "Work", description: "Work", upstream };
+    const first = await createTask(root, input);
+    await linkClickUpTask(root, upstream.id, first.id);
+    const second = await createTask(root, { ...input, upstream: { ...upstream, triggerCommentId: "3000" } });
+    await writeJsonFile(root, "data/state/tasks.json", [second, first].map((task, index) => ({
+      ...task, resolution: "cancelled", completedAt: new Date(index ? 2000 : 4000).toISOString()
+    })));
+    let date = "3000";
+    const sync = () => runClickUpTicketSync(root, { token: "fixture", fetchImpl: async input => {
+      const url = String(input);
+      if (url.includes("/list/list-1/task")) return json({ tasks: [{ id: upstream.id, name: "Reopened" }] });
+      if (url.endsWith("/comment")) return json({ comments: [{ id: date, comment_text: "@mc start again", date }] });
+      return json({});
+    } });
+    await sync();
+    expect(await listTasks(root)).toHaveLength(2);
+    date = "5000";
+    await sync();
+    expect(await listTasks(root)).toHaveLength(3);
+    expect((await listTasks(root))[0]?.upstream?.triggerCommentId).toBe("5000");
+  });
+
   it("starts reopened work only after a new upstream trigger", async () => {
     const upstream = { provider: "clickup" as const, id: "cu-reopen", url: "https://app.clickup.com/t/cu-reopen" };
     const previous = await createTask(root, { source: "clickup", title: "Work", description: "@mc work", upstream });
