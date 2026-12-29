@@ -181,7 +181,7 @@ describe("AcpAgentRunner (fake ACP server)", () => {
 
   function request(extra: Partial<Parameters<AcpAgentRunner["runTurn"]>[0]>) {
     return {
-      task: { targets: [] } as unknown as HarnessTask,
+      task: { id: "acp-task", targets: [] } as unknown as HarnessTask,
       prompt: "do it",
       cwd: root,
       turnNumber: 1,

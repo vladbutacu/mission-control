@@ -1,3 +1,4 @@
+import { taskIsolation } from "../../core/agents/isolation/boundary.ts";
 import { isReadTool } from "../../mcp/read-tools.ts";
 import { missionTool } from "../../mcp/tool-outcome.ts";
 import { turnEnvironment, withTurnSession } from "../project-session.ts";
@@ -59,6 +60,10 @@ export class AcpAgentRunner implements AgentRunner {
   }
 
   async runTurn(request: AgentTurnRequest): Promise<AgentTurnResult> {
+    if (request.harnessRoot && await taskIsolation(request.harnessRoot, request.task.projectId, request.task.id)) {
+      const reason = "ACP is unavailable for isolated projects. Select a headless capable agent.";
+      return { reply: "", exitCode: 1, command: this.tool.command, blockedReason: reason, rawLog: reason };
+    }
     this.aborted = false;
     return withTurnSession(request, this.agent, this.reviewer, ticket => this.launchTurn(request, ticket));
   }

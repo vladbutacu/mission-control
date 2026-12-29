@@ -5,9 +5,8 @@ import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { readStoredProjects, type ProjectRecord } from "../core/projects/registry.ts";
 import { readStoredTasks } from "../core/tasks/store.ts";
-import type { DiscoveryCoverage } from "../shared/connector-coverage.ts";
 import type { ConnectorConnection, HarnessTask, UpstreamIssue } from "../core/types.ts";
-import { cachedDiscovery } from "./discovery-coverage.ts";
+import { cachedDiscovery, discoveryScope } from "./discovery-coverage.ts";
 import { indexIssueLinks, issueIdentity, issueKey, repositoryKey } from "./issue-links.ts";
 import { parseRemoteRepoRef, readOriginRemote } from "./repo-bind.ts";
 import { readConnectionSnapshot } from "./store.ts";
@@ -128,8 +127,11 @@ export async function projectBacklogSnapshot(root: string) {
     const reason = reasons[row.startKey];
     if (reason) row.automationReason = reason;
   }
-  const sources: Array<{ id: string; source: ConnectorConnection["providerId"]; coverage: DiscoveryCoverage | null }> =
-    snapshots.map(({ connection, cache }) => ({ id: connection.id, source: connection.providerId, coverage: cache?.coverage ?? null }));
+  const sources = snapshots.map(({ connection, cache }) => ({
+    id: connection.id, source: connection.providerId, account: connection.accountLabel, scope: discoveryScope(connection),
+    coverage: cache?.coverage ?? null,
+    checkedAt: cache?.checkedAt ?? null
+  }));
   const groups = groupAssignments(rows, connections, connectionSnapshot.sourceDecisions);
   return { rows, connections: sources, groups, projects, connectionSnapshot };
 }

@@ -1,3 +1,7 @@
+import { TicketPanel, TicketOriginLinks } from "./ticket-panel.js";
+import type { TicketControl } from "../../../../shared/assistant-tickets.ts";
+import { EngineeringSettings } from "./engineering-settings.js";
+import type { EngineeringControl } from "../../../../shared/assistant-engineering.ts";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { inboxCount, type PersonalAction, type PersonalProfile } from "../../../../assistant/personal/contract.ts";
 import type { ViewerSnapshot } from "../../../../assistant/service/protocol.ts";
@@ -17,6 +21,8 @@ import "./personal.css";
 
 type Props = {
   initialPage?: "chat" | "today";
+  engineering?: EngineeringControl;
+  tickets?: TicketControl;
   profile: PersonalProfile;
   chat: NonNullable<ViewerSnapshot["sampleChat"]>;
   send: Send;
@@ -26,13 +32,19 @@ type Props = {
   clearChat: ClearChat;
 };
 
-export function PersonalReader({ initialPage = "chat", profile, chat, send, change, clearChat, act, report }: Props) {
+export function PersonalReader({ initialPage = "chat", profile, chat, send, change, clearChat, act, report, engineering, tickets }: Props) {
   const privateChat = usePrivateChat(chat, change, send);
   const personal = chat.id && change ? privateChat : undefined;
   const [deletion, reviewDeletion] = useState<NonNullable<Chat["conversations"]>[number] | null>(null);
   const [error, reportError] = useState("");
   const [target, focus] = useState("");
-  const [page, show] = useState<"chat" | "inbox" | "schedule" | "memory" | "today" | "chats">(initialPage);
+  const [page, show] = useState<"chat" | "inbox" | "schedule" | "memory" | "today" | "chats" | "engineering" | "tickets">(initialPage);
+  const [ticketSource, setTicketSource] = useState<{ chatId?: string; inboxRef?: string; excerpt?: string }>({});
+  function openTicket(inboxRef?: string, inboxExcerpt?: string) {
+    const excerpt = inboxRef ? inboxExcerpt : window.getSelection()?.toString().trim().slice(0, 4000);
+    setTicketSource({ ...(inboxRef ? { inboxRef } : chat.id ? { chatId: chat.id } : {}), ...(excerpt && { excerpt }) });
+    show("tickets");
+  }
   const memory = page === "memory";
   const [topic, link] = useState<{ id: string; revision: number } | null>(null);
   const items = profile.inbox ?? [];
@@ -114,6 +126,9 @@ export function PersonalReader({ initialPage = "chat", profile, chat, send, chan
       <div class="chat-tools">
         {!personal && history && chat.revision !== undefined &&
           <ChatRemoval compact key={chat.revision} revision={chat.revision} control={clearChat} />}
+        {tickets && page === "chat" && <button onClick={() => openTicket()}>Project ticket</button>}
+        {engineering && profile.engineering && <button onClick={() => show(page === "engineering" ? "chat" : "engineering")}>
+          {page === "engineering" ? "Chat" : "Project access"}</button>}
         {act && !memory && <button class="memory-link" onClick={() => show("memory")}>Memory</button>}
       </div>
     </header>
@@ -137,14 +152,17 @@ export function PersonalReader({ initialPage = "chat", profile, chat, send, chan
       {(!personal || chatting) && <div class="flow thread-scroll" tabIndex={0} hidden={!chatting} onScroll={event => personal?.scroll(event.currentTarget)}><div class="content thread">
         {!chat.topic && !history && !profile.receipt && !profile.proposal && !turn?.pending && !personal?.pending && <h1>How can I help?</h1>}
         <Transcript formatted records={profile.records} personal={withdrawn ? undefined : personal} key={chat.id} {...chat} {...(personal && { position: personal.position })} pending={personal?.pending ?? turn?.pending} visible={chatting} />
-        {profile.receipt && <GoogleReceipt receipt={profile.receipt} timeZone={profile.timeZone} />}
+        {tickets && chatting && <TicketOriginLinks control={tickets} chatId={chat.id} />}
+        {profile.receipt && <GoogleReceipt receipt={profile.receipt} timeZone={profile.timeZone} {...(act && { act })} />}
         {chatting && act && !personal?.pending && profile.proposal &&
           <ProposalReview key={profile.proposal.ref} timeZone={profile.timeZone} proposal={profile.proposal} act={act} />}
       </div></div>}
+      {page === "tickets" && tickets && <TicketPanel control={tickets} {...ticketSource} close={() => show("chat")} />}
+      {page === "engineering" && engineering && profile.engineering && <EngineeringSettings settings={profile.engineering} control={engineering} />}
       {memory && act && <PersonalMemory records={profile.records ?? []} timeZone={profile.timeZone} act={act}
         conversations={personal ? chat.conversations ?? [] : []} navigate={navigate} />}
       {enabled && <div class="flow day" hidden={!today && !inbox && !schedule}>
-        <PersonalInbox open={today ? () => show("inbox") : undefined} visible={inbox || today} discussions={discussions} profile={profile} act={act} discuss={id => {
+        <PersonalInbox open={today ? () => show("inbox") : undefined} visible={inbox || today} discussions={discussions} profile={profile} act={act} ticketControl={tickets} ticket={tickets ? (id, excerpt) => openTicket(id, excerpt) : undefined} discuss={id => {
           if (personal) return void navigate("new", id);
           link({ id, revision: 1 });
           show("chat");

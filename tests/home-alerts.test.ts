@@ -18,7 +18,8 @@ describe("Home alerts switch", () => {
 
 describe("Home tool warnings", () => {
   it("keeps read warnings visible until dismissed", () => {
-    const entry = { state: "open", severity: "warning", read: true } as Parameters<typeof isQueueCondition>[0];
+    const entry = { state: "open", severity: "warning", read: true, reason: "authentication-failed",
+      scope: { kind: "tool", toolId: "claude" } } as const;
     expect(isQueueCondition(entry)).toBe(true);
     expect(isQueueCondition({ ...entry, dismissed: true })).toBe(false);
   });

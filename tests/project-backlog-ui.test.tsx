@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/* global document, HTMLButtonElement, HTMLInputElement */
+/* global document, HTMLSelectElement, HTMLButtonElement, HTMLInputElement */
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
@@ -76,6 +76,11 @@ it("continues with other accounts after a failed sync without retrying the faile
     .mockResolvedValueOnce({ coverage: { complete: true, reason: "complete", continuation: null } })
     .mockResolvedValue({ items: [], total: 0, count: 0, labels: [], page: 1, size: 50, connections: [] });
   await show("multiple");
+  await act(async () => {
+    const selector = host.querySelector<HTMLSelectElement>("select[aria-label='Sync account']")!;
+    selector.value = "~all";
+    selector.dispatchEvent(new Event("change", { bubbles: true }));
+  });
   await click("Sync here");
   await vi.waitFor(() => expect(host.textContent).toContain("Sync is incomplete"));
   const calls = vi.mocked(api).mock.calls.map(call => String(call[0])).filter(path => path.includes("/import"));
@@ -118,4 +123,20 @@ it("makes duplicate local links visible without choosing a ticket", async () => 
   await show("duplicates");
   expect(host.textContent).toContain("Multiple linked tickets");
   expect(host.textContent).not.toContain("Open ticket");
+});
+
+it("requires explicit account selection before a multi-account sync", async () => {
+  const page = { ...fixture, connections: [{ id: "one", source: "github" }, { id: "two", source: "github" }] };
+  api.mockResolvedValueOnce(page).mockResolvedValueOnce({ coverage: { complete: true } }).mockResolvedValue(page);
+  await show("separate");
+  const account = host.querySelector("select[aria-label='Sync account']");
+  expect(account).toBeTruthy();
+  await act(async () => {
+    account!.querySelectorAll("option")[2]!.selected = true;
+    account!.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await click("Sync here");
+  const posts = api.mock.calls.map(([url]) => url).filter(v => v.includes("/import"));
+  expect(posts).toHaveLength(1);
+  expect(posts[0]).toContain("/two/import");
 });

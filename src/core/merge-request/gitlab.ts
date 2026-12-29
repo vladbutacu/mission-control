@@ -23,6 +23,10 @@ interface GitlabMergeRequest {
 }
 
 interface GitlabMergeRequestDetail {
+  target_branch?: string;
+  merge_commit_sha?: string;
+  squash_commit_sha?: string;
+  merged_at?: string | null;
   iid: number;
   title: string;
   web_url: string;
@@ -199,6 +203,25 @@ export function createGitlabMergeRequestProvider(fetchImpl: FetchLike = fetch): 
         revision: null,
         ...(reviewer.username ? { body: `Changes requested by @${reviewer.username}` } : {})
       }));
+      if (input.includeUnattestedApprovals) {
+        try {
+          const approvalResponse = await fetchImpl(
+            `https://gitlab.com/api/v4/projects/${projectId}/merge_requests/${input.number}/approvals`,
+            { headers, redirect: "error", signal: AbortSignal.timeout(15000) }
+          );
+          if (approvalResponse.ok) {
+            const approvals = await approvalResponse.json() as { approved_by?: Array<{ user?: { id?: number } }> };
+            for (const approval of Array.isArray(approvals.approved_by) ? approvals.approved_by : []) {
+              const id = approval.user?.id;
+              if (Number.isSafeInteger(id) && !reviews.some(review => review.reviewerId === String(id))) {
+                reviews.push({ id: null, reviewerId: String(id), state: "approved", revision: null });
+              }
+            }
+          }
+        } catch {
+          // Approval evidence is optional and cannot attest to a revision.
+        }
+      }
       const state = detail.state === "merged" ? "merged" : detail.state === "opened" ? "open" : "closed";
       const draft = typeof detail.draft === "boolean" ? detail.draft : GITLAB_DRAFT_TITLE_PATTERN.test(detail.title);
       return {
@@ -208,6 +231,9 @@ export function createGitlabMergeRequestProvider(fetchImpl: FetchLike = fetch): 
         state,
         draft,
         headRevision: detail.diff_refs?.head_sha ?? null,
+        ...(detail.target_branch && { targetBranch: detail.target_branch }),
+        ...(state === "merged" && (detail.merge_commit_sha || detail.squash_commit_sha) && { mergeRevision: (detail.merge_commit_sha || detail.squash_commit_sha)! }),
+        ...(state === "merged" && detail.merged_at && { mergedAt: detail.merged_at }),
         reviews,
         changesRequested: detail.detailed_merge_status === "requested_changes" || reviewers.length > 0,
         checkedAt: new Date().toISOString()

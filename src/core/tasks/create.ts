@@ -11,9 +11,9 @@ import { isWorkflowPlanningStep, parseReviewPreference, parseReviewRecommendatio
 import { createWorkflowRun, getCurrentStep, markStepApproved } from "../workflows/run.ts";
 import { loadWorkflowForNewTask } from "../workflows/cache.ts";
 import { resolveTargetsForGitWorkflow } from "./repo-binding.ts";
-import { insertTask } from "./store.ts";
+import { insertTask, insertTaskOnce } from "./store.ts";
 
-export async function createTask(root: string, input: CreateTaskInput, options?: { exactWorkflow?: boolean }): Promise<HarnessTask> {
+export async function createTask(root: string, input: CreateTaskInput, options?: { exactWorkflow?: boolean; reservedId?: string; skipCapture?: boolean }): Promise<HarnessTask> {
   const timestamp = new Date().toISOString();
   const workflowId = input.workflowId?.trim() || DEFAULT_WORKFLOW_ID;
   const load = options?.exactWorkflow ? loadWorkflow : loadWorkflowForNewTask;
@@ -42,7 +42,7 @@ export async function createTask(root: string, input: CreateTaskInput, options?:
     ? await requireAttachments(root, input.attachmentIds)
     : [];
   const task: HarnessTask = {
-    id: crypto.randomUUID(),
+    id: options?.reservedId ?? crypto.randomUUID(),
     ...(assessment ? { assessment } : {}),
     title: input.title.trim(),
     description: input.description.trim(),
@@ -61,7 +61,8 @@ export async function createTask(root: string, input: CreateTaskInput, options?:
     ...(input.effort !== undefined ? { effort: input.effort } : {})
   };
   if (!task.title || !task.description) throw new Error("Task title and description are required.");
-  await insertTask(root, task);
-  void captureProjectContextFromTask(root, task).catch(() => {});
-  return task;
+  const result = options?.reservedId ? await insertTaskOnce(root, task) :
+    (await insertTask(root, task), { task, inserted: true });
+  if (result.inserted && !options?.skipCapture) void captureProjectContextFromTask(root, result.task).catch(() => {});
+  return result.task;
 }

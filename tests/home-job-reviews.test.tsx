@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/* global document, HTMLButtonElement */
+/* global document, HTMLDetailsElement, HTMLButtonElement */
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
@@ -56,5 +56,39 @@ it("counts background jobs alongside tasks and opens the selected review from it
     render(null, root);
     root.remove();
     ui.data = previous;
+  }
+});
+
+it("pins and keyboard reorders distinct background reviews without changing the queue count", () => {
+  localStorage.clear();
+  const root = document.createElement("main");
+  root.id = "viewContent";
+  document.body.append(root);
+  const previous = ui.data;
+  const refresh = () => updateHomeView();
+  document.addEventListener("harness:attention-order-changed", refresh);
+  try {
+    ui.data = { tasks: [], projects: [], jobReviews: [
+      { id: "same", jobId: "sync", projectId: "a", label: "Sync" },
+      { id: "same", jobId: "sync", projectId: "b", label: "Sync" }
+    ] } as AppState;
+    act(renderHomeView);
+    const controls = root.querySelectorAll<HTMLDetailsElement>(".queue-group .backlog-details");
+    expect(controls).toHaveLength(2);
+    const second = controls[1]!;
+    second.open = true;
+    const buttons = second.querySelectorAll<HTMLButtonElement>("button");
+    expect(buttons[1]?.textContent).toBe("Move up");
+    act(() => buttons[1]!.click());
+    expect(root.querySelector(".queue-group .queue-title span")?.textContent).toBe("b");
+    expect(root.querySelector(".home-head-count")?.textContent).toBe("2");
+    act(() => root.querySelector<HTMLButtonElement>(".queue-group .backlog-details button")!.click());
+    expect(root.querySelector(".queue-group summary")?.textContent).toBe("Pinned");
+  } finally {
+    document.removeEventListener("harness:attention-order-changed", refresh);
+    render(null, root);
+    root.remove();
+    ui.data = previous;
+    localStorage.clear();
   }
 });

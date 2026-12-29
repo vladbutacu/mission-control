@@ -1,3 +1,6 @@
+import { PriorityControls } from "./priority-controls.js";
+import { PriorityRows } from "./priority-rows.js";
+import { TaskRevision } from "@ui/shared/components/revision-panel.js";
 import { ui, relativeTime } from "@ui/app/state.js";
 import { navigate } from "@ui/app/router.js";
 import { icon } from "@ui/shell/icons.js";
@@ -75,9 +78,12 @@ export function JobReviewGroup({ reviews }: { reviews: JobReview[] }) {
   return (
     <section class="queue-group" aria-labelledby={headId} data-section={group.id} data-attn={group.kind}>
       <GroupHead id={headId} title={group.title} kind={group.kind} iconName={group.icon} count={reviews.length} />
-      {reviews.map((review) => (
+      <PriorityRows section={group.id} title={group.title} entries={reviews}
+        identify={review => ({ id: JSON.stringify([review.jobId, review.id]),
+          ...(review.projectId ? { projectId: review.projectId } : {}), updatedAt: "" })}
+        label={review => review.projectId ? review.jobId.replace(/-/g, " ") : review.label}
+        render={review => (
         <QueueRow
-          key={review.id}
           title={review.projectId ? review.jobId.replace(/-/g, " ") : review.label}
           project={projectName(review) ?? review.projectId}
           groupTitle={group.title}
@@ -85,7 +91,7 @@ export function JobReviewGroup({ reviews }: { reviews: JobReview[] }) {
           iconName={group.icon}
           onOpen={() => document.dispatchEvent(new CustomEvent("harness:open-job", { detail: review }))}
         />
-      ))}
+      )} />
     </section>
   );
 }
@@ -104,10 +110,11 @@ export function AttentionSectionBlock({
       <GroupHead id={headId} title={group.title} kind={group.kind} iconName={group.icon} count={section.tasks.length} />
       {section.tasks.map((task) => {
         if (section.id === "plan_review") {
-          return <PlanQueueRow key={task.id} task={task} project={projectScoped ? undefined : projectName(task)} />;
+          return <div key={task.id}><PlanQueueRow task={task} project={projectScoped ? undefined : projectName(task)} />
+            <PriorityControls task={task} section={section} /></div>;
         }
         const meta = rowMeta(task, section.id);
-        return (
+        const row = (
           <QueueRow
             key={task.id}
             title={task.title}
@@ -121,6 +128,8 @@ export function AttentionSectionBlock({
             onOpen={() => navigate("task", task.id)}
           />
         );
+        return <div key={task.id}>{row}{section.id === "forge_review" && <TaskRevision task={task} />}
+          <PriorityControls task={task} section={section} /></div>;
       })}
     </section>
   );

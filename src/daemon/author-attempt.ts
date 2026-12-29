@@ -2,14 +2,15 @@ import { access, constants, lstat } from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
+import { safeGitArgs } from "../core/agents/isolation/boundary.ts";
 import { promisify } from "node:util";
 import type { AuthorAttemptBaseline } from "../core/tasks/steering-types.ts";
 import { defaultBaseBranch, type PreparedWorkspace } from "../core/worktrees/worktrees.ts";
 
 const execGit = promisify(execFile);
 
-export async function inspectGit(cwd: string, args: string[], timeout = 15_000): Promise<string> {
-  const { stdout } = await execGit("git", args, {
+export async function inspectGit(cwd: string, args: string[], timeout = 15_000, isolated = false): Promise<string> {
+  const { stdout } = await execGit("git", isolated ? safeGitArgs(args) : args, {
     cwd,
     timeout,
     env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }

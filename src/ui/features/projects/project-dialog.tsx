@@ -1,3 +1,5 @@
+import { BudgetFields } from "@ui/shared/components/budget-fields.js";
+import { budgetDraft, parseBudgetDraft } from "@ui/shared/budget-draft.js";
 import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import type { ProjectSummary } from "@ui/app/types.js";
@@ -36,6 +38,13 @@ function ProjectDialog({ project }: { project: ProjectSummary | undefined }) {
   const [initialSignoff, setInitialSignoff] = useState<boolean>();
   const [dcoSignoff, setDcoSignoff] = useState(false);
   const [signoffLoadFailed, setSignoffLoadFailed] = useState(false);
+  const [environment, setEnvironment] = useState(project?.delivery?.environment ?? "");
+  const [check, setCheck] = useState(project?.delivery?.check ?? "");
+  const deliveryChanged = environment !== (project?.delivery?.environment ?? "") || check !== (project?.delivery?.check ?? "");
+  const [budgetEnabled, setBudgetEnabled] = useState(Boolean(project?.executionBudget));
+  const [budget, setBudget] = useState(() => budgetDraft(project?.executionBudget));
+  const budgetChanged = budgetEnabled !== Boolean(project?.executionBudget) ||
+    (budgetEnabled && JSON.stringify(budget) !== JSON.stringify(budgetDraft(project?.executionBudget)));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const nameChanged = name.trim() !== initialName;
@@ -43,7 +52,7 @@ function ProjectDialog({ project }: { project: ProjectSummary | undefined }) {
   const urlChanged = repositoryUrl.trim() !== initialUrl;
   const statusChanged = status !== initialStatus;
   const signoffChanged = !pathChanged && initialSignoff !== undefined && dcoSignoff !== initialSignoff;
-  const dirty = nameChanged || pathChanged || urlChanged || statusChanged || signoffChanged;
+  const dirty = deliveryChanged || nameChanged || pathChanged || urlChanged || statusChanged || signoffChanged || budgetChanged;
   const endpoint = project ? `/api/projects/${encodeURIComponent(project.id)}` : "/api/projects";
 
   useEffect(() => {
@@ -78,7 +87,12 @@ function ProjectDialog({ project }: { project: ProjectSummary | undefined }) {
     }
     setBusy(true);
     setError(null);
+    let executionBudget: ReturnType<typeof parseBudgetDraft> | null;
+    try { executionBudget = budgetEnabled ? parseBudgetDraft(budget) : null; }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "Invalid budget."); setBusy(false); return; }
     const fields = project ? {
+      ...(deliveryChanged ? { delivery: environment.trim() ? { environment: environment.trim(), check: check.trim() } : null } : {}),
+      ...(budgetChanged ? { executionBudget } : {}),
       ...(nameChanged ? { name } : {}),
       ...(pathChanged ? { repoPath } : {}),
       ...(urlChanged ? { repositoryUrl } : {}),
@@ -148,6 +162,23 @@ function ProjectDialog({ project }: { project: ProjectSummary | undefined }) {
           </p>
         </div>
       ) : null}
+      {project && <>
+        <EditField label="Deployment environment" htmlFor="delivery-environment">
+          <input id="delivery-environment" class="input" placeholder="Optional" value={environment}
+            onInput={e => setEnvironment(e.currentTarget.value)} />
+        </EditField>
+        {environment && <EditField label="Validation check prefix" htmlFor="delivery-check">
+          <input id="delivery-check" class="input" value={check} onInput={e => setCheck(e.currentTarget.value)} />
+          <small>{check || "check"}:{environment}:&lt;deployment ID&gt;</small>
+        </EditField>}
+      </>}
+      {project && <div class="edit-field">
+        <label class="settings-check">
+          <input type="checkbox" checked={budgetEnabled} onChange={event => setBudgetEnabled(event.currentTarget.checked)} />
+          <span>Limit task execution</span>
+        </label>
+        {budgetEnabled && <BudgetFields draft={budget} onChange={setBudget} prefix="project-budget-" />}
+      </div>}
       {project ? (
         <EditField label="Status" htmlFor="project-dialog-status">
           <select id="project-dialog-status" class="select" value={status}

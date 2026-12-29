@@ -7,6 +7,8 @@ import type { ProviderConditionEntry } from "../../../core/agents/provider-condi
 import { GroupHead, Icon, QueueRow } from "./attention-section.js";
 import { attentionGroup } from "./selectors.js";
 import { dismissCondition, markConditionRead, openToolConditions, TOOL_CONDITIONS_EVENT } from "./tool-conditions.js";
+import { canDismissCondition } from "../../../shared/provider-conditions.js";
+import { PriorityRows } from "./priority-rows.js";
 
 function detailFor(entry: ProviderConditionEntry): string {
   if (entry.resetAt) {
@@ -72,7 +74,10 @@ export function ToolsGroup({ entries }: { entries: ProviderConditionEntry[] }) {
   return (
     <section class="queue-group" aria-labelledby="home-section-tools" data-section="tools" data-attn={group.kind}>
       <GroupHead id="home-section-tools" title={group.title} kind={group.kind} iconName={group.icon} count={entries.length} />
-      {entries.map((entry) => (
+      <PriorityRows section={group.id} title={group.title} entries={entries}
+        identify={entry => ({ id: entry.id, updatedAt: entry.lastSeenAt })}
+        label={entry => entry.summary}
+        render={entry => (
         <div class="queue-tool" key={entry.id + ":" + entry.lastSeenAt}>
           <QueueRow
             title={entry.summary}
@@ -85,9 +90,9 @@ export function ToolsGroup({ entries }: { entries: ProviderConditionEntry[] }) {
             iconName={group.icon}
             onOpen={() => void openCondition(entry)}
           />
-          <DismissWarning entry={entry} />
+          {canDismissCondition(entry) && <DismissWarning entry={entry} />}
         </div>
-      ))}
+      )} />
     </section>
   );
 }

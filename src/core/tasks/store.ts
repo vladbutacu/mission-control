@@ -125,6 +125,21 @@ export async function insertTask(root: string, task: HarnessTask): Promise<void>
   emitStateChange(taskScopes(task.id));
 }
 
+/** Insert a reserved task ID once, including across process restarts. */
+export async function insertTaskOnce(root: string, task: HarnessTask): Promise<{ task: HarnessTask; inserted: boolean }> {
+  let inserted = false;
+  const tasks = await mutateTasks(root, async current => {
+    if (current.some(item => item.id === task.id)) return current;
+    await queueReviewTaskTransition(root, undefined, task);
+    inserted = true;
+    return [task, ...current];
+  });
+  const result = tasks.find(item => item.id === task.id);
+  if (!result) throw Error("Task was not saved.");
+  if (inserted) emitStateChange(taskScopes(task.id));
+  return { task: result, inserted };
+}
+
 export async function deleteTask(root: string, taskId: string): Promise<HarnessTask> {
   let deleted: HarnessTask | undefined;
   await mutateTasks(root, async (tasks) => {

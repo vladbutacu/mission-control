@@ -1,3 +1,4 @@
+import { scheduleReviewerTurn } from "./schedule-review.ts";
 import { assessmentSchema } from "../core/agents/assessment.ts";
 import { buildFollowupCapturePrompt } from "../core/review/followup-capture.ts";
 import { describeCheckPlan } from "../core/review/checks.ts";
@@ -51,7 +52,7 @@ import { listInflightTaskIds } from "../runtime/sessions.ts";
 import { createRunnerForRouting } from "../runners/index.ts";
 import type { ResolvedRouting } from "../core/agents/stage-agents.ts";
 import { buildMemoryRecallSection } from "../memory/recall.ts";
-import { executeAgentTurn, resolveTurnAgent, scheduleReviewerTurn } from "./agent-turn.ts";
+import { executeAgentTurn, resolveTurnAgent } from "./agent-turn.ts";
 import { loadRequiredSkillSection } from "../core/workflows/required-skill.ts";
 import { buildInitialPrompt, buildStableAgentPrefix } from "./prompts.ts";
 import { executeCreateMergeRequestStep } from "./step-handlers/merge-request.ts";

@@ -173,7 +173,7 @@ export async function runInlineChecksRemediationLoop(
       params.root,
       params.task.projectId,
       params.workspace.cwd,
-      params.onOutput
+      params.onOutput, params.task.id
     );
     await postChecksOutcomeMessage(params.root, params.task, checks);
     if (!checks.pass) {
@@ -193,7 +193,7 @@ export async function runInlineChecksRemediationLoop(
       params.root,
       params.task.projectId,
       params.workspace.cwd,
-      params.onOutput
+      params.onOutput, params.task.id
     );
     if (checks.skipped || checks.pass) {
       await postChecksOutcomeMessage(params.root, task, checks);

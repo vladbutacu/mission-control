@@ -1,3 +1,4 @@
+import { runTrustedVerification, assertTrustedVerification } from "../core/review/trusted-verification.ts";
 import { assertContractChecks, assertContractPaths } from "./execution-contract.ts";
 import { createHash } from "node:crypto";
 import { safeGit } from "../core/infra/git.ts";
@@ -45,8 +46,11 @@ export async function recordLocalReviewBase(
     : revision !== previous.revision)) {
     throw new Error("Base reconciliation did not preserve the checked author revision.");
   }
+  const verificationEvidence = await runTrustedVerification(root, task.projectId, cwd, revision, false, task.id);
+  await assertTrustedVerification(root, task.projectId, cwd, revision, verificationEvidence);
   const candidate = {
     ...previous, revision, checks: revision === previous.revision ? previous.checks : "",
+    ...(verificationEvidence ? { verificationEvidence } : {}),
     localReview: { ...localReview, base }
   };
   await assertLocalReviewTarget(workspace, candidate);
@@ -61,7 +65,7 @@ export async function recordLocalReviewBase(
     throw new Error("The task changed while the local base was being reconciled.");
   }
   if (candidate.checks) return;
-  const outcome = await runProjectChecks(root, task.projectId, cwd);
+  const outcome = await runProjectChecks(root, task.projectId, cwd, undefined, task.id);
   const checks = describeChecksOutcome(outcome);
   assertContractChecks(task, outcome);
   if (!outcome.pass) throw new Error(checks);

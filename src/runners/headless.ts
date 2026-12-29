@@ -1,4 +1,7 @@
 import { missionControlEnvironment } from "../mcp/launcher-mission-control.ts";
+import type { IsolationPolicy } from "../core/agents/isolation/policy.ts";
+import { assertSafeGit, taskIsolation } from "../core/agents/isolation/boundary.ts";
+import { prepareIsolation } from "../core/agents/isolation/runtime.ts";
 import { runWithJobReads } from "./job-reads.ts";
 import { turnEnvironment, withTurnSession } from "./project-session.ts";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
@@ -65,6 +68,7 @@ export class HeadlessAgentRunner implements AgentRunner {
   private pool: ModelPoolConfig;
   private current: ChildProcessWithoutNullStreams | null = null;
   private aborted = false;
+  private preparing: AbortController | undefined;
   private trackedProcessGroup = false;
   /** True when this runner's agent can accept operator messages mid-turn. */
   private readonly live: boolean;
@@ -120,6 +124,7 @@ export class HeadlessAgentRunner implements AgentRunner {
 
   abort(): void {
     this.aborted = true;
+    this.preparing?.abort();
     const child = this.current;
     if (!child) return;
     try {
@@ -138,6 +143,9 @@ export class HeadlessAgentRunner implements AgentRunner {
 
   async runTurn(request: AgentTurnRequest): Promise<AgentTurnResult> {
     this.aborted = false;
+    const policy = request.harnessRoot ? await taskIsolation(request.harnessRoot, request.task.projectId, request.task.id) : undefined;
+    if (policy) await assertSafeGit(request.cwd);
+    if (policy) return this.launchIsolated(request, policy.policy);
     return withTurnSession(request, this.agent, this.reviewer, ticket => {
       if (request.mode === "plan" && request.task.source === "autonomy" &&
           (this.tool.adapter === "grok" || this.tool.adapter === "generic")) {
@@ -147,13 +155,33 @@ export class HeadlessAgentRunner implements AgentRunner {
     });
   }
 
-  private async launchTurn(request: AgentTurnRequest, ticket: string | undefined, hostReads = false): Promise<AgentTurnResult> {
+  private async launchIsolated(request: AgentTurnRequest, policy: IsolationPolicy): Promise<AgentTurnResult> {
+    let prepared: Awaited<ReturnType<typeof prepareIsolation>> | undefined;
+    try {
+      if (this.aborted) throw Error("Stopped by operator");
+      this.preparing = new AbortController();
+      const readOnly = this.reviewer || request.mode === "plan" || request.mode === "classify";
+      prepared = await prepareIsolation(policy, request.cwd, [this.tool.command], this.pool.modelEnv, this.preparing.signal, readOnly);
+      this.preparing = undefined;
+      const result = await this.launchTurn({ ...request, prompt: request.prompt +
+        "\n\nLeave all changes unstaged. Do not commit, stage, or modify Git metadata. Mission Control commits the validated workspace files." },
+      undefined, false, prepared);
+      await prepared.verify();
+      return result;
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "Isolation could not be initialized.";
+      return { reply: "", exitCode: 1, command: "docker", blockedReason: reason, rawLog: reason };
+    } finally { this.preparing = undefined; await prepared?.cleanup(); }
+  }
+
+  private async launchTurn(request: AgentTurnRequest, ticket: string | undefined, hostReads = false,
+    isolated?: Awaited<ReturnType<typeof prepareIsolation>>): Promise<AgentTurnResult> {
     const processGroup = Boolean(request.onProcessSpawn) && process.platform !== "win32";
     this.trackedProcessGroup = processGroup;
-    const probe = await probeAgentRuntime(this.tool, { cwd: request.cwd });
+    const probe = isolated ? { capabilities: {} } : await probeAgentRuntime(this.tool, { cwd: request.cwd });
     let launch;
     try {
-      launch = this.buildLaunch(request, probe.capabilities);
+      launch = this.buildLaunch(isolated ? { ...request, cwd: "/workspace", task: { ...request.task, targets: [] } } : request, probe.capabilities);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       return { reply: "", exitCode: 1, command: this.tool.command, blockedReason: reason, rawLog: reason };
@@ -172,7 +200,7 @@ export class HeadlessAgentRunner implements AgentRunner {
 
     let extraEnv: Record<string, string> = {};
     let prefixArgs: string[] = [];
-    const needsMcp = Boolean(request.harnessRoot && request.runId && request.runDir);
+    const needsMcp = !isolated && Boolean(request.harnessRoot && request.runId && request.runDir);
     if (needsMcp && hostReads) {
       // A client may already have a persistent Mission Control registration.
       extraEnv = missionControlEnvironment({
@@ -196,20 +224,23 @@ export class HeadlessAgentRunner implements AgentRunner {
       prefixArgs = mcp.cliArgs;
     }
     const args = [...prefixArgs, ...baseArgs];
-    const plan = await resolveAgentLaunchPlan(this.tool, this.pool, {
+    const plan = isolated ? { available: true, command: isolated.command, env: isolated.env, diagnostics: [] } :
+      await resolveAgentLaunchPlan(this.tool, this.pool, {
       cwd: request.cwd,
       args,
       env: { ...launch.env, ...extraEnv }
     });
-    const fullCommand = hostReads ? plan.command : [plan.command, ...args].join(" ");
+    const spawnArgs = isolated ? [...isolated.args, ...args] : args;
+    // Docker options precede the image; agent arguments must follow its command.
+    const fullCommand = isolated ? "docker (isolated execution)" : hostReads ? plan.command : [plan.command, ...args].join(" ");
     if (!plan.available || this.aborted) {
       const reason = this.aborted ? "Stopped by operator" : plan.diagnostics[0]?.message ?? `Failed to resolve ${this.agent}`;
       return { reply: "", exitCode: 1, command: fullCommand, blockedReason: reason, rawLog: reason };
     }
 
     return new Promise<AgentTurnResult>((resolve) => {
-      const child = spawn(plan.command, args, {
-        cwd: request.cwd,
+      const child = spawn(plan.command, spawnArgs, {
+        cwd: isolated ? undefined : request.cwd,
         env: turnEnvironment(plan.env, ticket),
         stdio: ["pipe", "pipe", "pipe"],
         detached: processGroup

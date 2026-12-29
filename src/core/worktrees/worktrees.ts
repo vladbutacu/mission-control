@@ -1,3 +1,4 @@
+import { assertSafeGit, taskIsolation } from "../agents/isolation/boundary.ts";
 import { execFile, spawn } from "node:child_process";
 import { mkdir, realpath, rm } from "node:fs/promises";
 import path from "node:path";
@@ -203,6 +204,7 @@ export async function prepareWorkspace(
     return { cwd: targetDir, isRepo: false, created: false };
   }
 
+  if (await taskIsolation(options.harnessRoot, task.projectId, task.id)) await assertSafeGit(repoPath);
   const worktreeDir = worktreePathFor(options.harnessRoot, task);
   const branch = (usesStructuredExecution(task.workflowRun) ? task.branch : undefined) ?? branchNameFor(task);
   return withPrepareLock(worktreeDir, async () => {

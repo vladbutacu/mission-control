@@ -1,6 +1,7 @@
 import { randomUUID, createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import type { GoogleSource } from "../../connectors/google/index.ts";
+import type { GoogleConnectors, GoogleSource } from "../../connectors/google/index.ts";
+import { dispatchReply, replyTarget, verifyReply } from "../../connectors/google/gmail-reply.ts";
 import { record, requireGoogle, string } from "../../connectors/google/reads.ts";
 import type { GoogleChangeDraft, GooglePreview, GoogleReceipt } from "./contract.ts";
 import type { Offer } from "./decisions.ts";
@@ -17,7 +18,7 @@ export type GoogleEffects = {
   readBack(request: Dispatch, signal: AbortSignal): Promise<GoogleChangeDraft | undefined>;
 };
 
-type Binding = { source: GoogleSource; scope: Scope; grant?: WriteGrant; version?: string };
+type Binding = { source: GoogleSource; scope: Scope; grant?: WriteGrant; version?: string; replyGrant?: string };
 type Save = (receipt: GoogleReceipt, key?: string) => Promise<boolean>;
 
 function email(input: Record<string, unknown>) {
@@ -46,7 +47,7 @@ function selected(sources: GoogleSource[], account: unknown) {
   return source;
 }
 
-export function googleActions(provider?: GoogleEffects) {
+export function googleActions(provider?: GoogleEffects, google?: GoogleConnectors) {
   const bindings = new WeakMap<GooglePreview, Binding>();
 
   async function allowed(scope: Scope, signal: AbortSignal) {
@@ -80,6 +81,20 @@ export function googleActions(provider?: GoogleEffects) {
         const source = selected(mail, args["account"]);
         return submit(await prepare(source, { kind: "mail", account: source.email, ...email(args) }, signal));
       }));
+    if (mail.length) result.push(tool("propose_gmail_reply", "Prepare a plain text reply to the latest message in one Gmail thread. Never sends mail.",
+      { account: "Gmail address", thread: "Thread ID from read_gmail", body: "Exact reply text" },
+      ["thread", "body", ...(mail.length > 1 ? ["account"] : [])], async (args, signal) => {
+        const source = selected(mail, args["account"]);
+        const target = replyTarget(await source.reads.thread(string(args["thread"]), signal));
+        const body = string(args["body"]);
+        requireGoogle(body.length <= 8192);
+        const access = await google?.replyAccess(source);
+        const change: GoogleChangeDraft = { kind: "mail", account: source.email, to: target.to, subject: target.subject, body, reply: target };
+        const preview: GooglePreview = { ref: randomUUID(), kind: "google", change, allowed: !!access };
+        bindings.set(preview, { source, scope: { kind: "mail", account: source.email, access: source.grant! },
+          ...(access && { replyGrant: access.id }) });
+        return submit(preview);
+      }));
     if (calendars.length) result.push(tool("propose_event_move", "Propose moving one timed event found by calendar_events. Never changes an event.",
       { account: "Calendar account", calendar: "Calendar ID", event: "Event ID", start: "New RFC3339 start", end: "New RFC3339 end" },
       ["calendar", "event", "start", "end"], async (args, signal) => {
@@ -102,6 +117,9 @@ export function googleActions(provider?: GoogleEffects) {
     const prior = preview.change;
     const fields = prior.kind === "mail" ? email(value) : times(value);
     requireGoogle(Object.keys(value).length === Object.keys(fields).length);
+    if (prior.kind === "mail" && prior.reply) {
+      requireGoogle("to" in fields && fields.to === prior.to && fields.subject === prior.subject);
+    }
     const next = { ...preview, ref: randomUUID(), change: { ...prior, ...fields } };
     bindings.set(next, binding);
     return next;
@@ -110,6 +128,27 @@ export function googleActions(provider?: GoogleEffects) {
   async function execute(preview: GooglePreview, current: () => boolean, save: Save) {
     const binding = bindings.get(preview);
     bindings.delete(preview);
+    if (binding && preview.change.kind === "mail" && preview.change.reply) {
+      const { source, replyGrant } = binding;
+      const change = preview.change;
+      const target = change.reply!;
+      const stale = () => save({ kind: "mail", at: Date.now(), state: "stale" });
+      if (!current() || !replyGrant || !google) return false;
+      const access = await google.replyAccess(source);
+      if (!access || access.id !== replyGrant) return stale();
+      const latest = await source.reads.thread(target.thread, AbortSignal.timeout(10000)).then(replyTarget).catch(() => undefined);
+      if (!latest || !isDeepStrictEqual(target, latest)) return stale();
+      const intent = createHash("sha256").update(JSON.stringify([source.subject, target, change.body])).digest("hex");
+      const bodyHash = createHash("sha256").update(change.body).digest("hex");
+      const receipt = { target, account: source.email, intent, bodyHash };
+      if (!current() || !await save({ kind: "mail", at: Date.now(), state: "unverified", reply: receipt }, intent)) return false;
+      if (!current()) return false;
+      const outcome = await dispatchReply(target, change.body, intent, access.request, async () => {}, source.email);
+      if (current() && outcome !== "unconfirmed") {
+        await save({ kind: "mail", at: Date.now(), state: outcome, reply: receipt }, intent);
+      }
+      return true;
+    }
     if (!provider || provider.mode !== "disposable" || !binding?.grant || !current()) return false;
     const { grant, scope, source, version } = binding;
     const { change } = preview;
@@ -138,5 +177,19 @@ export function googleActions(provider?: GoogleEffects) {
     } catch { /* The unverified outcome is durable. */ }
     return true;
   }
-  return { tools, revise, execute };
+  async function reconcile(receipt: GoogleReceipt, grants: string[]) {
+    const reply = receipt.reply;
+    if (!google || receipt.state !== "unverified" || !reply) return false;
+    const source = (await google.sources()).find(row => row.email === reply.account && row.grant && grants.includes(row.grant));
+    const access = source && await google.replyAccess(source);
+    if (!access) return false;
+    const id = createHash("sha256").update(reply.intent).digest("hex") + "@mission-control.invalid";
+    const url = new URL("https://gmail.googleapis.com/gmail/v1/users/me/messages");
+    url.searchParams.set("q", "rfc822msgid:" + id);
+    const results = await access.request(url.href).catch(() => undefined);
+    const messages = results?.["messages"];
+    if (!Array.isArray(messages) || messages.length !== 1 || typeof messages[0]?.id !== "string") return false;
+    return verifyReply(reply.target, reply.bodyHash, reply.intent, access.request, messages[0].id, true).catch(() => false);
+  }
+  return { tools, revise, execute, reconcile };
 }

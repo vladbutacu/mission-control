@@ -1,3 +1,4 @@
+import { assertTrustedVerification } from "../core/review/trusted-verification.ts";
 import { markMergeRequestReadyForRepo } from "../core/merge-request/index.ts";
 import { hasVerifiedReviewForRevision } from "../core/merge-request/reviews.ts";
 import { refreshTaskForgeReview } from "../core/tasks/forge-review.ts";
@@ -37,6 +38,8 @@ async function finishHandoff(root: string, taskId: string, repoPath: string, ste
     if (structured && !hasVerifiedReviewForRevision(task, expectedHeadRevision ?? null)) {
       throw new Error("Handoff requires passing checks and an approved review of the same revision.");
     }
+    await assertTrustedVerification(root, task.projectId, task.workspacePath ?? repoPath,
+      task.validatedAuthorRevision?.revision ?? "", task.validatedAuthorRevision?.verificationEvidence);
     await markMergeRequestReadyForRepo({
       root, task, repoPath, provider: mergeRequest.provider, number: mergeRequest.number,
       ...(expectedHeadRevision ? { expectedHeadRevision, expectedUrl: mergeRequest.url } : {})

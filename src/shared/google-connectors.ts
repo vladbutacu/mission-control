@@ -16,6 +16,7 @@ export type GoogleAccount = {
   email: string;
   calendars: GoogleCalendar[];
   shared: boolean;
+  replyAccess?: "connected" | "off";
   monitoring?: GoogleMonitoring;
   reconnect?: boolean;
 };

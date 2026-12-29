@@ -1,3 +1,4 @@
+import { prepareBudgetAdmission } from "../core/tasks/execution-budget-store.ts";
 import { routeIdentity } from "../core/agents/config/profile.ts";
 import { appendFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -8,24 +9,21 @@ import { gitSignoffEnabled } from "../core/infra/git.ts";
 import { ensureDir, readTextFile } from "../core/infra/fs.ts";
 import { dependencyRuntime, type DependencyRuntime } from "../core/worktrees/dependency-runtime.ts";
 import { prepareDependencies } from "../core/worktrees/dependencies.ts";
-import { runHooks } from "../core/review/hooks.ts";
+import { listHooks, runHooks } from "../core/review/hooks.ts";
+import { assertSafeGit, taskIsolation } from "../core/agents/isolation/boundary.ts";
 import { claimRunForTask, listAllRuns, updateRun } from "../core/tasks/runs.ts";
 import { resolveLaunchByIds } from "../core/agents/config/launch.ts";
 import { resolveRunModelIdentity } from "../core/agents/config/model-identity.ts";
 import { EntityNotFoundError } from "../core/tasks/errors.ts";
 import { HEARTBEAT_INTERVAL_MS } from "../core/tasks/activity.ts";
 import {
-  advanceTaskWorkflowStep,
   getTask,
   markTaskBlocked,
-  markTaskCompleted,
-  patchTaskExecution,
   updateTask,
   updateTaskActivity
 } from "../core/tasks/tasks.ts";
 import { deriveExecution } from "../core/tasks/status.ts";
 import { resolveStepExtensions } from "../core/agents/extensions/launch.ts";
-import { getCurrentStep } from "../core/workflows/run.ts";
 import {
   getStep,
   loadWorkflow,
@@ -36,14 +34,10 @@ import type { AgentActivity } from "../runners/types.ts";
 import { isDeletingTask, trackTaskExecution, withTaskExecution } from "../runtime/task-execution.ts";
 import { intelligenceOf } from "../core/agents/assessment.ts";
 import { clearInflightTurn, registerInflightTurn } from "../runtime/sessions.ts";
-import { captureLessonFromReply } from "../memory/auto-capture.ts";
-import { runTaskTurn } from "./processor.ts";
 import { completeAgentTurn } from "./turn-completion.ts";
-import { finalizeCompletedTaskMemory } from "./review-completion.ts";
 import { acquireStateWriteLease, runInStateWriteContext, withStateWriteLease } from "../core/backup/coordination.ts";
 import {
   now,
-  type AdvanceAuthorTurnContext,
   type ProcessOptions,
   type RunTurnInternal,
   type TurnSummary
@@ -169,6 +163,11 @@ async function launchAgentTurn(root: string, internal: RunTurnInternal): Promise
   });
   if (!run) return null;
 
+  const budget = await prepareBudgetAdmission(root, task, run, Boolean(internal.reviewer || internal.checksRemediation || step.kind === "review" ||
+    task.reviewRemediation?.authorStepId === step.id ||
+    (step.kind === "agent_turn" && ((task.checkRound ?? 0) > 0 || (task.conflictRound ?? 0) > 0))));
+  let budgetReason: string | undefined;
+  let budgetDeadline: number | undefined;
   const launched = await updateTask(root, task.id, (current) => {
     if (current.upstream?.closedAt) return current;
     const ready = retry ? retryTask(current, retry) : current;
@@ -180,8 +179,12 @@ async function launchAgentTurn(root: string, internal: RunTurnInternal): Promise
         (current.activeSteeringAttempt?.stepId === step.id && current.activeSteeringAttempt.phase === "settling"))) {
       return current;
     }
+    const admission = budget.apply(ready);
+    budgetReason = admission.reason;
+    budgetDeadline = admission.deadline;
+    if (budgetReason) return admission.task;
     return {
-      ...ready,
+      ...admission.task,
       startedAt: current.startedAt ?? startedAt,
       updatedAt: startedAt,
       runId: run.id,
@@ -199,6 +202,11 @@ async function launchAgentTurn(root: string, internal: RunTurnInternal): Promise
       } } : {})
     };
   });
+  if (budgetReason) {
+    await updateRun(root, run.id, { status: "blocked", completedAt: now(), blockedReason: budgetReason });
+    const blocked = await markTaskBlocked(root, task.id, budgetReason, { runId: run.id });
+    return { runId: run.id, execution: deriveExecution(blocked) };
+  }
   if (launched.runId !== run.id) {
     await updateRun(root, run.id, { status: "interrupted", completedAt: now(), blockedReason: "The workflow changed before dispatch." });
     return null;
@@ -219,6 +227,8 @@ async function launchAgentTurn(root: string, internal: RunTurnInternal): Promise
   const { retryToken: _consumed, retryFrom: _retry, ...nextOptions } = options ?? {};
   const launchInternal: RunTurnInternal = {
     ...internal,
+    ...(launched.executionBudget ? { budgetEnabled: true } : {}),
+    ...(budgetDeadline === undefined ? {} : { budgetDeadline }),
     ...(options ? { options: nextOptions } : {}),
     prompt,
     enabledExtensionIds: extensionLaunch.enabledIds,
@@ -226,9 +236,11 @@ async function launchAgentTurn(root: string, internal: RunTurnInternal): Promise
   };
 
   const readOnly = internal.reviewer || isWorkflowPlanningStep(step, task.workflowRun);
+  const isolation = await taskIsolation(root, task.projectId, task.id);
+  if (isolation && workspace.isRepo) await assertSafeGit(workspace.cwd);
   let hookBlockStart;
   let runtime: DependencyRuntime | undefined;
-  if (!readOnly && workspace.isRepo && workspace.branch && step.kind === "agent_turn" && stepModifiesRepo(step)) {
+  if (!isolation && !readOnly && workspace.isRepo && workspace.branch && step.kind === "agent_turn" && stepModifiesRepo(step)) {
     const log = (line: string) => appendFile(logPath, "[setup] " + line + "\n");
     try {
       runtime = await prepareDependencies(workspace.cwd, log);
@@ -238,7 +250,10 @@ async function launchAgentTurn(root: string, internal: RunTurnInternal): Promise
       hookBlockStart = { reason };
     }
   }
-  if (!hookBlockStart && !(structured && readOnly)) {
+  if (isolation && (await listHooks(workspace.cwd)).length) {
+    hookBlockStart = { reason: "Project hooks require host execution and are unavailable in isolated projects." };
+  }
+  if (!isolation && !hookBlockStart && !(structured && readOnly)) {
     hookBlockStart = await runHooks(workspace.cwd, "on_turn_start", {
       task: { id: task.id, title: task.title, description: task.description, agent: internal.agent },
       runId: run.id,
@@ -396,102 +411,4 @@ export async function scheduleAuthorRerun(
     ...(meta?.checksRemediation !== undefined ? { checksRemediation: meta.checksRemediation } : {})
   });
   return turn ?? { runId: task.runId ?? task.id, execution: "running" };
-}
-
-export async function advanceAuthorTurnWorkflow(
-  root: string,
-  context: AdvanceAuthorTurnContext
-): Promise<TurnSummary> {
-  const {
-    task,
-    workflow,
-    run,
-    replyBody,
-    options,
-    baseUpdates,
-    runId,
-    completedAt,
-    statusClear = [],
-    advancedTask
-  } = context;
-
-  const advanced = advancedTask ?? await advanceTaskWorkflowStep(root, task.id);
-  const nextStep = getCurrentStep(workflow, advanced.workflowRun!);
-
-  if (nextStep.kind === "create_merge_request") {
-    if (options?.replayExternalSteps) {
-      await updateTask(root, task.id, (current) => ({
-        ...current,
-        mergeRequest: { provider: "github", url: "https://replay.invalid/merge-request/1", number: 1, state: "open" },
-        updatedAt: now()
-      }));
-      await advanceTaskWorkflowStep(root, task.id);
-      const afterMergeRequest = await getTask(root, task.id);
-      if (afterMergeRequest?.workflowRun && getCurrentStep(workflow, afterMergeRequest.workflowRun).kind === "resolve_conflicts") {
-        await advanceTaskWorkflowStep(root, task.id);
-      }
-      const updated = await patchTaskExecution(root, task.id, { blockedReason: null }, baseUpdates);
-      return { runId, execution: deriveExecution(updated) };
-    }
-    await patchTaskExecution(root, task.id, { blockedReason: null }, baseUpdates);
-    const chained = await runTaskTurn(root, task.id, { ...options, wait: options?.wait ?? true });
-    void captureLessonFromReply(root, task, run, replyBody).catch(() => {});
-    if (chained) return chained;
-
-    const refreshed = (await getTask(root, task.id))!;
-    return { runId, execution: deriveExecution(refreshed) };
-  }
-
-  if (nextStep.kind === "review") {
-    const refreshed = (await getTask(root, task.id))!;
-    const hasMergeRequestForReview = Boolean(refreshed.mergeRequest);
-    if (!hasMergeRequestForReview) {
-      void captureLessonFromReply(root, task, run, replyBody).catch(() => {});
-      const updated = await patchTaskExecution(root, task.id, { blockedReason: null }, baseUpdates);
-      return { runId, execution: deriveExecution(updated) };
-    }
-    await patchTaskExecution(root, task.id, { blockedReason: null }, baseUpdates);
-    void captureLessonFromReply(root, task, run, replyBody).catch(() => {});
-    return scheduleReviewerTurn(root, task.id, options);
-  }
-
-  const updated =
-    nextStep.kind === "terminal"
-      ? await markTaskCompleted(root, task.id, { ...baseUpdates, completedAt })
-      : await patchTaskExecution(
-          root,
-          task.id,
-          { blockedReason: null },
-          baseUpdates,
-          { clear: ["completedAt", ...statusClear.filter((key) => key !== "completedAt")] }
-        );
-  void captureLessonFromReply(root, task, run, replyBody).catch(() => {});
-  if (nextStep.kind === "terminal") {
-    void finalizeCompletedTaskMemory(root, task.id, replyBody);
-  }
-  return { runId, execution: deriveExecution(updated) };
-}
-
-export async function scheduleReviewerTurn(
-  root: string,
-  taskId: string,
-  options: ProcessOptions | undefined
-): Promise<TurnSummary> {
-  const task = (await getTask(root, taskId))!;
-  const workflow = await loadWorkflow(root, task.workflowRun!.workflowId);
-  const step = getCurrentStep(workflow, task.workflowRun!);
-  if (step.kind !== "review" && step.next) {
-    await advanceTaskWorkflowStep(root, taskId);
-  }
-  const turn = await runTaskTurn(root, taskId, {
-    ...(options ?? {}),
-    ...(options?.wait !== undefined ? { wait: options.wait } : {})
-  });
-  const refreshed = await getTask(root, taskId);
-  return (
-    turn ?? {
-      runId: task.runId ?? task.id,
-      execution: deriveExecution(refreshed ?? task)
-    }
-  );
 }

@@ -19,7 +19,7 @@ interface Page {
   labels: string[];
   page: number;
   size: number;
-  connections: Array<{ id: string; source: string; coverage: DiscoveryCoverage | null }>;
+  connections: Array<{ id: string; source: string; account?: string; scope?: string; coverage: DiscoveryCoverage | null }>;
 }
 interface Selection { search: string; source: string; label: string; readiness: string; page: number }
 const selections = new Map<string, Selection>();
@@ -66,6 +66,7 @@ export function ProjectBacklog({ projectId }: { projectId: string }) {
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState("");
   const [revision, setRevision] = useState(0);
+  const [account, setAccount] = useState("");
   const [syncing, setSyncing] = useState(false);
   const [starting, setStarting] = useState<string | null>(null);
   const [started, setStarted] = useState<Record<string, string>>({});
@@ -73,14 +74,17 @@ export function ProjectBacklog({ projectId }: { projectId: string }) {
   const mounted = useRef(true);
   const connections = (data?.connections ?? []).filter(c => !selection.source || c.source === selection.source);
   const partial = connections.filter(c => c.coverage && !c.coverage.complete);
-  const syncLabel = !partial.length ? "Sync here"
-    : partial.some(c => c.coverage?.reason !== "limit") ? "Retry sync" : "Continue sync";
+  const selected = connections.length < 2 || account === "~all" ? connections : connections.filter(c => (c.scope ?? c.id) === account);
+  const incomplete = selected.filter(c => c.coverage && !c.coverage.complete);
+  const syncLabel = !incomplete.length ? "Sync here"
+    : incomplete.some(c => c.coverage?.reason !== "limit") ? "Retry sync" : "Continue sync";
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
 
   function change(next: Selection) {
+    if (selection.source !== next.source) setAccount("");
     selections.set(projectId, next);
     setSelection(next);
   }
@@ -125,7 +129,7 @@ export function ProjectBacklog({ projectId }: { projectId: string }) {
     setError("");
     try {
       const task = await api<{ id: string }>(`/api/connectors/${encodeURIComponent(row.connectionId)}/issues/start`, {
-        method: "POST", body: JSON.stringify({ key: row.startKey, expectedProjectId: projectId })
+        method: "POST", body: JSON.stringify({ key: row.startKey, scope: connections.find(c => c.id === row.connectionId)?.scope, expectedProjectId: projectId })
       });
       if (!task?.id) throw new Error("Start result unavailable. Refresh to check the linked ticket.");
       setStarted(previous => ({ ...previous, [row.key]: task.id }));
@@ -142,15 +146,15 @@ export function ProjectBacklog({ projectId }: { projectId: string }) {
     setError("");
     const failures: string[] = [];
     try {
-      for (const connection of partial.length ? partial : connections) {
+      for (const connection of incomplete.length ? incomplete : selected) {
         if (!mounted.current) break;
         try {
           const result = await continueDiscovery(async continuation => {
-            const query = new URLSearchParams({ coverage: "1", refreshDependencies: "1",
+            const query = new URLSearchParams({ coverage: "1", refreshDependencies: "1", ...(connection.scope && { scope: connection.scope }),
               ...(connection.source !== "clickup" && { incremental: "1" }), ...(continuation && { continuation }) });
             const response = await api<{ coverage: DiscoveryCoverage | null }>(
               `/api/connectors/${encodeURIComponent(connection.id)}/import?${query}`, { method: "POST" });
-            if (!response) throw new Error("Sync returned no result.");
+            if (typeof response?.coverage?.complete !== "boolean") throw new Error("Could not verify issue coverage.");
             return response;
           }, () => {}, () => mounted.current, connection.coverage?.continuation);
           if (result?.coverage && !result.coverage.complete) throw new Error("Sync is incomplete.");
@@ -173,12 +177,18 @@ export function ProjectBacklog({ projectId }: { projectId: string }) {
       <h2>{projectId === "~unassigned" ? "Imported issues" : "Backlog"}</h2>
       <span class="muted" role="status">{data && !partial.length && (data.total === data.count
         ? `${data.count} ${data.count === 1 ? "import" : "imports"}` : `${data.total} of ${data.count} imports`)}</span>
-      <button class="btn" type="button" disabled={syncing || !connections.length} onClick={() => void sync()}>
+      <button class="btn" type="button" disabled={syncing || !selected.length} onClick={() => void sync()}>
         {syncing ? "Syncing…" : syncLabel}
       </button>
     </div>
     {projectId === "~unassigned" && <SourceAssignments />}
     <div class="backlog-filters">
+      {connections.length > 1 && <select class="select" aria-label="Sync account" disabled={syncing} value={account}
+        onChange={e => setAccount(e.currentTarget.value)}>
+        <option value="">Choose account to sync</option>
+        {connections.map(c => <option key={c.id} value={c.scope ?? c.id}>{sources[c.source]} · {c.account ?? c.id}</option>)}
+        <option value="~all">All listed accounts</option>
+      </select>}
       <input class="input" type="search" aria-label="Search backlog" placeholder="Search backlog"
         value={selection.search} onInput={e => change({ ...selection, search: e.currentTarget.value, page: 1 })} />
       <select class="select" aria-label="Filter by source" value={selection.source}

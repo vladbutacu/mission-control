@@ -1,4 +1,6 @@
+import { deliveryTarget, type DeliveryTarget } from "../merge-request/delivery.ts";
 import crypto from "node:crypto";
+import { validateBudgetPolicy, type BudgetPolicy } from "../tasks/execution-budget.ts";
 import path from "node:path";
 import { execSync } from "node:child_process";
 import { commitProjectRemoval } from "./removal.ts";
@@ -17,7 +19,10 @@ export interface ProjectRecord {
   name: string;
   repoPath: string;
   repositoryUrl?: string;
+  bindingGeneration?: string;
   requireSourceBinding?: boolean;
+  delivery?: DeliveryTarget;
+  executionBudget?: BudgetPolicy;
   status: "active" | "paused";
   createdAt: string;
   updatedAt: string;
@@ -31,6 +36,8 @@ export interface OnboardProjectInput {
 }
 
 export interface UpdateProjectInput {
+  delivery?: DeliveryTarget | null;
+  executionBudget?: BudgetPolicy | null;
   dcoSignoff?: boolean;
   name?: string;
   status?: "active" | "paused";
@@ -133,6 +140,7 @@ export async function registerProjectLocked(root: string, input: OnboardProjectI
     id,
     name: input.name?.trim() || folderName,
     repoPath: normalized,
+    bindingGeneration: crypto.randomUUID(),
     ...(requireSourceBinding && { requireSourceBinding }),
     ...(repositoryUrl ? { repositoryUrl } : {}),
     status: "active",
@@ -188,10 +196,21 @@ export async function updateProject(root: string, projectId: string, input: Upda
       updatedAt: now()
     };
     const record = projects[index]!;
+    if (input.delivery !== undefined) {
+      if (input.delivery === null) delete record.delivery;
+      else record.delivery = deliveryTarget(input.delivery);
+    }
+    if (input.executionBudget !== undefined) {
+      if (input.executionBudget === null) delete record.executionBudget;
+      else record.executionBudget = validateBudgetPolicy(input.executionBudget);
+    }
     if (input.repositoryUrl !== undefined) {
       const repositoryUrl = validateRepositoryLink(input.repositoryUrl, projects, projectId);
       if (repositoryUrl) record.repositoryUrl = repositoryUrl;
       else delete record.repositoryUrl;
+    }
+    if (record.repoPath !== current.repoPath || record.repositoryUrl !== current.repositoryUrl) {
+      record.bindingGeneration = crypto.randomUUID();
     }
     if (input.dcoSignoff !== undefined) {
       if (record.repoPath !== current.repoPath) throw new Error("Save the new project path before changing DCO sign-off.");

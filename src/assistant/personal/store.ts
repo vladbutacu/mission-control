@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { withTransaction, type Transaction } from "../../core/storage/transactions.ts";
+import type { TicketJournal } from "./ticket-handoff.ts";
 import type { Routine } from "./routines.ts";
 import type { Reminder } from "./reminders.ts";
 import type { GoogleReceipt, PersonalRecord } from "./contract.ts";
@@ -25,7 +26,7 @@ export type PersonalSpace = {
   routines?: Routine[];
   receipt?: GoogleReceipt;
 };
-export type PersonalState = { feeds: Feed[]; advice?: Advice[]; spaces?: PersonalSpace[] };
+export type PersonalState = { ticketHandoff?: TicketJournal; feeds: Feed[]; advice?: Advice[]; spaces?: PersonalSpace[] };
 export type PersonalStore = Awaited<ReturnType<typeof openPersonalStore>>;
 
 export function findSpace(data: PersonalState, grants: string[]) {
@@ -95,9 +96,15 @@ export async function openPersonalStore(directory: string, stateRoot?: string, o
       const [row] = await tx.all<{ state: string }>("SELECT state FROM personal WHERE scope=?", [scope]);
       if (!row) return false;
       const data: PersonalState = JSON.parse(row.state);
+      const previous = spaceFor(data, grants).receipt;
+      if (previous?.reply && previous.state === "unverified" &&
+          !(key === previous.reply.intent && outcome.reply?.intent === key &&
+            (outcome.state === "verified" || outcome.state === "rejected"))) return false;
       if (key && outcome.state === "unverified" &&
           !await tx.run("INSERT OR IGNORE INTO unresolved VALUES (?)", [key])) return false;
-      if (key && outcome.state === "verified") await tx.run("DELETE FROM unresolved WHERE intent=?", [key]);
+      if (key && (outcome.state === "rejected" || (outcome.state === "verified" && !outcome.reply))) {
+        await tx.run("DELETE FROM unresolved WHERE intent=?", [key]);
+      }
       spaceFor(data, grants).receipt = outcome;
       await tx.run("UPDATE personal SET state=? WHERE scope=?", [JSON.stringify(data), scope]);
       if (!current() || closed) throw Error("Session changed");

@@ -10,6 +10,7 @@ import type { HarnessTask } from "@ui/app/types.js";
 import type { RoutingDecisionView } from "../../../../core/runs/routing-decision.ts";
 
 import { EditDialog, EditField } from "@ui/shared/components/edit-dialog.js";
+import { BudgetDialog } from "./budget-dialog.js";
 import { ContractDialog, supportsContract } from "./contract-dialog.js";
 import { CheckDetails } from "./check-details.js";
 import { BlockedRecovery, canRetryWithAnotherAgent } from "./blocked-recovery.js";
@@ -182,6 +183,7 @@ function QuotaActions({ task, blocked }: { task: HarnessTask; blocked: NonNullab
 
 function FailedActions({ task }: { task: HarnessTask }) {
   const [other, setOther] = useState(false);
+  const [budgetOpen, setBudgetOpen] = useState(false);
   const workflow = workflowForTask(task);
   const needsRepo = Boolean(workflow && taskNeedsRepoBinding(task, workflow)) || isRepoBindingBlockedReason(task.blockedReason ?? "");
   return (
@@ -192,8 +194,11 @@ function FailedActions({ task }: { task: HarnessTask }) {
             Retry with another agent…
           </button>
         ) : null}
+        {task.executionBudget && task.blockedReason?.toLowerCase().includes("budget") &&
+          <button class="btn" type="button" onClick={() => setBudgetOpen(true)}>Extend budget…</button>}
         <button class="btn btn-primary" type="button" data-detail-action="resume">Retry step</button>
       </span>
+      {budgetOpen && <BudgetDialog task={task} close={() => setBudgetOpen(false)} />}
       {task.blockedReason?.startsWith("Mechanical checks failed (") && (
         <CheckDetails key={task.runId} reason={task.blockedReason} runId={task.runId} />
       )}

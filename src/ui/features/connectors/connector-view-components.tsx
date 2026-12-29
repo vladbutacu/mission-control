@@ -11,7 +11,7 @@ import type {
 import type { ProjectSummary } from "@ui/app/types.js";
 import { icon } from "@ui/shell/icons.js";
 import { CatalogEmpty, CatalogListHead, CatalogSearch, CatalogStatus } from "@ui/shared/components/catalog-controls.js";
-import { IssueDiscoveryPanel, LegacyPullRequestPlans } from "./issue-discovery-panel.js";
+import { BacklogLinks, LegacyPullRequestPlans } from "./issue-discovery-panel.js";
 import { ClickUpListControl } from "./clickup-list-control.js";
 import { ClickUpTicketSyncPanel } from "./clickup-ticket-sync-panel.js";
 import { ConnectSection, ConnectionSection } from "./connection-section.js";
@@ -314,8 +314,7 @@ export function DetailPanel({
               account={connection.accountLabel || connection.identity.subject} />
           )}
           {!requiresVerification(connection) && (
-            <IssueDiscoveryPanel key={sessionKey} connectionId={connection.id} provider={connection.providerId}
-              disabled={!!saveStatus || (isClickUp && subscribedListCount(connection) === 0)} />
+            <BacklogLinks key={sessionKey} connectionId={connection.id} />
           )}
         </Fragment>
       ) : picker && picker.selected !== null ? null : (

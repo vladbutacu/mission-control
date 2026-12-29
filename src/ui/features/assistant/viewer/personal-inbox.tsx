@@ -1,3 +1,5 @@
+import { TicketOriginLinks } from "./ticket-panel.js";
+import type { TicketControl } from "../../../../shared/assistant-tickets.ts";
 import { useState } from "preact/hooks";
 import type { PersonalAction, PersonalAdvice, PersonalProfile } from "../../../../assistant/personal/contract.ts";
 
@@ -16,9 +18,11 @@ type Props = {
   discussions: Set<string>;
   act: PersonalAction | undefined;
   discuss: (ref: string) => void;
+  ticket?: ((ref: string, excerpt: string) => void) | undefined;
+  ticketControl?: TicketControl | undefined;
 };
 
-export function PersonalInbox({ open: openPage, profile, visible, act, discuss, discussions }: Props) {
+export function PersonalInbox({ open: openPage, profile, visible, act, discuss, discussions, ticket, ticketControl }: Props) {
   const [selected, select] = useState<string | null>(null);
   const [busy, wait] = useState(false);
   const [failed, fail] = useState<string | null>(null);
@@ -64,8 +68,10 @@ export function PersonalInbox({ open: openPage, profile, visible, act, discuss, 
             {openPage ? <p>{detail}</p> : <AdviceDetails detail={detail} source={source} />}
             <div class="buttons">
               <button onClick={() => discuss(ref)}>{discussions.has(ref) ? (openPage ? "Continue discussion" : "Resume discussion") : "Discuss"}</button>
+              {ticket && <button onClick={() => ticket(ref, detail.slice(0, 4000))}>Draft ticket from summary</button>}
               {act && <button disabled={busy} onClick={() => void dismiss(ref)}>Dismiss</button>}
             </div>
+            {ticketControl && <TicketOriginLinks control={ticketControl} inboxRef={ref} />}
             {failed === ref && <small role="alert">Couldn’t dismiss this item. Try again.</small>}
           </div>}
         </article>

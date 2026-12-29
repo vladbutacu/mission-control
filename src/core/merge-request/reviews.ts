@@ -24,7 +24,7 @@ export async function getMergeRequestReviewSnapshot(options: ForgeAccess & {
   return provider.getReviewSnapshot({ repo, number: options.number }, token);
 }
 
-function verifiedChecks(checks: string | undefined): boolean {
+export function verifiedChecks(checks: string | undefined): boolean {
   return Boolean(
     checks?.startsWith("Mechanical checks passed") &&
     !checks.includes("Nothing was validated") &&

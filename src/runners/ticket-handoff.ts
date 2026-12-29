@@ -1,4 +1,6 @@
 import { execFile } from "node:child_process";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { assertSafeGit, assertSafePush, safeGitArgs, taskIsolation } from "../core/agents/isolation/boundary.ts";
 import { createHash } from "node:crypto";
 import { lstat, realpath } from "node:fs/promises";
 import path from "node:path";
@@ -7,6 +9,7 @@ import { gitSignoffEnabled } from "../core/infra/git.ts";
 import { getTask, updateTask } from "../core/tasks/store.ts";
 import { listAllRuns } from "../core/tasks/runs.ts";
 import { runProjectChecks } from "../core/projects/project-checks.ts";
+import { runTrustedVerification, assertTrustedVerification } from "../core/review/trusted-verification.ts";
 import { describeChecksOutcome, summarizeFailures } from "../core/review/checks.ts";
 import { worktreePathFor } from "../core/worktrees/worktrees.ts";
 import { loadWorkflow, stepModifiesRepo } from "../core/workflows/index.ts";
@@ -20,6 +23,7 @@ import type { AgentTurnRequest } from "./types.ts";
 import { smallText } from "./small-text.ts";
 
 const exec = promisify(execFile);
+const isolatedGit = new AsyncLocalStorage<boolean>();
 
 export class TicketChecksFailed extends Error {
   readonly checkKey: string;
@@ -33,7 +37,7 @@ export class TicketChecksFailed extends Error {
 async function git(cwd: string, signal: AbortSignal, ...args: string[]) {
   try {
     return (
-      await exec("git", ["--literal-pathspecs", ...args], {
+      await exec("git", isolatedGit.getStore() ? safeGitArgs(["--literal-pathspecs", ...args]) : ["--literal-pathspecs", ...args], {
         cwd,
         signal,
         timeout: 60000,
@@ -123,7 +127,13 @@ async function snapshotEdits(cwd: string, signal: AbortSignal, paths: string[], 
   return status + hashes;
 }
 
-export async function submitTicketChanges(
+export async function submitTicketChanges(request: AgentTurnRequest, branch: string, files: Map<string, string> | string[], signal: AbortSignal) {
+  const isolation = request.harnessRoot && await taskIsolation(request.harnessRoot, request.task.projectId, request.task.id);
+  if (isolation) await assertSafeGit(request.cwd);
+  return isolatedGit.run(Boolean(isolation), () => submitValidatedChanges(request, branch, files, signal));
+}
+
+async function submitValidatedChanges(
   request: AgentTurnRequest,
   branch: string,
   files: Map<string, string> | string[],
@@ -131,6 +141,7 @@ export async function submitTicketChanges(
 ) {
   const { task, cwd } = request;
   const root = request.harnessRoot!;
+  if (await taskIsolation(root, task.projectId, task.id)) await assertSafeGit(cwd);
   const current = await authorized(request, branch, signal);
   const command = (...args: string[]) => git(cwd, signal, ...args);
   let pending = current.pendingNativeHandoff;
@@ -172,7 +183,7 @@ export async function submitTicketChanges(
     throw new Error("The starting ticket revision has changed.");
   await assertContractPaths(current, cwd, baseline.revision);
   const snapshot = pending ? undefined : await snapshotEdits(cwd, signal, paths, localMerge?.files);
-  const checks = await runProjectChecks(root, task.projectId, cwd, request.onOutput);
+  const checks = await runProjectChecks(root, task.projectId, cwd, request.onOutput, task.id, signal);
   if (!checks.pass) {
     const checkResults = checks.results.map(({ name, command, status, exitCode }) => [name, command, status, exitCode]);
     const checkKey = createHash("sha256")
@@ -214,17 +225,20 @@ export async function submitTicketChanges(
   ) {
     throw new Error("The checked ticket revision changed before submission.");
   }
+  const evidence = await runTrustedVerification(root, task.projectId, cwd, pending.revision, false, task.id, signal);
+  await assertTrustedVerification(root, task.projectId, cwd, pending.revision, evidence);
   const latest = await authorized(request, branch, signal);
   await assertContractPaths(latest, cwd, baseline.revision);
   await verifyDestination();
   const workflow = await loadWorkflow(root, task.workflowRun!.workflowId);
   const local = reviewBeforePushForWorkflow(workflow)?.authorStepId === pending.stepId;
-  if (local) return { checks: describeChecksOutcome(checks), local };
+  if (local) return { checks: describeChecksOutcome(checks), local, evidence };
+  if (isolatedGit.getStore()) await assertSafePush(cwd);
   await command("push", "origin", pending.revision + ":refs/heads/" + branch);
   await updateTask(root, task.id, (t) => {
     if (t.pendingNativeHandoff?.revision !== pending.revision) return t;
     const { pendingNativeHandoff: _submitted, ...rest } = t;
     return rest;
   });
-  return { checks: describeChecksOutcome(checks), local };
+  return { checks: describeChecksOutcome(checks), local, evidence };
 }

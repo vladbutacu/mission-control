@@ -1,3 +1,4 @@
+import { advanceAuthorTurnWorkflow, scheduleReviewerTurn } from "./schedule-review.ts";
 import type { HarnessRun, HarnessTask } from "../core/types.ts";
 import { deriveExecution } from "../core/tasks/status.ts";
 import { markTaskBlocked, markTaskPaused, patchTaskExecution, updateTask } from "../core/tasks/tasks.ts";
@@ -6,7 +7,6 @@ import { usesStructuredExecution } from "../core/workflows/review-policy.ts";
 import { inspectPostTurnGit } from "../core/worktrees/worktrees.ts";
 import { captureLessonFromReply } from "../memory/auto-capture.ts";
 import type { AgentActivity, AgentRunner, AgentTurnResult } from "../runners/types.ts";
-import { advanceAuthorTurnWorkflow, scheduleReviewerTurn } from "./agent-turn.ts";
 import { describeAuthorGitHandoffFailure, rerunAuthorForGitHandoffFailure } from "./author-handoff.ts";
 import { looksLikeFinalAnswer } from "./final-answer.ts";
 import { runInlineChecksRemediationLoop } from "./remediation.ts";

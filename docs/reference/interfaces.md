@@ -102,6 +102,9 @@ The dashboard and browser devtools probe use paths outside `/api`. The `Input` c
 | DELETE | `/api/tasks/:id` | path `id` | Result of the delete | 400 |
 | GET | `/api/metrics` | Inclusive `from` and `to` dates (YYYY-MM-DD, up to 366 days), optional `tz` (default UTC), `interval` (day or week), `group`, `project`, `model`, `harness`, `provider`, `class`, `effort`, `workflow`, `step`, `billing`, `status`, group `value`, date `bucket` and `offset` | Totals, coverage, time series, group comparisons and up to 25 matching runs | 400 invalid date range, time zone, filter or offset |
 | GET | `/api/history` | query `pageSize` (1 to 100, default 50), opaque `cursor`, `taskId`, `projectId`, and `runId`, optional | Newest-first installation history page with task metadata and continuation cursor | 400 invalid cursor |
+| GET | `/api/tasks/:id/revision-evidence` | Task ID | Saved revision checks and delivery history | 404 no linked change, 409 link changed |
+| POST | `/api/tasks/:id/revision-evidence` | Task ID | Refresh provider evidence. Read failures return saved history with an error | 404 no linked change, 409 link changed |
+| POST | `/api/tasks/:id/execution-budget` | Task ID, `policy` and operator `reason` | Updated task with recorded limits and reason | 400 invalid budget or task state |
 | GET | `/api/tasks/:id/history` | path `id`; query `pageSize` (1 to 100, default 50) and opaque `cursor`, optional | Newest-first history page for the task | 400 invalid cursor |
 | GET | `/api/review-inbox` | query `pageSize` (1 to 100, default 50) and opaque `cursor`, optional | Newest-first review events, unread count, and continuation cursor | 400 invalid cursor |
 | POST | `/api/review-inbox/read` | body `eventIds` string array, at most 100 entries | `{ marked }`; unknown and previously read IDs are ignored | 400 invalid eventIds |
@@ -168,8 +171,15 @@ The dashboard and browser devtools probe use paths outside `/api`. The `Input` c
 | GET | `/api/projects/:projectId/backlog` | path `projectId` or `~unassigned`, optional query `source`, `label`, `readiness`, `search`, `page` | Up to 50 imports, counts, labels and connection coverage | 400 |
 | POST | `/api/projects/pick-folder` | none | `{ path }`, or `{ canceled: true }` | 501 when no native picker exists |
 | POST | `/api/projects` | body `repoPath` string, required; `name` string, optional | Created project. Quick starts and the quality gate are generated in the background | 400 missing repoPath |
+| GET | `/api/projects/:id/trusted-verification` | Project ID | Approved policy or null | 400 unknown project |
+| POST | `/api/projects/:id/trusted-verification/preview` | Proposed policy | Normalized checks, digest and current digest | 400 invalid policy |
+| PUT | `/api/projects/:id/trusted-verification` | `policy`, `approvedDigest`, `expectedDigest` (null initially) | Approved policy | 400 invalid or stale approval |
+| GET | `/api/projects/:id/isolation` | Project ID | Approved profile and host capabilities | 400 unknown project |
+| POST | `/api/projects/:id/isolation/preview` | Proposed profile | Normalized policy, digest and current digest | 400 invalid profile |
+| PUT | `/api/projects/:id/isolation` | `policy`, `digest`, `current` (null initially) | `{ ok: true }` | 400 invalid or stale approval |
+| DELETE | `/api/projects/:id/isolation` | Current `digest` | Removes profile for new tasks | 400 missing or stale digest |
 | GET | `/api/projects/:id/git-options` | path `id` | `{ dcoSignoff }` from the checkout's local Git configuration | 404 not found |
-| PATCH | `/api/projects/:id` | path `id`; body: any of `name`, `status` (`active` or `paused`), `repoPath`, `repositoryUrl`, `dcoSignoff` (boolean) | Updated project. A changed repo path also repoints the project's tasks. Save a path change before setting DCO sign-off | 400; 404 not found |
+| PATCH | `/api/projects/:id` | path `id`; body: any of `name`, `status` (`active` or `paused`), `repoPath`, `repositoryUrl`, `dcoSignoff` (boolean), `executionBudget`, `delivery` | Updated project. A changed repo path also repoints the project's tasks. Save a path change before setting DCO sign-off | 400; 404 not found |
 | DELETE | `/api/projects/:id` | path `id` | `{ deleted: true }` | 400 |
 | GET | `/api/projects/:id/intake/session` | path `id` | Intake session | 400 project not found |
 | POST | `/api/projects/:id/intake/reset` | path `id` | Intake session | 400 project not found |
@@ -257,8 +267,9 @@ The dashboard and browser devtools probe use paths outside `/api`. The `Input` c
 
 | Method | Path | Input | Response | Errors |
 | --- | --- | --- | --- | --- |
-| GET | `/api/provider-conditions` | optional `pageSize` (1 to 100, default 50) and opaque `cursor`. Set `queue=1` for current warnings on Home. | Provider condition page with unread and total counts and continuation cursor. Dismissed warnings stay in history. | 400 invalid cursor |
+| GET | `/api/provider-conditions` | optional `pageSize` (1 to 100, default 50) and opaque `cursor`. Set `queue=1` for current warnings on Home or `dismissed=1` for dismissed warnings. | Provider condition page with unread and total counts and continuation cursor. Dismissed warnings stay in history. | 400 invalid cursor |
 | POST | `/api/provider-conditions/read` | body `episodeIds` string array, at most 100 entries | `{ marked }` | 400 invalid episodeIds |
+| POST | `/api/provider-conditions/restore` | `id` and `lastSeenAt` from the dismissed warning | Restores an open warning | 400 invalid input, 409 changed warning |
 | POST | `/api/provider-conditions/dismiss` | body `id` and `lastSeenAt` from the displayed warning | `{ dismissed: true }` hides that warning from Home and desktop alerts. Tool availability stays unchanged. | 400 invalid input, 409 if the warning changed or closed |
 
 ### Terminal
@@ -286,11 +297,11 @@ The dashboard and browser devtools probe use paths outside `/api`. The `Input` c
 | PATCH | `/api/connectors/:connectionId` | path `connectionId`; body `config` object | Updated connection | 400 |
 | DELETE | `/api/connectors/:connectionId` | path `connectionId` | 204 with no body | 404 not found |
 | GET | `/api/connectors/:connectionId/resources` | path `connectionId`; query `refresh` (`1` or `true`), optional | Resource list | 400 |
-| POST | `/api/connectors/:connectionId/import` | path `connectionId`, optional query `refreshDependencies=1` for current blockers, `coverage=1` to enable `continuation` and `incremental=1` | Discovered open tickets with source links and requested scan progress | 400 |
+| POST | `/api/connectors/:connectionId/import` | path `connectionId`, optional query `scope` from Backlog to reject changed accounts, `refreshDependencies=1` for current blockers, `coverage=1` to enable `continuation` and `incremental=1` | Discovered open tickets with source links and requested scan progress | 400 |
 | GET | `/api/connectors/:connectionId/automation` | path `connectionId` | Selected sources, trusted IDs, comment cutoff, revision and GitHub or GitLab poll status | 400 |
 | POST | `/api/connectors/:connectionId/automation` | `source` (GitHub owner/repository, numeric GitLab project or subscribed ClickUp list), `enabled`, `authors` (numeric IDs as strings), optional `paused`, `revision` (null for new enrollment) | Updated sources. Saving grants no upstream write access. | 400 |
 | GET | `/api/connectors/:connectionId/issues` | path `connectionId`, optional query `coverage=1` | Last discovered tickets and requested scan progress | 400 |
-| POST | `/api/connectors/:connectionId/issues/start` | body `key` from discovery, optional `expectedProjectId` to reject a changed destination | Linked local task | 400 |
+| POST | `/api/connectors/:connectionId/issues/start` | body `key` from discovery, optional `scope` from Backlog and `expectedProjectId` to reject a changed destination | Linked local task | 400 |
 | GET | `/api/connectors/legacy-pr-plans` | none | Dismissible GitHub PR imports | 400 |
 | POST | `/api/connectors/legacy-pr-plans/dismiss` | body `ids` array from preview | Number dismissed locally | 400 |
 
@@ -307,6 +318,8 @@ Google connections grant read-only access. Sharing with Sam and background monit
 | DELETE | `/api/connectors/google/pending/:id` | Pending sign-in attempt ID | 204 | 400 if the attempt is no longer pending |
 | GET | `/api/connectors/google/accounts/:id/calendars` | Calendar connection ID | Available calendars with `id`, `label` and `primary` | 400 if the account or calendar list is unavailable |
 | PATCH | `/api/connectors/google/accounts/:id` | `share` boolean, Sam’s `target` ID when sharing, `calendarIds` for Calendar and optional `monitor` boolean | 204 | 400 for an invalid account, destination or selection |
+| POST | `/api/connectors/google/accounts/:id/reply` | Gmail connection ID | Starts separate consent for replies | 400 unavailable account |
+| DELETE | `/api/connectors/google/accounts/:id/reply` | Gmail connection ID | 204, removes reply access and keeps reads | 400 unavailable account |
 | DELETE | `/api/connectors/google/accounts/:id` | Connection ID | `revocation` is `local` when another connection shares the grant, otherwise `revoked` or `unconfirmed` | 400 if disconnection fails |
 
 ### Intake

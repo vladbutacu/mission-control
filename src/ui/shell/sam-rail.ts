@@ -9,7 +9,7 @@ let recent: HTMLIFrameElement | undefined;
 let ready: Window | null = null;
 let pending: string | undefined;
 let selected = "";
-let count = 0;
+
 let appearance: MutationObserver | undefined;
 let dimensions: ResizeObserver | undefined;
 
@@ -31,15 +31,7 @@ function update() {
   const link = document.querySelector<HTMLElement>('#appRail [data-view="assistant"]');
   if (!link) return;
   link.classList.toggle("active", ui.view === "assistant" && (!active || active === "today" || active === "schedule" || active === "memory" || active === "inbox"));
-  let badge = link.querySelector(".count");
-  if (count && !badge) {
-    badge = document.createElement("span");
-    badge.className = "count";
-    link.append(badge);
-  }
-  if (badge && !count) badge.remove();
-  else if (badge) badge.textContent = String(count);
-  link.setAttribute("aria-label", count ? "Assistant, " + count + " in Inbox" : "Assistant");
+  link.setAttribute("aria-label", "Assistant");
 }
 
 function restorable(destination: unknown): destination is string {
@@ -84,9 +76,8 @@ function receive(event: MessageEvent) {
     return;
   }
   if (event.source === recent?.contentWindow) {
-    if (data?.type === "sam-size" && Number.isInteger(data.height) && Number.isSafeInteger(data.count)) {
+    if (data?.type === "sam-size" && Number.isInteger(data.height)) {
       recent.style.height = Math.min(480, Math.max(0, data.height)) + "px";
-      count = data.count;
       update();
     }
     if (data?.type === "sam-open" && typeof data.action === "string" && /^(new|chats|(?:review-delete:)?[a-f0-9-]{36})$/.test(data.action)) openSam(data.action);
@@ -119,7 +110,6 @@ export function syncSamRail(rail: HTMLElement) {
     window.removeEventListener("message", receive);
     recent = undefined;
     origin = next;
-    count = 0;
     selected = "";
     pending = undefined;
     ready = null;

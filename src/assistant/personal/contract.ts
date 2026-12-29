@@ -1,7 +1,10 @@
+import type { ReplyTarget } from "../../connectors/google/gmail-reply.ts";
+import type { EngineeringSettings } from "../../shared/assistant-engineering.ts";
 import type { Notice } from "../service/memory/attention.ts";
 import type { GoogleAccount, GoogleCalendar, GoogleMonitoring } from "../../shared/google-connectors.ts";
 
 export type PersonalProfile = {
+  engineering?: EngineeringSettings;
   name: string;
   model: string;
   destination: string;
@@ -79,12 +82,12 @@ export type RoutineProposal = { kind: "routine"; ref: string; text: string; minu
   expires: number; replace?: string; renew?: true; prior?: Pick<PersonalRoutine, "minutes" | "state"> & { text?: string; next?: number | null } };
 export type PersonalRoutine = { ref: string; text: string; minutes: number; next: number | null; expires: number;
   state: "active" | "paused"; renewal?: true; lastRun?: number; history: { at: number; description: string }[] };
-export type GoogleChangeDraft = { kind: "mail"; account: string; to: string; subject: string; body: string } |
+export type GoogleChangeDraft = { kind: "mail"; account: string; to: string; subject: string; body: string; reply?: ReplyTarget } |
   { kind: "event"; account: string; calendar: string; event: string; title: string; from: string; until: string;
     start: string; end: string };
 export type GooglePreview = { ref: string; kind: "google"; allowed: boolean; change: GoogleChangeDraft };
-export type GoogleReceipt = { state: "verified" | "unverified" | "stale"; kind: GoogleChangeDraft["kind"]; at: number };
+export type GoogleReceipt = { state: "verified" | "unverified" | "stale" | "rejected"; kind: GoogleChangeDraft["kind"]; at: number; reply?: { target: ReplyTarget; account: string; intent: string; bodyHash: string } };
 export type PersonalProposal = MemoryProposal | ReminderProposal | RoutineProposal | GooglePreview;
 export type PersonalOperation = "dismiss" | "confirm" | "cancel" | "correct" | "forget" | "unlink" | "keep" | "complete" | "edit-reminder" | "remove-reminder" |
-  "edit-routine" | "pause" | "resume" | "renew" | "remove-routine" | "revise";
+  "edit-routine" | "pause" | "resume" | "renew" | "remove-routine" | "revise" | "reconcile";
 export type PersonalAction = (action: PersonalOperation, ref: string, body?: string | ReminderEdit | RoutineEdit) => Promise<void>;

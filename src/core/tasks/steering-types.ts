@@ -1,3 +1,4 @@
+import type { TrustedVerificationEvidence } from "../review/trusted-verification.ts";
 export interface SteeringCommand {
   id: string;
   stepId: string;
@@ -38,6 +39,7 @@ export interface AuthorAttemptBaseline {
 }
 
 export interface AuthorAttemptResult {
+  verificationEvidence?: TrustedVerificationEvidence;
   contractProof?: { key: string; baseRevision: string };
   branch: string;
   revision: string;

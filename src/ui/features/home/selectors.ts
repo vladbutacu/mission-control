@@ -1,3 +1,4 @@
+import { prioritize } from "./priorities.js";
 import type { AssignmentGroup } from "../../../shared/source-assignment.ts";
 import { hasActiveReviewWork } from "../../../core/tasks/review-identity.ts";
 import { forgeReviewIsInactive } from "../../../core/merge-request/review-lifecycle.ts";
@@ -133,7 +134,7 @@ export function attentionSections(allTasks: HarnessTask[]): AttentionSection[] {
   };
 
   return ATTENTION_GROUPS
-    .map((group) => ({ id: group.id, title: group.title, tasks: byId[group.id] ?? [] }))
+    .map((group) => ({ id: group.id, title: group.title, tasks: prioritize(group.id, byId[group.id] ?? []) }))
     .filter((section) => section.tasks.length > 0);
 }
 
@@ -145,7 +146,9 @@ export function runningTasks(tasks: HarnessTask[], sections = attentionSections(
 
 export function attentionQueue(tasks: HarnessTask[], reviews: JobReview[] = [], tools: ProviderConditionEntry[] = [],
   groups: AssignmentGroup[] = []) {
-  const sources = groups.filter(group => !group.deferred);
+  const sources = [...new Map(groups.filter(group => !group.deferred).map(g => [g.id, g])).values()];
+  reviews = [...new Map(reviews.map(r => [JSON.stringify([r.projectId, r.jobId, r.id]), r])).values()];
+  tools = [...new Map(tools.map(t => [t.id, t])).values()];
   const sections = attentionSections(tasks);
   const total = sections.reduce((sum, section) => sum + section.tasks.length, 0) + reviews.length + tools.length + sources.length;
   return { sections, reviews, tools, sources, total };
