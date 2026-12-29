@@ -62,7 +62,7 @@ describe("connector discovery", () => {
       tasks: [{ id: "a1", name: "open", description: "Original text", tags: [{ name: "bug" }], priority: { priority: "high" } },
         { id: "a2", name: "closed", status: { type: "closed" } }]
     }) });
-    expect(tasks.map(task => task.upstream)).toEqual([{ ...input.upstream, listId: "22", description: "Original text", labels: ["bug"], priority: "high" }]);
+    expect(tasks.map(task => task.upstream)).toEqual([{ ...input.upstream, listId: "22", listIds: ["22"], description: "Original text", labels: ["bug"], priority: "high" }]);
   });
 
   it("discovers GitLab issues only from the selected project and preserves the project-scoped IID", async () => {

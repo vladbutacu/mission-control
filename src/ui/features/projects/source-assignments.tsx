@@ -83,7 +83,7 @@ function AssignmentDialog({ group, close }: { group: AssignmentGroup; close: () 
       <code style={{ overflowWrap: "anywhere" }}>{preview.repoPath}</code>
       <p>Link all imports from this source on this account. Existing tickets and merge access stay unchanged.</p>
       <p>Nothing starts now. {preview.signals} request signals in cached labels and descriptions.
-        {group.provider === "clickup" ? " Scheduled sync currently checks @omc in descriptions and comments." : " Start planning from Backlog."}</p>
+        {" Start planning from Backlog, or enroll the source for automatic planning."}</p>
       <button class="btn" type="button" disabled={busy} onClick={() => setPreview(null)}>Change destination</button>
     </> : <>
       {repair && <button class="btn" type="button" onClick={() => { close(); openProjectDialog(repair); }}>Edit {repair.name}</button>}

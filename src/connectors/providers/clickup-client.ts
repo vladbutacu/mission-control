@@ -1,3 +1,4 @@
+import { listResourcePages, type ResourcePageOptions } from "./resource-pages.ts";
 type FetchLike = typeof fetch;
 
 /** The sole origin the operator ClickUp token may be sent to. Attachment
@@ -20,6 +21,8 @@ export function isClickUpApiUrl(rawUrl: string): boolean {
 }
 
 export interface ClickUpTaskSummary {
+  dependencies?: unknown[];
+  list?: { id: string };
   tags?: Array<{ name: string }>;
   priority?: { priority: string } | null;
   id: string;
@@ -152,7 +155,7 @@ export function describeNetworkError(error: unknown): string {
  * (e.g. the comment POST) would duplicate its side effect. Use this wrapper for
  * GET reads and idempotent PUTs; route any create/non-idempotent write through
  * `fetchImpl` directly so it stays single-attempt. */
-async function requestClickUp(
+export async function requestClickUp(
   fetchImpl: FetchLike,
   url: string,
   init: RequestInit,
@@ -187,38 +190,51 @@ async function readJsonResponse<T>(response: Response, action: string): Promise<
   return (await response.json()) as T;
 }
 
-export async function listClickUpTasks(options: {
-  token: string;
-  listId: string;
-  dateUpdatedGt?: string;
-  fetchImpl?: FetchLike;
-  retry?: ClickUpRetryOptions;
-}): Promise<ClickUpTaskSummary[]> {
-  const fetchImpl = options.fetchImpl ?? fetch;
-  const tasks: ClickUpTaskSummary[] = [];
-  for (let page = 0; ; page += 1) {
-    const params = new URLSearchParams({
-      archived: "false",
-      include_markdown_description: "true",
-      order_by: "updated",
-      reverse: "true",
-      page: String(page)
-    });
-    if (options.dateUpdatedGt) {
-      params.set("date_updated_gt", options.dateUpdatedGt);
-    }
-    const response = await requestClickUp(
-      fetchImpl,
-      `https://api.clickup.com/api/v2/list/${options.listId}/task?${params}`,
-      { headers: authHeaders(options.token) },
-      options.retry
-    );
-    const data = await readJsonResponse<{ tasks?: ClickUpTaskSummary[] }>(response, "ClickUp task list");
-    const pageTasks = data.tasks ?? [];
-    tasks.push(...pageTasks);
-    if (pageTasks.length < 100) break;
+// Adapt ClickUp's zero-based pages and response envelope to the shared page reader.
+export async function readClickUpTaskPage(options: {
+  token: string; listId: string; page: number; signal: AbortSignal;
+  dateUpdatedGt?: string; fetchImpl?: FetchLike; retry?: ClickUpRetryOptions;
+}): Promise<Response> {
+  const params = new URLSearchParams({
+    archived: "false", include_timl: "true", include_markdown_description: "true",
+    order_by: "updated", reverse: "true", page: String(options.page - 1)
+  });
+  if (options.dateUpdatedGt) params.set("date_updated_gt", options.dateUpdatedGt);
+  const response = await requestClickUp(options.fetchImpl ?? fetch,
+    `https://api.clickup.com/api/v2/list/${encodeURIComponent(options.listId)}/task?${params}`,
+    { headers: authHeaders(options.token), signal: options.signal }, options.retry);
+  const data = await readJsonResponse<{ tasks?: ClickUpTaskSummary[]; last_page?: boolean }>(response, "ClickUp task list");
+  if (!Array.isArray(data.tasks) || (data.last_page !== undefined && typeof data.last_page !== "boolean")) {
+    throw new Error("Invalid ClickUp task page");
   }
+  const headers = new Headers();
+  if (data.last_page === false) headers.set("x-next-page", String(options.page + 1));
+  if (data.last_page === true) headers.set("x-total-pages", String(options.page));
+  return Response.json(data.tasks, { headers });
+}
+
+export async function listClickUpTasks(options: {
+  token: string; listId: string; dateUpdatedGt?: string; fetchImpl?: FetchLike;
+  retry?: ClickUpRetryOptions; scan?: ResourcePageOptions; scheduled?: boolean;
+}): Promise<ClickUpTaskSummary[]> {
+  let failure: unknown;
+  const tasks = await listResourcePages<ClickUpTaskSummary>(options.scan ?? {}, async (page, signal) => {
+    try {
+      return await readClickUpTaskPage({ ...options, page, signal });
+    } catch (error) {
+      failure = error;
+      throw error;
+    }
+  }, clickUpTaskKey).catch((error: unknown) => { throw failure ?? error; });
+  if (options.scheduled && failure) throw failure;
   return tasks;
+}
+
+export function clickUpTaskKey(task: ClickUpTaskSummary): string[] {
+  if (!task || typeof task.id !== "string" || !task.id || typeof task.name !== "string") {
+    throw new Error("Invalid ClickUp task");
+  }
+  return [task.id];
 }
 
 export async function listClickUpTaskComments(options: {

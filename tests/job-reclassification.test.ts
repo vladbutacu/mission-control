@@ -21,6 +21,7 @@ const GLOBAL_MAINTENANCE_IDS = [
   "clickup-ticket-sync",
   "linked-issue-sync",
   "merge-status-sweep",
+  "source-issue-poll",
   "workflow-reconcile-sweep",
   "worktree-cleanup-sweep"
 ];

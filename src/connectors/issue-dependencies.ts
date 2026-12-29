@@ -1,3 +1,4 @@
+import { readGitlabDependencies } from "./gitlab-dependencies.ts";
 import type { UpstreamIssue } from "../core/types.ts";
 import { issueEndpoint } from "./issue-closure-provider.ts";
 import type { IssueDependencies, IssueRelation } from "./issue-readiness.ts";
@@ -68,18 +69,7 @@ export async function readIssueDependencies(
       blockers: (blockers ?? []).map(item => relation(source, item)),
       blocking: (blocking ?? []).map(item => relation(source, item)) };
   }
-  if (source.provider === "gitlab") {
-    const links = await pages(`${endpoint}/links`, token, fetchImpl, signal);
-    if (!links) return incomplete;
-    const blockers: IssueRelation[] = [];
-    const blocking: IssueRelation[] = [];
-    for (const link of links) {
-      if (link.link_type === "is_blocked_by") blockers.push(relation(source, link));
-      else if (link.link_type === "blocks") blocking.push(relation(source, link));
-      else if (link.link_type !== "relates_to") return incomplete;
-    }
-    return { complete: true, blockers, blocking };
-  }
+  if (source.provider === "gitlab") return readGitlabDependencies(source, token, fetchImpl, signal);
   return incomplete;
 }
 

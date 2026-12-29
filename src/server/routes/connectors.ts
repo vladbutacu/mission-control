@@ -1,3 +1,6 @@
+import { readPollStatus } from "../../connectors/source-poll-state.ts";
+import { configureAutomation, automationSources } from "../../connectors/automation-sources.ts";
+import { requireConnection } from "../../connectors/discovery-coverage.ts";
 import type { DiscoveryResult } from "../../shared/connector-coverage.ts";
 import { previewGhAccount } from "../../connectors/gh-session.ts";
 import { ProjectSelectionChanged } from "../../connectors/store.ts";
@@ -38,6 +41,25 @@ function issueResponse(issues: Awaited<ReturnType<typeof listDiscoveredIssues>>,
 
 export function createConnectorsRouter(options: ServerOptions): Router {
   const router = Router();
+
+  async function automationView(id: string) {
+    const connection = await requireConnection(options.root, id);
+    const sources = await automationSources(options.root, connection);
+    if (connection.providerId === "clickup" || !sources.length) return sources;
+    const status = await readPollStatus(options.root, id);
+    return sources.map(row => ({ ...row, poll: status.find(item => item.revision === row.revision) }));
+  }
+
+  router.get("/connectors/:connectionId/automation", asyncRoute(async (req, res) => {
+    res.set("Cache-Control", "no-store").json(await automationView(param(req.params["connectionId"], "connectionId")));
+  }));
+
+  router.post("/connectors/:connectionId/automation", asyncRoute(async (req, res) => {
+    if (req.body?.revision === undefined) throw Error("Refresh the source before saving.");
+    const id = param(req.params["connectionId"], "connectionId");
+    await configureAutomation(options.root, id, req.body, connectorVaultOptions(options));
+    res.json(await automationView(id));
+  }));
 
   router.post("/connectors/:connectionId/gh-preview", asyncRoute(async (req, res) => {
     const id = param(req.params["connectionId"], "connectionId");

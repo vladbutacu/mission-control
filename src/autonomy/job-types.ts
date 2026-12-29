@@ -60,6 +60,15 @@ export const DEFAULT_JOBS: AutonomyJob[] = [
     approvalPolicy: "read-only"
   },
   {
+    id: "source-issue-poll",
+    title: "Selected source polling",
+    description: "Poll enrolled GitHub and GitLab sources for planning requests.",
+    schedule: "every-5m",
+    status: "active",
+    runMode: "automatic",
+    approvalPolicy: "synthetic-task"
+  },
+  {
     id: "linked-issue-sync",
     title: "Linked ticket closure",
     description: "Close completed work at its source and retire work closed upstream.",
@@ -71,7 +80,7 @@ export const DEFAULT_JOBS: AutonomyJob[] = [
   {
     id: "clickup-ticket-sync",
     title: "ClickUp ticket sync",
-    description: "Poll subscribed ClickUp lists for @omc tickets and mirror harness lifecycle updates upstream.",
+    description: "Poll enrolled ClickUp lists for MC tags or trusted @mc requests and mirror linked ticket updates upstream.",
     schedule: "every-5m",
     status: "paused",
     runMode: "automatic",

@@ -1,7 +1,8 @@
+import { processDiscoveredAutomation } from "./issue-automation.ts";
 import { readStoredTasks } from "../core/tasks/store.ts";
 import { withFileLock } from "../core/infra/fs.ts";
 import { cachedDiscovery, requireConnection, scanDiscovery, verifyScope, type DiscoveryCache } from "./discovery-coverage.ts";
-import { resolveGitTopLevel, withProjectRegistryLock } from "../core/projects/registry.ts";
+import { withProjectRegistryLock } from "../core/projects/registry.ts";
 import { createTask, listTasks, updateTask } from "../core/tasks/tasks.ts";
 import type { CreateTaskInput, HarnessTask, UpstreamIssue } from "../core/types.ts";
 import { getConnectorAccessToken, importConnectorTasks } from "./connections.ts";
@@ -11,11 +12,9 @@ import { backlogReadiness } from "./issue-readiness.ts";
 import { enrichIssueDependencies } from "./issue-enrichment.ts";
 import { activeLink, indexIssueLinks, issueKey } from "./issue-links.ts";
 import { adoptLegacyIssueLinks, legacyLink } from "./legacy-issue-links.ts";
-import { resolveIssueProject } from "./project-issue-binding.ts";
-import { projectAssignmentForList } from "./providers/clickup-sync-state.ts";
+import { resolveEffectiveIssueProject } from "./project-issue-binding.ts";
 import { bindIssueToLocalRepo } from "./repo-bind.ts";
 import { readConnectionSnapshot } from "./store.ts";
-import { conflictingAccount } from "./source-placement.ts";
 import type { ConnectorVault } from "./vault/index.ts";
 
 type LinkedInput = CreateTaskInput & { upstream: UpstreamIssue };
@@ -27,7 +26,8 @@ function matches(task: HarnessTask, issue: UpstreamIssue): boolean {
 }
 
 export async function pickupLinkedIssue(root: string, input: CreateTaskInput, options?: {
-  restartClosed?: boolean;
+  restartClosed?: boolean | ((latest: HarnessTask) => boolean);
+  automatic?: (retired: HarnessTask | undefined) => Promise<void>;
   create?: () => Promise<HarnessTask>;
 }): Promise<HarnessTask> {
   const issue = input.upstream;
@@ -37,11 +37,19 @@ export async function pickupLinkedIssue(root: string, input: CreateTaskInput, op
     const linked = (await listTasks(root)).filter((task) => matches(task, issue));
     const current = linked.filter(activeLink);
     if (current.length > 1) throw new Error("Multiple local tickets link to this source. Resolve the duplicate before starting work.");
-    const existing = current[0] ?? (options?.restartClosed ? undefined : linked.at(-1));
+    // Tasks are inserted newest first. The latest pickup sets the retirement boundary.
+    const latest = linked[0];
+    const restart = options?.restartClosed;
+    let existing = current[0];
+    if (!existing && latest) {
+      const allowed = typeof restart === "function" ? restart(latest) : restart;
+      if (!allowed) existing = latest;
+    }
     if (existing) {
       if (existing.upstream || existing.resolution) return existing;
       return updateTask(root, existing.id, (task) => task.resolution ? task : { ...task, upstream: issue });
     }
+    await options?.automatic?.(latest);
     return options?.create ? options.create() : createTask(root, input);
   });
 }
@@ -88,6 +96,12 @@ export async function discoverIssues(
       return token ? enrichIssueDependencies(linked, prior?.inputs ?? [], token, options.refreshDependencies,
         [...(connection.config.clickup?.subscribedListIds ?? []), ...(connection.config.clickup?.listId ? [connection.config.clickup.listId] : [])]) : linked;
     });
+  await verifyScope(root, connection);
+  const freshKeys = new Set(latest.sliceKeys);
+  if (latest.coverage?.complete || connection.providerId !== "clickup") {
+    const verified = latest.coverage?.complete ? latest.inputs : latest.inputs.filter(input => freshKeys.has(issueKey(input.upstream)));
+    await processDiscoveredAutomation(root, connection, verified, options);
+  }
   const candidates = await candidateList(root, latest, await readStoredTasks(root));
   const slice = options.incremental ? new Set(latest.sliceKeys) : null;
   const items = slice ? candidates.filter(item => slice.has(item.key)) : candidates;
@@ -95,9 +109,13 @@ export async function discoverIssues(
   return { items, coverage: latest.coverage ?? null, ...(latest.coverage?.complete && { total: candidates.length }) };
 }
 
-export async function startDiscoveredIssue(root: string, id: string, key: unknown, options: { vault?: ConnectorVault; expectedProjectId?: unknown }) {
+export async function startDiscoveredIssue(root: string, id: string, key: unknown, options: { vault?: ConnectorVault; expectedProjectId?: unknown; fetchImpl?: typeof fetch; triggerCommentId?: string; triggerText?: string; automatic?: (retired: HarnessTask | undefined) => Promise<void> }) {
   const connection = await requireConnection(root, id);
-  const input = (await cachedDiscovery<LinkedInput>(root, connection, "issues"))?.inputs.find(candidate => issueKey(candidate.upstream) === key);
+  const discovery = await cachedDiscovery<LinkedInput>(root, connection, "issues");
+  if (connection.providerId === "clickup" && !discovery?.coverage?.complete) {
+    throw Error("Finish syncing all ClickUp lists before starting.");
+  }
+  const input = discovery?.inputs.find(candidate => issueKey(candidate.upstream) === key);
   if (!input || input.upstream.connectionId !== id || input.upstream.provider !== connection.providerId) {
     throw new Error("Ticket unavailable. Sync the connection to refresh the list.");
   }
@@ -107,20 +125,21 @@ export async function startDiscoveredIssue(root: string, id: string, key: unknow
   if (connection.lastError || (connection.authMethod === "gh_cli" && !connection.identity)) {
     throw new Error("Check this account's permissions before starting.");
   }
-  const state = await readIssueState(input.upstream, token);
+  const state = await readIssueState(input.upstream, token, options.fetchImpl ?? fetch);
   if (state.closed) throw new Error("This ticket is closed upstream.");
-  const dependencies = await readIssueDependencies(input.upstream, token, fetch, undefined,
+  const dependencies = await readIssueDependencies(input.upstream, token, options.fetchImpl ?? fetch, undefined,
     [...(connection.config.clickup?.subscribedListIds ?? []), ...(connection.config.clickup?.listId ? [connection.config.clickup.listId] : [])]);
   const { readiness, cycle } = backlogReadiness({ ...input.upstream, dependencies });
   if (readiness === "blocked") throw new Error(cycle ? "A dependency cycle blocks this ticket." : "Open blockers prevent starting this ticket.");
   if (readiness !== "ready") throw new Error("Dependencies could not be verified. Refresh before starting.");
-  const upstream = { ...input.upstream, description: state.description ?? "", dependencies: {
+  const upstream = { ...input.upstream, ...(options.automatic && options.triggerCommentId && { triggerCommentId: options.triggerCommentId }), description: state.description ?? "", dependencies: {
     ...dependencies, checkedAt: new Date().toISOString()
   } };
   const selected = { ...input, upstream, title: state.title ?? input.title,
     description: state.description ? `${input.description}\n\n${state.description}` : input.description };
   return pickupLinkedIssue(root, input, {
     restartClosed: true,
+    ...(options.automatic && { automatic: options.automatic }),
     create: () => withProjectRegistryLock(root, async () => {
       await verifyScope(root, connection);
       if (JSON.stringify(before) !== JSON.stringify(await readConnectionSnapshot(root))) {
@@ -132,34 +151,21 @@ export async function startDiscoveredIssue(root: string, id: string, key: unknow
         throw new Error("Source changed. Refresh before starting.");
       }
       const { provider, url } = upstream;
-      let task: CreateTaskInput;
       if (provider === "clickup") {
-        const config = connection.config.clickup;
-        const lists = [...new Set([...(input.upstream.listIds ?? []), ...(state.listId ? [state.listId] : [])])];
-        const bindings = lists.map(list => (list === config?.listId || config?.subscribedListIds?.includes(list))
-          ? config.listProjectBindings?.[list] : undefined);
-        if (!state.listId || !bindings.length || !bindings[0] || !bindings.every(value => value === bindings[0])) {
-          throw new Error("Assign this ticket to one active project for all subscribed lists before starting.");
+        if (!state.listId || (upstream.listIds?.length ? !upstream.listIds.includes(state.listId) : upstream.listId !== state.listId)) {
+          throw new Error("ClickUp list membership changed. Refresh before starting.");
         }
-        const assignment = await projectAssignmentForList(root, state.listId, id);
-        if (!assignment.projectId || !assignment.repoPath || resolveGitTopLevel(assignment.repoPath) !== assignment.repoPath) {
-          throw new Error("Assign this ticket to an active project with an available checkout before starting.");
-        }
-        task = { ...selected, ...assignment };
-      } else {
-        const project = await resolveIssueProject(root, provider, url, id, upstream.project);
-        if (!project) throw new Error("Assign this repository to an active project before starting.");
-        if (conflictingAccount(before.connections, connection, project.id)) {
-          throw new Error("This project uses a different account. Check its connection in Settings.");
-        }
-        const bound = bindIssueToLocalRepo(provider, url, project.repoPath);
-        task = { ...selected, ...bound, description: state.description ? `${bound.description}\n\n${state.description}` : bound.description,
-          projectId: project.id, repoPath: project.repoPath };
       }
+      const project = await resolveEffectiveIssueProject(root, connection, upstream);
+      if (!project) throw new Error("Assign this issue to an active project with an available checkout before starting.");
+      const bound = provider === "clickup" ? selected : bindIssueToLocalRepo(provider, url, project.repoPath);
+      let task: CreateTaskInput = { ...selected, ...bound, projectId: project.id, repoPath: project.repoPath };
+      if (provider !== "clickup" && state.description) task = { ...task, description: `${bound.description}\n\n${state.description}` };
       if (options.expectedProjectId !== undefined && task.projectId !== options.expectedProjectId) {
         throw new Error("Project changed. Refresh the backlog before starting.");
       }
       const details = [
+        ...(options.automatic && options.triggerText ? ["Planning request", options.triggerText] : []),
         ...(upstream.labels?.length ? [`Labels: ${upstream.labels.join(", ")}`] : []),
         ...(upstream.priority ? [`Priority: ${upstream.priority}`] : []),
         ...dependencies.blockers.map(blocker => `Blocker (${blocker.state}): ${blocker.url ?? "Inaccessible"}`)

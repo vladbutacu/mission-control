@@ -3,7 +3,7 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { onTestFinished, vi } from "vitest";
-import { runClickUpTicketSync } from "../src/autonomy/handlers/clickup-ticket-sync.ts";
+import { runEnrolledClickUpSync as runClickUpTicketSync } from "./helpers/clickup-automation.ts";
 import { disconnectConnector } from "../src/connectors/connections.ts";
 import { MemoryConnectorVault } from "../src/connectors/vault/memory.ts";
 import { attachmentsDir } from "../src/core/attachments/paths.ts";
@@ -52,7 +52,7 @@ async function accounts() {
     const path = new URL(String(input)).pathname;
     calls.push(`${owner} ${init?.method ?? "GET"} ${path}`);
     if (path.endsWith("/list/shared/task")) return Response.json({ tasks: [{
-      id: "same", name: owner, markdown_description: "@omc investigate", date_updated: owner === "left" ? "100" : "200"
+      id: "same", name: owner, markdown_description: "@mc investigate", date_updated: owner === "left" ? "100" : "200"
     }] });
     if (path.endsWith("/comment")) return Response.json({ comments: [] });
     if (path.endsWith("/task/same")) return Response.json({ id: "same", list: { id: "shared" }, dependencies: [], attachments: [{

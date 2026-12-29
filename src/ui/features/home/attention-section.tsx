@@ -4,6 +4,7 @@ import { icon } from "@ui/shell/icons.js";
 import type { HarnessTask } from "@ui/app/types.js";
 import type { JobReview } from "../../../shared/job-review.js";
 import { rowMeta } from "./row-meta.js";
+import { PlanQueueRow } from "./plan-queue-row.js";
 import { attentionGroup, type AttentionSection } from "./selectors.js";
 
 export function Icon({ name, size = 16 }: { name: string; size?: number }) {
@@ -61,7 +62,7 @@ export function GroupHead({ id, title, kind, iconName, count }: { id: string; ti
   return (
     <div class="queue-head" data-attn={kind}>
       <Icon name={iconName} size={16} />
-      <h2 id={id}>{title}</h2>
+      <h2 id={id} tabIndex={-1}>{title}</h2>
       <span class="queue-count">{count}</span>
     </div>
   );
@@ -102,6 +103,9 @@ export function AttentionSectionBlock({
     <section class="queue-group" aria-labelledby={headId} data-section={section.id} data-attn={group.kind}>
       <GroupHead id={headId} title={group.title} kind={group.kind} iconName={group.icon} count={section.tasks.length} />
       {section.tasks.map((task) => {
+        if (section.id === "plan_review") {
+          return <PlanQueueRow key={task.id} task={task} project={projectScoped ? undefined : projectName(task)} />;
+        }
         const meta = rowMeta(task, section.id);
         return (
           <QueueRow

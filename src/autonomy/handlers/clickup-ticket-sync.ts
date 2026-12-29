@@ -1,3 +1,5 @@
+import { DiscoverySuperseded } from "../../connectors/discovery-coverage.ts";
+import { publishScheduledLists, scheduledList } from "./clickup-pages.ts";
 import { resolveGitTopLevel, withProjectRegistryLock } from "../../core/projects/registry.ts";
 import { createHash } from "node:crypto";
 import { checkCommit, commitAttempt } from "../../core/infra/commit.ts";
@@ -8,22 +10,17 @@ import {
   ClickUpApiError,
   ClickUpRateLimitError,
   createClickUpComment,
+  requestClickUp,
   describeNetworkError,
   isTransientNetworkError,
-  listClickUpTaskComments,
-  listClickUpTasks,
   updateClickUpTaskStatus,
-  type ClickUpTaskComment,
   type ClickUpTaskSummary
 } from "../../connectors/providers/clickup-client.ts";
-import {
-  commentContainsHarnessTrigger,
-  textContainsHarnessTrigger
-} from "../../connectors/providers/clickup-markers.ts";
+import { clickupRequests, clickupSignal } from "../../connectors/clickup-automation.ts";
+import { automationSources, enrolledFor, type AutomationSource } from "../../connectors/automation-sources.ts";
 import {
   getClickUpSyncState,
   reconcileComment,
-  projectAssignmentForList,
   listSubscribedClickUpListIds,
   updateClickUpSyncState,
   type ClickUpSyncedTask
@@ -31,6 +28,8 @@ import {
 import { readIssueDependencies } from "../../connectors/issue-dependencies.ts";
 import { backlogReadiness } from "../../connectors/issue-readiness.ts";
 import { pickupLinkedIssue } from "../../connectors/issue-discovery.ts";
+import { resolveEffectiveIssueProject } from "../../connectors/project-issue-binding.ts";
+import { getConnection } from "../../connectors/store.ts";
 import { appendTaskMessages } from "../../core/tasks/messages.ts";
 import { createTask, getTask } from "../../core/tasks/tasks.ts";
 import { effectivePmStatus } from "../../core/tasks/status.ts";
@@ -40,7 +39,7 @@ import {
 } from "../../connectors/providers/clickup-attachments.ts";
 import type { AutonomyRunResult } from "../job-types.ts";
 import type { AutonomyJobContext } from "../registry.ts";
-import type { CreateTaskInput, HarnessTask, PmStatus } from "../../core/types.ts";
+import type { CreateTaskInput, HarnessTask, PmStatus, UpstreamIssue } from "../../core/types.ts";
 
 interface SyncStats {
   lists: number;
@@ -77,25 +76,33 @@ export async function runClickUpTicketSync(
   let failure: string | undefined;
   for (const id of owners) {
     try {
+      let incomplete = false;
+      const finished: Array<() => Promise<void>> = [];
       const batches: { options: ClickUpSyncDeps; tasks: ClickUpTaskSummary[] }[] = [];
-      const destinations = new Map<string, Set<string | undefined>>();
+      const memberships = new Map<string, Set<string>>();
       // Establish all list memberships before admitting new work from any one list.
       await syncEnrollment(root, id, syncOptions, async options => {
-        const tasks = await providerRead(listClickUpTasks({
-          token: options.token, listId: options.listId, fetchImpl: options.fetchImpl,
-          ...(options.retry ? { retry: options.retry } : {})
-        }));
-        await options.assertCurrent();
-        const { projectId } = await projectAssignmentForList(root, options.listId, id);
+        const tasks = await providerRead(scheduledList(root, options, finished));
+        if (!tasks) {
+          incomplete = true;
+          return;
+        }
         for (const task of tasks) {
-          const projects = destinations.get(task.id) ?? new Set<string | undefined>();
-          projects.add(projectId);
-          destinations.set(task.id, projects);
+          const lists = memberships.get(task.id) ?? new Set<string>();
+          lists.add(options.listId);
+          memberships.set(task.id, lists);
         }
         batches.push({ options, tasks });
       });
-      for (const { options, tasks } of batches) await syncList(root, options, stats, tasks, destinations);
+      if (incomplete) {
+        failure = "ClickUp list scan incomplete. The next sync will resume it.";
+        continue;
+      }
+      await publishScheduledLists(root, batches);
+      for (const clear of finished) await clear();
+      for (const { options, tasks } of batches) await syncList(root, options, stats, tasks, memberships);
     } catch (caught) {
+      if (caught instanceof DiscoverySuperseded) continue;
       const error = caught instanceof ClickUpReadFailure ? caught.cause : caught;
       if (error instanceof EnrollmentChanged) {
         failure = "ClickUp enrollment unavailable or changed.";
@@ -137,7 +144,7 @@ async function syncList(
   options: ClickUpSyncDeps,
   stats: SyncStats,
   tasks: ClickUpTaskSummary[],
-  destinations: Map<string, Set<string | undefined>>
+  memberships: Map<string, Set<string>>
 ): Promise<void> {
   const before = await getClickUpSyncState(root, options.connectionId);
   await options.assertCurrent();
@@ -148,7 +155,7 @@ async function syncList(
     if (Number(task.date_updated ?? 0) > Number(maxUpdated)) {
       maxUpdated = task.date_updated ?? maxUpdated;
     }
-    await syncClickUpTask(root, options, task, stats, destinations.get(task.id)!);
+    await syncClickUpTask(root, options, task, stats, memberships.get(task.id)!);
   }
   await options.assertCurrent();
   await updateClickUpSyncState(root, (state) => ({
@@ -162,66 +169,65 @@ async function syncClickUpTask(
   options: ClickUpSyncDeps,
   task: ClickUpTaskSummary,
   stats: SyncStats,
-  destinations: Set<string | undefined>
+  memberships: Set<string>
 ): Promise<void> {
-  let comments: ClickUpTaskComment[];
-  try {
-    comments = await listClickUpTaskComments({
-      token: options.token,
-      taskId: task.id,
-      fetchImpl: options.fetchImpl,
-      ...(options.retry ? { retry: options.retry } : {})
-    });
-  } catch (error) {
-    // A transient transport failure (e.g. `read ETIMEDOUT`) must not abort the
-    // whole list. After the client exhausts its retries, defer this one task to
-    // the next polling interval and keep syncing the rest. Durable failures
-    // (auth, malformed request) are not transient and still propagate.
-    if (error instanceof ClickUpApiError) throw new ClickUpReadFailure("ClickUp comments unavailable.", { cause: error });
-    if (!isTransientNetworkError(error)) throw error;
-    stats.commentFetchFailures += 1;
-    console.warn(
-      `harness:clickup-sync list ${options.listId} task ${task.id} comment fetch failed transiently ` +
-        `(${describeNetworkError(error)}); deferring to next interval.`,
-      error
-    );
-    return;
-  }
   await options.assertCurrent();
   const state = await getClickUpSyncState(root, options.connectionId);
-  const existing = state.tasks[task.id];
+  let existing = state.tasks[task.id];
   const previous = existing ? await getTask(root, existing.harnessTaskId) : undefined;
-  if (existing && (!previous || existing.listId !== options.listId)) return;
+  if (existing && !previous) return;
   const ref = previous?.upstream;
   if (ref && (ref.provider !== "clickup" || ref.id !== task.id ||
       (ref.connectionId !== undefined && ref.connectionId !== options.connectionId))) return;
+  if (existing && existing.listId !== options.listId) {
+    const currentList = task.list?.id && memberships.has(task.list.id) ? task.list.id
+      : memberships.size === 1 ? options.listId : undefined;
+    if (memberships.has(existing.listId) || currentList !== options.listId) return;
+    const before = existing;
+    const updated = await updateClickUpSyncState(root, current => {
+      const linked = current.tasks[task.id];
+      if (linked?.harnessTaskId !== before.harnessTaskId || linked.listId !== before.listId) return current;
+      return { ...current, tasks: { ...current.tasks, [task.id]: { ...linked, listId: currentList } } };
+    }, options.connectionId);
+    existing = updated.tasks[task.id];
+    if (!existing || existing.harnessTaskId !== before.harnessTaskId || existing.listId !== currentList) return;
+  }
   const retiredAt = previous?.upstream?.closedAt ?? (previous?.resolution === "cancelled" ? previous.completedAt : undefined);
-  const triggerComment = comments.find((comment) =>
-    (!retiredAt || Number(comment.date) > Date.parse(retiredAt)) &&
-    commentContainsHarnessTrigger(comment, options.integrationUserId)
-  );
-  if (retiredAt && !triggerComment) return;
+  const account = await getConnection(root, options.connectionId);
+  if (!account) throw new EnrollmentChanged();
+  const sources = await automationSources(root, account);
+  const eligibleSources = sources.filter(row => memberships.has(row.source) && enrolledFor(row, account, row.source));
+  const upstream = {
+    provider: "clickup" as const, id: task.id, url: task.url ?? `https://app.clickup.com/t/${encodeURIComponent(task.id)}`,
+    connectionId: options.connectionId, listId: task.list?.id && memberships.has(task.list.id) ? task.list.id : options.listId,
+    listIds: [...memberships].sort()
+  };
   if (existing && previous && !retiredAt) {
-    const added = await importNewTriggeredComments(root, existing, previous, comments, options);
-    stats.comments += added;
-    const outbound = await pushOutbound(root, options, task.id, existing);
-    stats.outbound += outbound;
+    if (eligibleSources.length) stats.comments += await importNewTriggeredComments(root, existing, previous, upstream, eligibleSources, options, stats);
+    stats.outbound += await pushOutbound(root, options, task.id, existing);
     await syncTaskAttachments(root, options, task.id, existing.harnessTaskId);
     return;
   }
-
+  let retiredTime = retiredAt ? Date.parse(retiredAt) : undefined;
+  const read = automationFetch(options);
+  let source: AutomationSource | undefined;
+  let signal: Awaited<ReturnType<typeof clickupSignal>>;
+  for (const candidate of eligibleSources) {
+    signal = await readAutomation(() => clickupSignal(upstream, candidate, options.token, retiredTime, read, options.integrationUserId), stats);
+    if (signal) { source = candidate; break; }
+  }
+  if (!source || !signal) return;
+  const selectedSource = source;
+  const selectedSignal = signal;
   const description = task.markdown_description ?? task.text_content ?? task.description ?? "";
-  if (!triggerComment && !textContainsHarnessTrigger(description)) return;
-
-  const assignment = await projectAssignmentForList(root, options.listId, options.connectionId);
-  if (destinations.size !== 1 || !destinations.has(assignment.projectId)) return;
-  if (!assignment.projectId || !assignment.repoPath || resolveGitTopLevel(assignment.repoPath) !== assignment.repoPath) return;
-  const importedAttachments = await importClickUpAttachments(root, options, task.id);
-  const attachmentIds = importedAttachments.map((attachment) => attachment.id);
-
-  const url = task.url ?? `https://app.clickup.com/t/${encodeURIComponent(task.id)}`;
+  const triggerComment = selectedSignal.kind === "@mc comment"
+    ? (await readAutomation(() => clickupRequests(upstream, selectedSource, options.token, read, options.integrationUserId), stats))?.find(c => c.id === selectedSignal.id)
+    : undefined;
+  const url = upstream.url;
   await options.assertCurrent();
-  const upstream = { provider: "clickup" as const, id: task.id, url, connectionId: options.connectionId, listId: options.listId };
+  const project = await resolveEffectiveIssueProject(root, account, upstream);
+  if (!project) return;
+  const assignment = { projectId: project.id, repoPath: project.repoPath };
   const dependencies = await readIssueDependencies(upstream, options.token, options.fetchImpl, AbortSignal.timeout(15000),
     await listSubscribedClickUpListIds(root, options.connectionId));
   if (backlogReadiness({ ...upstream, dependencies }).readiness !== "ready") return;
@@ -236,25 +242,38 @@ async function syncClickUpTask(
     },
     links: [{ label: `ClickUp ${task.id}`, url }],
     ...assignment,
-    ...(attachmentIds.length ? { attachmentIds } : {})
+    targets: [{ raw: `@${assignment.repoPath}`, path: assignment.repoPath, kind: "directory" }]
   };
   const created = await pickupLinkedIssue(root, input, {
-    restartClosed: Boolean(retiredAt && triggerComment),
+    restartClosed: latest => {
+      // Manual discovery can retire a newer ticket before the scheduled link catches up.
+      retiredTime = Date.parse(latest.upstream?.closedAt ?? latest.completedAt ?? "");
+      return !!triggerComment && Number(triggerComment.date) > retiredTime;
+    },
     create: () => withProjectRegistryLock(root, async () => {
       await options.assertCurrent();
-      const current = await projectAssignmentForList(root, options.listId, options.connectionId);
-      if (current.projectId !== assignment.projectId || !current.repoPath || current.repoPath !== assignment.repoPath ||
+      const currentAccount = await getConnection(root, options.connectionId);
+      if (!currentAccount) throw new EnrollmentChanged();
+      const currentSource = (await automationSources(root, currentAccount)).find(row => row.revision === selectedSource.revision &&
+        enrolledFor(row, currentAccount, row.source));
+      if (!currentSource) throw new EnrollmentChanged();
+      const confirmed = await clickupSignal(upstream, currentSource, options.token, retiredTime, read, options.integrationUserId);
+      if (!confirmed || confirmed.id !== selectedSignal.id || confirmed.kind !== selectedSignal.kind) throw new EnrollmentChanged();
+      const current = await resolveEffectiveIssueProject(root, currentAccount, upstream);
+      if (!current || current.id !== assignment.projectId || current.repoPath !== assignment.repoPath ||
           resolveGitTopLevel(current.repoPath) !== current.repoPath) throw new EnrollmentChanged();
-      return createTask(root, input);
+      const attachments = await importClickUpAttachments(root, options, task.id);
+      return createTask(root, { ...input, ...(attachments.length ? { attachmentIds: attachments.map(a => a.id) } : {}) });
     })
   });
+  if (created.resolution || created.upstream?.closedAt) return;
   const synced: ClickUpSyncedTask = {
     clickUpTaskId: task.id,
     harnessTaskId: created.id,
     listId: options.listId,
     ...(task.url ? { taskUrl: task.url } : {}),
     ...(task.date_updated ? { lastSeenUpdatedAt: task.date_updated } : {}),
-    importCommentsAfter: retiredAt ? String(Date.parse(retiredAt)) : "0",
+    importCommentsAfter: String(retiredTime ?? 0),
     triggerSource: created.upstream?.triggerCommentId ? "comment" : "description"
   };
   const saved = await updateClickUpSyncState(root, current => {
@@ -263,14 +282,14 @@ async function syncClickUpTask(
   }, options.connectionId);
   const linked = saved.tasks[task.id];
   if (!linked || linked.harnessTaskId !== created.id) return;
-  stats.comments += await importNewTriggeredComments(root, linked, created, comments, options);
+  stats.comments += await importNewTriggeredComments(root, linked, created, upstream, eligibleSources, options, stats);
   stats.created += 1;
 }
 
 function buildHarnessTaskDescription(
   task: ClickUpTaskSummary,
   body: string,
-  triggerComment?: ClickUpTaskComment
+  triggerComment?: { id: string; text: string }
 ): string {
   const upstream = [`ClickUp task: ${task.id}`, ...(task.url ? [`URL: ${task.url}`] : [])].join("\n");
   const commentBlock = triggerComment
@@ -279,39 +298,57 @@ function buildHarnessTaskDescription(
   return `${body || "Imported from ClickUp."}${commentBlock}\n\n## Upstream\n\n${upstream}`;
 }
 
+function automationFetch(options: ClickUpSyncDeps): typeof fetch {
+  return (input, init) => requestClickUp(options.fetchImpl, String(input), init ?? {}, options.retry);
+}
+
+async function readAutomation<T>(read: () => Promise<T>, stats: SyncStats): Promise<T | undefined> {
+  try {
+    return await read();
+  } catch (error) {
+    if (!isTransientNetworkError(error)) throw error;
+    stats.commentFetchFailures += 1;
+    console.warn("ClickUp request verification failed transiently. Deferring to the next sync.", error);
+    return;
+  }
+}
+
 async function importNewTriggeredComments(
-  root: string,
-  synced: ClickUpSyncedTask,
-  task: HarnessTask,
-  comments: ClickUpTaskComment[],
-  options: ClickUpSyncDeps
+  root: string, synced: ClickUpSyncedTask, task: HarnessTask, upstream: UpstreamIssue,
+  sources: AutomationSource[], options: ClickUpSyncDeps, stats: SyncStats
 ): Promise<number> {
   const { clickUpTaskId } = synced;
-  const after = synced.importCommentsAfter ?? synced.lastProcessedCommentAt ?? "0";
-  const triggers = comments.filter(comment => Number(comment.date) > Number(after) &&
-    commentContainsHarnessTrigger(comment, options.integrationUserId))
-    .sort((a, b) => Number(a.date) - Number(b.date) || a.id.localeCompare(b.id));
-  const latest = triggers.at(-1)?.date;
-  if (!latest) return 0;
+  const boundary = synced.importCommentsAfter ?? synced.lastProcessedCommentAt ?? "0";
+  const requests = new Map<string, { id: string; date: string; text: string }>();
+  for (const source of sources) {
+    const found = await readAutomation(() =>
+      clickupRequests(upstream, source, options.token, automationFetch(options), options.integrationUserId), stats);
+    for (const comment of found ?? []) {
+      if (Number(comment.date) > Math.max(source.since, Number(boundary))) requests.set(comment.id, comment);
+    }
+  }
+  const triggers = [...requests.values()].sort((a, b) => Number(a.date) - Number(b.date) || a.id.localeCompare(b.id));
   const known = new Set(task.messages?.map(message => message.id));
   const messages = triggers.filter(comment => comment.id !== task.upstream?.triggerCommentId).map(comment => ({
-    id: createHash("sha256").update(JSON.stringify([options.connectionId, clickUpTaskId, comment.id])).digest("hex"),
+    id: createHash("sha256").update(JSON.stringify([options.connectionId, synced.clickUpTaskId, comment.id])).digest("hex"),
     author: "operator" as const,
     body: `ClickUp comment ${comment.id}:\n\n${comment.text}`.trim(),
     createdAt: new Date().toISOString()
   })).filter(message => !known.has(message.id));
-  let added = 0;
-  if (messages.length) {
-    await options.assertCurrent();
-    added = await appendTaskMessages(root, task.id, messages);
-  }
+  if (!triggers.length) return 0;
+  await options.assertCurrent();
+  const account = await getConnection(root, options.connectionId);
+  const currentSources = account ? await automationSources(root, account) : [];
+  if (!account || sources.some(source => !currentSources.some(row => row.revision === source.revision &&
+      enrolledFor(row, account, row.source)))) throw new EnrollmentChanged();
+  const added = messages.length ? await appendTaskMessages(root, task.id, messages) : 0;
+  const latest = triggers.at(-1)!.date;
   if (Number(latest) > Number(synced.lastProcessedCommentAt ?? "0")) {
     await updateClickUpSyncState(root, state => {
       const current = state.tasks[clickUpTaskId];
       if (!current || current.harnessTaskId !== task.id || Number(current.lastProcessedCommentAt ?? "0") >= Number(latest)) return state;
       return { ...state, tasks: { ...state.tasks,
-        [clickUpTaskId]: { ...current, importCommentsAfter: after, lastProcessedCommentAt: latest }
-      } };
+        [clickUpTaskId]: { ...current, importCommentsAfter: boundary, lastProcessedCommentAt: latest } } };
     }, options.connectionId);
   }
   return added;

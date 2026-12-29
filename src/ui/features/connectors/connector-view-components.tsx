@@ -1,3 +1,4 @@
+import { AutomationControl } from "./automation-control.js";
 import { useCatalogRail } from "@ui/shared/components/catalog-session.js";
 import { Fragment } from "preact";
 import { useGhSaveStatus } from "./gh-session.js";
@@ -308,6 +309,10 @@ export function DetailPanel({
               </section>
             </>
           ) : null}
+          {!requiresVerification(connection) && connection.identity && (
+            <AutomationControl key={sessionKey + "-automation"} id={connection.id} provider={connection.providerId}
+              account={connection.accountLabel || connection.identity.subject} />
+          )}
           {!requiresVerification(connection) && (
             <IssueDiscoveryPanel key={sessionKey} connectionId={connection.id} provider={connection.providerId}
               disabled={!!saveStatus || (isClickUp && subscribedListCount(connection) === 0)} />

@@ -88,14 +88,33 @@ export async function importGithubIssues(options: ResourcePageOptions & {
   projectsRoot: string;
   fetchImpl?: FetchLike;
   scope?: { owner?: string; repo?: string };
+  selectedRepository?: string;
 }): Promise<CreateTaskInput[]> {
   if (!options.token) {
     return [];
   }
   const fetchImpl = options.fetchImpl ?? fetch;
-  const repoIndex = await indexLocalRepos(options.projectsRoot);
+  const repoIndex = options.selectedRepository ? new Map<string, string>() : await indexLocalRepos(options.projectsRoot);
   const pairs = await scanIssuePages<GithubRepo, GithubIssue>(options, {
-    resources: scan => listGithubRepos(options.token!, fetchImpl, scan),
+    resources: scan => {
+      const selected = options.selectedRepository;
+      if (!selected) return listGithubRepos(options.token!, fetchImpl, scan);
+      if (!/^[\w.-]+\/[\w.-]+$/.test(selected) || selected.split("/").some(part => part === "." || part === "..")) {
+        throw new Error("Invalid selected GitHub repository.");
+      }
+      return listResourcePages<GithubRepo>(scan, async (_page, signal) => {
+        const response = await fetchImpl("https://api.github.com/repos/" + selected, {
+          signal, redirect: "error", headers: { Authorization: "Bearer " + options.token, Accept: "application/vnd.github+json" }
+        });
+        if (!response.ok) return response;
+        const repo = await response.json() as GithubRepo;
+        if (typeof repo.full_name !== "string" || repo.full_name.toLowerCase() !== selected.toLowerCase() ||
+            typeof repo.owner?.login !== "string" || typeof repo.name !== "string") {
+          throw new Error("Selected GitHub repository changed.");
+        }
+        return Response.json([repo]);
+      }, repo => [repo.full_name.toLowerCase()]);
+    },
     resourceKey: repo => repo.full_name.toLowerCase(),
     selected: repo => (!options.scope?.owner || options.scope.owner.toLowerCase() === repo.owner.login.toLowerCase()) &&
       (!options.scope?.repo || options.scope.repo.toLowerCase() === repo.name.toLowerCase()),

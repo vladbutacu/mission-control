@@ -108,9 +108,9 @@ it("keeps origin-based registration separate across accounts and detects repoint
 it("keeps an unassigned ClickUp request idle after Later", async () => {
   await seed("cu", 1, true);
   await decide({ action: "later", id: (await counts()).groups[0].id }).expect(200);
-  const { runClickUpTicketSync } = await import("../src/autonomy/handlers/clickup-ticket-sync.ts");
+  const { runEnrolledClickUpSync: runClickUpTicketSync } = await import("./helpers/clickup-automation.ts");
   await runClickUpTicketSync(root, { token: "fixture", fetchImpl: async url =>
-    Response.json(String(url).includes("/list/") ? { tasks: [{ id: "1", name: "Test", description: "@omc" }] } : { comments: [] }) });
+    Response.json(String(url).includes("/list/") ? { tasks: [{ id: "1", name: "Test", description: "@mc" }] } : { comments: [] }) });
   expect(await readStoredTasks(root)).toEqual([]);
 });
 
@@ -142,9 +142,9 @@ it.each(["conflict", "pause"])("holds automatic pickup after a destination %s", 
       subscribedListIds: mode === "conflict" ? ["55", "66"] : ["55"],
       listProjectBindings: { "55": first.id, "66": second.id }
     } } });
-  const { runClickUpTicketSync } = await import("../src/autonomy/handlers/clickup-ticket-sync.ts");
+  const { runEnrolledClickUpSync: runClickUpTicketSync } = await import("./helpers/clickup-automation.ts");
   await runClickUpTicketSync(root, { token: "fixture", fetchImpl: async url => {
-    if (String(url).includes("/list/")) return Response.json({ tasks: [{ id: "1", name: "Test", description: "@omc" }] });
+    if (String(url).includes("/list/")) return Response.json({ tasks: [{ id: "1", name: "Test", description: "@mc" }] });
     if (String(url).endsWith("/comment")) return Response.json({ comments: [] });
     if (mode === "pause") await updateProject(root, first.id, { status: "paused" });
     return Response.json({ id: "1", list: { id: "55" }, dependencies: [], attachments: [] });
@@ -156,11 +156,11 @@ it("checks scheduled ClickUp blockers again before planning", async () => {
   const project = await onboardProject(root, { repoPath: await checkout("ready") });
   await saveConnection(root, { id: "cu", providerId: "clickup", status: "connected", authMethod: "token",
     connectedAt: "test", config: { clickup: { subscribedListIds: ["55"], listProjectBindings: { "55": project.id } } } });
-  const { runClickUpTicketSync } = await import("../src/autonomy/handlers/clickup-ticket-sync.ts");
+  const { runEnrolledClickUpSync: runClickUpTicketSync } = await import("./helpers/clickup-automation.ts");
   let status = "open";
   let listId = "55";
   const run = () => runClickUpTicketSync(root, { token: "fixture", fetchImpl: async url => {
-    if (String(url).includes("/list/")) return Response.json({ tasks: [{ id: "1", name: "Test", description: "@omc" }] });
+    if (String(url).includes("/list/")) return Response.json({ tasks: [{ id: "1", name: "Test", description: "@mc" }] });
     if (String(url).endsWith("/comment")) return Response.json({ comments: [] });
     if (String(url).endsWith("/2")) return Response.json({ id: "2", list: { id: "55" },
       status: { type: status }, url: "https://app.clickup.com/t/2" });

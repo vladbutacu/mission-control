@@ -163,6 +163,7 @@ The dashboard and browser devtools probe use paths outside `/api`. The `Input` c
 | GET | `/api/projects` | none | Array of projects | 400 |
 | GET | `/api/projects/backlog/counts` | none | Cached import counts by project, unassigned count, grouped assignment prompts and partial coverage flag | 400 |
 | GET | `/api/projects/backlog/linked/:id` | local ticket `id` | Current cached source details or null without an active match | 400 |
+| POST | `/api/projects/backlog/issue-assignment` | `connectionId`, issue `key`, `projectId` (null restores the source default), `action` (preview or confirm), preview `revision` on confirmation | Effective checkout and request evidence, or saved assignment | 400 |
 | POST | `/api/projects/backlog/assignment` | source group `id`, `action` (later, preview or confirm), destination `projectId` or `repoPath` (under the Projects directory or the most recent native folder selection within 10 minutes) and optional `name`, preview `revision` on confirmation | Deferred group, preview or destination with optional binding retry | 400 |
 | GET | `/api/projects/:projectId/backlog` | path `projectId` or `~unassigned`, optional query `source`, `label`, `readiness`, `search`, `page` | Up to 50 imports, counts, labels and connection coverage | 400 |
 | POST | `/api/projects/pick-folder` | none | `{ path }`, or `{ canceled: true }` | 501 when no native picker exists |
@@ -286,6 +287,8 @@ The dashboard and browser devtools probe use paths outside `/api`. The `Input` c
 | DELETE | `/api/connectors/:connectionId` | path `connectionId` | 204 with no body | 404 not found |
 | GET | `/api/connectors/:connectionId/resources` | path `connectionId`; query `refresh` (`1` or `true`), optional | Resource list | 400 |
 | POST | `/api/connectors/:connectionId/import` | path `connectionId`, optional query `refreshDependencies=1` for current blockers, `coverage=1` to enable `continuation` and `incremental=1` | Discovered open tickets with source links and requested scan progress | 400 |
+| GET | `/api/connectors/:connectionId/automation` | path `connectionId` | Selected sources, trusted IDs, comment cutoff, revision and GitHub or GitLab poll status | 400 |
+| POST | `/api/connectors/:connectionId/automation` | `source` (GitHub owner/repository, numeric GitLab project or subscribed ClickUp list), `enabled`, `authors` (numeric IDs as strings), optional `paused`, `revision` (null for new enrollment) | Updated sources. Saving grants no upstream write access. | 400 |
 | GET | `/api/connectors/:connectionId/issues` | path `connectionId`, optional query `coverage=1` | Last discovered tickets and requested scan progress | 400 |
 | POST | `/api/connectors/:connectionId/issues/start` | body `key` from discovery, optional `expectedProjectId` to reject a changed destination | Linked local task | 400 |
 | GET | `/api/connectors/legacy-pr-plans` | none | Dismissible GitHub PR imports | 400 |

@@ -1,3 +1,4 @@
+import { parseGitIssueUrl } from "./repo-bind.ts";
 import type { UpstreamIssue } from "../core/types.ts";
 
 interface IssueState {
@@ -31,6 +32,8 @@ interface ProviderRecord {
   id?: string;
   number?: number;
   iid?: number;
+  project_id?: number;
+  web_url?: string;
   state?: string;
   status?: Status;
   list?: { id?: string };
@@ -58,6 +61,15 @@ async function request(
 }
 
 function parseState(source: UpstreamIssue, record: ProviderRecord): IssueState {
+  if (source.provider === "gitlab") {
+    const expected = parseGitIssueUrl("gitlab", source.url);
+    const actual = record.web_url ? parseGitIssueUrl("gitlab", record.web_url) : undefined;
+    if ((/^\d+$/.test(source.project ?? "") &&
+        String(record.project_id) !== source.project) ||
+        (record.web_url !== undefined && (!expected || !actual || expected.slug !== actual.slug || actual.id !== source.id))) {
+      throw new Error("gitlab did not confirm the linked issue's identity");
+    }
+  }
   if (source.provider === "clickup" && record.id === source.id) {
     if (record.status?.type === "closed") return { closed: true };
     if (["open", "custom", "done"].includes(record.status?.type ?? "")) {

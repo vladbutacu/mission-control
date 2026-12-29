@@ -76,6 +76,7 @@ export async function importGitlabIssues(options: ResourcePageOptions & {
   projectsRoot: string;
   fetchImpl?: FetchLike;
   projectId?: string;
+  selectedProject?: string;
 }): Promise<CreateTaskInput[]> {
   if (!options.token) {
     return [];
@@ -83,9 +84,25 @@ export async function importGitlabIssues(options: ResourcePageOptions & {
   const fetchImpl = options.fetchImpl ?? fetch;
   const repoIndex = await indexLocalRepos(options.projectsRoot);
   const pairs = await scanIssuePages<GitlabProject, GitlabIssue>(options, {
-    resources: scan => listGitlabProjects(options.token!, fetchImpl, scan),
+    resources: scan => {
+      if (!options.selectedProject) return listGitlabProjects(options.token!, fetchImpl, scan);
+      const id = options.selectedProject;
+      if (!/^[1-9]\d*$/.test(id)) throw new Error("Invalid GitLab project ID");
+      return listResourcePages<GitlabProject>(scan, async (_page, signal) => {
+        const response = await fetchImpl(`https://gitlab.com/api/v4/projects/${id}`, {
+          signal, redirect: "error", headers: { Authorization: `Bearer ${options.token}` }
+        });
+        if (!response.ok) return response;
+        const project = await response.json() as GitlabProject;
+        if (String(project.id) !== id || typeof project.path_with_namespace !== "string" || !project.path_with_namespace) {
+          throw new Error("Invalid selected GitLab project");
+        }
+        return Response.json([project]);
+      }, project => [String(project.id)]);
+    },
     resourceKey: project => String(project.id),
-    selected: project => !options.projectId || options.projectId === String(project.id),
+    selected: project => (!options.selectedProject || options.selectedProject === String(project.id)) &&
+      (!options.projectId || options.projectId === String(project.id)),
     request: (project, page, signal) => fetchImpl(
       `https://gitlab.com/api/v4/projects/${encodeURIComponent(String(project.id))}/issues?state=opened&per_page=100&page=${page}&order_by=created_at&sort=asc`,
       { signal, headers: { Authorization: `Bearer ${options.token}` } }
