@@ -1,3 +1,5 @@
+import type { BriefingControl } from "../../../../shared/assistant-briefing.ts";
+import { EngineeringBriefing } from "./engineering-briefing.js";
 import { ScheduleTools } from "./schedule-tools.js";
 import { RoutineEditor } from "./routine-editor.js";
 import { ReminderEditor } from "./reminder-editor.js";
@@ -14,12 +16,15 @@ const states = {
 
 type Props = {
   open?: ((ref?: string) => void) | undefined;
+  request?: string;
+  consume?: () => void;
+  briefings?: BriefingControl | undefined;
   profile: PersonalProfile;
   target?: string;
   act: PersonalAction | undefined;
 };
 
-export function PersonalSchedule({ open: openPage, profile, target, act }: Props) {
+export function PersonalSchedule({ open: openPage, briefings, request, consume, profile, target, act }: Props) {
   const selected = useRef<HTMLElement>(null);
   useLayoutEffect(() => { if (target) selected.current?.focus(); }, [target]);
   const [editing, edit] = useState<PersonalReminder>();
@@ -43,7 +48,8 @@ export function PersonalSchedule({ open: openPage, profile, target, act }: Props
   }
   return <div class="flow"><div class="content personal-schedule">
     <h1>{openPage ? <button onClick={() => openPage()}>Schedule <span aria-hidden="true">›</span></button> : "Schedule"}</h1>
-    {!reminders.length && !routines.length && <p>Nothing scheduled</p>}
+    {!openPage && briefings && profile.briefings && <EngineeringBriefing initial={request} consume={consume} control={briefings} settings={profile.briefings} />}
+    {!profile.briefings?.schedules.length && !reminders.length && !routines.length && <p>Nothing scheduled</p>}
     {!!routines.length && <h2>Recurring checks</h2>}
     {routines.map(row => <Routine key={row.ref} row={row} edit={() => selectRoutine(row)} timeZone={profile.timeZone} act={act} />)}
     {!!routines.length && !!reminders.length && <h2>Reminders</h2>}

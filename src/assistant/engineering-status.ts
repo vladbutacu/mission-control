@@ -1,3 +1,4 @@
+import { reviewRequestsForTask } from "../core/tasks/review-identity.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -35,6 +36,9 @@ function blockedCategory(reason: string) {
   if (/test|check|verification/i.test(reason)) return "verification_failed";
   if (/interrupt|cancel|stop/i.test(reason)) return "interrupted";
   return "blocked";
+}
+function pendingReview(task: HarnessTask) {
+  return task.resolution === "completed" && reviewRequestsForTask(task).length > 0;
 }
 function timestamp(value: string) {
   return typeof value === "string" && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
@@ -107,14 +111,14 @@ export function engineeringAccess(root: string, destination: string, owner = des
       await writeJsonFile(root, grantsFile, { owner, destination, generation: randomUUID(), projects: next });
     });
   }
-  async function snapshot(dashboard: string) {
+  async function snapshot(dashboard: string, selected?: readonly string[], maximum?: number) {
     if (!dashboardOrigin(dashboard)) throw Error("Invalid dashboard");
     const observedAt = new Date().toISOString();
     const initial = generation();
     const current = grant();
     if (!current) return { observedAt, projects: [] };
     const result = await withProjectRegistryLock(root, async () => {
-      const allowed = (await projects()).filter(p => p.status === "active" && current.projects[p.id] === identity(p));
+      const allowed = (await projects()).filter(p => (!selected || selected.includes(p.id)) && p.status === "active" && current.projects[p.id] === identity(p));
       if (!allowed.length) return [];
       let tasks: HarnessTask[];
       try {
@@ -125,6 +129,14 @@ export function engineeringAccess(root: string, destination: string, owner = des
         }, { maxAttempts: 1, retryDelayMs: 0 });
       } catch {
         return allowed.map(p => ({ name: label(p.name), state: "unavailable" as const }));
+      }
+      if (maximum !== undefined) {
+        const scope = new Set(allowed.map(p => p.id));
+        let count = 0;
+        for (const task of tasks) {
+          if (task?.projectId && scope.has(task.projectId) && (pendingReview(task) || (!task.resolution && !task.upstream?.closedAt)) && ++count > maximum)
+            throw Error("Ticket limit exceeded");
+        }
       }
       const workflows = new Map<string, ReturnType<typeof validateWorkflow>>();
       async function workflow(task: HarnessTask) {
@@ -145,6 +157,12 @@ export function engineeringAccess(root: string, destination: string, owner = des
             if (typeof task.id !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(task.id) || seen.has(task.id) ||
                 typeof task.title !== "string" || !timestamp(task.updatedAt)) throw Error("Invalid task");
             seen.add(task.id);
+            if (pendingReview(task)) {
+              tickets.push({ title: label(task.title), reason: "awaiting_review", updatedAt: task.updatedAt,
+                url: dashboard + "/#/task/" + task.id });
+              continue;
+            }
+            if (maximum !== undefined && (task.resolution || task.upstream?.closedAt)) continue;
             const flow = task.workflowRun ? await workflow(task) : undefined;
             if (task.resolution || task.upstream?.closedAt || (flow && effectivePmStatus(task, flow) === "done")) continue;
             const reason = task.blockedReason ? blockedCategory(task.blockedReason) : task.pausedAt || task.interruptedAt ? "paused"

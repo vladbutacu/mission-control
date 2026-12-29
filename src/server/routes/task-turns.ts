@@ -1,3 +1,4 @@
+import { TaskAttemptConflict } from "../../core/tasks/errors.ts";
 import { Router } from "express";
 import { withAttachmentReferences } from "../../core/attachments/store.ts";
 import { isAwaitingOperator } from "../../core/tasks/status.ts";
@@ -45,6 +46,7 @@ export function createTaskTurnsRouter(options: ServerOptions): Router {
         noteOnly?: boolean;
         attachmentIds?: unknown;
         targetRunId?: string;
+        expectedRunId?: string | null;
         commandId?: unknown;
         requiresPlanReview?: boolean;
       };
@@ -76,25 +78,41 @@ export function createTaskTurnsRouter(options: ServerOptions): Router {
         return;
       }
 
-      const message = await addTaskMessage(options.root, id, {
-        author: body.author ?? "operator",
-        body: body.body ?? "",
-        ...(stepId ? { stepId } : {}),
-        ...(attachmentIds ? { attachmentIds } : {})
-      });
+      if (body.expectedRunId !== undefined && body.expectedRunId !== null && typeof body.expectedRunId !== "string") {
+        res.status(400).json({ error: "Invalid expected run." });
+        return;
+      }
+      let message;
+      try {
+        message = await addTaskMessage(options.root, id, {
+          author: body.author ?? "operator",
+          body: body.body ?? "",
+          ...(stepId ? { stepId } : {}),
+          ...(attachmentIds ? { attachmentIds } : {}),
+          ...(body.expectedRunId !== undefined ? { expectedRunId: body.expectedRunId } : {})
+        });
+      } catch (error) {
+        if (!(error instanceof TaskAttemptConflict)) throw error;
+        res.status(409).json({ code: "STALE_ATTEMPT", error: error.message });
+        return;
+      }
 
       let turn: { runId: string; execution: string } | null = null;
       if (task && message.author === "operator" && !body.noteOnly) {
         // If a live turn is active and accepts mid-turn input, route the message
         // into the running process instead of scheduling a new turn. Include
         // attachment references so the agent can read the operator's files.
-        const live = usesStructuredExecution(task.workflowRun) ? { delivered: false } : deliverOperatorMessageToLiveTurn(
+        const live = usesStructuredExecution(task.workflowRun) || body.expectedRunId === null ? { delivered: false } : deliverOperatorMessageToLiveTurn(
           id,
-          withAttachmentReferences(body.body ?? "", options.root, message.attachments)
+          withAttachmentReferences(body.body ?? "", options.root, message.attachments), body.expectedRunId ?? task.runId
         );
         if (live.delivered) {
           turn = { runId: live.runId ?? "", execution: "running" };
         } else {
+          if (body.expectedRunId !== undefined && ((await getTask(options.root, id))?.runId ?? null) !== body.expectedRunId) {
+            res.status(409).json({ code: "STALE_ATTEMPT", error: "Run changed. Message saved without delivery." });
+            return;
+          }
           const prepared = await preparePlanRefinementTurn(options.root, id);
           if (prepared) {
             turn = await runTaskTurn(options.root, id, runTurnOptions);

@@ -9,6 +9,7 @@ import { EditDialog } from "@ui/shared/components/edit-dialog.js";
 import { EditRow, EditRowList, FactRow } from "@ui/shared/components/edit-row.js";
 import { Advanced, Facts, initial, providerLabel, ProviderForm } from "./assistant-fields.js";
 import { AssistantSources } from "./assistant-sources.js";
+import { McpSettings } from "./assistant-mcp-settings.js";
 import "./assistant.css";
 
 const path = "/api/assistant/settings";
@@ -139,6 +140,7 @@ function ProviderSettings() {
       </div>)}
     </EditRowList>
     <AssistantSources key={ui.viewerOrigin + "/" + sourceRevision} />
+    {current && <McpSettings key={ui.viewerOrigin + "/" + sourceRevision} />}
     {editing && <Editor data={editing} close={next => {
       if (next) {
         void queries.cancelQueries({ queryKey: providerKey });

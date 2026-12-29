@@ -124,6 +124,7 @@ export interface HarnessMessage {
   createdAt: string;
   /** Workflow step this message is scoped to (step-panel chat). */
   stepId?: string;
+  artifactVersion?: number;
   /** Attachments the operator added with this message (step-panel replies). */
   attachments?: HarnessAttachment[];
 }
@@ -178,6 +179,7 @@ export interface HarnessTask {
     createdAt: string;
     acknowledgedAt?: string;
   };
+  artifactHistory?: NonNullable<HarnessTask["artifactHandoff"]>[];
   /** Ticket-level attachments (intake uploads and imported ClickUp attachments). */
   attachments?: HarnessAttachment[];
   /** Operator override for PM status; cleared when workflow outranks it. */

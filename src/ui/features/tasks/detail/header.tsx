@@ -1,3 +1,4 @@
+import { isTicketPane, openTicketPanes } from "./ticket-panes.js";
 import { BudgetDialog } from "./budget-dialog.js";
 import { TaskRevision } from "@ui/shared/components/revision-panel.js";
 import { LinkedIssueDetails } from "./linked-issue.js";
@@ -171,6 +172,9 @@ export function TicketHeader({
           <div class="tk-meta">
             <span class="mono">{task.id.slice(0, 8).toUpperCase()}</span>
             <span>{workflow?.name ?? "workflow"}</span>
+            {isTicketPane() && <span>{ui.data?.projects?.find(project => project.id === task.projectId)?.name ?? "No project"}</span>}
+            {isTicketPane() && task.workflowRun?.currentStepId && <span>Step: {task.workflowRun.currentStepId}</span>}
+            {isTicketPane() && task.runId && <span>Run: {task.runId.slice(0, 8)}</span>}
             <TicketSource task={task} />
             {task.mergeRequest ? <MergeRequestChip mergeRequest={task.mergeRequest} /> : null}
           </div>
@@ -187,6 +191,7 @@ export function TicketHeader({
               <i aria-hidden="true" />{pmStatusLabel(pm)}
             </span>
           )}
+          {!isTicketPane() && <button class="btn btn-sm" type="button" onClick={() => openTicketPanes(task.id)}>Compare tickets</button>}
           {onOpenDetails ? (
             <button class="btn btn-sm" type="button" aria-haspopup="dialog" onClick={onOpenDetails}>
               Request and details

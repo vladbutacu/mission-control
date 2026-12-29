@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useEffect, useRef, useState } from "preact/hooks";
 import type { Terminal } from "@xterm/xterm";
 import type { FitAddon } from "@xterm/addon-fit";
 
@@ -81,7 +81,7 @@ export function TerminalPane({ sessionId, active = false, bootstrapCommand }: Te
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
-  const sessionRef = useRef<string | null>(null);
+  const [retry, reconnect] = useState(0);
   const bootstrappedRef = useRef<string | null>(null);
   const bootstrapRef = useRef(bootstrapCommand);
   bootstrapRef.current = bootstrapCommand;
@@ -107,9 +107,9 @@ export function TerminalPane({ sessionId, active = false, bootstrapCommand }: Te
     fitRef.current = null;
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     return () => disposeTerm();
-  }, []);
+  }, [sessionId]);
 
   async function ensureTerm(): Promise<Terminal> {
     if (termRef.current) return termRef.current;
@@ -149,12 +149,13 @@ export function TerminalPane({ sessionId, active = false, bootstrapCommand }: Te
     return term;
   }
 
-  async function attach(id: string): Promise<void> {
+  async function attach(id: string, current: () => boolean, retryLater: () => void): Promise<void> {
     disposeSocket();
     setStatus("connecting");
     let term: Terminal;
     try {
       term = await ensureTerm();
+      if (!current()) return;
     } catch (err) {
       setStatus("error");
       errorToast(err instanceof Error ? err.message : "Failed to load terminal.");
@@ -164,9 +165,10 @@ export function TerminalPane({ sessionId, active = false, bootstrapCommand }: Te
 
     const ws = new WebSocket(wsUrl(id));
     wsRef.current = ws;
-    sessionRef.current = id;
+    let exited = false;
 
     ws.onopen = () => {
+      if (wsRef.current !== ws) return;
       setStatus("live");
       fit?.fit();
       if (term && fit) {
@@ -188,6 +190,7 @@ export function TerminalPane({ sessionId, active = false, bootstrapCommand }: Te
     };
 
     ws.onmessage = (event) => {
+      if (wsRef.current !== ws) return;
       let msg: { type: string; data?: string; message?: string; code?: number | null };
       try {
         msg = JSON.parse(String(event.data)) as typeof msg;
@@ -197,6 +200,7 @@ export function TerminalPane({ sessionId, active = false, bootstrapCommand }: Te
       if (msg.type === "output" && typeof msg.data === "string") {
         term.write(msg.data);
       } else if (msg.type === "exit") {
+        exited = true;
         setStatus("exited");
         setSession((prev) => (prev ? { ...prev, alive: false, exitCode: msg.code ?? null } : prev));
       } else if (msg.type === "error" && msg.message) {
@@ -206,34 +210,37 @@ export function TerminalPane({ sessionId, active = false, bootstrapCommand }: Te
     };
 
     ws.onclose = () => {
-      if (sessionRef.current === id) {
+      if (wsRef.current === ws && current() && !exited) {
+        wsRef.current = null;
+        retryLater();
         setStatus((s) => (s === "exited" ? s : "waiting"));
       }
     };
 
     ws.onerror = () => {
+      if (wsRef.current !== ws) return;
       setStatus("error");
     };
   }
 
-  // Auto-attach to the daemon session for this task (reattach on reconnect).
-  useEffect(() => {
-    if (!sessionId) {
-      disposeSocket();
-      sessionRef.current = null;
-      setSession(null);
-      setStatus("waiting");
-      return;
-    }
-    if (sessionRef.current === sessionId && wsRef.current) return;
+  useLayoutEffect(() => {
+    disposeSocket();
+    setSession(null);
+    setStatus("waiting");
+    if (!sessionId) return;
     let cancelled = false;
+    let timer: number | undefined;
+    const retryLater = () => {
+      if (!cancelled) timer = window.setTimeout(() => reconnect(n => n + 1), 1500);
+    };
     void (async () => {
       try {
-        const info = await api<TerminalSessionInfo>(`/api/terminal/sessions/${sessionId}`);
-        if (cancelled || !info) return;
+        const info = await api<TerminalSessionInfo>(`/api/terminal/sessions/${encodeURIComponent(sessionId)}`);
+        if (cancelled || !info || info.id !== sessionId) return;
         setSession(info);
+        if (!info.alive) { setStatus("exited"); return; }
         requestAnimationFrame(() => {
-          if (!cancelled) void attach(info.id);
+          if (!cancelled) void attach(info.id, () => !cancelled, retryLater);
         });
       } catch (err) {
         if (!cancelled) {
@@ -244,8 +251,10 @@ export function TerminalPane({ sessionId, active = false, bootstrapCommand }: Te
     })();
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
+      disposeSocket();
     };
-  }, [sessionId]);
+  }, [sessionId, retry]);
 
   useEffect(() => {
     const host = hostRef.current;

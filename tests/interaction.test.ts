@@ -1,3 +1,4 @@
+import { approveTaskRequest } from "./helpers/approve-task-request.ts";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -89,7 +90,7 @@ describe("operator interaction", () => {
       .post("/api/tasks")
       .send({ title: "Step note", description: "Check pagination.", agent: "codex", source: "manual", links: [] })
       .expect(201);
-    await request(app).post(`/api/tasks/${created.body.id}/approve`).expect(200);
+    await approveTaskRequest(app, root, created.body.id);
     await request(app).post(`/api/tasks/${created.body.id}/turn`).expect(200);
 
     const reply = await request(app)
@@ -120,7 +121,7 @@ describe("operator interaction", () => {
       .post("/api/tasks")
       .send({ title: "Multi-turn", description: "Check follow-ups.", agent: "codex", source: "manual", links: [] })
       .expect(201);
-    await request(app).post(`/api/tasks/${created.body.id}/approve`).expect(200);
+    await approveTaskRequest(app, root, created.body.id);
     await request(app).post(`/api/tasks/${created.body.id}/turn`).expect(200);
 
     const afterFirst = await getTask(root, created.body.id);

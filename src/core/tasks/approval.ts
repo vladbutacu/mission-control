@@ -4,18 +4,22 @@ import type { HarnessTask, Resolution } from "../types.ts";
 import { loadWorkflow } from "../workflows/index.ts";
 import { effectiveStepNeedsApproval, isVersionedPlanStep } from "../workflows/review-policy.ts";
 import { getCurrentStep, markStepApproved } from "../workflows/run.ts";
-import { EntityNotFoundError } from "./errors.ts";
+import { EntityNotFoundError, TaskAttemptConflict } from "./errors.ts";
 import { PlanDecisionConflict } from "./plan-decisions.ts";
 import { applyOverrideClearing } from "./status.ts";
 import { getTask, updateTask } from "./store.ts";
 
-export async function resolveComparison(root: string, task: HarnessTask, resolution: Resolution, actor: string): Promise<HarnessTask> {
+export async function resolveComparison(root: string, task: HarnessTask, resolution: Resolution, actor: string,
+  expected?: { runId: string | null; stepId: string | null }): Promise<HarnessTask> {
   if (task.resolution) return task;
   const approved = resolution === "completed";
   if (approved) await assertReviewSnapshot(root, task.comparisonFingerprint!, task.comparisonPlanningSkill);
   const timestamp = new Date().toISOString();
   return updateTask(root, task.id, current => {
     if (current.resolution) return current;
+    if (expected && ((current.runId ?? null) !== expected.runId || (current.workflowRun?.currentStepId ?? null) !== expected.stepId)) {
+      throw new TaskAttemptConflict();
+    }
     const run = current.workflowRun!;
     return {
       ...current, resolution, updatedAt: timestamp, completedAt: timestamp,
@@ -29,15 +33,22 @@ export async function resolveComparison(root: string, task: HarnessTask, resolut
   } });
 }
 
-export async function approveTask(root: string, taskId: string, actor = "unknown"): Promise<HarnessTask> {
+export async function approveTask(root: string, taskId: string, actor = "unknown",
+  expected?: { runId: string | null; stepId: string | null }): Promise<HarnessTask> {
   const task = await getTask(root, taskId);
   if (!task) throw new EntityNotFoundError("task", taskId);
-  if (task.comparisonFingerprint) return resolveComparison(root, task, "completed", actor);
+  if (expected && ((task.runId ?? null) !== expected.runId || (task.workflowRun?.currentStepId ?? null) !== expected.stepId)) {
+    throw new TaskAttemptConflict();
+  }
+  if (task.comparisonFingerprint) return resolveComparison(root, task, "completed", actor, expected);
   if (!task.workflowRun) throw new Error(`Task ${taskId} has no workflow run.`);
 
   const workflow = await loadWorkflow(root, task.workflowRun.workflowId);
   const timestamp = new Date().toISOString();
   return updateTask(root, taskId, (current) => {
+    if (expected && ((current.runId ?? null) !== expected.runId || (current.workflowRun?.currentStepId ?? null) !== expected.stepId)) {
+      throw new TaskAttemptConflict();
+    }
     const run = current.workflowRun!;
     const step = getCurrentStep(workflow, run);
     if (isVersionedPlanStep(run, step.id)) {

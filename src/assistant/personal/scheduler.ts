@@ -39,7 +39,7 @@ function claimDesktop(rows: Reminder[], now: number, zone: string) {
 }
 
 export function createScheduler(store: PersonalStore, zone: string, notify: () => void, access: () => Promise<Access>,
-  deliver?: DesktopReminder) {
+  deliver?: DesktopReminder, briefings?: (now: number, valid: () => boolean) => Promise<number>) {
   let timer: ReturnType<typeof setTimeout>;
   let running = Promise.resolve();
   let stopped = false;
@@ -95,6 +95,11 @@ export function createScheduler(store: PersonalStore, zone: string, notify: () =
       for (const { notice, lease } of findSpace(data, scope.grants)?.reminders ?? []) {
         watching ||= notice.until > now;
         for (const at of [notice.from, notice.until, lease]) if (at && at > now) next = Math.min(next, at);
+      }
+      if (briefings && scope.current() && !stopped) {
+        const wake = await briefings(now, () => !stopped && scope.current());
+        next = Math.min(next, wake);
+        watching ||= Number.isFinite(wake);
       }
       schedule(next, watching || !!claim?.deferred.size);
     }).catch(() => schedule(Date.now() + 30_000));

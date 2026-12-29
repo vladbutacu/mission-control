@@ -6,12 +6,14 @@ import { confirm } from "@ui/overlays/confirm.js";
 export async function completeInteractiveTurn(
   taskId: string,
   outcome: "done" | "blocked",
-  note: string
+  note: string,
+  runId: string | undefined
 ): Promise<void> {
   await api(`/api/tasks/${taskId}/interactive/complete`, {
     method: "POST",
     body: JSON.stringify({
       outcome,
+      ...(runId ? { runId } : {}),
       ...(note.trim() ? { note: note.trim() } : {})
     })
   });

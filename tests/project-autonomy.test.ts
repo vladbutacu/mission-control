@@ -43,9 +43,9 @@ describe("project autonomy", () => {
     await rm(tmp, { recursive: true, force: true }).catch(() => {});
   });
 
-  it("seeds 7 project jobs with manual runMode", async () => {
+  it("seeds project jobs with manual runMode", async () => {
     const jobs = await listProjectJobs(tmp, projectId);
-    expect(jobs).toHaveLength(7);
+    expect(jobs).toHaveLength(8);
     expect(jobs.every((j) => j.runMode === "manual")).toBe(true);
     const ids = jobs.map((j) => j.id);
     expect(ids).toContain("quality-gate-sweep");
@@ -55,6 +55,7 @@ describe("project autonomy", () => {
     expect(ids).toContain("project-operational-triage");
     expect(ids).toContain("memory-index-refresh");
     expect(ids).toContain("doc-gardening");
+    expect(ids).toContain("execution-learning");
   });
 
   it("persists runMode change", async () => {

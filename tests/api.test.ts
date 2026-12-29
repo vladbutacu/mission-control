@@ -1,3 +1,4 @@
+import { approveTaskRequest } from "./helpers/approve-task-request.ts";
 import { mkdtemp } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -70,7 +71,7 @@ describe("mission-control API", () => {
       })
       .expect(201);
 
-    await request(app).post(`/api/tasks/${created.body.id}/approve`).expect(200);
+    await approveTaskRequest(app, root, created.body.id);
     const run = await request(app).post("/api/daemon/process-one").expect(200);
     expect(run.body.runId).toBeDefined();
 
@@ -86,7 +87,7 @@ describe("mission-control API", () => {
       content: "# Release Notes\n\nCheck the changelog before drafting.\n"
     });
 
-    await request(app).post(`/api/tasks/${proposal.id}/approve`).expect(200);
+    await approveTaskRequest(app, root, proposal.id);
     const turn = await request(app).post(`/api/tasks/${proposal.id}/turn`).expect(200);
     expect(turn.body.runId).toBeDefined();
 
@@ -123,7 +124,7 @@ describe("mission-control API", () => {
         links: []
       })
       .expect(201);
-    await request(app).post(`/api/tasks/${runnable.body.id}/approve`).expect(200);
+    await approveTaskRequest(app, root, runnable.body.id);
     await request(app).post("/api/daemon/process-one").expect(200);
 
     await request(app).post("/api/runs/clean").expect(200);
@@ -146,7 +147,7 @@ describe("mission-control API", () => {
       second.body.id
     ]);
 
-    await request(app).post(`/api/tasks/${second.body.id}/approve`).expect(200);
+    await approveTaskRequest(app, root, second.body.id);
     await request(app).post("/api/daemon/process-one").expect(200);
     await request(app).post("/api/runs/clean").expect(200);
     expect((await request(app).get("/api/state").expect(200)).body.runs).toHaveLength(0);
@@ -160,7 +161,7 @@ describe("mission-control API", () => {
       .send({ title: "Hold", description: "Stay running until stopped.", agent: "codex", source: "manual", links: [] })
       .expect(201);
 
-    await request(app).post(`/api/tasks/${task.body.id}/approve`).expect(200);
+    await approveTaskRequest(app, root, task.body.id);
     const run = await request(app).post(`/api/tasks/${task.body.id}/turn`).expect(200);
     expect(run.body.execution).toBe("running");
 

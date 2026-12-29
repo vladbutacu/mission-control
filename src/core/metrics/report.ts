@@ -1,7 +1,9 @@
 import type { HarnessRun } from "../types.ts";
 import { USAGE_METRIC_KEYS, type NormalizedUsage } from "../runs/usage-types.ts";
+import { charge } from "./charge.ts";
+import { executionLearning, type LearningEvidence, type LearningTask } from "./execution-learning.ts";
 
-type MetricTask = {
+type MetricTask = LearningTask & {
   id: string; projectId?: string; resolution?: string; completedAt?: string; workflowRun?: { workflowId: string };
 };
 type MetricRun = Omit<HarnessRun, "status" | "effort" | "routingDecision"> & {
@@ -44,21 +46,6 @@ function describe(run: MetricRun, task?: MetricTask) {
     billing: run.metrics?.billing ?? "unknown",
     status: run.status
   };
-}
-
-function charge(run: MetricRun, usage: Usage) {
-  if (run.metrics?.billing !== "metered") return null;
-  if (usage.costUsd !== undefined) return usage.costUsd;
-  const rates = run.metrics.rates;
-  const { inputTokens, outputTokens, cachedInputTokens = 0, cacheWriteTokens = 0 } = usage;
-  if (!rates || inputTokens === undefined || outputTokens === undefined) return null;
-  if ((cachedInputTokens && rates.cached === undefined) || (cacheWriteTokens && rates.write === undefined)) return null;
-  // Claude reports uncached input separately. Codex includes the cached portion.
-  if (cachedInputTokens && !["claude", "codex"].includes(run.agent)) return null;
-  const fresh = run.agent === "codex" ? inputTokens - cachedInputTokens : inputTokens;
-  if (fresh < 0) return null;
-  return (fresh * rates.input + outputTokens * rates.output +
-    cachedInputTokens * (rates.cached ?? 0) + cacheWriteTokens * (rates.write ?? 0)) / 1e6;
 }
 
 type Review = { first?: boolean; rework: number; severities: string[]; verdicts: number };
@@ -146,7 +133,8 @@ function summarize(rows: Fact[]) {
 export type Summary = ReturnType<typeof summarize>;
 const dayMs = 86400000;
 
-export function metricsReport(runs: MetricRun[], tasks: MetricTask[], usage: Map<string, Usage>, query: MetricsQuery) {
+export function metricsReport(runs: MetricRun[], tasks: MetricTask[], usage: Map<string, Usage>, query: MetricsQuery,
+  evidence = new Map<string, LearningEvidence>()) {
   const from = query["from"]!, to = query["to"]!;
   const date = new Intl.DateTimeFormat("sv-SE", { timeZone: query["tz"] ?? "UTC", dateStyle: "short" });
   const byId = new Map(tasks.map(task => [task.id, task]));
@@ -204,6 +192,12 @@ export function metricsReport(runs: MetricRun[], tasks: MetricTask[], usage: Map
   }
   const scoped = dimensions.some(key => key !== "project" && key !== "workflow" && query[key]);
   return { options, group, total: summarize(selected), series, grouped, rows, matches: detail.length, history: runs.length,
+    learning: scoped ? null : executionLearning(runs.filter(r => (!query["project"] || r.projectId === query["project"]) &&
+      (!query["workflow"] || describe(r, byId.get(r.taskId)).workflow === query["workflow"])),
+    tasks.filter(t => t.completedAt && Number.isFinite(Date.parse(t.completedAt)) &&
+      date.format(Date.parse(t.completedAt)) >= from && date.format(Date.parse(t.completedAt)) <= to &&
+      (!query["project"] || t.projectId === query["project"]) && (!query["workflow"] || t.workflowRun?.workflowId === query["workflow"])), usage,
+    { from, to, date }, evidence, runs),
     completion: scoped ? null : { completed, covered, average: covered ? amount / covered : null } };
 }
 

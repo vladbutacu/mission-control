@@ -187,3 +187,12 @@ export async function readKernelSection(
   const content = await readFile(path.join(root, "kernel", `${safe}.md`), "utf8");
   return { section: safe, content };
 }
+/** Write an explicitly reviewed candidate only while the saved skill still matches the evaluated baseline. */
+export async function writeSkillIfCurrent(root: string, name: string, expected: string, content: string): Promise<void> {
+  if (isAgentKitSkill(name)) throw new Error("Packaged skills are read-only.");
+  const file = skillFilePath(root, name);
+  await saveLocalSkill(root, name, file, false, existing => {
+    if (existing !== expected) throw new Error("The skill changed after evaluation.");
+    return content;
+  });
+}

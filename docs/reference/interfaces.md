@@ -108,9 +108,10 @@ The dashboard and browser devtools probe use paths outside `/api`. The `Input` c
 | GET | `/api/tasks/:id/history` | path `id`; query `pageSize` (1 to 100, default 50) and opaque `cursor`, optional | Newest-first history page for the task | 400 invalid cursor |
 | GET | `/api/review-inbox` | query `pageSize` (1 to 100, default 50) and opaque `cursor`, optional | Newest-first review events, unread count, and continuation cursor | 400 invalid cursor |
 | POST | `/api/review-inbox/read` | body `eventIds` string array, at most 100 entries | `{ marked }`; unknown and previously read IDs are ignored | 400 invalid eventIds |
-| POST | `/api/tasks/:id/approve` | path `id` | Approved task | 400 |
-| POST | `/api/tasks/:id/approve-plan` | path `id`; body `version` number, required for versioned plan review, optional `contract` for repository workflows | `{ task, turn }`; approval applies to the reviewed plan version | 400; 409 if the plan changed or the implement turn cannot start |
+| POST | `/api/tasks/:id/approve` | Task ID and required `expectedRunId` and `expectedStepId` (string or null) | Approved task | 400 for missing fields, 409 for a stale attempt |
+| POST | `/api/tasks/:id/approve-plan` | Task ID. Versioned reviews require `version` and accept an optional repository `contract`. Legacy reviews require `expectedRunId`, `expectedStepId` and `expectedUpdatedAt` | `{ task, turn }`; approval applies to the reviewed plan version | 400; 409 if the plan changed or the implement turn cannot start |
 | POST | `/api/tasks/:id/request-plan-changes` | path `id`; body `version` number and `feedback` string, required | `{ task }` | 400; 409 if the plan changed |
+| POST | `/api/tasks/:id/request-artifact-changes` | Task ID, current `version` and `feedback` | Reopened task with versioned feedback | 409 if the review changed |
 | POST | `/api/tasks/:id/acknowledge-artifact` | path `id`; body `version` number, required | Updated task with the artifact handoff acknowledged | 400; 409 if the artifact version changed or is no longer awaiting review |
 | POST | `/api/tasks/:id/cancel` | path `id` | Cancelled task | 404 not found; 400 |
 | POST | `/api/tasks/:id/requeue` | path `id` | Requeued task | 400 |
@@ -121,7 +122,7 @@ The dashboard and browser devtools probe use paths outside `/api`. The `Input` c
 | POST | `/api/tasks/:id/open-in-editor` | path `id`; body `editor` (`vscode`, `cursor`, `codex` or `kiro`), required | `{ ok, editor, worktreePath }` | 400 invalid editor; 404 not found; 409 if the editor fails to launch |
 | POST | `/api/tasks/:id/workflow-step` | path `id`; body `stepId` string and `action` (`approve`, `jump`, `rollback` or `skip`), required | Updated task | 400 invalid input; 404 no workflow run; 409 action not allowed |
 | POST | `/api/tasks/:id/revert-step` | path `id`; body `stepId` required; `message` string, `attachmentIds`, optional; `run` boolean, optional (false skips the turn) | `{ task, turn }` | 400 missing stepId; 404 not found; 409 while running or if the revert fails |
-| POST | `/api/tasks/:id/messages` | path `id`; body `author` (`operator`, `agent` or `system`, default `operator`), `body` string, `stepId` string, `noteOnly` boolean, `attachmentIds`, `targetRunId`, `commandId`, `requiresPlanReview`, all optional | 201 with `{ message, turn, steering }` for a correction to a structured active run; otherwise `{ message, turn }` | 400; 409 stale attempt or command conflict |
+| POST | `/api/tasks/:id/messages` | path `id`; body `author` (`operator`, `agent` or `system`, default `operator`), `body` string, `stepId` string, `noteOnly` boolean, `attachmentIds`, `expectedRunId` (string or null), `targetRunId`, `commandId`, `requiresPlanReview`, all optional | 201 with `{ message, turn, steering }` for a correction to a structured active run; otherwise `{ message, turn }` | 400; 409 stale attempt or command conflict |
 | GET | `/api/tasks/:id/steps/:stepId/routing` | path `id`, `stepId` | Routing decision view | 404 task or decision not found |
 | POST | `/api/tasks/:id/stage-reasoning-exceptions/:stage` | path `id`, `stage`; body `poolId`, required | Updated task with the accepted one-stage exception | 400 missing poolId; 404 task not found; 409 if the model no longer meets the exception constraints |
 | DELETE | `/api/tasks/:id/stage-reasoning-exceptions/:stage` | path `id`, `stage` | Updated task | 400 |
@@ -139,7 +140,7 @@ The dashboard and browser devtools probe use paths outside `/api`. The `Input` c
 
 | Method | Path | Input | Response | Errors |
 | --- | --- | --- | --- | --- |
-| POST | `/api/runs/:runId/kill` | path `runId` (UUID) | `{ killed: true, aborted }` | 400 invalid run id |
+| POST | `/api/runs/:runId/kill` | path `runId` (UUID) | `{ killed: true, aborted }` | 400 invalid run ID, 409 for a stale attempt |
 | POST | `/api/runs/:runId/cancel` | path `runId` (UUID) | `{ killed: true, aborted }`. Same behaviour as kill | 400 invalid run id |
 | POST | `/api/runs/:runId/input` | path `runId`; body `text` string and `commandId` UUID, required for structured steering | `{ delivered, steering }` for structured runs; `{ delivered: true }` for legacy live input | 400 invalid input; 404 run not found; 409 stale attempt or command conflict |
 | POST | `/api/runs/clean` | query `projectId` string, optional | Result of the clean | 400 |
@@ -204,6 +205,10 @@ The dashboard and browser devtools probe use paths outside `/api`. The `Input` c
 | POST | `/api/plugins/agentkit/check` | JSON object, same origin | Plugin status and latest verified release metadata |
 | POST | `/api/plugins/agentkit/apply` | `action`, `fingerprint`, selected `version` and `digest` for install or update | Updated plugin status | 409 changed selection or active run |
 | POST | `/api/proposals/compare-review-checks` | optional body `planningSkill` selects a catalog skill to compare against the current planning step | Paired replay evidence in a pending Code Feature workflow proposal | 409 comparison in progress, workflow changed, or active proposal |
+| POST | `/api/proposals/:id/skill-evaluation/prepare` | Proposal ID, `projectId`, `candidate`, `caseIds` | Eligible cases and execution settings | 409 if unavailable |
+| GET | `/api/proposals/:id/skill-evaluation` | Proposal ID | Latest evaluation report | Invalid proposal |
+| POST | `/api/proposals/:id/skill-evaluation` | Proposal ID, `projectId`, `candidate`, `caseIds` | Evaluation status | 409 if unavailable |
+| POST | `/api/proposals/:id/skill-evaluation/:action` | Evaluation inputs and `evaluationId` for `adopt` or `rollback` | Updated report | 404 for unknown action, 409 for conflicting evidence |
 | POST | `/api/proposals/:id/approve` | path `id` | Proposal record | 404 not a proposal |
 | POST | `/api/proposals/:id/reject` | path `id` | Proposal record | 404 not a proposal |
 | GET | `/api/runtime-assets` | none | `{ manifest, migration }` | 400 |
@@ -292,6 +297,11 @@ The dashboard and browser devtools probe use paths outside `/api`. The `Input` c
 
 | Method | Path | Input | Response | Errors |
 | --- | --- | --- | --- | --- |
+| GET | `/api/assistant/mcp` | None | Reviewed sources and authentication state | 409 if unavailable |
+| POST | `/api/assistant/mcp/discover` | Endpoint, account, resource, time window, read kind and optional credential | Server identity and advertised tools | 400 for invalid input or failed discovery |
+| POST | `/api/assistant/mcp/probe` | Discovery `input` and selected `tool` | Sample, model destination and review reference | 400 for an unsupported read |
+| POST | `/api/assistant/mcp/enable` | `review` reference | Bound read source | 400 for stale review |
+| POST | `/api/assistant/mcp/remove` | Source `id` | 204 with no body | 400 if removal fails |
 | POST | `/api/connectors/:connectionId/gh-preview` | `connectionId` of an unverified GitHub CLI connection | Active CLI account’s `login` and numeric ID as a `subject` string. Does not change the connection. | 400 if the connection is ineligible or the CLI account cannot be checked |
 | POST | `/api/connectors/:providerId/connect` | `providerId` (`github`, `gitlab` or `clickup`). Body: `method` (`token` by default) and `token`, or `method: gh` for GitHub CLI. Use `enroll: true` for a new account or `connectionId` to select an existing one. For CLI verification send the confirmed `verifySubject` string. For refresh send the current `refreshGeneration` integer instead. | Connection record | 400 for invalid input, an account mismatch or a stale generation |
 | PATCH | `/api/connectors/:connectionId` | path `connectionId`; body `config` object | Updated connection | 400 |

@@ -13,6 +13,7 @@ import { checkRequest } from "./host-guard.ts";
 import { createAutonomyRouter } from "./routes/autonomy.ts";
 import { createAgentConfigRouter } from "./routes/agent-config.ts";
 import type { AssistantSettings } from "../assistant/personal/settings.ts";
+import { registerMcpSources } from "./routes/assistant-mcp.ts";
 import { registerAssistantSettings } from "./routes/assistant-settings.ts";
 import { registerAssistantAccess } from "./routes/assistant-access.ts";
 import { registerAssistantSimulation } from "./routes/assistant.ts";
@@ -69,6 +70,7 @@ export function createServer(options: ServerOptions & {
   const viewer = viewerOrigin(options.samViewer ?? process.env["HARNESS_SAM_VIEWER_ORIGIN"]);
   const activeViewer = () => options.sam ? viewerOrigin(options.sam.origin) : viewer;
   registerAssistantSettings(app, options.sam);
+  registerMcpSources(app, options.root, options.sam);
   if (options.sam || (viewer && (options.samViewer || process.env["HARNESS_SAM_SAMPLE_ACCESS"] === "1"))) {
     registerAssistantAccess(app, activeViewer);
   }

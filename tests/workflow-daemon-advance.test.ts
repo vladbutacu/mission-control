@@ -33,6 +33,27 @@ describe("workflow-driven daemon", () => {
     await rmRoot(root);
   });
 
+  it("rejects a legacy plan approval after the reviewed plan changes", async () => {
+    const runner = new DeterministicAgentRunner("codex");
+    runner.setReplies(["<proposed_plan>Fix the crash and cover the changed handler.</proposed_plan>"]);
+    const task = await createTask(root, {
+      title: "Bugfix", description: "Fix the crash.", workflowId: "bugfix", source: "manual", links: []
+    });
+    await persistLegacyWorkflowRun(root, task.id);
+    await processNextApprovedTask(root, { runner, wait: true });
+    const queued = await waitForTask(root, task.id, current => current.workflowRun?.currentStepId === "plan_gate");
+    if (!queued) throw new Error("Legacy plan did not reach its review gate.");
+    const app = createServer({ root, runner, testMode: true });
+    await updateTask(root, task.id, current => ({ ...current, description: current.description + "\n\nReplacement plan.", updatedAt: new Date().toISOString() }));
+    const response = await request(app).post(`/api/tasks/${task.id}/approve-plan`).send({
+      expectedRunId: queued.runId ?? null,
+      expectedStepId: queued.workflowRun?.currentStepId,
+      expectedUpdatedAt: queued.updatedAt
+    }).expect(409);
+    expect(response.body.code).toBe("STALE_ATTEMPT");
+    expect((await getTask(root, task.id))?.workflowRun?.currentStepId).toBe("plan_gate");
+  });
+
   it("existing approval-required steps pause and accept the legacy approval", async () => {
     const runner = new DeterministicAgentRunner("codex");
     runner.setReplies([
@@ -112,7 +133,11 @@ describe("workflow-driven daemon", () => {
     expect(current?.workflowRun?.currentStepId).toBe("plan_gate");
     expect(current && (await taskLegacyStatus(root, current))).toBe("queued");
 
-    await request(app).post(`/api/tasks/${task.id}/approve-plan`).expect(200);
+    await request(app).post(`/api/tasks/${task.id}/approve-plan`).send({
+      expectedRunId: current?.runId ?? null,
+      expectedStepId: current?.workflowRun?.currentStepId,
+      expectedUpdatedAt: current?.updatedAt
+    }).expect(200);
 
     current = await waitForTask(root, task.id, (t) => (t.turnCount ?? 0) >= 2);
     expect(current?.workflowRun?.currentStepId).not.toBe("plan_gate");

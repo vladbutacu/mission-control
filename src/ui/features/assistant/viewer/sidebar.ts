@@ -6,7 +6,7 @@ export function sidebarCommand(event: MessageEvent, dashboard: string): string |
   if (event.source !== window.parent || event.origin !== dashboardOrigin(dashboard)) return null;
   const { type, action } = event.data ?? {};
   return type === "sam-navigate" && typeof action === "string" &&
-    (/^(today|new|blank|chats|inbox|memory|schedule)$/.test(action) || /^(?:review-delete:)?[a-f0-9-]{36}$/.test(action)) ? action : null;
+    (/^(today|capture|new|blank|chats|inbox|memory|schedule)$/.test(action) || /^(?:review-delete:)?[a-f0-9-]{36}$/.test(action)) ? action : null;
 }
 
 type Navigation = {

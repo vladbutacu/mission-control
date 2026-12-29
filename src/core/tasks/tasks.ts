@@ -2,7 +2,6 @@ import crypto from "node:crypto";
 
 import { extractTargets, homeRootForHarness } from "../paths/targets.ts";
 import { EntityNotFoundError } from "./errors.ts";
-import { clearAgentSession } from "../agents/session.ts";
 import {
   isRegisteredAgent,
   isRegisteredModelPool,
@@ -19,12 +18,10 @@ import { equivalentPoolForTool, modelNameOf } from "../agents/config/pool-equiva
 import { reasoningClassOf } from "../agents/assessment.ts";
 import { applyStepPolicy, buildRouteRequest, enrichRouteRequest, roleCapability } from "../agents/stage-routing.ts";
 import type { EnrichRouteRequestOptions } from "../agents/stage-routing.ts";
-import { canApprovePlan, extractPlanFromTask } from "../prompts/plan-approval.ts";
 import { canRefinePlan, rewindWorkflowForPlanRefinement } from "../prompts/plan-refinement.ts";
 import {
   advanceWorkflowStep,
   createWorkflowRun,
-  fastForwardToImplementStep,
   getCurrentStep,
   routeWorkflowToImplementation,
   routeWorkflowToMergeRequest
@@ -37,14 +34,12 @@ import { stepIsReadOnlyInvestigation } from "../workflows/graph.ts";
 import {
   assertValidWorkflowStep,
   DEFAULT_WORKFLOW_ID,
-  findImplementationStepId,
   loadWorkflow,
   stepSupportsEffort
 } from "../workflows/index.ts";
 import type {
   ToolId,
   EffortLevel,
-  HarnessMessage,
   HarnessTask,
   ModelPoolId,
   PmStatus,
@@ -54,7 +49,8 @@ import type {
 import { isEffortLevel } from "../types.ts";
 import { isMergePending } from "./status.ts";
 import { getTask, updateTask } from "./store.ts";
-import { approveVersionedPlan, PlanDecisionConflict } from "./plan-decisions.ts";
+import { PlanDecisionConflict } from "./plan-decisions.ts";
+export { approvePlanForImplementation } from "./legacy-plan-approval.ts";
 import { omitTaskKeys, patchTaskExecution, setTaskResolution } from "./execution-state.ts";
 export { patchTaskExecution, setTaskResolution, type TaskExecutionPatch } from "./execution-state.ts";
 export { approveTask } from "./approval.ts";
@@ -113,68 +109,6 @@ export async function preparePlanRefinementTurn(root: string, taskId: string): P
     workflowRun: rewound,
     updatedAt: now()
   }));
-}
-
-export async function approvePlanForImplementation(
-  root: string, taskId: string, version?: number, actor = "unknown", contract?: unknown
-): Promise<HarnessTask> {
-  const task = await getTask(root, taskId);
-  if (!task?.workflowRun) throw new EntityNotFoundError("task", taskId);
-
-  const workflow = await loadWorkflow(root, task.workflowRun.workflowId);
-  if (task.workflowRun.reviewPolicy) return approveVersionedPlan(root, taskId, workflow, version, actor, contract);
-  if (contract !== undefined) throw new PlanDecisionConflict("Execution contracts require versioned plan approval.");
-  if (task.workflowRun.executionPolicy) {
-    throw new PlanDecisionConflict(`${workflow.name} does not declare a plan review step.`);
-  }
-  if (!canApprovePlan(task, workflow)) {
-    throw new Error("Task is not on a planning step with a plan ready for approval.");
-  }
-
-  const implementationStepId = findImplementationStepId(workflow);
-  const forwarded = fastForwardToImplementStep(workflow, task.workflowRun);
-  if (!forwarded || !implementationStepId || forwarded.currentStepId !== implementationStepId) {
-    throw new Error("Could not advance workflow to the implementation step.");
-  }
-
-  const timestamp = now();
-  const systemMessage: HarnessMessage = {
-    id: crypto.randomUUID(),
-    author: "system",
-    body: "Operator approved the plan. Starting implementation.",
-    createdAt: timestamp
-  };
-
-  const planText = extractPlanFromTask(task);
-  const descriptionWithPlan =
-    task.description?.includes("## Plan") || !planText
-      ? task.description
-      : `${task.description}\n\n## Plan\n\n${planText}`;
-
-  return updateTask(root, taskId, (current) =>
-    applyOverrideClearing(
-      {
-        ...current,
-        description: descriptionWithPlan,
-        workflowRun: forwarded,
-        messages: [...(current.messages ?? []), systemMessage],
-        ...clearAgentSession(),
-        updatedAt: timestamp
-      },
-      workflow
-    ),
-    { history: (_previous, next) => ({
-      id: `${taskId}:plan-approved:${crypto.randomUUID()}`,
-      eventTime: timestamp,
-      actor,
-      action: "plan_approved",
-      outcome: "success",
-      summary: "Approved the implementation plan.",
-      taskId: next.id,
-      taskTitle: next.title,
-      ...(next.projectId ? { projectId: next.projectId } : {})
-    }) }
-  );
 }
 
 export async function advanceTaskWorkflowStep(
@@ -772,7 +706,12 @@ export async function cancelTask(root: string, taskId: string): Promise<HarnessT
 export async function pauseTask(
   root: string,
   taskId: string,
-  updates: Partial<HarnessTask> = {}
+  updates: Partial<HarnessTask> = {},
+  expectedRunId?: string | null
 ): Promise<HarnessTask> {
-  return markTaskPaused(root, taskId, updates);
+  if (expectedRunId === undefined) return markTaskPaused(root, taskId, updates);
+  return patchTaskExecution(root, taskId, {
+    pausedAt: now(),
+    ...(updates.blockedReason !== undefined ? { blockedReason: updates.blockedReason } : {})
+  }, updates, { clear: ["currentActivity"], expectedRunId });
 }

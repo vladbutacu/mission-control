@@ -12,6 +12,7 @@ import type { TaskUsageReportState } from "./usage-report.js";
 import type { TaskUsageReport } from "@harness/core/runs/usage-aggregate.ts";
 import { WorkflowPane } from "./workflow/index.js";
 import type { HarnessTask } from "@ui/app/types.js";
+import { SkillEvaluation } from "./skill-evaluation.js";
 
 let mountedTaskId: string | null = null;
 let selectedStepId: string | null = null;
@@ -43,6 +44,7 @@ function TaskDetailShell({ task }: { task: HarnessTask }) {
   return (
     <div class="view" id="taskDetailView">
       <div class="detail-ticket" id="taskDetailLayout">
+        <SkillEvaluation key={task.id} task={task} />
         <WorkflowPane
             task={task}
             selectedStepId={selectedStepId}

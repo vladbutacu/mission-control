@@ -1,3 +1,4 @@
+import { applyMenuLaunch } from "./menu-launch.js";
 import { watchPriorities } from "@ui/features/home/priorities.js";
 import { refreshBacklogCounts } from "@ui/shell/backlog-counts.js";
 import { bindJobReviewNavigation } from "@ui/features/autonomy/job-review-panel.js";
@@ -153,6 +154,7 @@ async function loadDestination(request: AbortSignal, force: boolean) {
     if (base.settings) ui.data.settings = { ...base.settings, theme: data.theme };
     renderChrome();
     invalidateBacklog();
+    if (first) applyMenuLaunch();
     if (first && newTaskPending) startNewTask();
   }) : undefined;
   const entry = VIEW_REGISTRY[ui.view]();

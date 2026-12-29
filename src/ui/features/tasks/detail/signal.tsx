@@ -3,7 +3,7 @@ import { useState } from "preact/hooks";
 import { icon } from "@ui/shell/icons.js";
 import { ATTENTION_ICON } from "@ui/shared/attention.js";
 import { errorToast } from "@ui/overlays/toast.js";
-import { workflowForTask } from "@ui/app/state.js";
+import { ui, workflowForTask } from "@ui/app/state.js";
 import { taskNeedsRepoBinding, isRepoBindingBlockedReason } from "@ui/app/repo-binding.js";
 import type { PrimaryActionSpec } from "@ui/shared/components/task-actions.js";
 import type { HarnessTask } from "@ui/app/types.js";
@@ -214,7 +214,8 @@ function InteractiveActions({ task, stop }: { task: HarnessTask; stop: PrimaryAc
     if (busy) return;
     setBusy(true);
     try {
-      await completeInteractiveTurn(task.id, outcome, "");
+      const session = ui.data?.interactiveSessions?.find(entry => entry.taskId === task.id);
+      await completeInteractiveTurn(task.id, outcome, "", session?.runId);
     } catch (err) {
       errorToast((err as Error).message);
     } finally {

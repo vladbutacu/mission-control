@@ -1,3 +1,5 @@
+import type { BriefingSettings } from "../../shared/assistant-briefing.ts";
+import type { KnowledgeSettings } from "../../shared/assistant-knowledge.ts";
 import type { ReplyTarget } from "../../connectors/google/gmail-reply.ts";
 import type { EngineeringSettings } from "../../shared/assistant-engineering.ts";
 import type { Notice } from "../service/memory/attention.ts";
@@ -5,6 +7,8 @@ import type { GoogleAccount, GoogleCalendar, GoogleMonitoring } from "../../shar
 
 export type PersonalProfile = {
   engineering?: EngineeringSettings;
+  briefings?: BriefingSettings;
+  knowledge?: KnowledgeSettings;
   name: string;
   model: string;
   destination: string;

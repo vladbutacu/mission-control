@@ -17,6 +17,7 @@ import { runProjectSelfImprovement } from "../../autonomy/handlers/project-self-
 import { runProjectErrorTriage } from "../../autonomy/handlers/project-error-triage.ts";
 import { runProjectMemoryIndexRefresh } from "../../autonomy/handlers/project-memory-index-refresh.ts";
 import { runProjectDocGardening } from "../../autonomy/handlers/project-doc-gardening.ts";
+import { runProjectExecutionLearning } from "../../autonomy/handlers/project-execution-learning.ts";
 import { runGuidanceSweep } from "../../autonomy/handlers/guidance-sweep.ts";
 import { validateProjectJobDefinition, type ProjectJobDefinition } from "./job-schema.ts";
 import { listJobs, recordRun, updateJob } from "../../autonomy/job-metadata.ts";
@@ -24,6 +25,15 @@ import type { AutonomyRunResult } from "../../autonomy/job-types.ts";
 import type { AgentRunner } from "../../runners/types.ts";
 
 export const PROJECT_JOB_DEFAULTS: AutonomyJob[] = [
+  {
+    id: "execution-learning",
+    title: "Execution learning",
+    description: "Review matched execution evidence and propose improvements for operator review.",
+    schedule: "every-1d",
+    status: "active",
+    runMode: "manual",
+    approvalPolicy: "proposal-only"
+  },
   {
     id: "quality-gate-sweep",
     title: "Quality gate sweep",
@@ -189,6 +199,7 @@ export async function setProjectJobRunMode(
 }
 
 const PROJECT_JOB_HANDLERS: Record<string, AutonomyJobHandler> = {
+  "execution-learning": runProjectExecutionLearning,
   "quality-gate-sweep": runProjectQualityGateSweep,
   "tech-debt-sweep": runProjectTechDebtSweep,
   "turn-evolution-review": runProjectEvolutionReview,

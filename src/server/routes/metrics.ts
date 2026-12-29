@@ -5,27 +5,13 @@ import { metricsReport, validDate, type Usage } from "../../core/metrics/report.
 import { listAllRuns } from "../../core/tasks/runs.ts";
 import { listTasks } from "../../core/tasks/store.ts";
 import { isRunId } from "../../core/tasks/run-id.ts";
-import { aggregateUsageEventStream } from "../../core/runs/usage-aggregate.ts";
-import { streamRunEvents } from "../../core/runs/events.ts";
+import { readExecutionEvidence } from "../../core/metrics/execution-evidence.ts";
+import type { LearningEvidence } from "../../core/metrics/execution-learning.ts";
 import { asyncRoute, type ServerOptions } from "./helpers.ts";
-
-async function readUsage(root: string, id: string): Promise<Usage> {
-  let costUsd: number | undefined;
-  async function* events() {
-    for await (const event of streamRunEvents(root, id)) {
-      if (event.type === "usage" && typeof event.costUsd === "number" && Number.isFinite(event.costUsd) && event.costUsd >= 0) {
-        costUsd = event.costUsd;
-      }
-      yield event;
-    }
-  }
-  const totals = await aggregateUsageEventStream(events());
-  return costUsd === undefined ? totals : { ...totals, costUsd };
-}
 
 export function createMetricsRouter({ root }: ServerOptions) {
   const router = Router();
-  const cache = new Map<string, { revision: string; usage: Promise<Usage> }>();
+  const cache = new Map<string, { revision: string; result: ReturnType<typeof readExecutionEvidence> }>();
   router.get("/metrics", asyncRoute(async (req, res) => {
     const query: Record<string, string> = Object.create(null);
     for (const [key, value] of Object.entries(req.query)) {
@@ -63,6 +49,7 @@ export function createMetricsRouter({ root }: ServerOptions) {
     const pending = runs.filter(run => ids.has(run.id) &&
       (inWindow(run.startedAt) || completed.has(run.taskId))).values();
     const usage = new Map<string, Usage>();
+    const evidence = new Map<string, LearningEvidence>();
     async function worker() {
       for (const { id } of pending) {
         if (res.destroyed) return;
@@ -77,11 +64,13 @@ export function createMetricsRouter({ root }: ServerOptions) {
         const revision = [file.ino, file.size, file.mtimeMs].join("/");
         let entry = cache.get(id);
         if (entry?.revision !== revision) {
-          entry = { revision, usage: readUsage(root, id) };
+          entry = { revision, result: readExecutionEvidence(root, id) };
           cache.set(id, entry);
         }
         try {
-          usage.set(id, await entry.usage);
+          const result = await entry.result;
+          usage.set(id, result.usage);
+          evidence.set(id, result.evidence);
         } catch (error) {
           if (cache.get(id) === entry) cache.delete(id);
           throw error;
@@ -89,7 +78,7 @@ export function createMetricsRouter({ root }: ServerOptions) {
       }
     }
     await Promise.all(Array.from({ length: 4 }, worker));
-    if (!res.destroyed) res.json(metricsReport(runs, tasks, usage, query));
+    if (!res.destroyed) res.json(metricsReport(runs, tasks, usage, query, evidence));
   }));
   return router;
 }

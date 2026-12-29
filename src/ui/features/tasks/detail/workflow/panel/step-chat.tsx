@@ -1,3 +1,4 @@
+import { draftMatches, type DraftTarget } from "./draft-target.js";
 import { reviewReworkIsPaused } from "../../../../../../core/review/rework.ts";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api } from "@ui/data/api.js";
@@ -63,6 +64,9 @@ export function StepChat({
   stepId,
   draft,
   onDraftChange,
+  draftTarget,
+  currentTarget,
+  onReviewDraft,
   routing,
   threadRef
 }: {
@@ -70,6 +74,9 @@ export function StepChat({
   stepId: string;
   draft: string;
   onDraftChange: (value: string) => void;
+  draftTarget: DraftTarget | null;
+  currentTarget: DraftTarget;
+  onReviewDraft: () => void;
   routing?: RoutingDecisionView | null;
   /** The scrolling thread, so the workspace can keep its position across tabs. */
   threadRef?: { current: HTMLDivElement | null };
@@ -93,6 +100,7 @@ export function StepChat({
   const retry = retryInfo(task, stepId);
   const feedback = task.reviewRemediation;
   const canSend = (isActive || steerable) && !atGate && !task.resolution;
+  const staleDraft = Boolean(draft && !draftMatches(draftTarget, currentTarget));
 
   // Open on the newest message, then follow new ones only while already at the bottom.
   useLayoutEffect(() => {
@@ -106,7 +114,7 @@ export function StepChat({
 
   async function postMessage(): Promise<void> {
     const text = draft.trim();
-    if (!text || uploading || !canSend) return;
+    if (!text || uploading || !canSend || staleDraft) return;
     const commandId = steerable && attempt
       ? pendingCommand?.runId === attempt.runId && pendingCommand.body === text
         ? pendingCommand.id
@@ -115,6 +123,7 @@ export function StepChat({
     if (commandId && attempt) setPendingCommand({ runId: attempt.runId, body: text, id: commandId });
     const requestBody = {
       ...stepChatSubmission(task, stepId, text, commandId, planChange).requestBody,
+      expectedRunId: task.runId ?? null,
       ...(attachments.length ? { attachmentIds: attachments.map((attachment) => attachment.id) } : {})
     };
     try {
@@ -237,6 +246,9 @@ export function StepChat({
               }}
               onKeyDown={enterSubmit}
             />
+            {staleDraft && <p role="status">The run changed while you were writing.
+              {" "}<button class="btn btn-sm" type="button" onClick={onReviewDraft}>Use draft for current run</button>
+            </p>}
             <div class="tk-cf">
               <span class="tk-cf-acts">
                 <AttachmentInput
@@ -258,7 +270,7 @@ export function StepChat({
                     Cancel plan change
                   </button>
                 ) : null}
-                <button class="btn btn-primary" type="submit" disabled={uploading}>
+                <button class="btn btn-primary" type="submit" disabled={uploading || staleDraft}>
                   {planChange ? "Send plan change" : "Send to agent"}
                 </button>
               </span>

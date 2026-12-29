@@ -1,3 +1,4 @@
+import type { SavedBriefing } from "./briefings.ts";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { withTransaction, type Transaction } from "../../core/storage/transactions.ts";
@@ -26,7 +27,7 @@ export type PersonalSpace = {
   routines?: Routine[];
   receipt?: GoogleReceipt;
 };
-export type PersonalState = { ticketHandoff?: TicketJournal; feeds: Feed[]; advice?: Advice[]; spaces?: PersonalSpace[] };
+export type PersonalState = { briefings?: SavedBriefing[]; ticketHandoff?: TicketJournal; feeds: Feed[]; advice?: Advice[]; spaces?: PersonalSpace[] };
 export type PersonalStore = Awaited<ReturnType<typeof openPersonalStore>>;
 
 export function findSpace(data: PersonalState, grants: string[]) {

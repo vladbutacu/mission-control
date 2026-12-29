@@ -39,6 +39,10 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     margin-inline: calc(2px - var(--s-3));
   }
+  .app-shell .app-rail .rail-project-link {
+    min-width: 0;
+    overflow: hidden;
+  }
 
   .app-shell .rail-project-head .rail-project-link {
     padding-inline: 0;

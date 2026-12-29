@@ -19,9 +19,9 @@ export function clearInflightTurn(taskId: string, runId?: string): void {
   inflight.delete(taskId);
 }
 
-export function abortInflightTurn(taskId: string, runId?: string, keepRegistered = false): boolean {
+export function abortInflightTurn(taskId: string, runId?: string | null, keepRegistered = false): boolean {
   const current = inflight.get(taskId);
-  if (!current || (runId !== undefined && current.runId !== runId)) return false;
+  if (!current || (runId !== undefined && (current.runId ?? null) !== runId)) return false;
   if (current.interrupting) return true;
   current.interrupting = true;
   try {

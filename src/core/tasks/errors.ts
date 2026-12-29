@@ -15,3 +15,9 @@ export class EntityNotFoundError extends Error {
     this.id = id;
   }
 }
+
+export class TaskAttemptConflict extends Error {
+  constructor() {
+    super("This run is no longer current. Refresh the ticket.");
+  }
+}

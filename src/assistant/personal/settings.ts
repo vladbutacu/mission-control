@@ -104,6 +104,12 @@ export async function openAssistantSettings(root: string, google?: GoogleConnect
   return {
     read,
     get origin() { return runtime?.origin; },
+    destinationId() { return current ? providerOwner(current.config.inference) : null; },
+    destinationLabel() {
+      if (!current) return null;
+      const { model, baseUrl, api } = current.config.inference;
+      return model + " at " + baseUrl + " (" + api + ")";
+    },
     pairDashboard(origin: string) {
       runtime?.pairDashboard(origin);
       dashboard = origin;

@@ -50,6 +50,16 @@ export interface HarnessAttachment {
   createdAt: string;
 }
 
+export interface ArtifactHandoff {
+  version: number;
+  runId: string;
+  stepId: string;
+  file: "summary.md";
+  status: "pending" | "acknowledged";
+  createdAt: string;
+  acknowledgedAt?: string;
+}
+
 export interface HarnessTask {
   executionBudget?: TaskExecutionBudgetState;
   comparisonFingerprint?: string;
@@ -67,15 +77,8 @@ export interface HarnessTask {
   validatedAuthorRevision?: AuthorAttemptResult & { runId: string };
   automatedReviewRevision?: { revision: string; runId: string; decision: "approved" | "changes_requested" };
   forgeReview?: ForgeReviewRecord;
-  artifactHandoff?: {
-    version: number;
-    runId: string;
-    stepId: string;
-    file: "summary.md";
-    status: "pending" | "acknowledged";
-    createdAt: string;
-    acknowledgedAt?: string;
-  };
+  artifactHandoff?: ArtifactHandoff;
+  artifactHistory?: ArtifactHandoff[];
   attachments?: HarnessAttachment[];
   statusOverride?: { value: PmStatus; setAt: string };
   resolution?: Resolution;
