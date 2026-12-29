@@ -94,7 +94,9 @@ export function GoogleReview({ proposal, act, timeZone }: Props) {
   }
   return <section class="proposal-review google-review" aria-label={mail ? "Review email" : "Review event"}>
     <Details change={change} timeZone={timeZone} />
-    {!proposal.allowed && <small>Read-only · Google write access is off.</small>}
+    {!proposal.allowed && <small>{mail && change.reply
+      ? "To send replies, verify this mailbox in Settings → Connectors → Gmail → Access. Then request a new preview."
+      : "Read-only · Google write access is off."}</small>}
     <div class="buttons">
       {proposal.allowed && <button disabled={busy} onClick={() => void submit("confirm")}>
         {mail ? "Send email" : "Move event"}

@@ -26,7 +26,10 @@ export function GoogleAccess(props: AccessProps & { initiallyOpen?: boolean }) {
     const timer = setTimeout(() => void props.refresh(), monitoring.state === "checking" ? 3000 : 60_000);
     return () => clearTimeout(timer);
   }, [open, monitoring, props.refresh]);
-  const scope = account.providerId === "gmail" ? "Read-only mail" : `${count} calendar${count === 1 ? "" : "s"} selected`;
+  const scope = account.providerId !== "gmail" ? `${count} calendar${count === 1 ? "" : "s"} selected`
+    : account.replyAccess !== "connected" ? "Read-only mail"
+    : account.replyVerification === "verified" ? "Mailbox verified"
+    : account.replyVerification === "unconfirmed" ? "Test reply unconfirmed" : "Verify mailbox";
   const status = monitoring && checkLabel[monitoring.state];
   const checked = monitoring && monitoring.checkedAt != null
     ? new Date(monitoring.checkedAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }) : "";
@@ -34,7 +37,7 @@ export function GoogleAccess(props: AccessProps & { initiallyOpen?: boolean }) {
     <>
       <EditRow label="Access" value={account.shared ? "Shared with Sam" : "Private"}
         hintId={`google-access-${account.id}`}
-        hint={monitoring ? `${status}${checked ? " · Last checked " + checked : ""}` : scope}
+        hint={monitoring ? `${account.replyAccess === "connected" ? scope + " · " : ""}${status}${checked ? " · Last checked " + checked : ""}` : scope}
         onOpen={() => setOpen(true)} />
       {open && <AccessDialog key={JSON.stringify([account.id, account.shared, !!account.reconnect, !!monitoring, props.sam?.id,
         account.calendars.map(row => row.id)])} {...props} close={() => setOpen(false)} />}

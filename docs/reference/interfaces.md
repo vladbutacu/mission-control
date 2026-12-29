@@ -319,7 +319,7 @@ The dashboard and browser devtools probe use paths outside `/api`. The `Input` c
 
 ### Gmail and Google Calendar
 
-Google connections grant read-only access. Sharing with Sam and background monitoring are separate choices. Changes require the dashboard’s own origin (403 otherwise). POST and PATCH require JSON (415 otherwise).
+Google connections start with read-only access. Gmail replies require separate consent and a verified self-reply for that grant. Sharing with Sam and background monitoring are separate choices. Changes require the dashboard’s own origin (403 otherwise). POST and PATCH require JSON (415 otherwise).
 
 | Method | Path | Input | Response | Errors |
 | --- | --- | --- | --- | --- |
@@ -331,6 +331,7 @@ Google connections grant read-only access. Sharing with Sam and background monit
 | GET | `/api/connectors/google/accounts/:id/calendars` | Calendar connection ID | Available calendars with `id`, `label` and `primary` | 400 if the account or calendar list is unavailable |
 | PATCH | `/api/connectors/google/accounts/:id` | `share` boolean, Sam’s `target` ID when sharing, `calendarIds` for Calendar and optional `monitor` boolean | 204 | 400 for an invalid account, destination or selection |
 | POST | `/api/connectors/google/accounts/:id/reply` | Gmail connection ID | Starts separate consent for replies | 400 unavailable account |
+| POST | `/api/connectors/google/accounts/:id/reply/verification` | `action` of `preview`, `send`, `cancel` or `reconcile`. Send and cancel require the preview `ref`. | Self-reply preview or verification outcome. Reconciliation only reads Gmail. | 400 invalid action or unavailable grant |
 | DELETE | `/api/connectors/google/accounts/:id/reply` | Gmail connection ID | 204, removes reply access and keeps reads | 400 unavailable account |
 | DELETE | `/api/connectors/google/accounts/:id` | Connection ID | `revocation` is `local` when another connection shares the grant, otherwise `revoked` or `unconfirmed` | 400 if disconnection fails |
 

@@ -161,7 +161,7 @@ export function googleReads(scopes: GoogleScopes, get: Get, mailbox?: string): G
       requireGoogle(/^[a-zA-Z0-9_-]+$/.test(id));
       const url = new URL("https://gmail.googleapis.com/gmail/v1/users/me/threads/" + id);
       url.searchParams.set("format", "metadata");
-      for (const name of ["From", "Reply-To", "Subject", "Message-ID"]) url.searchParams.append("metadataHeaders", name);
+      for (const name of ["From", "To", "Cc", "Bcc", "Reply-To", "Subject", "Message-ID"]) url.searchParams.append("metadataHeaders", name);
       return get(url, signal);
     },
     async readMail(id, signal) {

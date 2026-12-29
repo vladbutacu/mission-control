@@ -1,3 +1,4 @@
+import { GmailVerification } from "./gmail-verification.js";
 import { useEffect, useState } from "preact/hooks";
 import type { GoogleAccount, GoogleAttempt } from "../../../shared/google-connectors.ts";
 import { api } from "@ui/data/api.js";
@@ -49,7 +50,8 @@ export function GmailReplyAccess({ account, refresh }: { account: GoogleAccount;
     setAttempt(undefined);
   }
   return <EditGroup title="Gmail replies">
-    <span class="edit-row-hint">Grant Gmail send access for approved replies. Removing it keeps read access. Sending requires mailbox validation.</span>
+    {account.replyAccess !== "connected" && <span class="edit-row-hint">Google will ask for permission to send mail from this account. You’ll review a test reply to yourself before enabling replies.</span>}
+    {account.replyAccess === "connected" && <GmailVerification key={account.id} account={account} path={path} refresh={refresh} />}
     {attempt ? <>
       <a class="btn" href={attempt.url} target="_blank" rel="noopener noreferrer">Continue with Google</a>
       <button type="button" class="btn" onClick={() => void cancel()}>Cancel sign in</button>

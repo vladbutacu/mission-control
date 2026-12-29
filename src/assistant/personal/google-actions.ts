@@ -1,7 +1,7 @@
 import { randomUUID, createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { GoogleConnectors, GoogleSource } from "../../connectors/google/index.ts";
-import { dispatchReply, replyTarget, verifyReply } from "../../connectors/google/gmail-reply.ts";
+import { dispatchReply, replyTarget, reconcileReply } from "../../connectors/google/gmail-reply.ts";
 import { record, requireGoogle, string } from "../../connectors/google/reads.ts";
 import type { GoogleChangeDraft, GooglePreview, GoogleReceipt } from "./contract.ts";
 import type { Offer } from "./decisions.ts";
@@ -183,13 +183,7 @@ export function googleActions(provider?: GoogleEffects, google?: GoogleConnector
     const source = (await google.sources()).find(row => row.email === reply.account && row.grant && grants.includes(row.grant));
     const access = source && await google.replyAccess(source);
     if (!access) return false;
-    const id = createHash("sha256").update(reply.intent).digest("hex") + "@mission-control.invalid";
-    const url = new URL("https://gmail.googleapis.com/gmail/v1/users/me/messages");
-    url.searchParams.set("q", "rfc822msgid:" + id);
-    const results = await access.request(url.href).catch(() => undefined);
-    const messages = results?.["messages"];
-    if (!Array.isArray(messages) || messages.length !== 1 || typeof messages[0]?.id !== "string") return false;
-    return verifyReply(reply.target, reply.bodyHash, reply.intent, access.request, messages[0].id, true).catch(() => false);
+    return reconcileReply(reply.target, reply.bodyHash, reply.intent, access.request).catch(() => false);
   }
   return { tools, revise, execute, reconcile };
 }

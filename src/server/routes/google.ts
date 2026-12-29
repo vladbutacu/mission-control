@@ -56,6 +56,18 @@ export function createGoogleRouter(google: GoogleConnectors) {
   router.post("/accounts/:id/reply", asyncRoute(async (req, res) => {
     res.json(await google.connectReply(param(req.params["id"], "id")));
   }));
+  router.post("/accounts/:id/reply/verification", asyncRoute(async (req, res) => {
+    const id = param(req.params["id"], "id");
+    const body = record(req.body);
+    const action = body["action"];
+    if (action === "send" || action === "cancel") {
+      requireGoogle(Object.keys(body).length === 2);
+      res.json(await google.verifyMailbox(id, { action, ref: string(body["ref"]) }));
+      return;
+    }
+    requireGoogle(Object.keys(body).length === 1 && (action === "preview" || action === "reconcile"));
+    res.json(await google.verifyMailbox(id, { action }));
+  }));
   router.delete("/accounts/:id/reply", asyncRoute(async (req, res) => {
     await google.revokeReply(param(req.params["id"], "id"));
     res.sendStatus(204);
