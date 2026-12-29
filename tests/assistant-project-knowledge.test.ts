@@ -1,5 +1,5 @@
-import { runsPathFor } from "../src/core/tasks/runs.ts";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import * as runs from "../src/core/tasks/runs.ts";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -110,10 +110,16 @@ it("qualifies missing sources and rejects access loss during retrieval", async (
   await access.initialize();
   await access.confirm(await access.preview(first, "read"));
   expect((await access.read(first, "unrelated quantum entanglement", "http://127.0.0.1:1234")).evidence).toEqual([]);
-  const reading = access.read(first, "deploy decision", "http://127.0.0.1:1234");
-  const rejected = expect(reading).rejects.toThrow();
-  await access.revoke(first);
-  await rejected;
+  const listRuns = runs.listRuns;
+  const lookup = vi.spyOn(runs, "listRuns").mockImplementationOnce(async (...args) => {
+    const reviews = await listRuns(...args);
+    await access.revoke(first);
+    return reviews;
+  });
+  try {
+    await expect(access.read(first, "deploy decision", "http://127.0.0.1:1234")).rejects.toThrow("Access unavailable");
+    expect(lookup).toHaveBeenCalledWith(root, first);
+  } finally { lookup.mockRestore(); }
 });
 
 it("returns deterministic sourced extracts and rejects unverifiable citation destinations", () => {
@@ -148,7 +154,7 @@ it("selects only the granted project's ticket and review when project names matc
   const events = tasks.map(t => ({ projectId: t.projectId, id: "review" + t.id, taskId: t.id,
     taskTitle: t.title, eventTime: at, summary: t.description, action: "plan_approved" }));
   await writeFile(join(root, "data/state/history-events.json"), JSON.stringify({ version: 1, events }));
-  await writeFile(runsPathFor(root, first), JSON.stringify([{ id: "verdict", taskId: "ticket0", projectId: first,
+  await writeFile(runs.runsPathFor(root, first), JSON.stringify([{ id: "verdict", taskId: "ticket0", projectId: first,
     completedAt: at, review: { authorId: "author", approved: false, severities: ["major"] } }]));
   const result = await access.read(first, "Rollout", "http://127.0.0.1:4827");
   expect(result.evidence.map(row => row.source).sort()).toEqual(["review", "review", "ticket"]);
