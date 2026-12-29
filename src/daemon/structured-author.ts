@@ -1,3 +1,5 @@
+import { assertContractChecks, assertContractPaths, approvedContract } from "./execution-contract.ts";
+import { contractKey } from "../core/workflows/review-policy.ts";
 import { runProjectChecks } from "../core/projects/project-checks.ts";
 import { describeChecksOutcome } from "../core/review/checks.ts";
 import { updateRun } from "../core/tasks/runs.ts";
@@ -89,6 +91,7 @@ export async function completeStructuredAuthor(context: AuthorOutcomeContext): P
         const checks = await runProjectChecks(root, task.projectId, workspace.cwd, onOutput);
         const checksMessage = describeChecksOutcome(checks);
         await addTaskMessage(root, task.id, { author: "system", body: checksMessage, stepId: step.id });
+        if (checks.pass) assertContractChecks(task, checks);
         if (noChange) {
           if (checks.outcome !== "validated" || checks.results.some(({ status }) => status !== "passed")) {
             return repairStructuredAttempt(context, "The no-change result requires all configured checks to run and pass.");
@@ -120,6 +123,15 @@ export async function completeStructuredAuthor(context: AuthorOutcomeContext): P
       current.workflowRun.currentStepId !== step.id || currentStepNeedsApproval(workflow, current.workflowRun) ||
       !matchesPreparedPlan(task.workflowRun, current.workflowRun)) {
     return { runId: run.id, execution: "idle" };
+  }
+  if (repoAuthor && run.authorBaseline) {
+    try {
+      await assertContractPaths(current, workspace.cwd, run.authorBaseline.revision);
+      const contract = approvedContract(current);
+      if (contract && authorResult) authorResult.contractProof = { key: contractKey(contract), baseRevision: current.workflowRun?.executionContractBaseRevision ?? run.authorBaseline.revision };
+    } catch (error) {
+      return repairStructuredAttempt(context, error instanceof Error ? error.message : String(error));
+    }
   }
   const completedRun = await updateRun(root, run.id, {
     ...(authorResult ? { authorResult } : {}),

@@ -1,3 +1,4 @@
+import { resolveGitTopLevel, withProjectRegistryLock } from "../../core/projects/registry.ts";
 import { createHash } from "node:crypto";
 import { checkCommit, commitAttempt } from "../../core/infra/commit.ts";
 import {
@@ -23,12 +24,15 @@ import {
   getClickUpSyncState,
   reconcileComment,
   projectAssignmentForList,
+  listSubscribedClickUpListIds,
   updateClickUpSyncState,
   type ClickUpSyncedTask
 } from "../../connectors/providers/clickup-sync-state.ts";
+import { readIssueDependencies } from "../../connectors/issue-dependencies.ts";
+import { backlogReadiness } from "../../connectors/issue-readiness.ts";
 import { pickupLinkedIssue } from "../../connectors/issue-discovery.ts";
 import { appendTaskMessages } from "../../core/tasks/messages.ts";
-import { getTask } from "../../core/tasks/tasks.ts";
+import { createTask, getTask } from "../../core/tasks/tasks.ts";
 import { effectivePmStatus } from "../../core/tasks/status.ts";
 import { loadWorkflow } from "../../core/workflows/index.ts";
 import {
@@ -36,7 +40,7 @@ import {
 } from "../../connectors/providers/clickup-attachments.ts";
 import type { AutonomyRunResult } from "../job-types.ts";
 import type { AutonomyJobContext } from "../registry.ts";
-import type { HarnessTask, PmStatus } from "../../core/types.ts";
+import type { CreateTaskInput, HarnessTask, PmStatus } from "../../core/types.ts";
 
 interface SyncStats {
   lists: number;
@@ -73,7 +77,24 @@ export async function runClickUpTicketSync(
   let failure: string | undefined;
   for (const id of owners) {
     try {
-      await syncEnrollment(root, id, syncOptions, deps => syncList(root, deps, stats));
+      const batches: { options: ClickUpSyncDeps; tasks: ClickUpTaskSummary[] }[] = [];
+      const destinations = new Map<string, Set<string | undefined>>();
+      // Establish all list memberships before admitting new work from any one list.
+      await syncEnrollment(root, id, syncOptions, async options => {
+        const tasks = await providerRead(listClickUpTasks({
+          token: options.token, listId: options.listId, fetchImpl: options.fetchImpl,
+          ...(options.retry ? { retry: options.retry } : {})
+        }));
+        await options.assertCurrent();
+        const { projectId } = await projectAssignmentForList(root, options.listId, id);
+        for (const task of tasks) {
+          const projects = destinations.get(task.id) ?? new Set<string | undefined>();
+          projects.add(projectId);
+          destinations.set(task.id, projects);
+        }
+        batches.push({ options, tasks });
+      });
+      for (const { options, tasks } of batches) await syncList(root, options, stats, tasks, destinations);
     } catch (caught) {
       const error = caught instanceof ClickUpReadFailure ? caught.cause : caught;
       if (error instanceof EnrollmentChanged) {
@@ -114,15 +135,11 @@ function emptyStats(): SyncStats {
 async function syncList(
   root: string,
   options: ClickUpSyncDeps,
-  stats: SyncStats
+  stats: SyncStats,
+  tasks: ClickUpTaskSummary[],
+  destinations: Map<string, Set<string | undefined>>
 ): Promise<void> {
   const before = await getClickUpSyncState(root, options.connectionId);
-  const tasks = await providerRead(listClickUpTasks({
-    token: options.token,
-    listId: options.listId,
-    fetchImpl: options.fetchImpl,
-    ...(options.retry ? { retry: options.retry } : {})
-  }));
   await options.assertCurrent();
   stats.lists += 1;
   stats.tasks += tasks.length;
@@ -131,7 +148,7 @@ async function syncList(
     if (Number(task.date_updated ?? 0) > Number(maxUpdated)) {
       maxUpdated = task.date_updated ?? maxUpdated;
     }
-    await syncClickUpTask(root, options, task, stats);
+    await syncClickUpTask(root, options, task, stats, destinations.get(task.id)!);
   }
   await options.assertCurrent();
   await updateClickUpSyncState(root, (state) => ({
@@ -144,7 +161,8 @@ async function syncClickUpTask(
   root: string,
   options: ClickUpSyncDeps,
   task: ClickUpTaskSummary,
-  stats: SyncStats
+  stats: SyncStats,
+  destinations: Set<string | undefined>
 ): Promise<void> {
   let comments: ClickUpTaskComment[];
   try {
@@ -195,24 +213,41 @@ async function syncClickUpTask(
   const description = task.markdown_description ?? task.text_content ?? task.description ?? "";
   if (!triggerComment && !textContainsHarnessTrigger(description)) return;
 
+  const assignment = await projectAssignmentForList(root, options.listId, options.connectionId);
+  if (destinations.size !== 1 || !destinations.has(assignment.projectId)) return;
+  if (!assignment.projectId || !assignment.repoPath || resolveGitTopLevel(assignment.repoPath) !== assignment.repoPath) return;
   const importedAttachments = await importClickUpAttachments(root, options, task.id);
   const attachmentIds = importedAttachments.map((attachment) => attachment.id);
 
   const url = task.url ?? `https://app.clickup.com/t/${encodeURIComponent(task.id)}`;
-  const assignment = await projectAssignmentForList(root, options.listId, options.connectionId);
   await options.assertCurrent();
-  const created = await pickupLinkedIssue(root, {
+  const upstream = { provider: "clickup" as const, id: task.id, url, connectionId: options.connectionId, listId: options.listId };
+  const dependencies = await readIssueDependencies(upstream, options.token, options.fetchImpl, AbortSignal.timeout(15000),
+    await listSubscribedClickUpListIds(root, options.connectionId));
+  if (backlogReadiness({ ...upstream, dependencies }).readiness !== "ready") return;
+  const input: CreateTaskInput = {
+    reviewPreference: "plan_and_final",
     title: task.name,
     description: buildHarnessTaskDescription(task, description, triggerComment),
     source: "clickup",
     upstream: {
-      provider: "clickup", id: task.id, url, connectionId: options.connectionId,
+      ...upstream, dependencies,
       ...(triggerComment ? { triggerCommentId: triggerComment.id } : {})
     },
     links: [{ label: `ClickUp ${task.id}`, url }],
     ...assignment,
     ...(attachmentIds.length ? { attachmentIds } : {})
-  }, { restartClosed: Boolean(retiredAt && triggerComment) });
+  };
+  const created = await pickupLinkedIssue(root, input, {
+    restartClosed: Boolean(retiredAt && triggerComment),
+    create: () => withProjectRegistryLock(root, async () => {
+      await options.assertCurrent();
+      const current = await projectAssignmentForList(root, options.listId, options.connectionId);
+      if (current.projectId !== assignment.projectId || !current.repoPath || current.repoPath !== assignment.repoPath ||
+          resolveGitTopLevel(current.repoPath) !== current.repoPath) throw new EnrollmentChanged();
+      return createTask(root, input);
+    })
+  });
   const synced: ClickUpSyncedTask = {
     clickUpTaskId: task.id,
     harnessTaskId: created.id,

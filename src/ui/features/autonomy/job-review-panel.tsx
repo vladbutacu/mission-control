@@ -1,3 +1,4 @@
+import { JobReviewDecision } from "./job-review-decision.js";
 import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import type { JobReview } from "../../../shared/job-review.js";
@@ -63,6 +64,8 @@ function ReviewContent({ review, close }: { review: JobReview; close: () => void
           </section>)}
           {artifact && <pre class="job-review-artifact">{artifact}</pre>}
           {detail.debt.map(item => <p key={item.id}>Captured debt: {item.title}</p>)}
+          {detail.status === "pending" && detail.token && <JobReviewDecision id={review.id} token={detail.token} recoveryDecision={detail.recoveryDecision}
+            onResolved={() => { document.dispatchEvent(new Event("harness:refresh")); close(); }} />}
           {detail.tasks.map(task => <p key={task.id}><button class="btn btn-ghost" type="button"
             onClick={() => { close(); navigate("task", task.id); }}>{task.title}</button></p>)}
         </>}

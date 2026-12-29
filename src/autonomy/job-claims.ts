@@ -67,6 +67,7 @@ interface Dispatch {
   root: string;
   lineage: string;
   invocation?: JobInvocation;
+  expectedFailureAt?: string;
   file: string;
   current: () => Promise<AutonomyJob>;
   execute: (job: AutonomyJob) => Promise<AutonomyRunResult>;
@@ -74,7 +75,7 @@ interface Dispatch {
 }
 
 export async function runClaimedJob({
-  root, file, lineage, invocation = {}, current, execute, record
+  root, file, lineage, invocation = {}, expectedFailureAt, current, execute, record
 }: Dispatch): Promise<AutonomyRunResult> {
   const { scheduledAt, requestId } = invocation;
   if (!manualRequest(requestId)) throw Error("Invalid job request ID");
@@ -88,6 +89,9 @@ export async function runClaimedJob({
     readJsonFileLocked(root, file, [] as AutonomyJob[], async jobs => {
       const job = jobs.find(row => row.id === selected.id);
       if (job?.status !== "active") throw Error(`Job is not active: ${lineage}`);
+      if (expectedFailureAt !== undefined && (job.lastStatus !== "blocked" || job.lastRunAt !== expectedFailureAt)) {
+        throw Error("The failure changed. Refresh the job status.");
+      }
       const now = Date.now();
       if (scheduledAt !== undefined && (job.runMode !== "automatic" ||
           job.nextRunAt !== scheduledAt || !(Date.parse(scheduledAt) <= now))) return;
@@ -126,7 +130,7 @@ export async function runClaimedJob({
       // Retain the writer lock across the projections. On an interrupted projection
       // the dispatched marker survives and forces reconciliation before another run.
       if (!uncertain) await record(result);
-      await appendRun(root, lineage, result);
+      await appendRun(root, lineage, result, attemptId(admitted.lease));
       return true;
     });
     return accepted ? result : blocked("The run expired. Check its outcome before retrying.");

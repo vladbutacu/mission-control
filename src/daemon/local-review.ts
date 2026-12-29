@@ -1,3 +1,4 @@
+import { assertContractChecks, assertContractPaths } from "./execution-contract.ts";
 import { createHash } from "node:crypto";
 import { safeGit } from "../core/infra/git.ts";
 import { runProjectChecks } from "../core/projects/project-checks.ts";
@@ -49,6 +50,7 @@ export async function recordLocalReviewBase(
     localReview: { ...localReview, base }
   };
   await assertLocalReviewTarget(workspace, candidate);
+  if (candidate.contractProof) await assertContractPaths(task, workspace.cwd, candidate.contractProof.baseRevision);
   const saved = await updateTask(root, task.id, (current) => {
     if (current.resolution || current.blockedReason || current.pausedAt || current.interruptedAt ||
         current.workflowRun?.currentStepId !== task.workflowRun?.currentStepId ||
@@ -61,6 +63,7 @@ export async function recordLocalReviewBase(
   if (candidate.checks) return;
   const outcome = await runProjectChecks(root, task.projectId, cwd);
   const checks = describeChecksOutcome(outcome);
+  assertContractChecks(task, outcome);
   if (!outcome.pass) throw new Error(checks);
   await assertLocalReviewTarget(workspace, candidate);
   const checked = await updateTask(root, task.id, (current) => {

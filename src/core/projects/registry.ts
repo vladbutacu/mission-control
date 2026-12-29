@@ -17,6 +17,7 @@ export interface ProjectRecord {
   name: string;
   repoPath: string;
   repositoryUrl?: string;
+  requireSourceBinding?: boolean;
   status: "active" | "paused";
   createdAt: string;
   updatedAt: string;
@@ -106,40 +107,44 @@ export async function onboardProject(root: string, input: OnboardProjectInput): 
     throw new Error(`Path does not resolve to a git worktree: ${input.repoPath}`);
   }
 
-  return withProjectRegistryLock(root, async () => {
-    const projects = await listProjects(root);
+  return withProjectRegistryLock(root, () => registerProjectLocked(root, input, normalized));
+}
 
-    const existing = projects.find((p) => p.repoPath === normalized);
-    if (existing) {
-      throw new Error(`Repo already registered as project "${existing.name}" (${existing.id}).`);
+// Caller holds the project registry lock across preview validation and registration.
+export async function registerProjectLocked(root: string, input: OnboardProjectInput, normalized: string, requireSourceBinding = false): Promise<ProjectRecord> {
+  const projects = await listProjects(root);
+
+  const existing = projects.find((p) => p.repoPath === normalized);
+  if (existing) {
+    throw new Error(`Repo already registered as project "${existing.name}" (${existing.id}).`);
+  }
+
+  for (const p of projects) {
+    if (isNestedPath(p.repoPath, normalized) || isNestedPath(normalized, p.repoPath)) {
+      throw new Error(`Path is nested with existing project "${p.name}" (${p.repoPath}).`);
     }
+  }
 
-    for (const p of projects) {
-      if (isNestedPath(p.repoPath, normalized) || isNestedPath(normalized, p.repoPath)) {
-        throw new Error(`Path is nested with existing project "${p.name}" (${p.repoPath}).`);
-      }
-    }
+  const repositoryUrl = input.repositoryUrl === undefined ? undefined : validateRepositoryLink(input.repositoryUrl, projects);
+  const id = `proj-${crypto.randomUUID()}`;
+  const timestamp = now();
+  const folderName = path.basename(normalized);
+  const record: ProjectRecord = {
+    id,
+    name: input.name?.trim() || folderName,
+    repoPath: normalized,
+    ...(requireSourceBinding && { requireSourceBinding }),
+    ...(repositoryUrl ? { repositoryUrl } : {}),
+    status: "active",
+    createdAt: timestamp,
+    updatedAt: timestamp
+  };
 
-    const repositoryUrl = input.repositoryUrl === undefined ? undefined : validateRepositoryLink(input.repositoryUrl, projects);
-    const id = `proj-${crypto.randomUUID()}`;
-    const timestamp = now();
-    const folderName = path.basename(normalized);
-    const record: ProjectRecord = {
-      id,
-      name: input.name?.trim() || folderName,
-      repoPath: normalized,
-      ...(repositoryUrl ? { repositoryUrl } : {}),
-      status: "active",
-      createdAt: timestamp,
-      updatedAt: timestamp
-    };
+  const dir = projectDir(root, id);
+  await ensureDir(root, dir);
 
-    const dir = projectDir(root, id);
-    await ensureDir(root, dir);
-
-    await writeJsonFile(root, projectsPath(root), [...projects, record]);
-    return record;
-  });
+  await writeJsonFile(root, projectsPath(root), [...projects, record]);
+  return record;
 }
 
 export async function updateProject(root: string, projectId: string, input: UpdateProjectInput): Promise<ProjectRecord> {

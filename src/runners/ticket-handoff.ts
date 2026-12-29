@@ -12,6 +12,7 @@ import { worktreePathFor } from "../core/worktrees/worktrees.ts";
 import { loadWorkflow, stepModifiesRepo } from "../core/workflows/index.ts";
 import { reviewBeforePushForWorkflow } from "../core/workflows/local-review.ts";
 import { currentStepNeedsApproval } from "../core/workflows/run.ts";
+import { assertContractChecks, assertContractPaths } from "../daemon/execution-contract.ts";
 import { destinationHash } from "../daemon/author-attempt.ts";
 import { mergeIndexHash } from "../daemon/local-review.ts";
 import { matchesPreparedPlan } from "../daemon/steering-result.ts";
@@ -169,6 +170,7 @@ export async function submitTicketChanges(
     throw new Error("The ticket started with existing workspace edits. Review them before submission.");
   if (!pending && baseline.revision !== await command("rev-parse", "HEAD"))
     throw new Error("The starting ticket revision has changed.");
+  await assertContractPaths(current, cwd, baseline.revision);
   const snapshot = pending ? undefined : await snapshotEdits(cwd, signal, paths, localMerge?.files);
   const checks = await runProjectChecks(root, task.projectId, cwd, request.onOutput);
   if (!checks.pass) {
@@ -177,6 +179,7 @@ export async function submitTicketChanges(
       .update(JSON.stringify([baseline.revision, pending?.revision, snapshot, checkResults])).digest("hex");
     throw new TicketChecksFailed(describeChecksOutcome(checks) + "\n" + summarizeFailures(checks, 4000), checkKey);
   }
+  assertContractChecks(current, checks);
   await authorized(request, branch, signal);
   if (!pending) {
     await verifyMerge();
@@ -211,7 +214,8 @@ export async function submitTicketChanges(
   ) {
     throw new Error("The checked ticket revision changed before submission.");
   }
-  await authorized(request, branch, signal);
+  const latest = await authorized(request, branch, signal);
+  await assertContractPaths(latest, cwd, baseline.revision);
   await verifyDestination();
   const workflow = await loadWorkflow(root, task.workflowRun!.workflowId);
   const local = reviewBeforePushForWorkflow(workflow)?.authorStepId === pending.stepId;

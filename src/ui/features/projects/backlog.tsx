@@ -1,3 +1,5 @@
+import { SourceAssignments } from "./source-assignments.js";
+import { IssueDetails, type Row } from "../../shared/components/issue-details.js";
 import type { DiscoveryCoverage } from "../../../shared/connector-coverage.ts";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "@ui/data/api.js";
@@ -8,22 +10,9 @@ import { refreshBacklogCounts } from "@ui/shell/backlog-counts.js";
 
 const sources: Record<string, string> = { github: "GitHub", gitlab: "GitLab", clickup: "ClickUp" };
 
-interface Row {
-  key: string;
-  source: string;
-  number: string;
-  title: string;
-  url: string;
-  labels: string[];
-  priority?: string;
-  updatedAt?: string;
-  checkedAt: string;
-  stale: boolean;
-  taskId?: string;
-  ambiguousLink?: boolean;
-}
 interface Page {
   items: Row[];
+  counts?: { ready: number; blocked: number; unverified: number };
   total: number;
   count: number;
   labels: string[];
@@ -31,11 +20,13 @@ interface Page {
   size: number;
   connections: Array<{ id: string; source: string; coverage: DiscoveryCoverage | null }>;
 }
-interface Selection { search: string; source: string; label: string; page: number }
+interface Selection { search: string; source: string; label: string; readiness: string; page: number }
 const selections = new Map<string, Selection>();
-const initial: Selection = { search: "", source: "", label: "", page: 1 };
+const initial: Selection = { search: "", source: "", label: "", readiness: "", page: 1 };
 
-function BacklogItem({ row }: { row: Row }) {
+function BacklogItem({ row, start, starting, unassigned }: {
+  row: Row; start: (row: Row) => void; starting: boolean; unassigned: boolean
+}) {
   const link = ticketLink(row.source, row.url);
   const reference = `${sources[row.source]} #${row.number}`;
   const checked = new Date(row.checkedAt);
@@ -50,8 +41,12 @@ function BacklogItem({ row }: { row: Row }) {
           {row.stale ? "Stale cache" : "Synced"} {checked.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
         </time>
       </div>
+      <IssueDetails row={row} />
     </div>
-    {row.ambiguousLink ? <span>Multiple linked tickets</span> : row.taskId && <button class="btn" type="button" onClick={() => navigate("task", row.taskId!)}>Open ticket</button>}
+    {row.ambiguousLink ? <span>Multiple linked tickets</span> : row.taskId ? <button class="btn" type="button" onClick={() => navigate("task", row.taskId!)}>Open ticket</button>
+      : row.readiness && <button class="btn" type="button"
+        disabled={starting || unassigned || row.stale || row.readiness !== "ready"}
+        onClick={() => start(row)}>{starting ? "Starting…" : "Start planning"}</button>}
   </li>;
 }
 
@@ -62,6 +57,8 @@ export function ProjectBacklog({ projectId }: { projectId: string }) {
   const [loadError, setLoadError] = useState("");
   const [revision, setRevision] = useState(0);
   const [syncing, setSyncing] = useState(false);
+  const [starting, setStarting] = useState<string | null>(null);
+  const [started, setStarted] = useState<Record<string, string>>({});
   const lastSearch = useRef(selection.search);
   const mounted = useRef(true);
   const connections = (data?.connections ?? []).filter(c => !selection.source || c.source === selection.source);
@@ -112,6 +109,23 @@ export function ProjectBacklog({ projectId }: { projectId: string }) {
     return () => document.removeEventListener("harness:backlog-invalidated", refresh);
   }, []);
 
+  async function start(row: Row) {
+    if (starting || !row.startKey) return;
+    setStarting(row.key);
+    setError("");
+    try {
+      const task = await api<{ id: string }>(`/api/connectors/${encodeURIComponent(row.connectionId)}/issues/start`, {
+        method: "POST", body: JSON.stringify({ key: row.startKey, expectedProjectId: projectId })
+      });
+      if (!task?.id) throw new Error("Start result unavailable. Refresh to check the linked ticket.");
+      setStarted(previous => ({ ...previous, [row.key]: task.id }));
+      void refreshBacklogCounts();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not start planning. Refresh to check the ticket.");
+      setRevision(value => value + 1);
+    } finally { setStarting(null); }
+  }
+
   async function sync() {
     if (!data || syncing) return;
     setSyncing(true);
@@ -122,7 +136,7 @@ export function ProjectBacklog({ projectId }: { projectId: string }) {
         if (!mounted.current) break;
         try {
           const result = await continueDiscovery(async continuation => {
-            const query = new URLSearchParams({ coverage: "1",
+            const query = new URLSearchParams({ coverage: "1", refreshDependencies: "1",
               ...(connection.source !== "clickup" && { incremental: "1" }), ...(continuation && { continuation }) });
             const response = await api<{ coverage: DiscoveryCoverage | null }>(
               `/api/connectors/${encodeURIComponent(connection.id)}/import?${query}`, { method: "POST" });
@@ -153,6 +167,7 @@ export function ProjectBacklog({ projectId }: { projectId: string }) {
         {syncing ? "Syncing…" : syncLabel}
       </button>
     </div>
+    {projectId === "~unassigned" && <SourceAssignments />}
     <div class="backlog-filters">
       <input class="input" type="search" aria-label="Search backlog" placeholder="Search backlog"
         value={selection.search} onInput={e => change({ ...selection, search: e.currentTarget.value, page: 1 })} />
@@ -160,6 +175,13 @@ export function ProjectBacklog({ projectId }: { projectId: string }) {
         onChange={e => change({ ...selection, source: e.currentTarget.value, page: 1 })}>
         <option value="">All sources</option>
         {Object.entries(sources).map(([id, name]) => <option value={id} key={id}>{name}</option>)}
+      </select>
+      <select class="select" aria-label="Filter by readiness" value={selection.readiness ?? ""}
+        onChange={e => change({ ...selection, readiness: e.currentTarget.value, page: 1 })}>
+        <option value="">All readiness</option>
+        <option value="ready">Ready{data?.counts ? ` (${data.counts.ready})` : ""}</option>
+        <option value="blocked">Blocked{data?.counts ? ` (${data.counts.blocked})` : ""}</option>
+        <option value="unverified">Unverified{data?.counts ? ` (${data.counts.unverified})` : ""}</option>
       </select>
       <select class="select" aria-label="Filter by label" value={selection.label}
         onChange={e => change({ ...selection, label: e.currentTarget.value, page: 1 })}>
@@ -175,7 +197,9 @@ export function ProjectBacklog({ projectId }: { projectId: string }) {
     {!data && !loadError && <p role="status">Loading backlog…</p>}
     {data && !partial.length && !data.items.length && <p>No matching imports.</p>}
     <ul class="backlog-list">
-      {data?.items.map(row => <BacklogItem key={row.key} row={row} />)}
+      {data?.items.map(row => <BacklogItem key={row.key}
+        row={started[row.key] ? { ...row, taskId: started[row.key]! } : row}
+        start={value => void start(value)} starting={starting === row.key} unassigned={projectId === "~unassigned"} />)}
     </ul>
     {data && data.total > data.size && <div class="backlog-pages">
       <button class="btn" type="button" disabled={selection.page <= 1} onClick={() => change({ ...selection, page: selection.page - 1 })}>Previous</button>

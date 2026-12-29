@@ -1,0 +1,305 @@
+[
+  {
+    "id": "155",
+    "labels": [
+      "question",
+      "P3"
+    ],
+    "blockers": [],
+    "integration": false
+  },
+  {
+    "id": "154",
+    "labels": [
+      "question",
+      "P3"
+    ],
+    "blockers": [],
+    "integration": false
+  },
+  {
+    "id": "153",
+    "labels": [
+      "question",
+      "P3"
+    ],
+    "blockers": [],
+    "integration": false
+  },
+  {
+    "id": "152",
+    "labels": [
+      "question",
+      "P3"
+    ],
+    "blockers": [],
+    "integration": false
+  },
+  {
+    "id": "151",
+    "labels": [
+      "question",
+      "P3"
+    ],
+    "blockers": [],
+    "integration": false
+  },
+  {
+    "id": "150",
+    "labels": [
+      "enhancement",
+      "P2"
+    ],
+    "blockers": [],
+    "integration": false
+  },
+  {
+    "id": "149",
+    "labels": [
+      "enhancement",
+      "P2"
+    ],
+    "blockers": [],
+    "integration": false
+  },
+  {
+    "id": "148",
+    "labels": [
+      "enhancement",
+      "P2"
+    ],
+    "blockers": [
+      "136"
+    ],
+    "integration": false
+  },
+  {
+    "id": "147",
+    "labels": [
+      "enhancement",
+      "P2"
+    ],
+    "blockers": [],
+    "integration": true
+  },
+  {
+    "id": "146",
+    "labels": [
+      "enhancement",
+      "P2"
+    ],
+    "blockers": [],
+    "integration": false
+  },
+  {
+    "id": "145",
+    "labels": [
+      "enhancement",
+      "P2"
+    ],
+    "blockers": [],
+    "integration": false
+  },
+  {
+    "id": "144",
+    "labels": [
+      "enhancement",
+      "P2"
+    ],
+    "blockers": [
+      "128"
+    ],
+    "integration": false
+  },
+  {
+    "id": "143",
+    "labels": [
+      "enhancement",
+      "P2"
+    ],
+    "blockers": [],
+    "integration": true
+  },
+  {
+    "id": "142",
+    "labels": [
+      "enhancement",
+      "P2"
+    ],
+    "blockers": [],
+    "integration": false
+  },
+  {
+    "id": "141",
+    "labels": [
+      "enhancement",
+      "P2"
+    ],
+    "blockers": [
+      "132"
+    ],
+    "integration": false
+  },
+  {
+    "id": "140",
+    "labels": [
+      "enhancement",
+      "P2"
+    ],
+    "blockers": [],
+    "integration": true
+  },
+  {
+    "id": "139",
+    "labels": [
+      "enhancement",
+      "P2"
+    ],
+    "blockers": [
+      "136"
+    ],
+    "integration": false
+  },
+  {
+    "id": "138",
+    "labels": [
+      "enhancement",
+      "P2"
+    ],
+    "blockers": [
+      "130"
+    ],
+    "integration": false
+  },
+  {
+    "id": "137",
+    "labels": [
+      "enhancement",
+      "P1"
+    ],
+    "blockers": [
+      "136",
+      "135",
+      "133"
+    ],
+    "integration": false
+  },
+  {
+    "id": "136",
+    "labels": [
+      "enhancement",
+      "P1"
+    ],
+    "blockers": [],
+    "integration": false
+  },
+  {
+    "id": "135",
+    "labels": [
+      "enhancement",
+      "P1"
+    ],
+    "blockers": [
+      "134"
+    ],
+    "integration": false
+  },
+  {
+    "id": "134",
+    "labels": [
+      "enhancement",
+      "P1"
+    ],
+    "blockers": [],
+    "integration": true
+  },
+  {
+    "id": "133",
+    "labels": [
+      "enhancement",
+      "P1"
+    ],
+    "blockers": [
+      "132"
+    ],
+    "integration": true
+  },
+  {
+    "id": "132",
+    "labels": [
+      "enhancement",
+      "P1"
+    ],
+    "blockers": [],
+    "integration": false
+  },
+  {
+    "id": "131",
+    "labels": [
+      "enhancement",
+      "P1"
+    ],
+    "blockers": [
+      "130"
+    ],
+    "integration": false
+  },
+  {
+    "id": "130",
+    "labels": [
+      "bug",
+      "P1"
+    ],
+    "blockers": [],
+    "integration": false
+  },
+  {
+    "id": "128",
+    "labels": [
+      "P2"
+    ],
+    "blockers": [
+      "127"
+    ],
+    "integration": false
+  },
+  {
+    "id": "127",
+    "labels": [
+      "P2"
+    ],
+    "blockers": [
+      "126",
+      "125"
+    ],
+    "integration": false
+  },
+  {
+    "id": "126",
+    "labels": [
+      "P1"
+    ],
+    "blockers": [
+      "124"
+    ],
+    "integration": false
+  },
+  {
+    "id": "125",
+    "labels": [
+      "P1"
+    ],
+    "blockers": [
+      "124"
+    ],
+    "integration": false
+  },
+  {
+    "id": "124",
+    "labels": [
+      "P1"
+    ],
+    "blockers": [],
+    "integration": false
+  }
+]

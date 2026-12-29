@@ -102,6 +102,8 @@ describe("project repository links", () => {
       switch (new URL(String(url)).pathname) {
         case "/user/repos": return Response.json([{ full_name: "team/app", owner: { login: "team" }, name: "app" }]);
         case "/repos/team/app/issues": return Response.json([issue]);
+        case "/repos/team/app/issues/7/dependencies/blocked_by":
+        case "/repos/team/app/issues/7/dependencies/blocking": return Response.json([]);
         case "/repos/team/app/issues/7": return Response.json(issue);
         default: throw new Error(`Unexpected request: ${String(url)}`);
       }
@@ -131,6 +133,7 @@ describe("project repository links", () => {
       switch (new URL(String(url)).pathname) {
         case "/api/v4/projects": return Response.json([{ id: 73, path_with_namespace: "team/subgroup/app" }]);
         case "/api/v4/projects/73/issues": return Response.json([issue]);
+        case "/api/v4/projects/73/issues/18/links": return Response.json([]);
         case "/api/v4/projects/73/issues/18": return Response.json({ ...issue, description: "Source details" });
         default: throw new Error(`Unexpected request: ${String(url)}`);
       }

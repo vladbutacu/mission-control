@@ -100,6 +100,17 @@ export function PlanReviewPanel({ task, inDialog = false }: { task: HarnessTask;
     <section class={`tk-plan${pending ? " is-open-decision" : " is-history"}`} aria-labelledby={inDialog ? undefined : `tk-plan-h-${task.id}`}>
       {inDialog ? null : <h3 class="tk-h" id={`tk-plan-h-${task.id}`}>{heading}</h3>}
       <p class="tk-plan-meta">{meta}</p>
+      {run.executionContract ? (
+        <details>
+          <summary>Execution contract</summary>
+          <p>Version {run.executionContract.version}</p>
+          <ul>{run.executionContract.criteria.map(criterion => <li key={criterion.id}>{criterion.id}: {criterion.description}</li>)}</ul>
+          <p>Allowed paths: {run.executionContract.allowedPaths.join(", ")}</p>
+          <p>Protected paths: {run.executionContract.protectedPaths.join(", ") || "None"}</p>
+          <p>Required verification: {run.executionContract.verification.join(", ")}</p>
+          {run.executionContract.exceptions.map(exception => <p key={exception.path}>Exception {exception.path}: {exception.reason}</p>)}
+        </details>
+      ) : null}
       {pending && policy.openDecision ? (
         <p class="tk-plan-q"><b>Open question:</b> {policy.openDecision}</p>
       ) : null}

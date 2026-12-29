@@ -32,6 +32,7 @@ import {
   shouldStopRemediation
 } from "../remediation.ts";
 import { now, type ProcessOptions, type TurnSummary } from "../types.ts";
+import { assertContractChecks, assertContractPaths } from "../execution-contract.ts";
 import { assertPublishedRevision, inspectGit, remoteRevision, verifyAuthorAttempt } from "../author-attempt.ts";
 import { assertLocalCandidate, mergeIndexHash, recordLocalReviewBase } from "../local-review.ts";
 import { reviewBeforePushForWorkflow } from "../../core/workflows/local-review.ts";
@@ -99,6 +100,13 @@ export async function executeResolveConflictsStep(
 
   if (!local && result.status === "merged_clean" && workspace.branch) {
     const checks = expected && await runProjectChecks(root, task.projectId, workspace.cwd);
+    try {
+      if (expected?.contractProof) await assertContractPaths(task, workspace.cwd, expected.contractProof.baseRevision);
+      if (checks) assertContractChecks(task, checks);
+    } catch (error) {
+      await markTaskBlocked(root, task.id, (error as Error).message, { completedAt: now() });
+      return { runId, execution: "blocked" };
+    }
     if (checks && !checks.pass) {
       await markTaskBlocked(root, task.id, describeChecksOutcome(checks), { completedAt: now() });
       return { runId, execution: "blocked" };

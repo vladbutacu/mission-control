@@ -89,10 +89,11 @@ export async function setAutonomyJobStatus(
 }
 
 export async function runAutonomyJob(
-  root: string, jobId: string, invocation: JobInvocation = {}
+  root: string, jobId: string, invocation: JobInvocation = {}, expectedFailureAt?: string
 ): Promise<AutonomyRunResult> {
   return runClaimedJob({
     root, file: jobsPath(root), lineage: jobId, invocation,
+    ...(expectedFailureAt !== undefined ? { expectedFailureAt } : {}),
     async current() {
       const job = (await listAutonomyJobs(root)).find(candidate => candidate.id === jobId);
       if (!job) throw new Error(`Autonomy job not found: ${jobId}`);

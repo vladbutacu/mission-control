@@ -37,8 +37,10 @@ export function recordRun(job: AutonomyJob, result: AutonomyRunResult): Autonomy
   return next;
 }
 
-export async function appendRun(root: string, jobId: string, result: AutonomyRunResult): Promise<void> {
-  await updateJsonFile<AutonomyRunResult[]>(root, autonomyRunsPath(root), [], (history) =>
-    [{ ...result, jobId }, ...history.slice(0, 199)]
+export type RecordedAutonomyRun = AutonomyRunResult & { attemptId?: string };
+
+export async function appendRun(root: string, jobId: string, result: AutonomyRunResult, attemptId?: string): Promise<void> {
+  await updateJsonFile<RecordedAutonomyRun[]>(root, autonomyRunsPath(root), [], (history) =>
+    [{ ...result, jobId, ...(attemptId ? { attemptId } : {}) }, ...history.slice(0, 199)]
   );
 }

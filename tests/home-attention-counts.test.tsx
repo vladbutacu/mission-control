@@ -62,6 +62,14 @@ it("keeps the top bar, project rail and Home in sync through the last externally
   expect(document.querySelector('.rail-project-status [data-tone="need"]')?.textContent).toContain("1 need you");
 
   const data = { tasks: [], inflightTaskIds: [], interactiveSessions: [] };
+  vi.stubGlobal("fetch", async () => Response.json({
+    data: { ...data, jobReviews: [projectJob] }, snapshot: "after-dashboard", part: 0, next: null
+  }));
+  const partial = await readStatePages(["tasks"], new AbortController().signal);
+  ui.data = partial(ui.data!, ["tasks"]);
+  checkCount(1);
+  expect(document.querySelectorAll('.rail-project-status [data-tone="need"]')).toHaveLength(1);
+
   vi.stubGlobal("fetch", async () => Response.json({ data, snapshot: "after-cli", part: 0, next: null }));
   const merge = await readStatePages(["tasks"], new AbortController().signal);
   ui.data = merge(ui.data!, ["tasks"]);
@@ -100,4 +108,20 @@ it("marks incomplete counts in both project and Unassigned navigation", async ()
   renderRail();
   expect(document.querySelector('[data-project-id="~unassigned"]')?.getAttribute("aria-label")).toBe("Unassigned · partial");
   expect(document.querySelector('[data-project-id="p1"][data-project-tab="backlog"]')?.textContent).toBe("Backlog · partial");
+});
+
+it("counts each unresolved source once and keeps deferred sources out of Needs you", async () => {
+  mountShell();
+  ui.tasksReady = true;
+  const { refreshBacklogCounts } = await import("../src/ui/shell/backlog-counts.ts");
+  const source = { id: "one", account: "Acme", source: "https://github.com/acme/demo", provider: "github",
+    connectionId: "a", reason: "unmatched", count: 15, deferred: false, signals: 0, examples: ["Setup"] };
+  vi.stubGlobal("fetch", async () => Response.json({ projects: {}, unassigned: 30,
+    groups: [source, { ...source, id: "two", deferred: true }] }));
+  await refreshBacklogCounts();
+  checkCount(1);
+  expect(document.querySelector('[data-section="sources"]')?.textContent).toContain("15 imports");
+  vi.stubGlobal("fetch", async () => Response.json({ projects: {}, unassigned: 30, groups: [] }));
+  await refreshBacklogCounts();
+  checkCount(0);
 });

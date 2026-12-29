@@ -106,7 +106,7 @@ The dashboard and browser devtools probe use paths outside `/api`. The `Input` c
 | GET | `/api/review-inbox` | query `pageSize` (1 to 100, default 50) and opaque `cursor`, optional | Newest-first review events, unread count, and continuation cursor | 400 invalid cursor |
 | POST | `/api/review-inbox/read` | body `eventIds` string array, at most 100 entries | `{ marked }`; unknown and previously read IDs are ignored | 400 invalid eventIds |
 | POST | `/api/tasks/:id/approve` | path `id` | Approved task | 400 |
-| POST | `/api/tasks/:id/approve-plan` | path `id`; body `version` number, required for versioned plan review | `{ task, turn }`; approval applies to the reviewed plan version | 400; 409 if the plan changed or the implement turn cannot start |
+| POST | `/api/tasks/:id/approve-plan` | path `id`; body `version` number, required for versioned plan review, optional `contract` for repository workflows | `{ task, turn }`; approval applies to the reviewed plan version | 400; 409 if the plan changed or the implement turn cannot start |
 | POST | `/api/tasks/:id/request-plan-changes` | path `id`; body `version` number and `feedback` string, required | `{ task }` | 400; 409 if the plan changed |
 | POST | `/api/tasks/:id/acknowledge-artifact` | path `id`; body `version` number, required | Updated task with the artifact handoff acknowledged | 400; 409 if the artifact version changed or is no longer awaiting review |
 | POST | `/api/tasks/:id/cancel` | path `id` | Cancelled task | 404 not found; 400 |
@@ -161,8 +161,10 @@ The dashboard and browser devtools probe use paths outside `/api`. The `Input` c
 | Method | Path | Input | Response | Errors |
 | --- | --- | --- | --- | --- |
 | GET | `/api/projects` | none | Array of projects | 400 |
-| GET | `/api/projects/backlog/counts` | none | Cached import counts by project, unassigned count and partial coverage flag | 400 |
-| GET | `/api/projects/:projectId/backlog` | path `projectId` or `~unassigned`, optional query `source`, `label`, `search`, `page` | Up to 50 imports, counts, labels and connection coverage | 400 |
+| GET | `/api/projects/backlog/counts` | none | Cached import counts by project, unassigned count, grouped assignment prompts and partial coverage flag | 400 |
+| GET | `/api/projects/backlog/linked/:id` | local ticket `id` | Current cached source details or null without an active match | 400 |
+| POST | `/api/projects/backlog/assignment` | source group `id`, `action` (later, preview or confirm), destination `projectId` or `repoPath` (under the Projects directory or the most recent native folder selection within 10 minutes) and optional `name`, preview `revision` on confirmation | Deferred group, preview or destination with optional binding retry | 400 |
+| GET | `/api/projects/:projectId/backlog` | path `projectId` or `~unassigned`, optional query `source`, `label`, `readiness`, `search`, `page` | Up to 50 imports, counts, labels and connection coverage | 400 |
 | POST | `/api/projects/pick-folder` | none | `{ path }`, or `{ canceled: true }` | 501 when no native picker exists |
 | POST | `/api/projects` | body `repoPath` string, required; `name` string, optional | Created project. Quick starts and the quality gate are generated in the background | 400 missing repoPath |
 | GET | `/api/projects/:id/git-options` | path `id` | `{ dcoSignoff }` from the checkout's local Git configuration | 404 not found |
@@ -206,6 +208,9 @@ The dashboard and browser devtools probe use paths outside `/api`. The `Input` c
 | Method | Path | Input | Response | Errors |
 | --- | --- | --- | --- | --- |
 | GET | `/api/autonomy/reviews/:id` | path `id` from a job review | Read-only status and available evidence for the selected attempt | 400 |
+| POST | `/api/autonomy/reviews/:id/resolve` | path `id`, inspection `token`, `decision` (committed or retry) and `evidence` (completed or no_effect) | Recorded review outcome | 400, 403, 409, 415 |
+| GET | `/api/autonomy/failed-jobs/:id` | job `id`, optional query `projectId` | Failure evidence and retry eligibility | 400 |
+| POST | `/api/autonomy/failed-jobs/:id/retry` | job `id`, optional query `projectId`, body `requestId` and `failureAt` | Rerun result after checking current eligibility | 400, 403 |
 | POST | `/api/autonomy/jobs/:id/run` | path `id` | Job run result | 400 |
 | POST | `/api/autonomy/jobs/:id/run-mode` | path `id`; body `runMode`, optional (default `manual`) | Updated job | 400 |
 | POST | `/api/autonomy/jobs/:id/status` | path `id`; body `status`, optional (default `paused`) | Updated job | 400 |
@@ -280,9 +285,9 @@ The dashboard and browser devtools probe use paths outside `/api`. The `Input` c
 | PATCH | `/api/connectors/:connectionId` | path `connectionId`; body `config` object | Updated connection | 400 |
 | DELETE | `/api/connectors/:connectionId` | path `connectionId` | 204 with no body | 404 not found |
 | GET | `/api/connectors/:connectionId/resources` | path `connectionId`; query `refresh` (`1` or `true`), optional | Resource list | 400 |
-| POST | `/api/connectors/:connectionId/import` | path `connectionId`, optional query `coverage=1` to enable `continuation` and `incremental=1` | Discovered open tickets with source links and requested scan progress | 400 |
+| POST | `/api/connectors/:connectionId/import` | path `connectionId`, optional query `refreshDependencies=1` for current blockers, `coverage=1` to enable `continuation` and `incremental=1` | Discovered open tickets with source links and requested scan progress | 400 |
 | GET | `/api/connectors/:connectionId/issues` | path `connectionId`, optional query `coverage=1` | Last discovered tickets and requested scan progress | 400 |
-| POST | `/api/connectors/:connectionId/issues/start` | body `key` from discovery | Linked local task | 400 |
+| POST | `/api/connectors/:connectionId/issues/start` | body `key` from discovery, optional `expectedProjectId` to reject a changed destination | Linked local task | 400 |
 | GET | `/api/connectors/legacy-pr-plans` | none | Dismissible GitHub PR imports | 400 |
 | POST | `/api/connectors/legacy-pr-plans/dismiss` | body `ids` array from preview | Number dismissed locally | 400 |
 

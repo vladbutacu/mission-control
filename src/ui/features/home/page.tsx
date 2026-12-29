@@ -1,3 +1,5 @@
+import { backlogCounts } from "@ui/shell/backlog-counts.js";
+import { openSourceGroup, sourceLabel } from "../projects/source-focus.js";
 import { render } from "preact";
 
 import { ui } from "@ui/app/state.js";
@@ -6,7 +8,7 @@ import { $ } from "@ui/shell/dom.js";
 import { icon } from "@ui/shell/icons.js";
 import { RUNNING_MENU_EVENT } from "@ui/shell/running-menu.js";
 import { attentionQueue, runningTasks } from "./selectors.js";
-import { AttentionSectionBlock, Icon, JobReviewGroup } from "./attention-section.js";
+import { AttentionSectionBlock, Icon, JobReviewGroup, QueueRow, GroupHead } from "./attention-section.js";
 import { SetupChecklist } from "./setup-checklist.js";
 import { NotificationControl } from "./notification-control.js";
 import { ToolsGroup, useToolConditions } from "./tool-rows.js";
@@ -38,7 +40,7 @@ function AllClear({ running }: { running: number }) {
 function HomeView() {
   const projects = ui.data?.projects ?? [];
   const tasks = ui.data?.tasks ?? [];
-  const { sections, reviews, tools, total } = attentionQueue(tasks, ui.data?.jobReviews, useToolConditions());
+  const { sections, reviews, tools, sources, total } = attentionQueue(tasks, ui.data?.jobReviews, useToolConditions(), backlogCounts()?.groups);
   const wide = total >= 8;
   // Tools sit between Stalled and Resume in the urgency order.
   const beforeTools = sections.filter((s) => s.id !== "resumable");
@@ -64,6 +66,12 @@ function HomeView() {
           <div class={`queue${wide ? " is-wide" : ""}`}>
             {beforeTools.map((section) => <AttentionSectionBlock key={section.id} section={section} />)}
             <JobReviewGroup reviews={reviews} />
+            {sources.length > 0 && <section class="queue-group" aria-labelledby="home-section-sources" data-section="sources">
+              <GroupHead id="home-section-sources" title="Choose a project" kind="review" iconName="folder" count={sources.length} />
+              {sources.map(group => <QueueRow key={group.id} title={sourceLabel(group)}
+                project={group.account} detail={group.count === 1 ? "1 import" : group.count + " imports"}
+                groupTitle="Choose a project" kind="review" iconName="folder" onOpen={() => openSourceGroup(group.id)} />)}
+            </section>}
             <ToolsGroup entries={tools} />
             {afterTools.map((section) => <AttentionSectionBlock key={section.id} section={section} />)}
           </div>

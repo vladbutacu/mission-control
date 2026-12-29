@@ -126,7 +126,7 @@ export function stepRunnerMode(step: WorkflowStep): "execute" | "plan" {
   return "execute";
 }
 
-export function stepModifiesRepo(step: WorkflowStep): boolean {
+export function stepModifiesRepo(step: { kind: string; modifiesRepo?: boolean; skill?: string }): boolean {
   if (step.modifiesRepo === true) return true;
   if (step.modifiesRepo === false) return false;
   if (step.skill === "pr-driven-execution") return true;

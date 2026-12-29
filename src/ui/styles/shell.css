@@ -725,6 +725,7 @@ body.rail-resizing {
 
 .autonomy-job {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--s-2);
   min-width: 0;
@@ -734,9 +735,8 @@ body.rail-resizing {
   font-weight: var(--w-medium);
   color: var(--ink-strong);
   font-size: var(--t-sm);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .autonomy-policy {
@@ -852,7 +852,6 @@ body.rail-resizing {
 
   .autonomy-job {
     grid-area: job;
-    flex-wrap: wrap;
   }
 
   .autonomy-schedule {

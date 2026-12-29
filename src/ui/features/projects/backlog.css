@@ -52,3 +52,14 @@
 @media (max-width: 700px) {
   .backlog-meta time { width: 100%; }
 }
+
+.backlog-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+  color: var(--ink-muted);
+  font-size: var(--t-sm);
+}
+.backlog-details { margin-top: var(--s-2); }
+.backlog-details pre { white-space: pre-wrap; overflow-wrap: anywhere; }

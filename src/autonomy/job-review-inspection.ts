@@ -8,27 +8,13 @@ import { readStoredTasks } from "../core/tasks/store.ts";
 import { readConnectionSnapshot } from "../connectors/store.ts";
 import { pendingClickUpComment } from "../connectors/providers/clickup-sync-state.ts";
 import type { JobReviewInspection } from "../shared/job-review-inspection.ts";
+import { inspectRecoveryOutcome, inspectRecoveryIntent } from "./job-recovery.ts";
 import { engineeringReviews, readClaimLease } from "../core/storage/claims.ts";
 import { withJobClaims } from "./claim-store.ts";
 import { attemptId, jobClaimKey, jobReviewId } from "./job-identity.ts";
 import { listJobReviews } from "./runtime.ts";
 
-// A resolved attempt is identifiable only while its generation is retained in the claims ledger.
-async function wasResolved(root: string, id: string) {
-  const { owner, effect } = jobClaimKey("*", "*");
-  return withJobClaims(root, async tx => {
-    const rows = await tx.all<{ scope: string; occurrence: string; generation: number }>(
-      "SELECT scope, occurrence, generation FROM automation_claims WHERE status IN ('pending','committed') AND generation > 0"
-    );
-    return rows.some(row => {
-      const [domain, storedOwner, lineage, storedEffect] = JSON.parse(row.scope);
-      return domain === "engineering" && storedOwner === owner && storedEffect === effect &&
-        jobReviewId({ lineage, occurrence: row.occurrence, generation: row.generation }) === id;
-    });
-  });
-}
-
-async function hasSummary(root: string, runId: string) {
+export async function hasSummary(root: string, runId: string) {
   if (!isRunId(runId)) return false;
   const file = safeRootPath(root, `data/runs/${runId}/summary.md`);
   return stat(file).then(info => info.isFile(), () => false);
@@ -37,8 +23,10 @@ async function hasSummary(root: string, runId: string) {
 export async function inspectJobReview(root: string, id: string): Promise<JobReviewInspection> {
   if (!/^[a-f0-9]{64}$/.test(id)) return { status: "unavailable" };
   if (!await pathExists(root, join(root, "data/autonomy-claims"))) return { status: "unavailable" };
+  const outcome = await inspectRecoveryOutcome(root, id);
+  if (outcome) return { status: "resolved", ...outcome };
   const review = (await listJobReviews(root)).find(row => row.id === id);
-  if (!review) return { status: await wasResolved(root, id) ? "resolved" : "unavailable" };
+  if (!review) return { status: "unavailable" };
   const lease = await withJobClaims(root, async tx => {
     const { owner, effect } = jobClaimKey("*", "*");
     const attempts = await engineeringReviews(tx, owner, effect, Date.now());
@@ -68,7 +56,10 @@ export async function inspectJobReview(root: string, id: string): Promise<JobRev
       )).filter(item => item.capturedBy && runIds.has(item.capturedBy)).map(({ id, title }) => ({ id, title }))
     : [];
   const pending = review.jobId === "clickup-ticket-sync" ? await pendingClickUpComment(root) : undefined;
-  const matching = pending?.attempt === attemptId(lease) ? pending : undefined;
+  if (pending && pending.attempt !== attemptId(lease)) return { status: "unavailable" };
+  const matching = pending;
+  const intent = await inspectRecoveryIntent(root, lease, pending);
+  if (!intent.valid) return { status: "unavailable" };
   const connections = matching ? await readConnectionSnapshot(root) : undefined;
   const connectionId = matching?.connectionId ?? connections?.originalClickUpId;
   const account = connections?.connections.find(connection => connection.id === connectionId && connection.providerId === "clickup");
@@ -79,6 +70,8 @@ export async function inspectJobReview(root: string, id: string): Promise<JobRev
   const due = occurrence.startsWith("due:") ? occurrence.slice(4) : undefined;
   return {
     status: inaccessible ? "inaccessible" : "pending",
+    token: intent.token,
+    ...(intent.decision ? { recoveryDecision: intent.decision } : {}),
     jobId: review.jobId, ...(review.projectId ? { projectId: review.projectId } : {}),
     scope: project?.name ?? (review.projectId ? review.projectId : account?.accountLabel ?? "Mission Control"),
     origin: due ? "scheduled" : occurrence.startsWith("manual:") ? "manual" : "unknown",

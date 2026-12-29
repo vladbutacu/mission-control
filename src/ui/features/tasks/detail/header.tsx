@@ -1,3 +1,4 @@
+import { LinkedIssueDetails } from "./linked-issue.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "@ui/data/api.js";
 import { ui, workflowForTask } from "@ui/app/state.js";
@@ -186,6 +187,7 @@ export function TicketHeader({
           <TicketMenu task={task} />
         </div>
       </div>
+      {task.upstream && !task.upstream.closedAt && <LinkedIssueDetails key={task.id} taskId={task.id} />}
       <TicketSignalBand task={task} signal={signal} routing={routing} />
     </header>
   );

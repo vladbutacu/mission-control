@@ -149,6 +149,8 @@ export function hasSteeringFollowup(task: HarnessTask): boolean {
 }
 
 export function matchesPreparedPlan(prepared: WorkflowRun | undefined, current: WorkflowRun): boolean {
-  return prepared?.reviewPolicy?.revision === current.reviewPolicy?.revision &&
+  return JSON.stringify(prepared?.executionContract) === JSON.stringify(current.executionContract) &&
+    prepared?.planDecision?.contractKey === current.planDecision?.contractKey &&
+    prepared?.reviewPolicy?.revision === current.reviewPolicy?.revision &&
     reviewPlanArtifact(prepared)?.version === reviewPlanArtifact(current)?.version;
 }

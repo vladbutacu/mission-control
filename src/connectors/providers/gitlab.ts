@@ -23,6 +23,7 @@ interface GitlabIssue {
   web_url: string;
   labels?: string[];
   updated_at?: string;
+  description?: string;
   priority?: string | number | null;
 }
 
@@ -109,6 +110,7 @@ export async function importGitlabIssues(options: ResourcePageOptions & {
         upstream: { provider: "gitlab", project: String(project.id), id: String(issue.iid), url: issue.web_url,
           ...(Array.isArray(issue.labels) && { labels: issue.labels.filter(label => typeof label === "string") }),
           ...(issue.priority != null && { priority: String(issue.priority) }),
+          ...(typeof issue.description === "string" && { description: issue.description }),
           ...(typeof issue.updated_at === "string" && { updatedAt: issue.updated_at }) },
         links: [{ label: `#${issue.iid}`, url: issue.web_url }], targets: bound.targets
       });

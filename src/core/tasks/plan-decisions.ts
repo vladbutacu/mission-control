@@ -4,8 +4,10 @@ import { clearAgentSession } from "../agents/session.ts";
 import { taskMessagesScope, taskScopes } from "../infra/state-bus.ts";
 import type { HarnessTask, WorkflowRun } from "../types.ts";
 import { advanceWorkflowStep, getCurrentStep } from "../workflows/run.ts";
-import { hasPassedPlanReview, reviewPlanArtifact, type PlanDecision } from "../workflows/review-policy.ts";
+import { contractKey, hasPassedPlanReview, reviewPlanArtifact, type PlanDecision } from "../workflows/review-policy.ts";
+import { parseExecutionContract } from "../workflows/execution-contract.ts";
 import type { WorkflowDefinition } from "../workflows/types.ts";
+import { stepModifiesRepo } from "../workflows/graph.ts";
 import { listInflightTaskIds } from "../../runtime/sessions.ts";
 import { updateTask } from "./store.ts";
 
@@ -30,22 +32,32 @@ function assertPendingPlan(task: HarnessTask, version: number | undefined): {
 }
 
 export function approveVersionedPlan(
-  root: string, taskId: string, workflow: WorkflowDefinition, version: number | undefined, actor = "unknown"
+  root: string, taskId: string, workflow: WorkflowDefinition, version: number | undefined, actor = "unknown", contractInput?: unknown
 ): Promise<HarnessTask> {
   const timestamp = new Date().toISOString();
   return updateTask(root, taskId, (task) => {
     const { run, decision } = assertPendingPlan(task, version);
+    if (contractInput !== undefined || run.executionContract) {
+      const step = workflow.steps[run.reviewPolicy!.implementationStepId];
+      if (!run.executionPolicy || !step || !stepModifiesRepo(step)) {
+        throw new PlanDecisionConflict("Execution contracts require a structured repository implementation step.");
+      }
+      if (actor !== "operator") throw new PlanDecisionConflict("Only the operator can approve an execution contract.");
+    }
+    const contract = contractInput === undefined ? run.executionContract : parseExecutionContract(contractInput);
     const advanced = run.reviewPolicy?.gateStepId === run.reviewPolicy?.implementationStepId
       ? run : advanceWorkflowStep(workflow, run).run;
     if (getCurrentStep(workflow, advanced).id !== run.reviewPolicy?.implementationStepId) {
       throw new PlanDecisionConflict("The workflow no longer leads to the planned implementation step.");
     }
+    const { executionContractBaseRevision: _previousBase, ...renewed } = advanced;
     return {
       ...task,
       ...clearAgentSession(),
       workflowRun: {
-        ...advanced,
-        planDecision: { ...decision, status: "approved", resolvedAt: timestamp }
+        ...(contract ? renewed : advanced),
+        ...(contract ? { executionContract: contract } : {}),
+        planDecision: { ...decision, ...(contract ? { contractKey: contractKey(contract) } : {}), status: "approved", resolvedAt: timestamp }
       },
       approvedAt: task.approvedAt ?? timestamp,
       updatedAt: timestamp

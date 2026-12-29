@@ -1,3 +1,5 @@
+import type { IssueDependencies } from "../connectors/issue-readiness.ts";
+import type { ExecutionContract } from "./workflows/execution-contract.ts";
 import type { ConnectorProviderId } from "./connector-types.ts";
 export type * from "./connector-types.ts";
 import type { Assessment } from "./agents/assessment.ts";
@@ -62,6 +64,8 @@ export interface WorkflowRun {
   stepApprovals: Record<string, WorkflowStepApprovalState>;
   stepRuns?: Record<string, string[]>;
   executionPolicy?: ExecutionPolicy;
+  executionContract?: ExecutionContract;
+  executionContractBaseRevision?: string;
   reviewPolicy?: ReviewPolicy;
   planArtifacts?: PlanArtifact[];
   planReviews?: PlanReviewResult[];
@@ -124,6 +128,8 @@ export interface HarnessMessage {
 }
 
 export interface UpstreamIssue {
+  description?: string;
+  dependencies?: IssueDependencies;
   labels?: string[];
   priority?: string;
   updatedAt?: string;

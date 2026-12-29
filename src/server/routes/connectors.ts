@@ -137,7 +137,7 @@ export function createConnectorsRouter(options: ServerOptions): Router {
     asyncRoute(async (req, res) => {
       const id = param(req.params["connectionId"], "connectionId");
       const { detailed, continuation } = discoveryQuery(req.query);
-      const issues = await discoverIssues(options.root, id, { ...connectorVaultOptions(options), detailed, incremental: detailed && req.query["incremental"] === "1" }, continuation);
+      const issues = await discoverIssues(options.root, id, { ...connectorVaultOptions(options), detailed, refreshDependencies: req.query["refreshDependencies"] === "1", incremental: detailed && req.query["incremental"] === "1" }, continuation);
       const partial = issues.coverage?.complete === false;
       await recordOperationalEvent(options.root, {
         id: `connector:${id}:import:${randomUUID()}`,
@@ -163,7 +163,9 @@ export function createConnectorsRouter(options: ServerOptions): Router {
 
   router.post("/connectors/:connectionId/issues/start", asyncRoute(async (req, res) => {
     const id = param(req.params["connectionId"], "connectionId");
-    res.json(await startDiscoveredIssue(options.root, id, req.body?.key, connectorVaultOptions(options)));
+    res.json(await startDiscoveredIssue(options.root, id, req.body?.key, {
+      ...connectorVaultOptions(options), expectedProjectId: req.body?.expectedProjectId
+    }));
   }));
 
   return router;

@@ -1,3 +1,4 @@
+import type { ExecutionContract } from "../../core/workflows/execution-contract.ts";
 import type { JobReview } from "../../shared/job-review.js";
 import type { ReviewRemediation } from "../../core/review/rework.ts";
 import type { ReviewBeforePush } from "../../core/workflows/local-review.ts";
@@ -26,6 +27,7 @@ export interface WorkflowRun {
   stepApprovals: Record<string, { stepId: string; status: string; approvedAt?: string }>;
   stepRuns?: Record<string, string[]>;
   executionPolicy?: ExecutionPolicy;
+  executionContract?: ExecutionContract;
   reviewPolicy?: ReviewPolicy;
   planArtifacts?: PlanArtifact[];
   planReviews?: PlanReviewResult[];
