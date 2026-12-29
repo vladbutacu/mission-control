@@ -166,7 +166,8 @@ async function launchAgentTurn(root: string, internal: RunTurnInternal): Promise
 
   const budget = await prepareBudgetAdmission(root, task, run, Boolean(internal.reviewer || internal.checksRemediation || step.kind === "review" ||
     task.reviewRemediation?.authorStepId === step.id ||
-    (step.kind === "agent_turn" && ((task.checkRound ?? 0) > 0 || (task.conflictRound ?? 0) > 0))));
+    (step.kind === "agent_turn" && ((task.checkRound ?? 0) > 0 || (task.conflictRound ?? 0) > 0))),
+    resolvedRunner.reviewerAttempts ?? (step.id === "review" ? task.reviewTeamConfig?.roles.length ?? 1 : 1));
   let budgetReason: string | undefined;
   let budgetDeadline: number | undefined;
   const launched = await updateTask(root, task.id, (current) => {

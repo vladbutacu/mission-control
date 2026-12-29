@@ -1,3 +1,5 @@
+import { SlackInbox } from "./slack-inbox.js";
+import type { SlackInput, SlackResponse } from "../../../../shared/assistant-slack.ts";
 import { TicketOriginLinks } from "./ticket-panel.js";
 import type { TicketControl } from "../../../../shared/assistant-tickets.ts";
 import { useState } from "preact/hooks";
@@ -13,6 +15,7 @@ const status = {
 
 type Props = {
   open?: (() => void) | undefined;
+  slack?: ((input: SlackInput) => Promise<SlackResponse>) | undefined;
   profile: PersonalProfile;
   visible: boolean;
   discussions: Set<string>;
@@ -22,7 +25,7 @@ type Props = {
   ticketControl?: TicketControl | undefined;
 };
 
-export function PersonalInbox({ open: openPage, profile, visible, act, discuss, discussions, ticket, ticketControl }: Props) {
+export function PersonalInbox({ open: openPage, slack, profile, visible, act, discuss, discussions, ticket, ticketControl }: Props) {
   const [selected, select] = useState<string | null>(null);
   const [busy, wait] = useState(false);
   const [failed, fail] = useState<string | null>(null);
@@ -52,7 +55,9 @@ export function PersonalInbox({ open: openPage, profile, visible, act, discuss, 
     <h1>{openPage ? <button onClick={openPage}>Inbox <span aria-hidden="true">›</span></button> : "Inbox"}</h1>
     {message && <p role="status">{message}</p>}
     {profile.previousGap && profile.monitoring !== "gap" && <p>Some earlier updates may be missing.</p>}
-    {!message && !items.length && <p>No open items</p>}
+    {visible && !openPage && profile.slack && slack && <SlackInbox settings={profile.slack} command={slack} />}
+    {openPage && !!profile.slack?.mentions.length && <button onClick={openPage}>Slack mentions · {profile.slack.mentions.length}</button>}
+    {!message && !items.length && !profile.slack?.mentions.length && <p>No open items</p>}
     {briefing.length > 0 && profile.briefing &&
       <h2>Morning briefing <small>{date.format(profile.briefing.at)}</small></h2>}
     {[...briefing, ...others].map(({ ref, title, detail, source, at }, index) => {

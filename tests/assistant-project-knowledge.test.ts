@@ -162,3 +162,35 @@ it("selects only the granted project's ticket and review when project names matc
   expect(JSON.stringify(result)).not.toContain("Excluded facts");
   expect(new Set(result.evidence.map(row => row.url)).size).toBe(1);
 });
+
+it("only cites a reviewed Drive excerpt inside the authorized project and rechecks on every search", async () => {
+  const row = { project: first, title: "Deploy spec", fileId: "spec", version: "23", excerpt: "Deploy Friday",
+    modifiedTime: "2026-03-01T10:00:00Z", webViewLink: "https://docs.google.com/document/d/spec/edit" };
+  const shared = vi.fn(async (_id: string) => [row]);
+  const access = knowledgeAccess(root, "model-a", "owner", shared);
+  await access.initialize();
+  const search = (id: string) => access.read(id, "deploy", "http://127.0.0.1:1234");
+  await expect(search(first)).rejects.toThrow();
+  expect(shared).not.toHaveBeenCalled();
+  for (const id of [first, second]) await access.confirm(await access.preview(id, "read"));
+  const answer = citedProjectAnswer("", (await search(first)).evidence);
+  expect(answer).toContain(row.excerpt);
+  expect(answer).toContain(row.webViewLink);
+  expect(JSON.stringify(await search(second))).not.toContain(row.excerpt);
+  shared.mockResolvedValue([]);
+  expect(JSON.stringify(await search(first))).not.toContain(row.excerpt);
+});
+
+it("retires the prior excerpt destination when access is revoked and regranted", async () => {
+  const access = knowledgeAccess(root, "model-a", "owner");
+  await access.initialize();
+  await access.confirm(await access.preview(first, "read"));
+  const [original] = await access.excerptTargets();
+  expect(original?.ref).toBe(first);
+  await access.confirm(await access.preview(second, "read"));
+  expect((await access.excerptTargets()).find(p => p.ref === first)).toEqual(original);
+  await access.revoke(first);
+  expect((await access.excerptTargets()).some(p => p.ref === first)).toBe(false);
+  await access.confirm(await access.preview(first, "read"));
+  expect((await access.excerptTargets()).find(p => p.ref === first)?.binding).not.toBe(original!.binding);
+});

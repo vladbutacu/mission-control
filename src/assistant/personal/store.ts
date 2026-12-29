@@ -7,7 +7,9 @@ import type { Routine } from "./routines.ts";
 import type { Reminder } from "./reminders.ts";
 import type { GoogleReceipt, PersonalRecord } from "./contract.ts";
 import type { Advice } from "./advice.ts";
+import type { SlackSavedState } from "../../shared/assistant-slack.ts";
 import type { GoogleChange, MailBacklog } from "../../connectors/google/changes.ts";
+import type { DriveFile } from "../../connectors/google/drive.ts";
 import { privateDatabase } from "../service/private-database.ts";
 
 export type Feed = {
@@ -26,6 +28,8 @@ export type PersonalSpace = {
   reminders?: Reminder[];
   routines?: Routine[];
   receipt?: GoogleReceipt;
+  slack?: SlackSavedState;
+  drive?: { revision: number; scopeId: string; documents: DriveFile[]; pending: DriveFile[]; states: Record<string, "current" | "changed" | "unavailable" | "unsupported">; shared: { fileId: string; project: string; binding: string; excerpt: string; version: string }[]; consumed: string[] };
 };
 export type PersonalState = { briefings?: SavedBriefing[]; ticketHandoff?: TicketJournal; feeds: Feed[]; advice?: Advice[]; spaces?: PersonalSpace[] };
 export type PersonalStore = Awaited<ReturnType<typeof openPersonalStore>>;

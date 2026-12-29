@@ -78,6 +78,7 @@ export interface AgentTurnResult {
 }
 
 export interface AgentRunner {
+  readonly reviewerAttempts?: number;
   agent: ToolId;
   runTurn(request: AgentTurnRequest): Promise<AgentTurnResult>;
   /** Abort the in-flight turn (if any). Idempotent. */

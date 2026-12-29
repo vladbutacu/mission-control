@@ -132,7 +132,8 @@ export function provider(profile: Inference, url: string, request: Request, sign
     }
     while (true) {
       signal.throwIfAborted();
-      request.beforeRound?.();
+      await request.beforeRound?.();
+      signal.throwIfAborted();
       if (++rounds > 40) throw new ToolLimitExceeded();
       const response = await fetch(url, {
         method: "POST", redirect: "error", signal,

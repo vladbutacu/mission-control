@@ -1,3 +1,5 @@
+import type { SlackSettings } from "../../shared/assistant-slack.ts";
+import type { DriveSettings } from "../../shared/assistant-drive.ts";
 import type { BriefingSettings } from "../../shared/assistant-briefing.ts";
 import type { KnowledgeSettings } from "../../shared/assistant-knowledge.ts";
 import type { ReplyTarget } from "../../connectors/google/gmail-reply.ts";
@@ -6,6 +8,8 @@ import type { Notice } from "../service/memory/attention.ts";
 import type { GoogleAccount, GoogleCalendar, GoogleMonitoring } from "../../shared/google-connectors.ts";
 
 export type PersonalProfile = {
+  slack?: SlackSettings;
+  drive?: DriveSettings;
   engineering?: EngineeringSettings;
   briefings?: BriefingSettings;
   knowledge?: KnowledgeSettings;
@@ -33,8 +37,8 @@ export type PersonalProfile = {
   monitoring?: "current" | "checking" | "delayed" | "gap" | "review-failed";
 };
 
-export function inboxCount({ monitoring, inbox }: Pick<PersonalProfile, "monitoring" | "inbox">) {
-  return monitoring && monitoring !== "current" ? undefined : inbox?.length ?? 0;
+export function inboxCount({ monitoring, inbox, slack }: Pick<PersonalProfile, "monitoring" | "inbox" | "slack">) {
+  return monitoring && monitoring !== "current" ? undefined : (inbox?.length ?? 0) + (slack?.mentions.length ?? 0);
 }
 
 export type PersonalAdvice = {

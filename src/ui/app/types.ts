@@ -1,3 +1,4 @@
+import type { ReviewTeamConfig, ReviewTeamRun } from "../../core/review/review-team.ts";
 import type { DeliveryTarget } from "../../core/merge-request/delivery.ts";
 import type { BudgetPolicy, TaskExecutionBudgetState } from "../../core/tasks/execution-budget.ts";
 import type { ExecutionContract } from "../../core/workflows/execution-contract.ts";
@@ -61,6 +62,8 @@ export interface ArtifactHandoff {
 }
 
 export interface HarnessTask {
+  reviewTeamConfig?: ReviewTeamConfig;
+  reviewTeamRuns?: ReviewTeamRun[];
   executionBudget?: TaskExecutionBudgetState;
   comparisonFingerprint?: string;
   id: string;

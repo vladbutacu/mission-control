@@ -1,13 +1,20 @@
 .sam.personal .top {
   order: 0;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 8px;
   padding: calc(8px + env(safe-area-inset-top, 0px)) 4% 8px;
   border-top: 0;
   border-bottom: 1px solid var(--hairline);
 }
 .sam.personal .top .byline { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.personal .chat-tools { flex-shrink: 0; gap: 4px; }
+.sam.personal .top .chat-tools { min-width: 0; justify-content: flex-end; gap: 0 4px; }
+.sam.personal .private-sources summary { cursor: pointer; padding: 12px 6px; font-weight: 600; }
+.sam.personal .private-sources .buttons { margin: 0; }
+.sam.personal .top:has(.private-sources[open]) .chat-tools { width: 100%; justify-content: flex-start; }
+.sam.personal .private-sources[open] { width: 100%; }
+@media (max-width: 650px) {
+  .sam.personal .top .chat-tools button { padding-inline: 5px; }
+}
 .sam.personal .chat-tools .memory-link { color: var(--ink-muted); }
 .sam.personal .composer { padding-bottom: max(12px, env(safe-area-inset-bottom, 0px)); }
 .personal .source-manager:is(.personal-memory, .google-editor) .edit-dialog-footer {

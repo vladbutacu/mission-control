@@ -293,3 +293,31 @@ it("uses the empty conversation immediately so New chat cannot race its first se
     expect(change).not.toHaveBeenCalled();
   } finally { act(() => render(null, root)); }
 });
+
+it("counts Slack mentions on Today and opens their controls only inside Inbox", async () => {
+  const root = document.createElement("div");
+  try {
+    await act(async () => render(h(PersonalReader, {
+      initialPage: "today", slack: vi.fn().mockResolvedValue({ thread: [] }),
+      profile: { dashboard: "https://dashboard.invalid", model: "fixture", destination: "model.invalid",
+        context: "one", name: "Sam", timeZone: "UTC", sources: [],
+        slack: { revision: 1, connected: true, workspace: "Studio", interactive: true, monitoring: false,
+          state: "current", channels: [], selected: [], destination: "fixture", mentions: [{
+            id: "one", channelId: "C1", channelName: "launch", messageTs: "123", threadTs: "123",
+            userId: "U1", author: "Sky", text: "Check Friday", at: new Date().toISOString(),
+            url: "https://example.slack.com/archives/C1/p123", replies: 0,
+          }] } },
+      chat: { id: "a", turns: [] }, send: vi.fn(), clearChat: vi.fn(), change: vi.fn(),
+    }), root));
+    expect(root.textContent).not.toContain("Check Friday");
+    expect(root.textContent).not.toContain("No open items");
+    const button = [...root.querySelectorAll("nav button")].find(el => el.textContent.includes("Inbox"));
+    expect(button?.textContent).toContain("1");
+    await act(async () => (button as HTMLButtonElement).click());
+    expect(root.textContent).toContain("Check Friday");
+    await act(async () => root.querySelector<HTMLButtonElement>(".slack-mentions button")!.click());
+    expect(root.textContent).toContain("Send this thread and question to fixture");
+    await act(async () => root.querySelector<HTMLButtonElement>(".slack-back")!.click());
+    expect(root.textContent).not.toContain("Private reply draft");
+  } finally { render(null, root); }
+});

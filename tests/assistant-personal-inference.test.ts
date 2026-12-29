@@ -207,3 +207,14 @@ test("rechecks the active source scope before every model round", async () => {
   expect(beforeRound).toHaveBeenCalledTimes(2);
   expect(post).toHaveBeenCalledTimes(1);
 });
+
+test("waits for provider access checks before sending any prior evidence", async () => {
+  const post = fake({ output: [answer] });
+  const controller = new AbortController();
+  const beforeRound = async () => {
+    await Promise.resolve();
+    controller.abort();
+  };
+  await expect(createInference(profile)({ ...request, beforeRound }, controller.signal)).rejects.toThrow();
+  expect(post).not.toHaveBeenCalled();
+});

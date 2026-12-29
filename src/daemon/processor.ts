@@ -50,6 +50,7 @@ import { reviewBeforePushForWorkflow } from "../core/workflows/local-review.ts";
 import { withTaskExecution } from "../runtime/task-execution.ts";
 import { listInflightTaskIds } from "../runtime/sessions.ts";
 import { createRunnerForRouting } from "../runners/index.ts";
+import { createReviewTeamRunner } from "./review-team-runner.ts";
 import type { ResolvedRouting } from "../core/agents/stage-agents.ts";
 import { buildMemoryRecallSection } from "../memory/recall.ts";
 import { executeAgentTurn, resolveTurnAgent } from "./agent-turn.ts";
@@ -238,19 +239,39 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
     if ("execution" in reviewerRouting) return reviewerRouting;
 
     let reviewer: NonNullable<RunTurnInternal["reviewer"]>;
+    let reviewSnapshot: { baseRevision: string; candidateRevision: string; diff: string; diffTruncated: boolean } | undefined;
+    const reviewTeamConfig = !planReview && step.id === "review" ? refreshed.reviewTeamConfig : undefined;
     if (plan) {
       prompt = buildPlanReviewerPrompt(root, refreshed, plan);
       reviewer = { round: (refreshed.workflowRun?.planReviews?.length ?? 0) + 1, planVersion: plan.version };
     } else {
       const prepared = await prepareArtifactReview(root, refreshed, workflow, step, workspace, memorySection);
       if ("execution" in prepared) return prepared;
-      ({ prompt, reviewer } = prepared);
+      ({ prompt, reviewer, snapshot: reviewSnapshot } = prepared);
     }
     await markTaskRunning(root, refreshed.id, { startedAt: refreshed.startedAt ?? now() });
-    const reviewerRunner =
-      options?.reviewerRunner ??
-      options?.runner ??
-      (await createRunnerForRouting(root, reviewerRouting, { stepContext: { stepKind: step.kind, reviewer: true } }));
+    const suppliedReviewerRunner = options?.reviewerRunner ?? options?.runner;
+    const defaultReviewerRunner = reviewTeamConfig
+      ? undefined
+      : suppliedReviewerRunner ??
+        (await createRunnerForRouting(root, reviewerRouting, { stepContext: { stepKind: step.kind, reviewer: true } }));
+    const reviewerRunner = reviewTeamConfig
+      ? await createReviewTeamRunner({
+          root,
+          config: reviewTeamConfig,
+          task: refreshed,
+          fallbackRunner: suppliedReviewerRunner ?? await createRunnerForRouting(root, reviewerRouting, {
+            stepContext: { stepKind: step.kind, reviewer: true }
+          }),
+          ...(reviewSnapshot ? { snapshot: reviewSnapshot } : {}),
+          fallbackRoute: { toolId: reviewerRouting.toolId, modelPoolId: reviewerRouting.modelPoolId },
+          ...(suppliedReviewerRunner ? { injectedRunner: suppliedReviewerRunner } : {})
+        })
+      : defaultReviewerRunner!;
+    if (reviewTeamConfig && reviewerRunner.reviewerAttempts === 0) {
+      const blocked = await markTaskBlocked(root, refreshed.id, "No remaining task budget permits retrying the incomplete specialist review.");
+      return { runId: blocked.runId ?? blocked.id, execution: "blocked" };
+    }
     const reviewerTask = (await getTask(root, refreshed.id))!;
     const reviewerRoutingContext = executionRoutingContext(reviewerRouting);
     return executeAgentTurn(root, {

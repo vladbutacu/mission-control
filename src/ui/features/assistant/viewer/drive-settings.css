@@ -1,0 +1,23 @@
+.private .drive-settings {
+  box-sizing: border-box;
+  max-height: min(72dvh, 42rem);
+  overflow: auto;
+  padding: 16px;
+  overscroll-behavior: contain;
+}
+.private .drive-settings :is(.drive-selection-review, .drive-share-review) {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 12px 0;
+  padding: 14px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+}
+.private .drive-settings ul { display: grid; gap: 12px; min-width: 0; margin: 12px 0; padding: 0; list-style: none; }
+.private .drive-settings li { display: grid; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--hairline); border-radius: 10px; }
+.private .drive-settings :is(a, small, p) { min-width: 0; overflow-wrap: anywhere; }
+.private .drive-settings :is(select, textarea) { box-sizing: border-box; width: 100%; max-width: 100%; }
+.private .drive-settings textarea { min-height: 7rem; resize: vertical; }
+.private .drive-settings label { display: grid; gap: 6px; }
+.private .drive-settings label:has(input[type="checkbox"]) { display: flex; align-items: center; gap: 8px; }

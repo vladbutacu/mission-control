@@ -1,3 +1,6 @@
+import { DriveSettingsPanel } from "./drive-settings.js";
+import type { DriveInput, DriveResponse } from "../../../../shared/assistant-drive.ts";
+import type { SlackInput, SlackResponse } from "../../../../shared/assistant-slack.ts";
 import type { BriefingControl } from "../../../../shared/assistant-briefing.ts";
 import { KnowledgeSettings } from "./knowledge-settings.js";
 import type { KnowledgeControl } from "../../../../shared/assistant-knowledge.ts";
@@ -26,6 +29,8 @@ type Props = {
   initialPage?: "chat" | "today";
   engineering?: EngineeringControl;
   briefings?: BriefingControl;
+  slack?: (input: SlackInput) => Promise<SlackResponse>;
+  drive?: (input: DriveInput) => Promise<DriveResponse>;
   knowledge?: KnowledgeControl;
   tickets?: TicketControl;
   profile: PersonalProfile;
@@ -37,13 +42,13 @@ type Props = {
   clearChat: ClearChat;
 };
 
-export function PersonalReader({ initialPage = "chat", profile, chat, send, change, clearChat, act, report, engineering, knowledge, briefings, tickets }: Props) {
+export function PersonalReader({ initialPage = "chat", profile, chat, send, change, clearChat, act, report, drive, slack, engineering, knowledge, briefings, tickets }: Props) {
   const privateChat = usePrivateChat(chat, change, send);
   const personal = chat.id && change ? privateChat : undefined;
   const [deletion, reviewDeletion] = useState<NonNullable<Chat["conversations"]>[number] | null>(null);
   const [error, reportError] = useState("");
   const [target, focus] = useState("");
-  const [page, show] = useState<"chat" | "inbox" | "schedule" | "memory" | "today" | "chats" | "engineering" | "knowledge" | "tickets">(initialPage);
+  const [page, show] = useState<"chat" | "inbox" | "schedule" | "memory" | "today" | "chats" | "engineering" | "knowledge" | "drive" | "tickets">(initialPage);
   const [ticketSource, setTicketSource] = useState<{ chatId?: string; inboxRef?: string; excerpt?: string }>({});
   function openTicket(inboxRef?: string, inboxExcerpt?: string) {
     const excerpt = inboxRef ? inboxExcerpt : window.getSelection()?.toString().trim().slice(0, 4000);
@@ -65,7 +70,7 @@ export function PersonalReader({ initialPage = "chat", profile, chat, send, chan
   const memory = page === "memory";
   const [topic, link] = useState<{ id: string; revision: number } | null>(null);
   const items = profile.inbox ?? [];
-  const enabled = !!profile.briefings || initialPage === "today" || !!chat.topic || profile.monitoring !== undefined || items.length > 0 || profile.reminders !== undefined;
+  const enabled = !!profile.slack || !!profile.briefings || initialPage === "today" || !!chat.topic || profile.monitoring !== undefined || items.length > 0 || profile.reminders !== undefined;
   const inbox = enabled && page === "inbox";
   const schedule = enabled && page === "schedule";
   const today = page === "today";
@@ -149,10 +154,16 @@ export function PersonalReader({ initialPage = "chat", profile, chat, send, chan
         {!personal && history && chat.revision !== undefined &&
           <ChatRemoval compact key={chat.revision} revision={chat.revision} control={clearChat} />}
         {tickets && page === "chat" && <button onClick={() => openTicket()}>Project ticket</button>}
-        {knowledge && profile.knowledge && <button onClick={() => show(page === "knowledge" ? "chat" : "knowledge")}>
-          {page === "knowledge" ? "Chat" : "Project knowledge"}</button>}
-        {engineering && profile.engineering && <button onClick={() => show(page === "engineering" ? "chat" : "engineering")}>
-          {page === "engineering" ? "Chat" : "Project access"}</button>}
+        {((drive && profile.drive) || (knowledge && profile.knowledge) || (engineering && profile.engineering)) &&
+          <details class="private-sources" key={page}>
+            <summary>Sources</summary>
+            <div class="buttons">
+              {drive && profile.drive && <button aria-pressed={page === "drive"} onClick={() => show("drive")}>Google Drive</button>}
+              {knowledge && profile.knowledge && <button aria-pressed={page === "knowledge"} onClick={() => show("knowledge")}>Project knowledge</button>}
+              {engineering && profile.engineering && <button aria-pressed={page === "engineering"} onClick={() => show("engineering")}>Project access</button>}
+            </div>
+          </details>}
+        {["drive", "knowledge", "engineering"].includes(page) && <button onClick={() => show("chat")}>Chat</button>}
         {act && !memory && <button class="memory-link" onClick={() => show("memory")}>Memory</button>}
       </div>
     </header>
@@ -182,12 +193,13 @@ export function PersonalReader({ initialPage = "chat", profile, chat, send, chan
           <ProposalReview key={profile.proposal.ref} timeZone={profile.timeZone} proposal={profile.proposal} act={act} />}
       </div></div>}
       {page === "tickets" && tickets && <TicketPanel control={tickets} {...ticketSource} close={() => show("chat")} />}
+      {page === "drive" && drive && profile.drive && <DriveSettingsPanel settings={profile.drive} command={drive} />}
       {page === "knowledge" && knowledge && profile.knowledge && <KnowledgeSettings settings={profile.knowledge} control={knowledge} />}
       {page === "engineering" && engineering && profile.engineering && <EngineeringSettings settings={profile.engineering} control={engineering} />}
       {memory && act && <PersonalMemory records={profile.records ?? []} timeZone={profile.timeZone} act={act}
         conversations={personal ? chat.conversations ?? [] : []} navigate={navigate} />}
       {enabled && <div class="flow day" hidden={!today && !inbox && !schedule}>
-        <PersonalInbox open={today ? () => show("inbox") : undefined} visible={inbox || today} discussions={discussions} profile={profile} act={act} ticketControl={tickets} ticket={tickets ? (id, excerpt) => openTicket(id, excerpt) : undefined} discuss={id => {
+        <PersonalInbox slack={slack} open={today ? () => show("inbox") : undefined} visible={inbox || today} discussions={discussions} profile={profile} act={act} ticketControl={tickets} ticket={tickets ? (id, excerpt) => openTicket(id, excerpt) : undefined} discuss={id => {
           if (personal) return void navigate("new", id);
           link({ id, revision: 1 });
           show("chat");

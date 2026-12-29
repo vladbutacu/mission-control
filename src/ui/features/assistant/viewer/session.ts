@@ -1,3 +1,5 @@
+import type { SlackInput, SlackResponse } from "../../../../shared/assistant-slack.ts";
+import type { DriveInput, DriveResponse } from "../../../../shared/assistant-drive.ts";
 import type { BriefingControl, BriefingResponse } from "../../../../shared/assistant-briefing.ts";
 import type { KnowledgeControl, KnowledgePreview, CorrectionPreview } from "../../../../shared/assistant-knowledge.ts";
 import type { TicketControl, TicketResponse } from "../../../../shared/assistant-tickets.ts";
@@ -42,7 +44,7 @@ export type Change = {
   persist?: (flush: (save: Save) => Promise<void>) => Promise<void>;
 };
 export type Address = { edit?: string; id: string; revision: number; draftRevision: number };
-type Content = Parameters<BriefingControl>[0] | Parameters<KnowledgeControl>[0] | Parameters<TicketControl>[0] | Parameters<EngineeringControl>[0] | Command | RecordRequest | Message | { body: string } | Exclude<Parameters<PersonalAction>[2], string | undefined>;
+type Content = SlackInput | DriveInput | Parameters<BriefingControl>[0] | Parameters<KnowledgeControl>[0] | Parameters<TicketControl>[0] | Parameters<EngineeringControl>[0] | Command | RecordRequest | Message | { body: string } | Exclude<Parameters<PersonalAction>[2], string | undefined>;
 function post(path: string, credential: string, signal?: AbortSignal, headers: Record<string, string> = {}, message?: Content) {
   return fetch("/v1/" + path, {
     method: "POST", cache: "no-store", credentials: "omit", redirect: "error", mode: "same-origin",
@@ -342,9 +344,9 @@ export function viewerSession(display: Display) {
     operations++;
     try {
       const response = await post(path, session.token,
-        AbortSignal.any([signal, AbortSignal.timeout(path === "chat" && sampleChat ? chatTimeout : accessTimeout)]),
+        AbortSignal.any([signal, AbortSignal.timeout((path === "chat" && sampleChat) || path === "slack" || path === "drive" ? chatTimeout : accessTimeout)]),
         target ? { ...headers, "X-Sam-Context": target } : headers, message);
-      if (response.status === 409 && (path === "chat" || path.startsWith("chat/") || path.startsWith("personal/edit-")) && active(signal)) void reload?.();
+      if (response.status === 409 && (path === "chat" || path === "drive" || path === "slack" || path.startsWith("chat/") || path.startsWith("personal/edit-")) && active(signal)) void reload?.();
       if (!response.ok) throw Error("Unavailable");
       const outcome = response.status === 204 ? null : await response.json() as T;
       if (!active(signal)) throw Error("Locked");
@@ -406,9 +408,19 @@ export function viewerSession(display: Display) {
     const content = typeof body === "string" ? { body } : body;
     await operate("personal/" + action, { "X-Target": ref, ...(content && { "Content-Type": "application/json" }) }, content);
   };
+  async function drive(input: DriveInput) {
+    const result = await operate<DriveResponse>("drive", { "Content-Type": "application/json" }, input);
+    if (!result) throw Error("Unavailable");
+    return result;
+  }
+  async function slack(input: SlackInput) {
+    const result = await operate<SlackResponse>("slack", { "Content-Type": "application/json" }, input);
+    if (!result) throw Error("Unavailable");
+    return result;
+  }
   const briefings: BriefingControl = input => operate<BriefingResponse>("engineering-briefing", { "Content-Type": "application/json" }, input);
   const knowledge: KnowledgeControl = input => operate<KnowledgePreview | CorrectionPreview | null>("project-knowledge", { "Content-Type": "application/json" }, input);
   const engineering: EngineeringControl = input => operate<EngineeringPreview>("project-access", { "Content-Type": "application/json" }, input);
   const tickets: TicketControl = input => operate<TicketResponse>("ticket-handoff", { "Content-Type": "application/json" }, input);
-  return { act, engineering, knowledge, briefings, tickets, change, clearChat, records, open, unlock: (code: string) => start(code), lock, control, memory, checks, send, report };
+  return { act, engineering, slack, drive, knowledge, briefings, tickets, change, clearChat, records, open, unlock: (code: string) => start(code), lock, control, memory, checks, send, report };
 }

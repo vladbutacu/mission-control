@@ -26,6 +26,7 @@ export type GoogleSettings = {
   canReplaceClient?: boolean;
   accounts: GoogleAccount[];
   sam?: { model: string; destination: string; id: string };
+  drive?: { connected: boolean; email?: string; reconnect?: boolean };
 };
 
 export type GoogleAttempt = {

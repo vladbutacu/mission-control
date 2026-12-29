@@ -14,12 +14,17 @@ import type { Correction, KnowledgeMode } from "../shared/assistant-knowledge.ts
 import { dashboardOrigin } from "./service/viewer-origin.ts";
 
 const file = "data/state/sam-project-knowledge.json";
-type Entry = { identity: string; store: string; read: boolean; write: boolean };
+type Entry = { readGrant?: string; identity: string; store: string; read: boolean; write: boolean };
 type Grants = { owner: string; destination: string; generation: string; projects: Record<string, Entry> };
 const fields = ["Project notes and their revisions", "Project tickets and descriptions", "Review outcomes and dates"];
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const clean = (s: string) => s.replace(/[\p{Cc}\p{Cf}]/gu, " ").trim().slice(0, 160);
-export function knowledgeAccess(root: string, destination: string, owner: string) {
+type ProjectExcerpt = {
+  project: string; title: string; excerpt: string; fileId: string; version: string; modifiedTime: string; webViewLink: string;
+};
+
+export function knowledgeAccess(root: string, destination: string, owner: string,
+  shared?: (id: string) => Promise<ProjectExcerpt[]>) {
   function grant(): Grants | null {
     try {
       const row = JSON.parse(readFileSync(safeRootPath(root, file), "utf8")) as Grants;
@@ -70,6 +75,15 @@ export function knowledgeAccess(root: string, destination: string, owner: string
       return { ref: p.id, name: clean(p.name), read: !!(valid && e?.read), write: !!(valid && e?.write) };
     })) };
   }
+  async function excerptTargets() {
+    const current = grant();
+    const rows = await settings();
+    return rows.projects.flatMap(({ ref, name, read }) => {
+      const entry = current?.projects[ref];
+      if (!entry || !read) return [];
+      return [{ ref, name, binding: hash([ref, entry.identity, entry.store, entry.readGrant]) }];
+    });
+  }
   async function preview(id: string, mode: KnowledgeMode) {
     if (!["read", "write"].includes(mode)) throw Error("Invalid mode");
     const p = await project(id);
@@ -86,7 +100,9 @@ export function knowledgeAccess(root: string, destination: string, owner: string
       if (!valid() || projectBindingIdentity(await project(v.ref)) !== v.identity) throw Error("Project changed");
       const prior = g.projects[v.ref];
       const e = prior?.identity === v.identity && prior.store === store.scope.store ? prior : { identity: v.identity, store: store.scope.store, read: false, write: false };
-      await writeJsonFile(root, file, { ...g, generation: randomUUID(), projects: { ...g.projects, [v.ref]: { ...e, [v.mode]: true } } });
+      const readGrant = v.mode === "read" && !e.read ? { readGrant: randomUUID() } : {};
+      await writeJsonFile(root, file, { ...g, generation: randomUUID(),
+        projects: { ...g.projects, [v.ref]: { ...e, ...readGrant, [v.mode]: true } } });
     });
   }
   async function revoke(id: string, mode?: KnowledgeMode, valid = () => true) {
@@ -130,6 +146,11 @@ export function knowledgeAccess(root: string, destination: string, owner: string
       return results;
     });
     const score = scoreQuery(question);
+    const documents = (await shared?.(id) ?? []).filter(row => row.project === id &&
+      score(row.title + " " + row.excerpt, false) > 0).map(row => ({
+      source: "drive" as const, id: row.fileId, title: row.title, body: row.excerpt, revision: row.version,
+      date: row.modifiedTime, url: row.webViewLink, status: "current" as const,
+    }));
     const scoped = (await readStoredTasks(root)).filter(t => t.projectId === id && /^[\w-]+$/.test(t.id));
     const tickets = scoped
       .filter(t => score(t.title + " " + t.description, false) > 0).slice(0, 12)
@@ -154,7 +175,7 @@ export function knowledgeAccess(root: string, destination: string, owner: string
       .map(e => ({ source: "review" as const, id: e.id, title: e.taskTitle, body: e.summary, revision: e.id,
         date: e.eventTime, url: dashboard + "/#/task/" + e.taskId, status: "current" as const }));
     if ((await allowed(id, "read")).generation !== a.generation) throw Error("Access changed");
-    return { evidence: [...evidence, ...verdicts, ...reviews, ...tickets].slice(0, 50) };
+    return { evidence: [...documents, ...evidence, ...verdicts, ...reviews, ...tickets].slice(0, 50) };
   }
   async function previewCorrection(c: Correction) {
     const a = await allowed(c.projectId, "write");
@@ -189,7 +210,7 @@ export function knowledgeAccess(root: string, destination: string, owner: string
       await writeJsonFile(root, flags, [...rows.slice(-199), { owner, destination, project: id, store: a.store.scope.store, source, reason, date: new Date().toISOString() }]);
     });
   }
-  return { initialize, generation, settings, preview, confirm, revoke, read, previewCorrection, confirmCorrection, flag };
+  return { initialize, generation, settings, excerptTargets, preview, confirm, revoke, read, previewCorrection, confirmCorrection, flag };
 }
 
 export function citedProjectAnswer(_answer: string, evidence: Array<{ source: string; id: string; title: string; body: string;
@@ -201,6 +222,11 @@ export function citedProjectAnswer(_answer: string, evidence: Array<{ source: st
         typeof row.id !== "string" || typeof row.date !== "string") return undefined;
     let parsed: URL;
     try { parsed = new URL(row.url); } catch { return undefined; }
+    if (row.source === "drive") {
+      if (!/^[a-zA-Z0-9_-]+$/.test(row.id) || parsed.origin !== "https://docs.google.com" ||
+          !parsed.pathname.startsWith("/document/d/" + row.id + "/")) return undefined;
+      return `- ${row.title}: ${row.body.slice(0, 1200)} [Drive, revision ${row.revision}, ${row.date}](https://docs.google.com/document/d/${row.id}/edit)`;
+    }
     if (parsed.protocol !== "http:" || parsed.hostname !== "127.0.0.1" ||
         !/^#\/(project|task)\/[\w-]+(?:\/memory)?$/.test(parsed.hash)) return undefined;
     const status = row.status === "superseded" ? "Superseded · " : "";
