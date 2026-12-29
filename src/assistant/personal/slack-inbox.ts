@@ -3,7 +3,7 @@ import path from "node:path";
 import type { SlackChannel, SlackInput, SlackMention, SlackResponse, SlackSavedState, SlackSettings } from "../../shared/assistant-slack.ts";
 import { spaceFor, type PersonalStore } from "./store.ts";
 import { getConnectorVault, type ConnectorVault } from "../../connectors/vault/index.ts";
-import { createSlackClient } from "../../connectors/slack/client.ts";
+import { createSlackClient, type SlackMessage } from "../../connectors/slack/client.ts";
 import type { createInference } from "./inference.ts";
 
 type Infer = ReturnType<typeof createInference>;
@@ -32,6 +32,21 @@ function slackLink(workspaceId: string, channelId: string, ts: string) {
   return `https://app.slack.com/archives/${encodeURIComponent(channelId)}/p${encodeURIComponent(encoded)}?team=${encodeURIComponent(workspaceId)}`;
 }
 function mentioned(text: string, userId: string) { return new RegExp(`<@${userId}(?:\\|[^>]+)?>`).test(text); }
+function reconcileThread(saved: Saved, mention: SlackMention, thread: SlackMessage[]) {
+  const latest = thread.filter(item => item.user && item.user !== saved.userId && item.subtype !== "message_deleted" &&
+    Number(item.ts) > Number(saved.enrolledAt) && mentioned(item.text ?? "", saved.userId))
+    .sort((a, b) => Number(b.ts) - Number(a.ts))[0];
+  if (!latest) {
+    saved.mentions = saved.mentions.filter(item => item.id !== mention.id);
+    return true;
+  }
+  const values = { messageTs: latest.ts, userId: latest.user, author: latest.user,
+    text: latest.text.slice(0, 10_000), at: time(latest.ts), replies: Math.max(0, thread.length - 1) };
+  const changed = Object.entries(values).some(([key, value]) => mention[key as keyof SlackMention] !== value);
+  Object.assign(mention, values);
+  return changed;
+}
+
 function threadTimestamp(match: { ts: string; thread_ts?: string; permalink?: string }) {
   if (match.thread_ts && /^\d+(?:\.\d+)?$/.test(match.thread_ts)) return match.thread_ts;
   try {
@@ -149,6 +164,19 @@ export function createSlackInbox(options: Options) {
         }
       }
       if (!await sessionValid(valid) || (await vault.get(id))?.accessToken !== token.accessToken) return now + 60_000;
+      if (searchEnabled) {
+        // Search can omit valid replies. Verify one missing thread per poll to bound Slack API use.
+        const seen = new Set(found.map(item => item.id));
+        const missing = saved.mentions.filter(item => !seen.has(item.id)).sort((a, b) => a.id.localeCompare(b.id));
+        const next = missing.find(item => item.id.localeCompare(saved.lastVerifiedThread ?? "") > 0) ?? missing[0];
+        if (next) {
+          saved.lastVerifiedThread = next.id;
+          const thread = await client.replies(token.accessToken, next.channelId, next.threadTs, controller.signal);
+          if (!await sessionValid(valid)) return now + 60_000;
+          reconcileThread(saved, next, thread);
+          if (missing.length > 1) partial = true;
+        }
+      }
       const byId = new Map(saved.mentions.map(mention => [mention.id, mention]));
       for (const item of found) byId.set(item.id, item);
       saved.mentions = [...byId.values()].slice(-maxMentions);
@@ -236,18 +264,7 @@ export function createSlackInbox(options: Options) {
         const latestAccess = await load();
         if (!latestAccess || latestAccess.revision !== current.revision || !latestAccess.interactive || !latestAccess.selected.includes(mention.channelId) || !latestAccess.mentions.some(item => item.id === mention.id))
           throw Error("Slack inbox changed. Refresh and retry.");
-        const direct = thread.filter(item => item.user && item.user !== current.userId && mentioned(item.text ?? "", current.userId));
-        let changed = false;
-        if (!direct.length) {
-          current.mentions = current.mentions.filter(item => item.id !== mention.id);
-          changed = true;
-        } else {
-          const latest = direct.sort((a, b) => Number(b.ts) - Number(a.ts))[0]!;
-          const values = { threadTs: thread[0]?.ts ?? mention.threadTs, messageTs: latest.ts, userId: latest.user,
-            author: latest.user, text: (latest.text ?? "").slice(0, 10_000), at: time(latest.ts), replies: Math.max(0, thread.length - 1) };
-          changed = Object.entries(values).some(([key, value]) => mention[key as keyof SlackMention] !== value);
-          Object.assign(mention, values);
-        }
+        const changed = reconcileThread(current, mention, thread);
         if (changed) { current.revision++; await save(current, credential.accessToken, current.revision - 1); }
         return { thread: thread.map(item => ({ userId: item.user ?? "unknown", text: (item.text ?? "").slice(0, 10_000), at: time(item.ts) })), settings: await settings() };
       }

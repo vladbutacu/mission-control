@@ -19,6 +19,7 @@ export function createSlackClient(fetcher: typeof fetch = fetch) {
     try { body = await response.json() as Record<string, unknown>; } catch { throw Error("Slack response was invalid"); }
     if (body["ok"] !== true) {
       const code = body["error"];
+      if (method === "conversations.replies" && code === "thread_not_found") return { data: { messages: [] } as T };
       if (code === "not_in_channel" || code === "channel_not_found") throw Error("Slack channel access changed");
       if (code === "invalid_auth" || code === "token_revoked") throw Error("Slack authorization was revoked");
       if (code === "missing_scope") throw Error(method === "search.messages" ? "Slack direct-mention search requires search:read" : "Slack read scope is missing");

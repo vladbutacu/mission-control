@@ -177,11 +177,7 @@ it("recovers paginated search and removes edited or deleted mentions only after 
       message: { ts: firstTs, user: "U2", text: "Resolved", thread_ts: rootTs } },
   ]);
   await inbox.tick(start + 180_000, valid);
-  expect((await inbox.settings()).mentions).toHaveLength(1);
-  settings = await inbox.settings();
-  const mention = settings.mentions[0]!;
-  const inspected = await inbox.command({}, { action: "thread", revision: settings.revision, id: mention.id }, valid);
-  expect(inspected.settings?.mentions).toEqual([]);
+  expect((await inbox.settings()).mentions).toEqual([]);
   remote.setMessages([
     { ts: rootTs, user: "U3", text: "Review thread", reply_count: 1 },
     { ts: firstTs, user: "U2", text: "<@U1> Reopened", thread_ts: rootTs },
@@ -193,7 +189,7 @@ it("recovers paginated search and removes edited or deleted mentions only after 
     { ts: rootTs, user: "U3", text: "Review thread", reply_count: 1 },
     { ts: firstTs, user: "U2", text: "", thread_ts: rootTs, subtype: "message_deleted", deleted_ts: firstTs },
   ]);
-  const deleted = await inbox.command({}, { action: "thread", revision: settings.revision, id: settings.mentions[0]!.id }, valid);
+  const deleted = await inbox.command({}, { action: "refresh", revision: settings.revision }, valid);
   expect(deleted.settings?.mentions).toEqual([]);
   remote.revoke();
   await inbox.tick(start + 300_000, valid);

@@ -30,6 +30,7 @@ export type SlackSavedState = {
   enrolledAt: string;
   nextPollAt?: number;
   mentions: SlackMention[];
+  lastVerifiedThread?: string;
   searchPage?: Record<string, number>;
   error?: string;
 };
