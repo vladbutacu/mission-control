@@ -1,0 +1,32 @@
+.slack-inbox { display: grid; gap: 12px; min-width: 0; width: 100%; max-width: 100%; overflow-wrap: anywhere; }
+.slack-inbox > header, .slack-inbox article > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.slack-inbox label { display: block; margin: 8px 0; }
+.slack-inbox fieldset { display: grid; gap: 6px; border: 1px solid var(--hairline); border-radius: 10px; padding: 10px; }
+.slack-inbox fieldset label { display: flex; gap: 8px; align-items: center; margin: 0; }
+.slack-inbox textarea, .slack-inbox input[type=password] { display: block; width: 100%; min-height: 44px; margin-top: 6px; padding: 8px; color: var(--ink); background: var(--bg-elev); border: 1px solid var(--hairline); border-radius: 8px; }
+.slack-inbox textarea { min-height: 88px; resize: vertical; }
+.slack-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.slack-mentions button { display: grid; width: 100%; gap: 5px; min-width: 0; padding: 12px; text-align: left; white-space: normal; color: var(--ink); background: var(--bg-elev); border: 1px solid var(--hairline); border-radius: 10px; }
+.slack-mentions span, .slack-message p, .slack-answer { white-space: pre-wrap; overflow-wrap: anywhere; }
+.slack-mentions small, .slack-message small { color: var(--ink-muted); }
+.slack-layout article { min-width: 0; }
+.slack-message { padding: 8px 0; border-bottom: 1px solid var(--hairline); }
+.slack-inbox .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (min-width: 720px) { .slack-layout--selected { grid-template-columns: minmax(13rem, .8fr) minmax(0, 1.2fr); } }
+
+.slack-connect > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
+.slack-inbox :is(button, input, textarea, select) { max-width: 100%; }
+.slack-inbox fieldset label { min-width: 0; overflow-wrap: anywhere; }
+
+.slack-inbox input[type=checkbox] { width: 18px; height: 18px; min-height: 18px; padding: 0; margin: 0; flex: 0 0 18px; }
+.slack-inbox label:has(input[type=checkbox]) { display: flex; align-items: flex-start; gap: 8px; }
+.slack-settings > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
+.slack-search-caveat { color: var(--ink-muted); font-size: .875rem; }
+
+.slack-mentions { min-width: 0; display: grid; align-content: start; gap: 8px; }
+@media (max-width: 719px) {
+  .slack-layout--selected .slack-mentions { display: none; }
+}
+.slack-inbox article form small { display: block; margin-bottom: 8px; }
+.slack-mentions button[aria-current] { border-color: var(--action); }
+.slack-mentions span { max-height: 8rem; overflow: auto; }

@@ -14,7 +14,7 @@ import type { RunTurnInternal, TurnSummary } from "./types.ts";
 export async function prepareArtifactReview(
   root: string, refreshed: HarnessTask, workflow: WorkflowDefinition, step: WorkflowStep,
   workspace: PreparedWorkspace, memorySection: string
-): Promise<{ prompt: string; reviewer: NonNullable<RunTurnInternal["reviewer"]> } | TurnSummary> {
+): Promise<{ prompt: string; reviewer: NonNullable<RunTurnInternal["reviewer"]>; snapshot: { baseRevision: string; candidateRevision: string; diff: string; diffTruncated: boolean } } | TurnSummary> {
   const structured = usesStructuredExecution(refreshed.workflowRun);
   const expected = structured && workspace.isRepo ? refreshed.validatedAuthorRevision : undefined;
   const reviewLocally = reviewBeforePushForWorkflow(workflow)?.reviewStepId === step.id && workspace.isRepo;
@@ -66,5 +66,14 @@ export async function prepareArtifactReview(
   });
   const reviewer = { round: (refreshed.reviewRounds ?? 0) + 1, ...(expected ? { revision: expected.revision } : {}),
     ...(localBase ? { baseRevision: localBase.revision } : {}) };
-  return { prompt, reviewer };
+  return {
+    prompt,
+    reviewer,
+    snapshot: {
+      baseRevision: localBase?.revision ?? reviewContext.workspace.baseRevision ?? "",
+      candidateRevision: expected?.revision ?? reviewContext.workspace.headSha ?? "",
+      diff: reviewContext.diff,
+      diffTruncated: reviewContext.diffTruncated
+    }
+  };
 }

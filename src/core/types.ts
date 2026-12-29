@@ -11,6 +11,7 @@ import type { RoutingDecisionRecord } from "./runs/routing-decision.ts";
 import type { AuthorAttemptBaseline, AuthorAttemptResult, SteeringAttempt, SteeringCommand } from "./tasks/steering-types.ts";
 import type { ExecutionPolicy, PlanArtifact, PlanDecision, PlanReviewResult, ReviewPolicy, ReviewPreference, ReviewRecommendation } from "./workflows/review-policy.ts";
 import type { ForgeReviewRecord } from "./merge-request/types.ts";
+import type { ReviewTeamConfig, ReviewTeamRun } from "./review/review-team.ts";
 
 /** Identity of a configurable CLI tool. Open set; validated against agent-config.json. */
 export type ToolId = string;
@@ -233,6 +234,8 @@ export interface HarnessTask {
   lastRemediationFingerprint?: string;
   /** Number of reviewer→author round trips so far. */
   reviewRounds?: number;
+  reviewTeamConfig?: ReviewTeamConfig;
+  reviewTeamRuns?: ReviewTeamRun[];
   /** Latest reviewer verdict. */
   reviewState?: ReviewState;
   reviewRemediation?: ReviewRemediation;

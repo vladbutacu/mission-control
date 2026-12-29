@@ -50,6 +50,7 @@ export interface RunEvent {
   /** Normalized provider usage counters for `usage` events. */
   usage?: NormalizedUsage;
   costUsd?: number;
+  reviewerRole?: "correctness" | "test-coverage";
   /** Whether `usage` is incremental or a cumulative provider snapshot. */
   usageMode?: UsageReportingMode;
   /** Raw provider usage payload preserved for debugging. */

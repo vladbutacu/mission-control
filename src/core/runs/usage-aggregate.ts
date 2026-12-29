@@ -43,7 +43,7 @@ function diffUsage(current: NormalizedUsage, previous: NormalizedUsage): { delta
 /** ponytail: kept module-private; foldUsageEvent and aggregateUsageEvents are the only callers. */
 function foldUsageEvent(
   totals: NormalizedUsage,
-  state: { lastCumulative: NormalizedUsage },
+  cumulative: Map<string, NormalizedUsage>,
   event: RunEvent
 ): NormalizedUsage {
   if (event.type !== "usage") return totals;
@@ -52,8 +52,10 @@ function foldUsageEvent(
 
   const mode: UsageReportingMode = event.usageMode ?? "delta";
   if (mode === "cumulative") {
-    const { delta, reset } = diffUsage(usage, state.lastCumulative);
-    state.lastCumulative = reset ? { ...usage } : { ...state.lastCumulative, ...usage };
+    const key = event.reviewerRole ?? "main";
+    const previous = cumulative.get(key) ?? {};
+    const { delta, reset } = diffUsage(usage, previous);
+    cumulative.set(key, reset ? usage : { ...previous, ...usage });
     return mergeUsageTotals(totals, delta);
   }
   return mergeUsageTotals(totals, usage);
@@ -61,13 +63,13 @@ function foldUsageEvent(
 
 /** Aggregate usage run events for a single run without double-counting cumulative counters. */
 export function aggregateUsageEvents(events: RunEvent[]): NormalizedUsage {
-  const state = { lastCumulative: emptyUsage() };
+  const state = new Map<string, NormalizedUsage>();
   return events.reduce((acc, event) => foldUsageEvent(acc, state, event), emptyUsage());
 }
 
 /** Aggregate a run without retaining its event history in memory. */
 export async function aggregateUsageEventStream(events: AsyncIterable<RunEvent>): Promise<NormalizedUsage> {
-  const state = { lastCumulative: emptyUsage() };
+  const state = new Map<string, NormalizedUsage>();
   let totals = emptyUsage();
   for await (const event of events) totals = foldUsageEvent(totals, state, event);
   return totals;

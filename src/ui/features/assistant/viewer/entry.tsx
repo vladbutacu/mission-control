@@ -43,7 +43,7 @@ const session = viewerSession((state, message = "") => {
       <button onClick={() => session.lock()}>Cancel</button>
     </main>, root);
   } else if (state.personal && state.chat) {
-    render(<PersonalReader initialPage="today" change={session.change} report={session.report} act={session.act} key={state.personal.context} profile={state.personal} engineering={session.engineering} knowledge={session.knowledge} briefings={session.briefings} tickets={session.tickets} chat={state.chat}
+    render(<PersonalReader initialPage="today" change={session.change} report={session.report} act={session.act} key={state.personal.context} profile={state.personal} slack={session.slack} drive={session.drive} engineering={session.engineering} knowledge={session.knowledge} briefings={session.briefings} tickets={session.tickets} chat={state.chat}
       send={session.send} clearChat={session.clearChat} />, root);
   } else if (state.health.coverage === "interactive") {
     render(<main class="sam private loading"><p role="status">Updating sources…</p></main>, root);

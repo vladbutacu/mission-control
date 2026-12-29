@@ -7,6 +7,7 @@ import { TaskUsageReportPanel, type TaskUsageReportState } from "../../usage-rep
 import { TimelineList } from "./activity.js";
 import { ReviewsList } from "./reviews.js";
 import { TicketFacts } from "./ticket-facts.js";
+import { ReviewTeamPanel } from "./review-team.js";
 
 /**
  * Everything about the ticket that is not the plan, the conversation or the
@@ -43,6 +44,7 @@ export function DetailsSheet({
           </section>
         ) : null}
         <TicketFacts task={task} />
+        <ReviewTeamPanel key={task.id} task={task} />
         <ReviewsList taskId={task.id} />
         <section aria-labelledby="tk-d-timeline">
           <h3 class="tk-h" id="tk-d-timeline">Timeline</h3>

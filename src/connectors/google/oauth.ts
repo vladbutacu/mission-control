@@ -8,6 +8,7 @@ export type GoogleGrant = {
   scopes: GoogleScopes;
   reads: GoogleReads;
   gmailRequest(url: string, signal: AbortSignal, options?: RequestInit): Promise<Record<string, unknown>>;
+  driveRequest(url: URL, signal: AbortSignal, options?: RequestInit): Promise<Response>;
   credentials(): GoogleCredentials;
   close(): void;
   revoke(signal: AbortSignal): Promise<void>;
@@ -42,6 +43,22 @@ async function request(url: URL | string, signal: AbortSignal, options: RequestI
     signal.throwIfAborted();
     return data;
   } catch {
+    throw Error("Google unavailable");
+  }
+}
+
+async function rawRequest(url: URL | string, signal: AbortSignal, options: RequestInit) {
+  try {
+    signal.throwIfAborted();
+    const response = await fetch(url, { ...options, signal, redirect: "error", credentials: "omit" });
+    if ([400, 401, 403, 404].includes(response.status)) {
+      throw Object.assign(Error("Google denied"), { status: response.status });
+    }
+    if (!response.ok) throw Object.assign(Error("Google unavailable"), { status: response.status });
+    signal.throwIfAborted();
+    return response;
+  } catch (error) {
+    if (error instanceof Error && ["Google denied", "Google unavailable"].includes(error.message)) throw error;
     throw Error("Google unavailable");
   }
 }
@@ -126,6 +143,22 @@ function session(scopes: GoogleScopes, exchange: Exchange, { tokens: initial, su
     if (life.signal.aborted) deny();
     return data;
   }
+  async function authenticatedRaw(url: URL | string, caller: AbortSignal, options: RequestInit = {}) {
+    if (!tokens) deny();
+    const signal = AbortSignal.any([caller, life.signal]);
+    if (pending || tokens.expires <= Date.now() + 30_000) {
+      if (!tokens.refresh) {
+        await lifecycle?.denied();
+        deny();
+      }
+      refreshing ??= renew(tokens.refresh, signal).finally(() => { refreshing = undefined; });
+      await refreshing;
+    }
+    if (!tokens || signal.aborted) deny();
+    const response = await rawRequest(url, signal, { ...options, headers: { ...options.headers, ...bearer(tokens.access).headers } });
+    if (life.signal.aborted) deny();
+    return response;
+  }
   const reads = googleReads(scopes, (url, caller) => authenticated(url, caller), email);
   return {
     subject, email, scopes, reads, close,
@@ -136,6 +169,20 @@ function session(scopes: GoogleScopes, exchange: Exchange, { tokens: initial, su
         /^\/gmail\/v1\/users\/me\/(?:messages(?:\/[a-zA-Z0-9_-]+|\/send)?|threads\/[a-zA-Z0-9_-]+)$/.test(parsed.pathname) &&
         (!options?.method || options.method === "GET" || (options.method === "POST" && parsed.pathname.endsWith("/messages/send"))));
       try { return await authenticated(url, signal, options); }
+      catch (error) {
+        const status = typeof error === "object" && error !== null && "status" in error ? error.status : undefined;
+        if (typeof status === "number" && [400, 401, 403, 404].includes(status)) throw Object.assign(Error("Google rejected request"), { rejected: true });
+        throw Error("Google unavailable");
+      }
+    },
+    async driveRequest(url, signal, options) {
+      requireGoogle(scopes.drive);
+      const parsed = new URL(url);
+      requireGoogle(parsed.origin === "https://www.googleapis.com" &&
+        (/^\/drive\/v3\/files\/[a-zA-Z0-9_-]+(?:\/export)?$/.test(parsed.pathname) ||
+          (parsed.pathname === "/drive/v3/files" && parsed.searchParams.get("fields") === "files(id)" && parsed.searchParams.get("pageSize") === "1")) &&
+        (!options?.method || options.method === "GET"));
+      try { return await authenticatedRaw(parsed, signal, options); }
       catch (error) {
         const status = typeof error === "object" && error !== null && "status" in error ? error.status : undefined;
         if (typeof status === "number" && [400, 401, 403, 404].includes(status)) throw Object.assign(Error("Google rejected request"), { rejected: true });
@@ -156,12 +203,13 @@ function session(scopes: GoogleScopes, exchange: Exchange, { tokens: initial, su
 }
 
 function permissions(scopes: GoogleScopes) {
-  if (!scopes.gmail && !scopes.calendar) deny();
+  if (!scopes.gmail && !scopes.calendar && !scopes.drive) deny();
   const required = ["openid", "email"];
   if (scopes.gmail) required.push("https://www.googleapis.com/auth/gmail.readonly");
   if (scopes.send) { requireGoogle(scopes.gmail); required.push("https://www.googleapis.com/auth/gmail.send"); }
   if (scopes.calendar) required.push("https://www.googleapis.com/auth/calendar.events.readonly",
     "https://www.googleapis.com/auth/calendar.calendarlist.readonly");
+  if (scopes.drive) required.push("https://www.googleapis.com/auth/drive.file");
   return required;
 }
 

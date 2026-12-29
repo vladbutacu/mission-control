@@ -3,7 +3,7 @@ import { googleChanges, type GoogleDelta, type MailBacklog } from "./changes.ts"
 import { parseFragment, type DefaultTreeAdapterTypes } from "parse5";
 import type { GoogleCalendar } from "../../shared/google-connectors.ts";
 
-export type GoogleScopes = { gmail: boolean; calendar: boolean; send?: boolean };
+export type GoogleScopes = { gmail: boolean; calendar: boolean; drive?: boolean; send?: boolean };
 export type GoogleReads = {
   received(from: number, until: number, signal: AbortSignal): Promise<number[]>;
   eventStarts(calendarId: string, from: number, until: number, signal: AbortSignal): ReturnType<typeof eventStarts>;

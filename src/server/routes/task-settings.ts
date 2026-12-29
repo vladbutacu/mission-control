@@ -1,3 +1,4 @@
+import { reviewTeamPreview, saveReviewTeam } from "../../core/review/team-settings.ts";
 import { extendBudget, initialBudget, validateBudgetPolicy } from "../../core/tasks/execution-budget.ts";
 import { bindTaskRepoTarget } from "../../core/tasks/repo-binding.ts";
 import { launchEditorForTask } from "../../core/editors/launch.ts";
@@ -10,6 +11,21 @@ import { asyncRoute, param, type ServerOptions } from "./helpers.ts";
 
 export function createTaskSettingsRouter(options: ServerOptions) {
   const router = Router();
+  router.get("/tasks/:id/review-team", asyncRoute(async (req, res) => {
+    const task = await getTask(options.root, param(req.params["id"], "id"));
+    if (!task) return void res.status(404).json({ error: "Ticket not found." });
+    try {
+      res.json(await reviewTeamPreview(options.root, task));
+    } catch { res.status(409).json({ error: "Use an idle Code Feature ticket with an available reviewer." }); }
+  }));
+  router.post("/tasks/:id/review-team", asyncRoute(async (req, res) => {
+    const task = await getTask(options.root, param(req.params["id"], "id"));
+    if (!task) return void res.status(404).json({ error: "Ticket not found." });
+    if (typeof req.body?.ref !== "string") return void res.status(400).json({ error: "Preview the team first." });
+    try {
+      res.json(await saveReviewTeam(options.root, task, req.body.ref));
+    } catch { res.status(409).json({ error: "The ticket or reviewer changed. Preview the team again." }); }
+  }));
   router.post(
     "/tasks/:id/execution-budget",
     asyncRoute(async (req, res) => {

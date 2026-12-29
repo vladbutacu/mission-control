@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import type { GoogleAccount, GoogleAttempt, GoogleCalendar, GoogleMonitoring, GoogleProvider, GoogleSettings } from "../../shared/google-connectors.ts";
 import type { ConnectorVault } from "../vault/index.ts";
 import { startLogin } from "./login.ts";
+import { createGoogleDriveAuth } from "./drive-auth.ts";
 import { restoreGoogle, type GoogleClient, type GoogleCredentials, type GoogleGrant } from "./oauth.ts";
 import { requireGoogle, type GoogleReads } from "./reads.ts";
 
@@ -15,7 +16,8 @@ type Connection = Pick<GoogleAccount, "id" | "providerId" | "calendars"> & {
   calendarKeys?: { id: string; key: string }[];
   reply?: { credentials: GoogleCredentials; id: string; expiresAt: number };
 };
-type State = { client?: GoogleClient; clientId?: string; accounts: Connection[] };
+type DriveConnection = { id: string; credentials: GoogleCredentials; paused?: "denied" };
+type State = { client?: GoogleClient; clientId?: string; accounts: Connection[]; drive?: DriveConnection };
 type Attempt = { result: GoogleAttempt; cancel?: () => void };
 type Selection = { share: boolean; calendarIds?: string[]; target?: string; monitor?: boolean };
 type Destination = NonNullable<GoogleSettings["sam"]> & {
@@ -104,6 +106,23 @@ export function createGoogleConnectors(root: string, vault: ConnectorVault) {
     choices.delete(id);
   }
 
+  const driveAuth = createGoogleDriveAuth({
+    client: async () => client(await state()),
+    connection: async () => (await state()).drive,
+    update: (change, committed) => update(data => {
+      const next = change(data.drive);
+      if (next) {
+        data.drive = next;
+        const selected = client(data);
+        if (selected) data.clientId = selected.clientId;
+      }
+      else delete data.drive;
+    }, committed),
+    attempts,
+    stopped: () => stopped,
+    changed: () => sam?.changed(),
+  });
+
   function session(data: State, row: Connection) {
     const { id } = row;
     const existing = sessions.get(id);
@@ -182,7 +201,6 @@ export function createGoogleConnectors(root: string, vault: ConnectorVault) {
     attempts.set(id, { result: { status: "pending" }, cancel: login.cancel });
     return { id, url: login.url };
   }
-
 
   async function connectReply(accountId: string) {
     const data = await state();
@@ -347,6 +365,7 @@ export function createGoogleConnectors(root: string, vault: ConnectorVault) {
 
   return {
     connect, calendars, select, disconnect,
+    driveConnect: driveAuth.connect, driveAccess: driveAuth.access, driveDisconnect: driveAuth.disconnect,
     configure(config: GoogleClient, replace = false) {
       return update(data => {
         requireGoogle(replace ? canReplaceClient(data) :
@@ -373,6 +392,7 @@ export function createGoogleConnectors(root: string, vault: ConnectorVault) {
     },
     async settings(): Promise<GoogleSettings> {
       const data = await state();
+      await driveAuth.access();
       const configured = !!client(data);
       const groups = new Map<string, string>();
       for (const row of data.accounts) {
@@ -382,6 +402,8 @@ export function createGoogleConnectors(root: string, vault: ConnectorVault) {
         configured,
         ...(canReplaceClient(data) && { canReplaceClient: true }),
         ...(sam && { sam: { id: sam.id, model: sam.model, destination: sam.destination } }),
+        ...(data.drive && { drive: { connected: !!configured && driveAuth.connected(), email: data.drive.credentials.email,
+          ...((data.drive.paused || !driveAuth.connected()) && { reconnect: true }) } }),
         accounts: data.accounts.map(row => ({
           id: row.id, group: groups.get(row.credentials.subject)!, providerId: row.providerId,
           email: row.credentials.email, calendars: row.calendars,
@@ -406,6 +428,7 @@ export function createGoogleConnectors(root: string, vault: ConnectorVault) {
       for (const attempt of attempts.values()) attempt.cancel?.();
       attempts.clear();
       for (const id of new Set([...sessions.keys(), ...replySessions.keys()])) drop(id);
+      driveAuth.close();
       sam = undefined;
     },
   };
