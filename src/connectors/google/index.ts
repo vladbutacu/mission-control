@@ -7,6 +7,7 @@ import { createGoogleDriveAuth } from "./drive-auth.ts";
 import { restoreGoogle, type GoogleClient, type GoogleCredentials, type GoogleGrant } from "./oauth.ts";
 import { requireGoogle, type GoogleReads } from "./reads.ts";
 import { createMailboxVerification, type MailboxVerificationRecord } from "./mailbox-verification.ts";
+import { createCalendarMoveAccess } from "./calendar-move.ts";
 
 type Connection = Pick<GoogleAccount, "id" | "providerId" | "calendars"> & {
   credentials: GoogleCredentials;
@@ -16,6 +17,7 @@ type Connection = Pick<GoogleAccount, "id" | "providerId" | "calendars"> & {
   grant?: string;
   calendarKeys?: { id: string; key: string }[];
   reply?: { credentials: GoogleCredentials; id: string; expiresAt: number; verification?: MailboxVerificationRecord };
+  calendarMove?: { credentials: GoogleCredentials; id: string; expiresAt: number };
 };
 type DriveConnection = { id: string; credentials: GoogleCredentials; paused?: "denied" };
 type State = { client?: GoogleClient; clientId?: string; accounts: Connection[]; drive?: DriveConnection };
@@ -45,6 +47,7 @@ export function createGoogleConnectors(root: string, vault: ConnectorVault) {
   const key = "google-" + createHash("sha256").update(resolve(root)).digest("hex");
   const sessions = new Map<string, GoogleGrant>();
   const replySessions = new Map<string, GoogleGrant>();
+  const calendarMoveSessions = new Map<string, GoogleGrant>();
   const choices = new Map<string, GoogleCalendar[]>();
   const denied = new Set<string>();
   const attempts = new Map<string, Attempt>();
@@ -103,6 +106,8 @@ export function createGoogleConnectors(root: string, vault: ConnectorVault) {
     sessions.delete(id);
     replySessions.get(id)?.close();
     replySessions.delete(id);
+    calendarMoveSessions.get(id)?.close();
+    calendarMoveSessions.delete(id);
     denied.delete(id);
     choices.delete(id);
   }
@@ -179,6 +184,7 @@ export function createGoogleConnectors(root: string, vault: ConnectorVault) {
             delete existing.monitor;
             delete existing.calendarKeys;
             delete existing.reply;
+            delete existing.calendarMove;
           } else {
             next.accounts.push({ id: accountId, providerId, credentials, calendars: [] });
           }
@@ -308,6 +314,8 @@ export function createGoogleConnectors(root: string, vault: ConnectorVault) {
     }),
   });
   const verifyMailbox = mailboxVerification.verify;
+  const calendarMove = createCalendarMoveAccess({ state, lookup, client, update, active, attempts,
+    sessions: calendarMoveSessions, stopped: () => stopped });
 
   async function calendars(id: string) {
     const data = await state();
@@ -400,6 +408,7 @@ export function createGoogleConnectors(root: string, vault: ConnectorVault) {
       });
     },
     connectReply, revokeReply, replyAccess, verifyMailbox,
+    connectCalendarMove: calendarMove.connect, calendarMoveAccess: calendarMove.access, revokeCalendarMove: calendarMove.revoke,
     pending(id: string) {
       const attempt = attempts.get(id);
       requireGoogle(attempt);
@@ -436,6 +445,7 @@ export function createGoogleConnectors(root: string, vault: ConnectorVault) {
           shared: configured && active(row),
           ...(row.providerId === "gmail" && { replyAccess: row.reply && row.reply.expiresAt > Date.now() ? "connected" : "off",
             ...(row.reply && row.reply.expiresAt > Date.now() && { replyVerification: row.reply.verification?.state ?? "required" }) }),
+          ...(row.providerId === "google-calendar" && { calendarMoveAccess: row.calendarMove && row.calendarMove.expiresAt > Date.now() ? "connected" : "off" }),
           ...(configured && active(row) && row.monitor && sam && { monitoring: sam.monitoring(row.monitor) }),
           ...((!configured || row.paused === "denied" || denied.has(row.id)) && { reconnect: true }),
         })),
@@ -454,7 +464,7 @@ export function createGoogleConnectors(root: string, vault: ConnectorVault) {
       stopped = true;
       for (const attempt of attempts.values()) attempt.cancel?.();
       attempts.clear();
-      for (const id of new Set([...sessions.keys(), ...replySessions.keys()])) drop(id);
+      for (const id of new Set([...sessions.keys(), ...replySessions.keys(), ...calendarMoveSessions.keys()])) drop(id);
       driveAuth.close();
       sam = undefined;
     },

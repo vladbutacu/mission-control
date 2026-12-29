@@ -1,4 +1,5 @@
 import { GmailReplyAccess } from "./gmail-reply-access.js";
+import { CalendarMoveAccess } from "./calendar-move-access.js";
 import { useEffect, useState } from "preact/hooks";
 import type { GoogleAccount, GoogleCalendar, GoogleSettings } from "../../../shared/google-connectors.ts";
 import { api } from "@ui/data/api.js";
@@ -98,7 +99,7 @@ function AccessDialog({ account, sam, refresh, close }: AccessProps & { close: (
 
   return (
     <EditDialog open title="Access" description={account.email} busy={busy} dirty={dirty} error={error}
-      readOnly={!!account.reconnect || (calendar && !options && !monitored) || (!calendar && !sam && !account.shared)}
+      readOnly={!!account.reconnect || (!calendar && !sam && !account.shared)}
       onClose={close} onSubmit={() => dirty ? submit(false) : close()}
       destructive={{ label: "Disconnect…", confirmText: `Disconnect ${account.email} from ${calendar ? "Google Calendar" : "Gmail"}?`,
         confirmLabel: "Disconnect", onConfirm: () => submit(true) }}>
@@ -124,6 +125,7 @@ function AccessDialog({ account, sam, refresh, close }: AccessProps & { close: (
         </EditGroup>
       )}
       {!calendar && !account.reconnect && <GmailReplyAccess account={account} refresh={refresh} />}
+      {calendar && !account.reconnect && <CalendarMoveAccess account={account} refresh={refresh} />}
       {!account.reconnect && (sam || account.shared) && (
         <EditGroup title="Sam">
           <label class="connector-project-choice">

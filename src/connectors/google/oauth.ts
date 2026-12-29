@@ -9,6 +9,7 @@ export type GoogleGrant = {
   reads: GoogleReads;
   gmailRequest(url: string, signal: AbortSignal, options?: RequestInit): Promise<Record<string, unknown>>;
   driveRequest(url: URL, signal: AbortSignal, options?: RequestInit): Promise<Response>;
+  calendarRequest(url: string, signal: AbortSignal, options?: RequestInit): Promise<Record<string, unknown>>;
   credentials(): GoogleCredentials;
   close(): void;
   revoke(signal: AbortSignal): Promise<void>;
@@ -189,6 +190,21 @@ function session(scopes: GoogleScopes, exchange: Exchange, { tokens: initial, su
         throw Error("Google unavailable");
       }
     },
+    async calendarRequest(url, signal, options = {}) {
+      requireGoogle(scopes.calendarWrite);
+      const parsed = new URL(url);
+      requireGoogle(parsed.origin === "https://www.googleapis.com" &&
+        /^\/calendar\/v3\/calendars\/[^/]+\/events\/[a-zA-Z0-9_-]+$/.test(parsed.pathname) &&
+        (!options.method || options.method === "GET" || options.method === "PATCH"));
+      try { return await authenticated(parsed, signal, options); }
+      catch (error) {
+        const status = typeof error === "object" && error !== null && "status" in error ? error.status : undefined;
+        if (typeof status === "number" && [400, 401, 403, 404, 412].includes(status)) {
+          throw Object.assign(Error("Google rejected request"), { rejected: true, status });
+        }
+        throw Error("Google unavailable");
+      }
+    },
     credentials() {
       if (!tokens) deny();
       return { subject, email, tokens };
@@ -207,8 +223,11 @@ function permissions(scopes: GoogleScopes) {
   const required = ["openid", "email"];
   if (scopes.gmail) required.push("https://www.googleapis.com/auth/gmail.readonly");
   if (scopes.send) { requireGoogle(scopes.gmail); required.push("https://www.googleapis.com/auth/gmail.send"); }
-  if (scopes.calendar) required.push("https://www.googleapis.com/auth/calendar.events.readonly",
-    "https://www.googleapis.com/auth/calendar.calendarlist.readonly");
+  if (scopes.calendar) required.push("https://www.googleapis.com/auth/calendar.calendarlist.readonly");
+  if (scopes.calendarWrite) {
+    requireGoogle(scopes.calendar);
+    required.push("https://www.googleapis.com/auth/calendar.events");
+  } else if (scopes.calendar) required.push("https://www.googleapis.com/auth/calendar.events.readonly");
   if (scopes.drive) required.push("https://www.googleapis.com/auth/drive.file");
   return required;
 }

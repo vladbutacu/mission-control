@@ -9,6 +9,7 @@ import { viewerInput } from "../service/viewer-input.ts";
 import { mcpReads, mcpScope, refreshMcpSources } from "./mcp-read.ts";
 import { lockAfterSourceRead } from "./source-tool-lock.ts";
 import { ticketSession } from "./ticket-session.ts";
+import { ticketFollowupReply } from "./ticket-followup-reply.ts";
 import { hash, randomUUID } from "node:crypto";
 import { engineeringAccess } from "../engineering-status.ts";
 import { engineeringSession } from "./engineering-session.ts";
@@ -38,7 +39,7 @@ import { inventory, routineTool } from "./routines.ts";
 import { desktopReminder } from "./desktop-reminder.ts";
 import { createScheduler } from "./scheduler.ts";
 import { agenda, reminderTool, reportNotice } from "./reminders.ts";
-import { findSpace, openPersonalStore } from "./store.ts";
+import { visibleReceipt, findSpace, openPersonalStore } from "./store.ts";
 
 type Watch = (reset: boolean) => void;
 export type PersonalChannel = {
@@ -249,7 +250,7 @@ export async function openChannel(config: SamConfig, read: () => Promise<ViewerS
         if (!current()) return finish(409);
         const shared = sources.map(({ providerId, email, calendars }) => ({ providerId, email, calendars }));
         return finish(200, { ...snapshot, conversation: true, chat: queue.project(saved),
-          personal: { slack: slackSettings, drive: driveSettings, name, model, destination, timeZone, dashboard, context, ...(briefingSettings && { briefings: briefingSettings }), ...(projectSettings && { engineering: projectSettings }), ...(knowledgeSettings && { knowledge: knowledgeSettings }), sources: shared, accounts, records, routines: inventory(space), receipt: space?.receipt,
+          personal: { slack: slackSettings, drive: driveSettings, name, model, destination, timeZone, dashboard, context, ...(briefingSettings && { briefings: briefingSettings }), ...(projectSettings && { engineering: projectSettings }), ...(knowledgeSettings && { knowledge: knowledgeSettings }), sources: shared, accounts, records, routines: inventory(space), receipt: visibleReceipt(data, grants),
             proposal: queue.busy(saved.id) ? undefined : decisions.preview(session),
             ...updates, ...agenda(space, updates.inbox, timeZone) } });
       }
@@ -274,7 +275,7 @@ export async function openChannel(config: SamConfig, read: () => Promise<ViewerS
         if (!stateRoot) return finish(404);
         let tickets = ticketSessions.get(dashboard);
         if (!tickets) {
-          tickets = ticketSession(stateRoot, state, dashboard);
+          tickets = ticketSession(stateRoot, state, dashboard, ticketFollowupReply({ state, ...(google && { google }), actions, decisions, notify: () => notify(false) }));
           ticketSessions.set(dashboard, tickets);
         }
         return tickets.handle(session, req, current, finish);

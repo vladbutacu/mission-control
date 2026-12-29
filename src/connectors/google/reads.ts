@@ -3,7 +3,7 @@ import { googleChanges, type GoogleDelta, type MailBacklog } from "./changes.ts"
 import { parseFragment, type DefaultTreeAdapterTypes } from "parse5";
 import type { GoogleCalendar } from "../../shared/google-connectors.ts";
 
-export type GoogleScopes = { gmail: boolean; calendar: boolean; drive?: boolean; send?: boolean };
+export type GoogleScopes = { gmail: boolean; calendar: boolean; drive?: boolean; send?: boolean; calendarWrite?: boolean };
 export type GoogleReads = {
   received(from: number, until: number, signal: AbortSignal): Promise<number[]>;
   eventStarts(calendarId: string, from: number, until: number, signal: AbortSignal): ReturnType<typeof eventStarts>;
@@ -12,9 +12,10 @@ export type GoogleReads = {
   readMail(id: string, signal: AbortSignal): Promise<unknown>;
   thread(id: string, signal: AbortSignal): Promise<unknown>;
   event(calendarId: string, eventId: string, signal: AbortSignal): Promise<{
-    title: string; from: string; until: string; version: string;
+    title: string; from: string; until: string; version: string; startTimeZone?: string; endTimeZone?: string;
+    attendees: string[]; attendeesOmitted: boolean; writable: boolean; allDay: boolean; recurring: boolean;
   }>;
-  calendars(signal: AbortSignal): Promise<GoogleCalendar[]>;
+  calendars(signal: AbortSignal): Promise<(GoogleCalendar & { writable: boolean })[]>;
   events(calendarId: string, from: string, to: string, query: string | undefined, page: string | undefined, signal: AbortSignal): Promise<unknown>;
 };
 
@@ -170,12 +171,12 @@ export function googleReads(scopes: GoogleScopes, get: Get, mailbox?: string): G
     },
     async calendars(signal) {
       if (!scopes.calendar) throw Error("Google denied");
-      const calendars: GoogleCalendar[] = [];
+      const calendars: (GoogleCalendar & { writable: boolean })[] = [];
       const seen = new Set<string>();
       const url = new URL("https://www.googleapis.com/calendar/v3/users/me/calendarList");
       url.search = new URLSearchParams({
         minAccessRole: "reader", showHidden: "true", maxResults: "250",
-        fields: "nextPageToken,items(id,summary,summaryOverride,primary,accessRole,deleted)"
+          fields: "nextPageToken,items(id,summary,summaryOverride,primary,accessRole,deleted,timeZone)"
       }).toString();
       while (true) {
         const result = await get(new URL(url), signal);
@@ -184,7 +185,9 @@ export function googleReads(scopes: GoogleScopes, get: Get, mailbox?: string): G
           if (item["deleted"] || (role !== "reader" && role !== "writer" && role !== "owner")) continue;
           const id = string(item["id"]);
           const label = string(item["summaryOverride"] || item["summary"] || id);
-          calendars.push({ id, label, primary: item["primary"] === true });
+          calendars.push({ id, label, primary: item["primary"] === true,
+            writable: ["writer", "owner"].includes(String(item["accessRole"])),
+            ...(typeof item["timeZone"] === "string" && { timeZone: item["timeZone"] }) });
         }
         const { nextPageToken } = nextPage(result);
         if (!nextPageToken) return calendars;
@@ -197,13 +200,21 @@ export function googleReads(scopes: GoogleScopes, get: Get, mailbox?: string): G
       requireGoogle(scopes.calendar && calendarId !== "." && calendarId !== ".." && /^[a-zA-Z0-9_-]+$/.test(eventId));
       const url = new URL("https://www.googleapis.com/calendar/v3/calendars/" +
         encodeURIComponent(string(calendarId)) + "/events/" + encodeURIComponent(eventId));
-      url.searchParams.set("fields", "id,etag,summary,status,start,end");
+      url.searchParams.set("fields", "id,etag,summary,status,start,end,attendees(email,responseStatus),attendeesOmitted,recurrence,recurringEventId,locked");
       const event = await get(url, signal);
       requireGoogle(event["id"] === eventId && ["confirmed", "tentative"].includes(string(event["status"])));
-      const from = string(record(event["start"])["dateTime"]);
-      const until = string(record(event["end"])["dateTime"]);
-      requireGoogle(instant(from) < instant(until));
-      return { title: string(event["summary"]), from, until, version: string(event["etag"]) };
+      const start = record(event["start"]);
+      const end = record(event["end"]);
+      const allDay = typeof start["date"] === "string" || typeof end["date"] === "string";
+      const from = string(allDay ? start["date"] : start["dateTime"]);
+      const until = string(allDay ? end["date"] : end["dateTime"]);
+      if (!allDay) requireGoogle(instant(from) < instant(until));
+      const attendees = entries(event["attendees"]).map(row => string(row["email"]));
+      return { title: string(event["summary"]), from, until, version: string(event["etag"]),
+        ...(typeof start["timeZone"] === "string" && { startTimeZone: start["timeZone"] }),
+        ...(typeof end["timeZone"] === "string" && { endTimeZone: end["timeZone"] }),
+        attendees, attendeesOmitted: event["attendeesOmitted"] === true,
+        writable: event["locked"] !== true, allDay, recurring: !!event["recurrence"] || !!event["recurringEventId"] };
     },
     async events(calendarId, from, to, query, page, signal) {
       if (!scopes.calendar) throw Error("Google denied");

@@ -1,6 +1,6 @@
 export type GoogleProvider = "gmail" | "google-calendar";
 
-export type GoogleCalendar = { id: string; label: string; primary: boolean };
+export type GoogleCalendar = { id: string; label: string; primary: boolean; writable?: boolean; timeZone?: string };
 
 type CheckStatus = {
   state: "checking" | "current" | "delayed" | "gap";
@@ -29,6 +29,7 @@ export type GoogleAccount = {
   shared: boolean;
   replyAccess?: "connected" | "off";
   replyVerification?: "required" | "unconfirmed" | "verified";
+  calendarMoveAccess?: "connected" | "off";
   monitoring?: GoogleMonitoring;
   reconnect?: boolean;
 };

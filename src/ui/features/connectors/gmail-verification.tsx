@@ -61,7 +61,7 @@ export function GmailVerification({ account, path, refresh }: {
           target="_blank" rel="noopener noreferrer">View reply in Gmail</a>}
       </>
       : state === "unconfirmed" ? <>
-        <span role="status">{busy ? "Checking Gmail…" : "Submission unconfirmed. Check the sent message without sending again."}</span>
+        <span role="status">{busy ? "Checking Gmail…" : "Submission unconfirmed. Check Gmail without sending again. If the reply is missing from Sent, remove reply access and grant it again to review a new test."}</span>
         <button type="button" class="btn" disabled={busy} onClick={() => void decide({ action: "reconcile" })}>Check Gmail</button>
       </> : <>
         <span role="status" class="edit-row-hint">{state === "no-thread"

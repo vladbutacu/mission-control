@@ -72,6 +72,13 @@ export function createGoogleRouter(google: GoogleConnectors) {
     await google.revokeReply(param(req.params["id"], "id"));
     res.sendStatus(204);
   }));
+  router.post("/accounts/:id/calendar-move", asyncRoute(async (req, res) => {
+    res.json(await google.connectCalendarMove(param(req.params["id"], "id")));
+  }));
+  router.delete("/accounts/:id/calendar-move", asyncRoute(async (req, res) => {
+    await google.revokeCalendarMove(param(req.params["id"], "id"));
+    res.sendStatus(204);
+  }));
   router.delete("/accounts/:id", asyncRoute(async (req, res) => {
     res.json(await google.disconnect(param(req.params["id"], "id")));
   }));

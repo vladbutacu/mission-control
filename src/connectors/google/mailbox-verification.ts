@@ -12,7 +12,7 @@ export type MailboxSession = {
   request(url: string, options?: RequestInit): Promise<Record<string, unknown>>;
 };
 type Account = { email: string; grantId: string; expiresAt: number; verification?: MailboxVerificationRecord };
-type Preview = { accountId: string; grantId: string; target: ReplyTarget; expiresAt: number };
+type Preview = { accountId: string; grantId: string; target: ReplyTarget; snapshot: string; expiresAt: number };
 
 function mailbox(value: string) {
   const match = /^(?:[^<>,;]+\s*<([^<>]+)>|([^<>]+))$/.exec(value.trim());
@@ -60,6 +60,11 @@ export function createMailboxVerification(options: {
   const inFlight = new Set<string>();
   const body = verificationSubject;
 
+  function snapshot(thread: unknown) {
+    const rows = entries(record(thread)["messages"]).map(item => [item["id"], record(item["payload"])["headers"]]);
+    return createHash("sha256").update(JSON.stringify(rows)).digest("hex");
+  }
+
   async function search(mail: MailboxSession, email: string) {
     const query = `in:sent -in:drafts from:me to:${email} subject:"${verificationSubject}"`;
     const seen = new Set<string>();
@@ -74,8 +79,9 @@ export function createMailboxVerification(options: {
         const metadata = await mail.request(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=minimal`);
         const labels = metadata["labelIds"];
         if (!Array.isArray(labels) || !labels.includes("SENT") || labels.includes("DRAFT") || labels.includes("TRASH") || metadata["threadId"] !== threadId) continue;
-        const target = selfAddressedTarget(await mail.thread(threadId, AbortSignal.timeout(15_000)), email);
-        if (target) return target;
+        const thread = await mail.thread(threadId, AbortSignal.timeout(15_000));
+        const target = selfAddressedTarget(thread, email);
+        if (target) return { target, snapshot: snapshot(thread) };
       }
       page = typeof data["nextPageToken"] === "string" ? data["nextPageToken"] : undefined;
       if (!page) break;
@@ -95,19 +101,20 @@ export function createMailboxVerification(options: {
     if (input.action === "reconcile") {
       if (!saved) return { state: "stale" };
       if (saved.state === "verified") return { state: "verified", thread: saved.target.thread };
-      if (!await reconcileReply(saved.target, saved.bodyHash, saved.intent, mail.request)) return { state: "unconfirmed", thread: saved.target.thread };
+      if (!await reconcileReply(saved.target, saved.bodyHash, saved.intent, mail.request, account.email)) return { state: "unconfirmed", thread: saved.target.thread };
       await options.save(accountId, mail.id, saved.intent, { ...saved, state: "verified" });
       return { state: "verified", thread: saved.target.thread };
     }
     if (input.action === "preview") {
       if (saved) return { state: saved.state, thread: saved.target.thread };
-      const target = await search(mail, account.email);
-      if (!target) return { state: "no-thread" };
+      const match = await search(mail, account.email);
+      if (!match) return { state: "no-thread" };
+      const { target } = match;
       const ref = randomUUID();
       const expiresAt = Date.now() + 5 * 60_000;
       for (const [key, value] of previews) if (value.expiresAt <= Date.now()) previews.delete(key);
       if (previews.size >= 16) previews.delete(previews.keys().next().value!);
-      previews.set(ref, { accountId, grantId: mail.id, target, expiresAt });
+      previews.set(ref, { accountId, grantId: mail.id, ...match, expiresAt });
       return { state: "preview", ref, account: account.email, to: target.to, subject: target.subject, body, thread: target.thread, expiresAt };
     }
     const preview = previews.get(input.ref);
@@ -116,8 +123,9 @@ export function createMailboxVerification(options: {
     inFlight.add(input.ref);
     previews.delete(input.ref);
     try {
-      const current = selfAddressedTarget(await mail.thread(preview.target.thread, AbortSignal.timeout(15_000)), account.email);
-      if (preview.expiresAt <= Date.now() || !current || JSON.stringify(current) !== JSON.stringify(preview.target)) return { state: "stale" };
+      const thread = await mail.thread(preview.target.thread, AbortSignal.timeout(15_000));
+      const current = selfAddressedTarget(thread, account.email);
+      if (preview.expiresAt <= Date.now() || !current || snapshot(thread) !== preview.snapshot || current.thread !== preview.target.thread) return { state: "stale" };
       const intent = randomUUID();
       const attempt = { state: "unconfirmed" as const, intent, target: current, bodyHash: createHash("sha256").update(body).digest("hex") };
       await options.save(accountId, mail.id, undefined, attempt);

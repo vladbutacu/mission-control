@@ -1,11 +1,15 @@
 import { useEffect, useState } from "preact/hooks";
-import type { TicketControl, TicketDraft, TicketLink, TicketPreview, TicketRecovery, TicketSettings } from "../../../../shared/assistant-tickets.ts";
+import type { TicketAssociation, TicketControl, TicketDraft, TicketFollowup, TicketFollowupOptions, TicketLink, TicketPreview, TicketRecovery, TicketSettings } from "../../../../shared/assistant-tickets.ts";
 
 export function TicketPanel({ control, chatId, inboxRef, excerpt, close }: {
   control: TicketControl; chatId?: string | undefined; inboxRef?: string | undefined; excerpt?: string | undefined; close: () => void;
 }) {
   const [settings, setSettings] = useState<TicketSettings>();
   const [links, setLinks] = useState<TicketLink[]>([]);
+  const [associations, setAssociations] = useState<TicketAssociation[]>([]);
+  const [followups, setFollowups] = useState<Record<string, TicketFollowup>>({});
+  const [followupOptions, setFollowupOptions] = useState<Record<string, TicketFollowupOptions>>({});
+  const [selections, setSelections] = useState<Record<string, { environment: string; milestone: TicketFollowup["selection"]["milestone"] }>>({});
   const [recoveries, setRecoveries] = useState<TicketRecovery[]>([]);
   const [grant, setGrant] = useState<{ ref: string; name: string }>();
   const [preview, setPreview] = useState<TicketPreview>();
@@ -21,6 +25,18 @@ export function TicketPanel({ control, chatId, inboxRef, excerpt, close }: {
   async function load() {
     setSettings(await control({ action: "settings" }) as TicketSettings);
     setLinks(await control({ action: "links" }) as TicketLink[]);
+    if (inboxRef || chatId) {
+      const current = await control({ action: "origin-associations", ...(inboxRef ? { inboxRef } : chatId ? { chatId } : {}) }) as TicketAssociation[];
+      setAssociations(current);
+      const options = await Promise.all(current.map(async association => [association.ref,
+        await control({ action: "followup-options", ref: association.ref }) as TicketFollowupOptions] as const));
+      const mapped = Object.fromEntries(options);
+      setFollowupOptions(mapped);
+      setSelections(Object.fromEntries(options.map(([ref, value]) => [ref, {
+        environment: value.selection?.environment ?? value.environments[0] ?? "",
+        milestone: value.selection?.milestone ?? "merged",
+      }])));
+    }
     setRecoveries(await control({ action: "recoveries" }) as TicketRecovery[]);
   }
   useEffect(() => { void load().catch(() => setError("Couldn’t load ticket settings.")); }, []);
@@ -60,6 +76,54 @@ export function TicketPanel({ control, chatId, inboxRef, excerpt, close }: {
     <button type="button" onClick={close}>Close</button>
     {error && <p role="alert">{error}</p>}
     {result && <p role="status">Ticket <a href={result.url} target="_blank" rel="noopener noreferrer">{result.title}</a></p>}
+    {!preview && associations.map(association => <section key={association.ref} aria-label={`Customer follow-up for ${association.link.title}`}>
+      {(() => {
+      const selected = selections[association.ref] ?? { environment: "", milestone: "merged" as const };
+      const draft = followups[association.ref];
+      return <>
+      <h3>Customer follow-up</h3>
+      <p>Linked ticket · <a href={association.link.url} target="_blank" rel="noopener noreferrer">{association.link.title}</a></p>
+      <label>Environment
+        <select value={selected.environment} onChange={e => {
+          setSelections({ ...selections, [association.ref]: { ...selected, environment: e.currentTarget.value } });
+          const next = { ...followups }; delete next[association.ref]; setFollowups(next);
+        }}>
+          <option value="">Choose after loading evidence</option>
+          {followupOptions[association.ref]?.environments.map(value => <option key={value} value={value}>
+            {value === "unverified" ? "No verified environment" : value}
+          </option>)}
+        </select>
+      </label>
+      <label>Milestone
+        <select value={selected.milestone} onChange={e => {
+          setSelections({ ...selections, [association.ref]: { ...selected, milestone: e.currentTarget.value as TicketFollowup["selection"]["milestone"] } });
+          const next = { ...followups }; delete next[association.ref]; setFollowups(next);
+        }}>
+          <option value="merged">Merged</option><option value="deployed">Deployed</option><option value="validated">Validated</option>
+        </select>
+      </label>
+      <button type="button" disabled={busy || !selected.environment} onClick={() => void run(async () => {
+        const next = await control({ action: "followup", ref: association.ref, ...selected }) as TicketFollowup;
+        setFollowups({ ...followups, [association.ref]: next });
+      })}>Prepare update</button>
+      {draft && <>
+        <h4>Supporting delivery events</h4>
+        {draft.supportingEvents.length ? <ul>{draft.supportingEvents.map((event, i) => <li key={i}>{event}</li>)}</ul> : <p>No verified delivery events for this milestone.</p>}
+        <label>Proposed response<textarea value={draft.body} maxLength={8192} onInput={e => setFollowups({ ...followups, [association.ref]: { ...draft, body: e.currentTarget.value } })} /></label>
+        <p>{draft.qualified ? "This update is qualified because the selected milestone is not verified." : "The selected milestone is supported by delivery evidence."}</p>
+        {inboxRef && <button type="button" disabled={busy} onClick={() => void run(async () => {
+          await control({ action: "reply-preview", ref: association.ref, environment: draft.selection.environment,
+            milestone: draft.selection.milestone, fingerprint: draft.fingerprint, body: draft.body });
+          close();
+        })}>Review reply in Gmail</button>}
+      </>}
+      <button type="button" disabled={busy} onClick={() => void run(async () => {
+        await control({ action: "unlink", ref: association.ref });
+        const next = { ...followups }; delete next[association.ref]; setFollowups(next); await load();
+      })}>Unlink conversation</button>
+      </>;
+      })()}
+    </section>)}
     {settings && <>
       {!preview && <details>
         <summary>Creation access</summary>

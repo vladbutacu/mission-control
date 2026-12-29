@@ -61,7 +61,7 @@ export function replyMessage(target: ReplyTarget, body: string, intent?: string,
 }
 
 export async function dispatchReply(target: ReplyTarget, body: string, intent: string, request: Request,
-  persist: () => Promise<boolean | void>, sender?: string): Promise<ReplyOutcome> {
+  persist: () => Promise<boolean | void>, sender: string): Promise<ReplyOutcome> {
   const raw = replyMessage(target, body, intent, sender);
   // A durable intent must be committed before the only send attempt.
   if (await persist() === false) return "unconfirmed";
@@ -72,7 +72,7 @@ export async function dispatchReply(target: ReplyTarget, body: string, intent: s
     });
     submitted = true;
     if (typeof sent["id"] !== "string" || sent["threadId"] !== target.thread) return "unconfirmed";
-    return await verifyReply(target, body, intent, request, sent["id"], false) ? "verified" : "unconfirmed";
+    return await verifyReply(target, body, intent, request, sent["id"], false, sender) ? "verified" : "unconfirmed";
   } catch (error) {
     return !submitted && typeof error === "object" && error !== null && "rejected" in error && error.rejected === true
       ? "rejected" : "unconfirmed";
@@ -80,11 +80,15 @@ export async function dispatchReply(target: ReplyTarget, body: string, intent: s
 }
 
 async function verifyReply(target: ReplyTarget, body: string, intent: string, request: Request, message: string,
-  hashed: boolean) {
+  hashed: boolean, sender: string) {
   const sent = await request("https://gmail.googleapis.com/gmail/v1/users/me/messages/" + id(message) + "?format=full");
   if (sent["threadId"] !== target.thread || !Array.isArray(sent["labelIds"]) || !sent["labelIds"].includes("SENT")) return false;
   const payload = record(sent["payload"]);
-  if (sent["id"] !== message || header(payload, "x-mc-intent") !== intentDigest(intent) || header(payload, "cc") || header(payload, "bcc") || address(header(payload, "to")) !== target.to ||
+  const names = entries(payload["headers"]).map(row => string(row["name"]).toLowerCase());
+  if (payload["mimeType"] !== "text/plain" || names.includes("cc") || names.includes("bcc") ||
+      ["from", "to", "subject", "x-mc-intent", "in-reply-to"].some(key => names.filter(name => name === key).length !== 1) ||
+      address(header(payload, "from")).toLowerCase() !== sender.toLowerCase()) return false;
+  if (sent["id"] !== message || header(payload, "x-mc-intent") !== intentDigest(intent) || address(header(payload, "to")) !== target.to ||
     header(payload, "in-reply-to") !== target.messageId) return false;
   const data = record(payload["body"])["data"];
   if (typeof data !== "string" || header(payload, "subject") !== target.subject) return false;
@@ -96,12 +100,12 @@ async function verifyReply(target: ReplyTarget, body: string, intent: string, re
 }
 
 // Gmail can replace Message-ID. Locate the one matching intent within the original thread.
-export async function reconcileReply(target: ReplyTarget, bodyHash: string, intent: string, request: Request) {
+export async function reconcileReply(target: ReplyTarget, bodyHash: string, intent: string, request: Request, sender: string) {
   const thread = await request("https://gmail.googleapis.com/gmail/v1/users/me/threads/" + id(target.thread) +
     "?format=metadata&metadataHeaders=X-MC-Intent");
   const matches = entries(thread["messages"]).filter(item =>
     header(record(item["payload"]), "x-mc-intent") === intentDigest(intent));
   const message = matches[0]?.["id"];
   return matches.length === 1 && typeof message === "string" &&
-    verifyReply(target, bodyHash, intent, request, message, true);
+    verifyReply(target, bodyHash, intent, request, message, true, sender);
 }

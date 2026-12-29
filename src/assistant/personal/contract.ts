@@ -92,9 +92,12 @@ export type PersonalRoutine = { ref: string; text: string; minutes: number; next
   state: "active" | "paused"; renewal?: true; lastRun?: number; history: { at: number; description: string }[] };
 export type GoogleChangeDraft = { kind: "mail"; account: string; to: string; subject: string; body: string; reply?: ReplyTarget } |
   { kind: "event"; account: string; calendar: string; event: string; title: string; from: string; until: string;
-    start: string; end: string };
+    start: string; end: string; startTimeZone: string; endTimeZone: string; attendees: string[]; notification: "none" | "all";
+    conflicts: { title: string; from: string; until: string }[] };
 export type GooglePreview = { ref: string; kind: "google"; allowed: boolean; change: GoogleChangeDraft };
-export type GoogleReceipt = { state: "verified" | "unverified" | "stale" | "rejected"; kind: GoogleChangeDraft["kind"]; at: number; reply?: { target: ReplyTarget; account: string; intent: string; bodyHash: string } };
+export type GoogleReceipt = { state: "verified" | "unverified" | "stale" | "rejected"; kind: GoogleChangeDraft["kind"]; at: number;
+  reply?: { target: ReplyTarget; account: string; intent: string; bodyHash: string };
+  move?: { intent: string; account: string; calendarId: string; event: string; start: string; end: string; version: string } };
 export type PersonalProposal = MemoryProposal | ReminderProposal | RoutineProposal | GooglePreview;
 export type PersonalOperation = "dismiss" | "confirm" | "cancel" | "correct" | "forget" | "unlink" | "keep" | "complete" | "edit-reminder" | "remove-reminder" |
   "edit-routine" | "pause" | "resume" | "renew" | "remove-routine" | "revise" | "reconcile";

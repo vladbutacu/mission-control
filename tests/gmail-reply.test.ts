@@ -27,7 +27,7 @@ it("never resends after a timeout and reconciles by the persisted message id", a
     if (init?.method === "POST") throw Error("timeout after acceptance");
     return { messages: [{ id: "sent1" }] };
   });
-  const result = await dispatchReply(replyTarget(thread), "Thanks", "intent1", request, async () => {});
+  const result = await dispatchReply(replyTarget(thread), "Thanks", "intent1", request, async () => {}, "me@example.test");
   expect(result).toBe("unconfirmed");
   expect(request.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
 });

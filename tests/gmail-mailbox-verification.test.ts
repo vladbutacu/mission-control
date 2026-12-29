@@ -14,7 +14,7 @@ const message = (patch: Record<string, unknown> = {}) => ({
 });
 const thread = (...messages: unknown[]) => ({ id: "thread1", messages: messages.length ? messages : [message()] });
 
-function service(options: { accepted?: boolean } = {}) {
+function service(options: { accepted?: boolean; sender?: string; mime?: string; extraTo?: boolean; crash?: boolean } = {}) {
   let saved: MailboxVerificationRecord | undefined;
   let latest = thread();
   let sent = false;
@@ -32,7 +32,9 @@ function service(options: { accepted?: boolean } = {}) {
         if (options.accepted) throw Error("lost send response");
         return { id: "sent1", threadId: "thread1" };
       }
-      return { id: "sent1", threadId: "thread1", labelIds: ["SENT"], payload: { headers: [
+      return { id: "sent1", threadId: "thread1", labelIds: ["SENT"], payload: { mimeType: options.mime ?? "text/plain", headers: [
+        { name: "From", value: options.sender ?? email },
+        ...(options.extraTo ? [{ name: "To", value: "extra@example.test" }] : []),
         { name: "Message-ID", value: "<changed@mail.gmail.com>" },
         { name: "X-MC-Intent", value: saved ? createHash("sha256").update(saved.intent).digest("hex") : "" },
         { name: "To", value: email }, { name: "In-Reply-To", value: "<message1@example.test>" },
@@ -46,6 +48,7 @@ function service(options: { accepted?: boolean } = {}) {
     save: async (_accountId, grantId, expectedIntent, value) => {
       if (grantId !== account.grantId || saved?.intent !== expectedIntent) throw Error("grant or attempt changed");
       saved = value;
+      if (options.crash && saved?.state === "unconfirmed") throw Error("interrupted");
     },
   });
   return { create, calls, state: () => saved, replaceThread: (value: ReturnType<typeof thread>) => { latest = value; } };
@@ -115,5 +118,37 @@ it("skips unrelated self-addressed conversations even when Gmail search includes
   unrelated.payload.headers[3]!.value = "Password Reset";
   fake.replaceThread(thread(unrelated));
   expect(await fake.create().verify("account1", { action: "preview" })).toEqual({ state: "no-thread" });
+  expect(fake.calls).not.toContain("POST");
+});
+
+it.each([{ sender: "another@example.test" }, { mime: "text/html" }, { extraTo: true }])(
+  "keeps mismatched readback unresolved across restart (%j)", async options => {
+    const fake = service(options);
+    const verification = fake.create();
+    const preview = await verification.verify("account1", { action: "preview" });
+    if (preview.state !== "preview") throw Error("Expected a preview");
+    expect((await verification.verify("account1", { action: "send", ref: preview.ref })).state).toBe("unconfirmed");
+    expect((await fake.create().verify("account1", { action: "reconcile" })).state).toBe("unconfirmed");
+    expect(fake.calls.filter(method => method === "POST")).toHaveLength(1);
+  });
+
+it("invalidates approval when an earlier message is removed", async () => {
+  const fake = service();
+  fake.replaceThread(thread(message({ id: "earlier" }), message()));
+  const verification = fake.create();
+  const preview = await verification.verify("account1", { action: "preview" });
+  if (preview.state !== "preview") throw Error("Expected a preview");
+  fake.replaceThread(thread());
+  expect((await verification.verify("account1", { action: "send", ref: preview.ref })).state).toBe("stale");
+  expect(fake.calls).not.toContain("POST");
+});
+
+it("never resends an intent recovered before dispatch", async () => {
+  const fake = service({ crash: true });
+  const verification = fake.create();
+  const preview = await verification.verify("account1", { action: "preview" });
+  if (preview.state !== "preview") throw Error("Expected a preview");
+  await expect(verification.verify("account1", { action: "send", ref: preview.ref })).rejects.toThrow("interrupted");
+  expect((await fake.create().verify("account1", { action: "reconcile" })).state).toBe("unconfirmed");
   expect(fake.calls).not.toContain("POST");
 });

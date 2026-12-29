@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 import { settings } from "./fixtures/assistant-personal.ts";
 
 it("recovers a lost Gmail response after restart and unlocks replies only for the verified grant", async () => {
-  const { api, origin, google, connect, share, accountPath, reopen } = await settings();
+  const { api, origin, google, connect, share, accountPath, destination, reopen } = await settings();
   const id = await connect("gmail");
   await share(id);
   const source = (await google.sources())[0]!;
@@ -18,7 +18,7 @@ it("recovers a lost Gmail response after restart and unlocks replies only for th
   const local = globalThis.fetch;
   const message = (sent: boolean, messageId: string) => ({
     id: sent ? "test" : "seed", threadId: "self", labelIds: ["SENT"],
-    payload: { headers: [
+    payload: { mimeType: "text/plain", headers: [
       { name: "From", value: "Sample <one@example.test>" }, { name: "To", value: "one@example.test" },
       { name: "Subject", value: sent ? "Re: Mission Control reply verification" : "Mission Control reply verification" }, { name: "Message-ID", value: messageId },
       ...(sent ? [{ name: "X-MC-Intent", value: sentId }, { name: "In-Reply-To", value: "<seed@example.test>" }] : [])
@@ -57,12 +57,15 @@ it("recovers a lost Gmail response after restart and unlocks replies only for th
   expect(await google.replyAccess(source)).toBeUndefined();
   google.close();
   const restored = reopen();
+  restored.attach(destination);
   try {
     expect((await restored.settings()).accounts[0]?.replyVerification).toBe("unconfirmed");
     expect((await restored.verifyMailbox(id, { action: "preview" })).state).toBe("unconfirmed");
     expect((await restored.verifyMailbox(id, { action: "reconcile" })).state).toBe("verified");
     expect((await restored.settings()).accounts[0]?.replyVerification).toBe("verified");
+    expect(await restored.replyAccess(source)).toBeDefined();
     await restored.revokeReply(id);
+    expect(await restored.replyAccess(source)).toBeUndefined();
     expect((await restored.settings()).accounts[0]?.replyAccess).toBe("off");
     expect(sends).toBe(1);
   } finally { restored.close(); }
