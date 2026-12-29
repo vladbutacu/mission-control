@@ -1,3 +1,4 @@
+import { useCatalogState } from "@ui/shared/components/catalog-session.js";
 import type {
   ConnectorConnection,
   ProjectSelection,
@@ -33,18 +34,20 @@ function ConnectorsView({ state }: { state: ConnectorsState }) {
   const [synced, setSynced] = useState(new Map<string, { account: ConnectorConnection; resources: ConnectorResourceOption[] }>());
   const [syncingClickUpConnectionIds, setSyncingClickUpConnectionIds] = useState<Set<string>>(new Set());
   const active = state.connections.filter(row => row.status === "connected");
-  const [choices, setChoices] = useState<Record<string, string | null>>(() =>
+  const [choices, setChoices] = useCatalogState<Record<string, string | null>>("connectors.accounts", () =>
     Object.fromEntries(state.providers.map(provider => {
       const accounts = active.filter(row => row.providerId === provider.id);
       return [provider.id, accounts.length === 1 ? accounts[0]?.id ?? "" : ""];
     }))
   );
   function choose(provider: string, id: string | null) {
+    if (target.provider === provider) setTarget({ provider, account: null });
     setChoices(previous => ({ ...previous, [provider]: id }));
   }
   const [announcement, setAnnouncement] = useState("");
-  const [query, setQuery] = useState("");
-  const [target, setTarget] = useState(connectorTarget);
+  const [query, setQuery] = useCatalogState("connectors.query", "");
+  const [link] = useState(connectorTarget);
+  const [target, setTarget] = useCatalogState("connectors.target", link, !!link.provider);
   const selectedId = target.provider;
   function setSelectedId(provider: string) { setTarget({ provider, account: null }); }
 
@@ -165,7 +168,7 @@ function ConnectorsView({ state }: { state: ConnectorsState }) {
     [providers, selectedId]
   );
   const accounts = active.filter(row => row.providerId === selectedProvider?.id);
-  const choice = selectedProvider ? choices[selectedProvider.id] : undefined;
+  const choice = selectedProvider ? (selectedProvider.id === target.provider ? target.account : null) ?? choices[selectedProvider.id] : undefined;
   const selectedConnection = accounts.find(row => row.id === choice);
   const refreshed = selectedConnection && synced.get(selectedConnection.id);
   const clickUpResources = refreshed && refreshed.account === selectedConnection

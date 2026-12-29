@@ -100,7 +100,7 @@ it.each(["github", "gitlab"])("preserves %s issue scope on a resumed slice", asy
       : await importGitlabIssues({ ...options, projectId: "501" });
     expect(tasks.map(task => task.upstream?.id)).toEqual(["12"]);
     expect(onCoverage).toHaveBeenCalledExactlyOnceWith({
-      complete: true, reason: "complete", startPage: 6, nextPage: null, count: 2, pages: 1
+      complete: true, reason: "complete", startPage: 6, nextPage: null, count: 1, pages: 1
     });
   } finally {
     await rm(projectsRoot, { recursive: true, force: true });
@@ -126,13 +126,13 @@ it("uses the numeric next relation among other links and keeps the provider orig
   const urls: URL[] = [];
   const result = await fetchGithubResources("fixture", async target => {
     urls.push(new URL(String(target)));
-    const response = await fixture(1)(target);
+    const response = await fixture(101)(target);
     if (urls.length === 1) {
       response.headers.set("link", '<https://example.test/?page=1>; rel="first", <https://example.test/?page=2>; rel="prev next"');
     }
     return response;
   });
-  expect(result).toHaveLength(1);
+  expect(result).toHaveLength(101);
   expect(urls.map(url => [url.hostname, url.searchParams.get("page")])).toEqual([
     ["api.github.com", "1"], ["api.github.com", "2"]
   ]);
@@ -160,7 +160,7 @@ describe.each(["github", "gitlab"])("%s contradictory progress", provider => {
     const onCoverage = vi.fn();
     const rows = await discover("fixture", inconsistent, { onCoverage });
     expect(onCoverage).toHaveBeenCalledExactlyOnceWith({
-      complete: false, nextPage: 1, startPage: 1, count: 0, pages: 0, reason: "failure"
+      complete: false, nextPage: 1, startPage: 1, count: 0, pages: 0, reason: "failure", restart: true
     });
     expect(rows).toEqual([]);
   });
@@ -190,23 +190,21 @@ describe("bounded issue discovery", () => {
     const options = { projectsRoot, token: "fixture", startPage: 2, previousKeys, onResourceKeys, onCoverage, fetchImpl };
     expect(await (github ? importGithubIssues : importGitlabIssues)(options)).toEqual([]);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
-    expect(onCoverage).toHaveBeenCalledWith(expect.objectContaining({ complete: false, reason: "repeated", nextPage: 2 }));
+    expect(onCoverage).toHaveBeenCalledWith(expect.objectContaining({ complete: false, reason: "repeated", nextPage: 1 }));
     expect(onResourceKeys).toHaveBeenCalledExactlyOnceWith(previousKeys);
     expect(previousKeys).toContain("1");
   });
 
-  it("limits a GitLab response to the configured project count", async () => {
-    const onIssueLimit = vi.fn();
-    const rows = await importGitlabIssues({ projectsRoot, token: "fixture", perProjectLimit: 1, onIssueLimit,
+  it("returns all issues in a GitLab project without a terminal cap", async () => {
+    const rows = await importGitlabIssues({ projectsRoot, token: "fixture",
       fetchImpl: async target => String(target).includes("/issues?")
-        ? Response.json([1, 2].map(iid => ({ iid, title: "Test", web_url: "https://example.test/" })))
+        ? Response.json([1, 2].map(iid => ({ iid, title: "Test", web_url: `https://example.test/${iid}` })))
         : fixture(1)(target)
     });
-    expect(rows).toHaveLength(1);
-    expect(onIssueLimit).toHaveBeenCalledTimes(1);
+    expect(rows.map(row => row.upstream?.id)).toEqual(["1", "2"]);
   });
 
-  it.each(["unique", "repeated"])("bounds %s pull request pages", async mode => {
+  it.each(["unique", "repeated"])("rejects changing or repeated %s pull request pages", async mode => {
     let calls = 0;
     await expect(importGithubIssues({ projectsRoot, token: "fixture", fetchImpl: async target => {
       if (!String(target).includes("/issues?")) return fixture(1)(target);
@@ -214,7 +212,7 @@ describe("bounded issue discovery", () => {
       return Response.json([{ number: mode === "unique" ? calls : 1, pull_request: {}, title: "PR", html_url: "https://example.test" }],
         { headers: { link: `<https://example.test/?page=${calls + 1}>; rel="next"` } });
     } })).rejects.toThrow();
-    expect(calls).toBe(mode === "unique" ? 20 : 2);
+    expect(calls).toBe(mode === "unique" ? 3 : 2);
   });
 
   it.each(["github", "gitlab"])("rejects unavailable %s issues", async provider => {

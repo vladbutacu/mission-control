@@ -31,7 +31,7 @@ const VIEW_NAMES = new Set<ViewName>([
 ]);
 
 /** Tabs surfaced inside a project detail view. */
-export type ProjectTab = "overview" | "runs" | "autonomy" | "memory" | "quality";
+export type ProjectTab = "overview" | "backlog" | "runs" | "autonomy" | "memory" | "quality";
 
 /** Sections inside Settings (including System destinations). */
 export type SettingsSection =
@@ -80,7 +80,7 @@ export function isSystemSettingsView(view: ViewName): boolean {
   return SYSTEM_SETTINGS_VIEWS.has(view);
 }
 
-const PROJECT_TABS = new Set<ProjectTab>(["overview", "runs", "autonomy", "memory", "quality"]);
+const PROJECT_TABS = new Set<ProjectTab>(["overview", "backlog", "runs", "autonomy", "memory", "quality"]);
 
 export function parseProjectTab(value: string | undefined): ProjectTab {
   if (value && PROJECT_TABS.has(value as ProjectTab)) return value as ProjectTab;

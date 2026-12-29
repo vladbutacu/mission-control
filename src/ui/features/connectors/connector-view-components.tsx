@@ -1,3 +1,4 @@
+import { useCatalogRail } from "@ui/shared/components/catalog-session.js";
 import { Fragment } from "preact";
 import { useGhSaveStatus } from "./gh-session.js";
 import type {
@@ -136,7 +137,7 @@ export function Catalog({
   }
 
   return (
-    <aside class="catalog-rail connector-rail">
+    <aside ref={useCatalogRail("connectors")} class="catalog-rail connector-rail">
       <CatalogListHead title="Providers" total={providers.length} {...(q ? { shown: connected.length + available.length } : {})}>
         <span class="catalog-health-line">
           <span class="catalog-health-dot" aria-hidden="true" />

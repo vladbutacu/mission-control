@@ -1,4 +1,5 @@
-import { issueReader, listResourcePages, type ResourcePageOptions } from "./resource-pages.ts";
+import { listResourcePages, type ResourcePageOptions } from "./resource-pages.ts";
+import { scanIssuePages } from "./issue-pages.ts";
 import { bindIssueTask, indexLocalRepos } from "../repo-bind.ts";
 import type { ConnectorResourceOption, CreateTaskInput } from "../../core/types.ts";
 
@@ -22,12 +23,14 @@ interface GithubIssue {
   state?: string;
   title: string;
   html_url: string;
+  labels?: ({ name?: string } | string)[];
+  updated_at?: string;
 }
 
 function listGithubRepos(token: string, fetchImpl: FetchLike, options: ResourcePageOptions) {
   return listResourcePages<GithubRepo>(
     options,
-    (page, signal) => fetchImpl(`https://api.github.com/user/repos?per_page=100&page=${page}&sort=updated`, {
+    (page, signal) => fetchImpl(`https://api.github.com/user/repos?per_page=100&page=${page}&sort=full_name&direction=asc`, {
       signal,
       headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" }
     }),
@@ -80,59 +83,47 @@ export async function fetchGithubResources(
 }
 
 export async function importGithubIssues(options: ResourcePageOptions & {
-  onIssueLimit?: () => void;
   token?: string;
   projectsRoot: string;
   fetchImpl?: FetchLike;
-  perRepoLimit?: number;
   scope?: { owner?: string; repo?: string };
-  totalLimit?: number;
 }): Promise<CreateTaskInput[]> {
   if (!options.token) {
     return [];
   }
   const fetchImpl = options.fetchImpl ?? fetch;
-  const perRepoLimit = options.perRepoLimit ?? 10;
-  const totalLimit = options.totalLimit ?? 50;
-  const [repos, repoIndex] = await Promise.all([
-    listGithubRepos(options.token, fetchImpl, options),
-    indexLocalRepos(options.projectsRoot)
-  ]);
-
-  const readIssues = issueReader(options);
+  const repoIndex = await indexLocalRepos(options.projectsRoot);
+  const pairs = await scanIssuePages<GithubRepo, GithubIssue>(options, {
+    resources: scan => listGithubRepos(options.token!, fetchImpl, scan),
+    resourceKey: repo => repo.full_name.toLowerCase(),
+    selected: repo => (!options.scope?.owner || options.scope.owner.toLowerCase() === repo.owner.login.toLowerCase()) &&
+      (!options.scope?.repo || options.scope.repo.toLowerCase() === repo.name.toLowerCase()),
+    request: (repo, page, signal) => fetchImpl(
+      `https://api.github.com/repos/${repo.full_name}/issues?state=open&per_page=100&page=${page}&sort=created&direction=asc`,
+      { signal, headers: { Authorization: `Bearer ${options.token}`, Accept: "application/vnd.github+json" } }
+    ),
+    issueKey: issue => {
+      if (!Number.isSafeInteger(issue.number) || issue.number < 1 || typeof issue.title !== "string" ||
+          typeof issue.html_url !== "string" || !issue.html_url) throw new Error("Invalid GitHub issue");
+      return String(issue.number);
+    },
+    include: issue => !("pull_request" in issue) && issue.state !== "closed"
+  });
   const tasks: CreateTaskInput[] = [];
-  for (const repo of repos) {
-    const { owner, repo: repoName } = options.scope ?? {};
-    if (owner && owner.toLowerCase() !== repo.owner.login.toLowerCase()) continue;
-    if (repoName && repoName.toLowerCase() !== repo.name.toLowerCase()) continue;
-    const issues = await readIssues<GithubIssue>(
-      Math.min(perRepoLimit, totalLimit - tasks.length),
-      (page, signal) => fetchImpl(
-        `https://api.github.com/repos/${repo.full_name}/issues?state=open&per_page=100&page=${page}`,
-        { signal, headers: { Authorization: `Bearer ${options.token}`, Accept: "application/vnd.github+json" } }
-      ),
-      issue => ({ id: issue.number, url: issue.html_url, skip: "pull_request" in issue })
-    );
-    for (const issue of issues) {
+  for (const { resource: repo, issue } of pairs) {
       const bound = bindIssueTask({
         title: `GitHub ${repo.full_name} #${issue.number}: ${issue.title}`,
-        issueUrl: issue.html_url,
-        source: "github",
-        host: "github.com",
-        slug: repo.full_name,
-        projectsRoot: options.projectsRoot,
-        repoIndex
+        issueUrl: issue.html_url, source: "github", host: "github.com", slug: repo.full_name,
+        projectsRoot: options.projectsRoot, repoIndex
       });
       tasks.push({
         title: `GitHub ${repo.full_name} #${issue.number}: ${issue.title}`,
-        description: bound.description,
-        agent: "claude",
-        source: "github",
-        upstream: { provider: "github", project: repo.full_name, id: String(issue.number), url: issue.html_url },
-        links: [{ label: `#${issue.number}`, url: issue.html_url }],
-        targets: bound.targets
+        description: bound.description, agent: "claude", source: "github",
+        upstream: { provider: "github", project: repo.full_name, id: String(issue.number), url: issue.html_url,
+          ...(Array.isArray(issue.labels) && { labels: issue.labels.flatMap(label => typeof label === "string" ? [label] : typeof label?.name === "string" ? [label.name] : []) }),
+          ...(typeof issue.updated_at === "string" && { updatedAt: issue.updated_at }) },
+        links: [{ label: `#${issue.number}`, url: issue.html_url }], targets: bound.targets
       });
-    }
   }
   return tasks;
 }

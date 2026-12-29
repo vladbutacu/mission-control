@@ -130,7 +130,10 @@ export async function importClickUpTasks(options: {
       title: `ClickUp ${task.id}: ${task.name}`,
       description: `Imported from ClickUp task ${task.id}`,
       source: "clickup",
-      upstream: { provider: "clickup", id: task.id, url },
+      upstream: { provider: "clickup", id: task.id, url, ...(options.listId && { listId: options.listId }),
+        labels: (task.tags ?? []).map(tag => tag.name),
+        ...(task.priority?.priority ? { priority: task.priority.priority } : {}),
+        ...(task.date_updated && Math.abs(Number(task.date_updated)) <= 8640000000000000 && { updatedAt: new Date(Number(task.date_updated)).toISOString() }) },
       links: [{ label: task.id, url }]
     };
   });

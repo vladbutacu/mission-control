@@ -1,0 +1,186 @@
+import type { DiscoveryCoverage } from "../../../shared/connector-coverage.ts";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { api } from "@ui/data/api.js";
+import { navigate } from "@ui/app/router.js";
+import { ticketLink } from "@ui/shared/ticket-link.js";
+import { continueDiscovery } from "@ui/data/discovery-continuation.js";
+import { refreshBacklogCounts } from "@ui/shell/backlog-counts.js";
+
+const sources: Record<string, string> = { github: "GitHub", gitlab: "GitLab", clickup: "ClickUp" };
+
+interface Row {
+  key: string;
+  source: string;
+  number: string;
+  title: string;
+  url: string;
+  labels: string[];
+  priority?: string;
+  updatedAt?: string;
+  checkedAt: string;
+  stale: boolean;
+  taskId?: string;
+  ambiguousLink?: boolean;
+}
+interface Page {
+  items: Row[];
+  total: number;
+  count: number;
+  labels: string[];
+  page: number;
+  size: number;
+  connections: Array<{ id: string; source: string; coverage: DiscoveryCoverage | null }>;
+}
+interface Selection { search: string; source: string; label: string; page: number }
+const selections = new Map<string, Selection>();
+const initial: Selection = { search: "", source: "", label: "", page: 1 };
+
+function BacklogItem({ row }: { row: Row }) {
+  const link = ticketLink(row.source, row.url);
+  const reference = `${sources[row.source]} #${row.number}`;
+  const checked = new Date(row.checkedAt);
+  return <li>
+    <div class="backlog-summary">
+      <div class="backlog-title">{row.title}</div>
+      <div class="backlog-meta">
+        {link ? <a href={link.url} target="_blank" rel="noopener noreferrer">{reference}</a> : <span>{reference}</span>}
+        {row.labels.map(label => <span class="badge" key={label}>{label}</span>)}
+        {row.priority && !row.labels.includes(row.priority) && <span>Priority {row.priority}</span>}
+        <time dateTime={row.checkedAt} title={checked.toLocaleString()}>
+          {row.stale ? "Stale cache" : "Synced"} {checked.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+        </time>
+      </div>
+    </div>
+    {row.ambiguousLink ? <span>Multiple linked tickets</span> : row.taskId && <button class="btn" type="button" onClick={() => navigate("task", row.taskId!)}>Open ticket</button>}
+  </li>;
+}
+
+export function ProjectBacklog({ projectId }: { projectId: string }) {
+  const [selection, setSelection] = useState<Selection>(() => selections.get(projectId) ?? initial);
+  const [data, setData] = useState<Page | null>(null);
+  const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [revision, setRevision] = useState(0);
+  const [syncing, setSyncing] = useState(false);
+  const lastSearch = useRef(selection.search);
+  const mounted = useRef(true);
+  const connections = (data?.connections ?? []).filter(c => !selection.source || c.source === selection.source);
+  const partial = connections.filter(c => c.coverage && !c.coverage.complete);
+  const syncLabel = !partial.length ? "Sync here"
+    : partial.some(c => c.coverage?.reason !== "limit") ? "Retry sync" : "Continue sync";
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  function change(next: Selection) {
+    selections.set(projectId, next);
+    setSelection(next);
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoadError("");
+    const query = new URLSearchParams({ ...selection, page: String(selection.page) });
+    const load = () => {
+      lastSearch.current = selection.search;
+      void api<Page>(`/api/projects/${encodeURIComponent(projectId)}/backlog?${query}`, { signal: controller.signal })
+        .then(result => {
+          if (controller.signal.aborted) return;
+          if (!result) throw new Error("Backlog unavailable.");
+          setData(result);
+          if (result.page !== selection.page) change({ ...selection, page: result.page });
+        })
+        .catch((cause: Error) => {
+          if (!controller.signal.aborted) { setData(null); setLoadError(cause.message); }
+        });
+    };
+    const timer = selection.search === lastSearch.current ? undefined : setTimeout(load, 250);
+    if (!timer) load();
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [projectId, selection, revision]);
+
+  useEffect(() => {
+    const refresh = () => {
+      setData(null);
+      setRevision(value => value + 1);
+    };
+    document.addEventListener("harness:backlog-invalidated", refresh);
+    return () => document.removeEventListener("harness:backlog-invalidated", refresh);
+  }, []);
+
+  async function sync() {
+    if (!data || syncing) return;
+    setSyncing(true);
+    setError("");
+    const failures: string[] = [];
+    try {
+      for (const connection of partial.length ? partial : connections) {
+        if (!mounted.current) break;
+        try {
+          const result = await continueDiscovery(async continuation => {
+            const query = new URLSearchParams({ coverage: "1",
+              ...(connection.source !== "clickup" && { incremental: "1" }), ...(continuation && { continuation }) });
+            const response = await api<{ coverage: DiscoveryCoverage | null }>(
+              `/api/connectors/${encodeURIComponent(connection.id)}/import?${query}`, { method: "POST" });
+            if (!response) throw new Error("Sync returned no result.");
+            return response;
+          }, () => {}, () => mounted.current, connection.coverage?.continuation);
+          if (result?.coverage && !result.coverage.complete) throw new Error("Sync is incomplete.");
+        } catch (cause) {
+          failures.push(`${connection.source}: ${cause instanceof Error ? cause.message : "Sync failed."}`);
+        }
+      }
+      if (mounted.current && failures.length) setError(failures.join(" "));
+    } finally {
+      if (mounted.current) {
+        setSyncing(false);
+        setRevision(value => value + 1);
+      }
+      void refreshBacklogCounts();
+    }
+  }
+
+  return <section class="project-backlog">
+    <div class="project-section-head">
+      <h2>{projectId === "~unassigned" ? "Imported issues" : "Backlog"}</h2>
+      <span class="muted" role="status">{data && !partial.length && (data.total === data.count
+        ? `${data.count} ${data.count === 1 ? "import" : "imports"}` : `${data.total} of ${data.count} imports`)}</span>
+      <button class="btn" type="button" disabled={syncing || !connections.length} onClick={() => void sync()}>
+        {syncing ? "Syncing…" : syncLabel}
+      </button>
+    </div>
+    <div class="backlog-filters">
+      <input class="input" type="search" aria-label="Search backlog" placeholder="Search backlog"
+        value={selection.search} onInput={e => change({ ...selection, search: e.currentTarget.value, page: 1 })} />
+      <select class="select" aria-label="Filter by source" value={selection.source}
+        onChange={e => change({ ...selection, source: e.currentTarget.value, page: 1 })}>
+        <option value="">All sources</option>
+        {Object.entries(sources).map(([id, name]) => <option value={id} key={id}>{name}</option>)}
+      </select>
+      <select class="select" aria-label="Filter by label" value={selection.label}
+        onChange={e => change({ ...selection, label: e.currentTarget.value, page: 1 })}>
+        <option value="">All labels</option>
+        {data?.labels.map(label => <option value={label} key={label}>{label}</option>)}
+      </select>
+    </div>
+    {partial.length > 0 && <p role="status" class="muted">
+      Partial results for {[...new Set(partial.map(c => sources[c.source]))].join(", ")}. Earlier imports may appear until sync finishes.
+    </p>}
+    {error && <p role="alert">{error}</p>}
+    {loadError && <p role="alert">{loadError} <button type="button" class="btn" onClick={() => setRevision(v => v + 1)}>Retry</button></p>}
+    {!data && !loadError && <p role="status">Loading backlog…</p>}
+    {data && !partial.length && !data.items.length && <p>No matching imports.</p>}
+    <ul class="backlog-list">
+      {data?.items.map(row => <BacklogItem key={row.key} row={row} />)}
+    </ul>
+    {data && data.total > data.size && <div class="backlog-pages">
+      <button class="btn" type="button" disabled={selection.page <= 1} onClick={() => change({ ...selection, page: selection.page - 1 })}>Previous</button>
+      <span>Page {selection.page}</span>
+      <button class="btn" type="button" disabled={selection.page * data.size >= data.total} onClick={() => change({ ...selection, page: selection.page + 1 })}>Next</button>
+    </div>}
+  </section>;
+}

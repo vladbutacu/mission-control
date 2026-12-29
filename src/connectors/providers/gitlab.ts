@@ -1,4 +1,5 @@
-import { issueReader, listResourcePages, type ResourcePageOptions } from "./resource-pages.ts";
+import { listResourcePages, type ResourcePageOptions } from "./resource-pages.ts";
+import { scanIssuePages } from "./issue-pages.ts";
 import { bindIssueTask, indexLocalRepos } from "../repo-bind.ts";
 import type { ConnectorResourceOption, CreateTaskInput } from "../../core/types.ts";
 
@@ -20,12 +21,15 @@ interface GitlabIssue {
   state?: string;
   title: string;
   web_url: string;
+  labels?: string[];
+  updated_at?: string;
+  priority?: string | number | null;
 }
 
 function listGitlabProjects(token: string, fetchImpl: FetchLike, options: ResourcePageOptions) {
   return listResourcePages<GitlabProject>(
     options,
-    (page, signal) => fetchImpl(`https://gitlab.com/api/v4/projects?membership=true&per_page=100&page=${page}`, {
+    (page, signal) => fetchImpl(`https://gitlab.com/api/v4/projects?membership=true&per_page=100&page=${page}&order_by=id&sort=asc`, {
       signal,
       headers: { Authorization: `Bearer ${token}` }
     }),
@@ -67,58 +71,47 @@ export async function fetchGitlabResources(
 }
 
 export async function importGitlabIssues(options: ResourcePageOptions & {
-  onIssueLimit?: () => void;
   token?: string;
   projectsRoot: string;
   fetchImpl?: FetchLike;
-  perProjectLimit?: number;
   projectId?: string;
-  totalLimit?: number;
 }): Promise<CreateTaskInput[]> {
   if (!options.token) {
     return [];
   }
   const fetchImpl = options.fetchImpl ?? fetch;
-  const perProjectLimit = options.perProjectLimit ?? 10;
-  const totalLimit = options.totalLimit ?? 50;
-  const [projects, repoIndex] = await Promise.all([
-    listGitlabProjects(options.token, fetchImpl, options),
-    indexLocalRepos(options.projectsRoot)
-  ]);
-
-  const readIssues = issueReader(options);
+  const repoIndex = await indexLocalRepos(options.projectsRoot);
+  const pairs = await scanIssuePages<GitlabProject, GitlabIssue>(options, {
+    resources: scan => listGitlabProjects(options.token!, fetchImpl, scan),
+    resourceKey: project => String(project.id),
+    selected: project => !options.projectId || options.projectId === String(project.id),
+    request: (project, page, signal) => fetchImpl(
+      `https://gitlab.com/api/v4/projects/${encodeURIComponent(String(project.id))}/issues?state=opened&per_page=100&page=${page}&order_by=created_at&sort=asc`,
+      { signal, headers: { Authorization: `Bearer ${options.token}` } }
+    ),
+    issueKey: issue => {
+      if (!Number.isSafeInteger(issue.iid) || issue.iid < 1 || typeof issue.title !== "string" ||
+          typeof issue.web_url !== "string" || !issue.web_url) throw new Error("Invalid GitLab issue");
+      return String(issue.iid);
+    },
+    include: issue => issue.state !== "closed"
+  });
   const tasks: CreateTaskInput[] = [];
-  for (const project of projects) {
-    if (options.projectId && options.projectId !== String(project.id)) continue;
-    const issues = await readIssues<GitlabIssue>(
-      Math.min(perProjectLimit, totalLimit - tasks.length),
-      (_, signal) => fetchImpl(
-        `https://gitlab.com/api/v4/projects/${encodeURIComponent(String(project.id))}/issues?state=opened&per_page=${perProjectLimit}`,
-        { signal, headers: { Authorization: `Bearer ${options.token}` } }
-      ),
-      issue => ({ id: issue.iid, url: issue.web_url, skip: false }),
-      perProjectLimit
-    );
-    for (const issue of issues) {
+  for (const { resource: project, issue } of pairs) {
       const bound = bindIssueTask({
         title: `GitLab ${project.path_with_namespace} #${issue.iid}: ${issue.title}`,
-        issueUrl: issue.web_url,
-        source: "gitlab",
-        host: "gitlab.com",
-        slug: project.path_with_namespace,
-        projectsRoot: options.projectsRoot,
-        repoIndex
+        issueUrl: issue.web_url, source: "gitlab", host: "gitlab.com", slug: project.path_with_namespace,
+        projectsRoot: options.projectsRoot, repoIndex
       });
       tasks.push({
         title: `GitLab ${project.path_with_namespace} #${issue.iid}: ${issue.title}`,
-        description: bound.description,
-        agent: "claude",
-        source: "gitlab",
-        upstream: { provider: "gitlab", project: String(project.id), id: String(issue.iid), url: issue.web_url },
-        links: [{ label: `#${issue.iid}`, url: issue.web_url }],
-        targets: bound.targets
+        description: bound.description, agent: "claude", source: "gitlab",
+        upstream: { provider: "gitlab", project: String(project.id), id: String(issue.iid), url: issue.web_url,
+          ...(Array.isArray(issue.labels) && { labels: issue.labels.filter(label => typeof label === "string") }),
+          ...(issue.priority != null && { priority: String(issue.priority) }),
+          ...(typeof issue.updated_at === "string" && { updatedAt: issue.updated_at }) },
+        links: [{ label: `#${issue.iid}`, url: issue.web_url }], targets: bound.targets
       });
-    }
   }
   return tasks;
 }

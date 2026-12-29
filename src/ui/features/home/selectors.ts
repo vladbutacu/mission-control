@@ -3,6 +3,8 @@ import { forgeReviewIsInactive } from "../../../core/merge-request/review-lifecy
 import { liveness } from "@ui/app/state.js";
 import { isMergePending, taskIsProcessing, uiLegacyStatus } from "@ui/app/task-status.js";
 import { ATTENTION_ICON, type AttentionKind } from "@ui/shared/attention.js";
+import type { JobReview } from "../../../shared/job-review.js";
+import type { ProviderConditionEntry } from "../../../core/agents/provider-conditions.js";
 import type { HarnessTask } from "@ui/app/types.js";
 
 export type AttentionSectionId =
@@ -135,14 +137,15 @@ export function attentionSections(allTasks: HarnessTask[]): AttentionSection[] {
 }
 
 /** Tickets an agent is working on, newest first. Those that are stalled or need you are in the queue instead. */
-export function runningTasks(tasks: HarnessTask[]): HarnessTask[] {
-  const queued = new Set(attentionSections(tasks).flatMap((section) => section.tasks.map((task) => task.id)));
+export function runningTasks(tasks: HarnessTask[], sections = attentionSections(tasks)): HarnessTask[] {
+  const queued = new Set(sections.flatMap((section) => section.tasks.map((task) => task.id)));
   return tasks.filter((task) => !queued.has(task.id) && uiLegacyStatus(task) === "running").sort(byUpdatedDesc);
 }
 
-/** The one number behind the top-bar "need you" chip and the Home heading: queue tickets plus open tool warnings. */
-export function needsYouCount(tasks: HarnessTask[], openToolWarnings: number): number {
-  return attentionSections(tasks).reduce((sum, section) => sum + section.tasks.length, 0) + openToolWarnings;
+export function attentionQueue(tasks: HarnessTask[], reviews: JobReview[] = [], tools: ProviderConditionEntry[] = []) {
+  const sections = attentionSections(tasks);
+  const total = sections.reduce((sum, section) => sum + section.tasks.length, 0) + reviews.length + tools.length;
+  return { sections, reviews, tools, total };
 }
 
 /** The one group a ticket sits in right now (same word, colour and icon as its Home row), or Running, or none. */

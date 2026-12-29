@@ -1,4 +1,5 @@
-import type { JobReview } from "../../shared/job-review.js";
+import { refreshBacklogCounts } from "@ui/shell/backlog-counts.js";
+import { bindJobReviewNavigation } from "@ui/features/autonomy/job-review-panel.js";
 import { DashboardLoginRequired } from "@ui/data/api.js";
 import { readDashboardShell, watchAssistant } from "./assistant-capability.js";
 import { toast } from "@ui/overlays/toast.js";
@@ -35,13 +36,19 @@ restoreRailWidthEarly();
 
 const refresh = createScopedRefresh(() => ui.data, (next, scopes) => {
   invalidateDestinations(scopes);
-  const affected = scopesForView(scopes, ui.view);
+  const affected = scopesForView(scopes, ui.view, ui.data?.jobReviews, next.jobReviews);
+  if (includesScope(scopes, "connectors") || next.projects !== ui.data?.projects) invalidateBacklog();
   const initialTasks = !ui.tasksReady && next.tasks !== ui.data?.tasks;
   if (next.tasks !== ui.data?.tasks) ui.tasksReady = true;
   applyState(next);
   if (initialTasks && ui.view === "metrics" && !affected.includes("runs")) renderChrome();
   else applyScopes(affected);
 }, loadDestination);
+
+function invalidateBacklog() {
+  void refreshBacklogCounts();
+  document.dispatchEvent(new Event("harness:backlog-invalidated"));
+}
 
 let reviewRefresh: number | undefined;
 
@@ -144,6 +151,7 @@ async function loadDestination(request: AbortSignal, force: boolean) {
     ui.data = { ...base, projects: data.projects };
     if (base.settings) ui.data.settings = { ...base.settings, theme: data.theme };
     renderChrome();
+    invalidateBacklog();
     if (first && newTaskPending) startNewTask();
   }) : undefined;
   const entry = VIEW_REGISTRY[ui.view]();
@@ -196,6 +204,7 @@ watchAssistant(() => {
   if (ui.view === "assistant") void renderCurrentView();
 }, () => toast("Couldn’t refresh Assistant. Reopen Assistant to retry.", { tone: "error" }));
 
+document.addEventListener("harness:backlog-counts", renderRail);
 document.addEventListener("harness:refresh", () => {
   refresh.full();
 });
@@ -248,12 +257,7 @@ document.addEventListener("harness:open-task", (event) => {
   if (detail?.taskId) navigate("task", detail.taskId);
 });
 
-document.addEventListener("harness:open-job", (event) => {
-  const { projectId, jobId } = (event as CustomEvent<JobReview>).detail;
-  if (projectId) navigate("project", projectId, { projectTab: "autonomy" });
-  else if (jobId === "clickup-ticket-sync") window.location.hash = "#/settings?section=connectors&provider=clickup";
-  else navigate("maintenance");
-});
+bindJobReviewNavigation();
 
 document.addEventListener("harness:open-settings", () => {
   navigate("settings");

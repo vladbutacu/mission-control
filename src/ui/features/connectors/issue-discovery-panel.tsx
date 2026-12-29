@@ -8,6 +8,8 @@ import { confirm } from "@ui/overlays/confirm.js";
 import { errorToast, toast } from "@ui/overlays/toast.js";
 import { CatalogNotice, CatalogStatus, useGuardedLoad } from "@ui/shared/components/catalog-controls.js";
 import { EditRowList } from "@ui/shared/components/edit-row.js";
+import { continueDiscovery } from "@ui/data/discovery-continuation.js";
+import { refreshBacklogCounts } from "@ui/shell/backlog-counts.js";
 import { ticketLink } from "@ui/shared/ticket-link.js";
 
 interface DiscoveredIssue {
@@ -15,6 +17,9 @@ interface DiscoveredIssue {
   title: string;
   url: string;
   taskId?: string;
+  ambiguousLink?: boolean;
+  fetchedThisScan?: boolean;
+  verifiedAt?: string | null;
 }
 
 interface LegacyPlan {
@@ -34,11 +39,11 @@ function SourceTitle({ title, url, provider }: { title: string; url: string; pro
   );
 }
 
-type Issues = DiscoveryResult<DiscoveredIssue>;
+type Issues = DiscoveryResult<DiscoveredIssue> & { total?: number };
 
-async function loadIssues(url: string, method: "GET" | "POST", provider: ConnectorProviderId, cursor?: string | null) {
+async function loadIssues(url: string, method: "GET" | "POST", provider: ConnectorProviderId, cursor?: string | null): Promise<Issues> {
   const page = cursor ? `&continuation=${encodeURIComponent(cursor)}` : "";
-  const endpoint = provider === "clickup" ? url : `${url}?coverage=1${page}`;
+  const endpoint = provider === "clickup" ? url : `${url}?coverage=1${method === "POST" ? "&incremental=1" : ""}${page}`;
   const result = method === "GET" ? await api<Issues | DiscoveredIssue[]>(endpoint)
     : await api<Issues | DiscoveredIssue[]>(endpoint, { method: "POST" });
   if (Array.isArray(result) && provider === "clickup") return { items: result, coverage: null };
@@ -54,7 +59,7 @@ function progress(info: DiscoveryCoverage) {
     case "timeout": return "The provider timed out.";
     case "failure": return "A page couldn’t load.";
     case "repeated": return "The provider repeated a page.";
-    case "issue-limit": return "Issue limit reached.";
+    case "issue-limit": return "Issue discovery needs to be restarted.";
     default: return "More projects to check.";
   }
 }
@@ -83,11 +88,46 @@ export function IssueDiscoveryPanel({ connectionId, provider, disabled }: {
     announce("");
     setSyncing(true);
     try {
-      const results = await loadIssues(`${base}/import`, "POST", provider, restart ? null : partial?.continuation);
-      if (active.current !== base) return;
-      issues.setData(results);
+      const cursor = restart ? null : partial?.continuation;
+      const previous = issues.data?.items ?? [];
+      const rows = new Map<string, DiscoveredIssue>(previous.map(item => [item.key, { ...item, fetchedThisScan: false }]));
+      const seen = new Set<string>();
+      if (cursor) for (const item of previous) if (item.fetchedThisScan) {
+        seen.add(item.key);
+        rows.set(item.key, item);
+      }
+      const results = await continueDiscovery(
+        next => loadIssues(`${base}/import`, "POST", provider, next),
+        page => {
+          if (!page.coverage) { issues.setData(page); return; }
+          if (page.coverage.reason === "repeated") {
+            seen.clear();
+            for (const [key, row] of rows) rows.set(key, { ...row, fetchedThisScan: false });
+          }
+          for (const item of page.items) {
+            seen.add(item.key);
+            rows.set(item.key, item);
+          }
+          if (page.total !== undefined && page.total !== seen.size) return;
+          const items = page.coverage.complete
+            ? [...rows.values()].filter(item => seen.has(item.key)) : [...rows.values()];
+          issues.setData({ ...page, items });
+        },
+        () => active.current === base, cursor
+      );
+      if (!results) return;
       if (!results.coverage) toast(`Synced ${noun}.`);
-      else if (results.coverage.complete) announce(`Sync complete. ${results.items.length} open ${noun}.`);
+      else if (results.coverage.complete) {
+        let count = seen.size;
+        if (results.total !== undefined && results.total !== count) {
+          const latest = await loadIssues(`${base}/issues`, "GET", provider);
+          if (active.current !== base) return;
+          issues.setData(latest);
+          if (!latest.coverage?.complete) return;
+          count = latest.items.length;
+        }
+        announce(`Sync complete. ${count} open ${noun}.`);
+      }
     } catch (error) {
       if (active.current !== base) return;
       errorToast((error as Error).message);
@@ -96,6 +136,7 @@ export function IssueDiscoveryPanel({ connectionId, provider, disabled }: {
         if (latest && active.current === base) issues.setData(latest);
       }
     } finally {
+      void refreshBacklogCounts();
       if (active.current === base) setSyncing(false);
     }
   }
@@ -130,7 +171,7 @@ export function IssueDiscoveryPanel({ connectionId, provider, disabled }: {
           {partial.issueLimit && partial.reason !== "issue-limit" && " Issue limit reached."}
           {items.length > 0 && " Earlier results may appear."}
         </div>
-        {partial.continuation && (partial.nextPage ?? 0) > 1 && partial.reason !== "limit" &&
+        {partial.continuation && partial.reason !== "limit" &&
           <button type="button" class="btn btn-ghost" disabled={disabled || syncing || starting !== null}
             onClick={() => void sync(true)}>Start over</button>}
       </div>}
@@ -141,8 +182,13 @@ export function IssueDiscoveryPanel({ connectionId, provider, disabled }: {
         <div class="catalog-empty" role="status">Loading {noun}…</div>
       ) : items.length ? items.map((issue) => (
         <div key={issue.key} class="edit-row is-static connector-import-row">
-          <SourceTitle provider={provider} url={issue.url} title={issue.title} />
-          {issue.taskId ? (
+          <div class="edit-row-main">
+            <SourceTitle provider={provider} url={issue.url} title={issue.title} />
+            {partial && issue.fetchedThisScan === false && <small>
+              Earlier sync{issue.verifiedAt ? ` · ${new Date(issue.verifiedAt).toLocaleString()}` : ""}
+            </small>}
+          </div>
+          {issue.ambiguousLink ? <span>Multiple linked tickets</span> : issue.taskId ? (
             <button type="button" class="btn btn-sm" aria-label={`Open local ticket for ${issue.title}`}
               onClick={() => navigate("task", issue.taskId)}>Open ticket</button>
           ) : (

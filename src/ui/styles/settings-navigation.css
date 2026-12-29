@@ -1,0 +1,98 @@
+.settings-rail {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  min-width: 0;
+  margin-bottom: var(--s-4);
+}
+
+.settings-pagetitle {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin: 0;
+  color: var(--ink-strong);
+  font: var(--w-semi) var(--t-xl) var(--font-display);
+}
+
+.settings-crumb {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  color: var(--ink-muted);
+  font: var(--w-medium) var(--t-base) var(--font-ui);
+}
+
+.settings-rail-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 var(--s-2);
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.settings-rail-toggle:hover,
+.settings-rail-toggle[aria-expanded="true"] { background: var(--surface-2); }
+.settings-rail-toggle[aria-expanded="true"] .settings-rail-caret { transform: rotate(180deg); }
+.settings-rail-caret { display: inline-flex; color: var(--ink-muted); transition: transform var(--d-fast); }
+
+.settings-rail-list {
+  display: none;
+  position: absolute;
+  inset: calc(100% + var(--s-1)) auto auto 0;
+  width: min(100%, 480px);
+  max-height: min(70dvh, calc(100dvh - 156px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: var(--s-2);
+  padding: var(--s-2);
+  background: var(--surface);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-popover);
+}
+
+.settings-rail-list.is-open { display: grid; }
+
+.settings-rail-cap {
+  padding: var(--s-4) var(--s-3) var(--s-1);
+  font-size: var(--t-sm);
+  font-weight: var(--w-semi);
+  color: var(--ink-muted);
+}
+
+.settings-rail-link {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--s-3);
+  border-radius: var(--r-md);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.settings-rail-link:hover { background: var(--surface-2); }
+.settings-rail-link.is-active,
+.settings-rail-link[aria-current="page"] {
+  background: var(--surface-2);
+  color: var(--ink-strong);
+  font-weight: var(--w-medium);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.settings-rail-link:focus-visible,
+.settings-rail-toggle:focus-visible { outline: none; box-shadow: var(--ring); }
+
+@media (min-width: 1081px) {
+  .settings-rail-link { min-height: 36px; }
+}

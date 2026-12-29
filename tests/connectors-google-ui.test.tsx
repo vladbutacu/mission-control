@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /** @jsxImportSource preact */
-/* global window, Window, document, HTMLButtonElement, HTMLInputElement */
+/* global window, Window, document, HTMLSelectElement, HTMLButtonElement, HTMLInputElement */
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
@@ -64,9 +64,11 @@ it("opens the linked account's access controls once and never selects a replacem
     id, email: id + "@example.test", providerId: "gmail", calendars: [], shared: false,
   }));
   catalog.providers = [{ id: "gmail", displayName: "Gmail" }];
+  const { CatalogSession } = await import("../src/ui/shared/components/catalog-session.ts");
+  const session = new Map<string, unknown>();
   const show = async () => {
     api.mockReset().mockResolvedValue({ configured: true, accounts, sam: { id: "test", model: "acorn", destination: "example.test" } });
-    await act(async () => render(h(ConnectorsPanel, {}), host));
+    await act(async () => render(h(CatalogSession.Provider, { value: session }, h(ConnectorsPanel, {})), host));
     await act(async () => Promise.resolve());
   };
   try {
@@ -77,6 +79,17 @@ it("opens the linked account's access controls once and never selects a replacem
     await act(async () => host.querySelector<HTMLButtonElement>('dialog [aria-label="Close"]')!.click());
     await show();
     expect(host.querySelector("dialog[open]")).toBeNull();
+    act(() => render(null, host));
+    await show();
+    const picker = host.querySelector<HTMLSelectElement>('select[aria-label="Account"]')!;
+    await act(async () => host.querySelector<HTMLButtonElement>('dialog [aria-label="Close"]')!.click());
+    await act(async () => {
+      picker.value = "first";
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    act(() => render(null, host));
+    await show();
+    expect(host.querySelector("dialog[open]")?.textContent).toContain("second@example.test");
     act(() => render(null, host));
     accounts.pop();
     await show();

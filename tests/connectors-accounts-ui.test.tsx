@@ -292,7 +292,7 @@ it("gates issue sync and requires explicit confirmation of the original CLI logi
   await vi.waitFor(() => expect([...host.querySelectorAll("button")].some(b => b.textContent === "Sync issues" && !b.disabled)).toBe(true));
   api.mockResolvedValueOnce({ items: [], coverage: { complete: true } });
   await click("Sync issues");
-  expect(api).toHaveBeenCalledWith("/api/connectors/101/import?coverage=1", { method: "POST" });
+  expect(api).toHaveBeenCalledWith("/api/connectors/101/import?coverage=1&incremental=1", { method: "POST" });
 });
 
 it("drops late CLI previews and handles signed-out sessions without offering to save", async () => {
@@ -439,4 +439,33 @@ it("drops retired project grants while comparing against the full saved selectio
   expect(api).toHaveBeenCalledWith("/api/connectors/101", {
     method: "PATCH", body: JSON.stringify({ config: { projectIds: ["p"] }, expectedProjectIds: ["retired"] })
   });
+});
+
+it("restores the provider, account, filter and list position on return to Settings", async () => {
+  const { CatalogSession } = await import("../src/ui/shared/components/catalog-session.ts");
+  const session = new Map<string, unknown>();
+  data.connectors = {
+    providers: ["github", "gitlab"].map(id => ({ id, displayName: id, tokenHint: "" })) as ConnectorsState["providers"],
+    connections: [account("100", "github"), account("101"), account("202")]
+  };
+  const show = () => act(async () => render(h(CatalogSession.Provider, { value: session }, h(ConnectorsPanel, {})), host));
+  await show();
+  await act(async () => host.querySelector<HTMLButtonElement>('[data-provider-id="gitlab"]')!.click());
+  await choose("202");
+  const input = host.querySelector<HTMLInputElement>('[aria-label="Search connectors"]')!;
+  await act(async () => {
+    input.value = "gitlab";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const rail = host.querySelector<HTMLButtonElement>(".catalog-rail")!;
+  const selected = host.querySelector<HTMLButtonElement>('[data-provider-id="gitlab"]')!;
+  selected.focus();
+  rail.scrollTop = 73;
+  rail.dispatchEvent(new Event("scroll"));
+  act(() => render(null, host));
+  await show();
+  expect(picker().value).toBe("202");
+  expect(host.querySelector<HTMLInputElement>('[aria-label="Search connectors"]')?.value).toBe("gitlab");
+  expect(host.querySelector(".catalog-rail")?.scrollTop).toBe(73);
+  expect(document.activeElement).toBe(host.querySelector('[data-provider-id="gitlab"]'));
 });

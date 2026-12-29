@@ -4,7 +4,7 @@ import {
   awaitingMergeTasks,
   attentionFor,
   mergeAttentionState,
-  needsYouCount
+  attentionQueue
 } from "../src/ui/features/home/selectors.ts";
 import type { HarnessTask } from "../src/ui/app/types.ts";
 
@@ -129,12 +129,11 @@ describe("home attention sections", () => {
     expect(ids).not.toContain("run");
   });
 
-  it("counts queue tickets plus open tool warnings for the top-bar chip", () => {
+  it("counts the actionable tickets in the queue", () => {
     const blocked = task("blocked", { blockedReason: "need credentials" });
     const paused = task("paused", { pausedAt: "2026-01-02T00:00:00.000Z" });
-    expect(needsYouCount([blocked, paused], 0)).toBe(2);
-    expect(needsYouCount([blocked, paused], 3)).toBe(5);
-    expect(needsYouCount([], 0)).toBe(0);
+    expect(attentionQueue([blocked, paused]).total).toBe(2);
+    expect(attentionQueue([]).total).toBe(0);
   });
 
   it("names a ticket's group for the tasks list with the same word as its Home row", () => {

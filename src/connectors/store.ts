@@ -3,7 +3,7 @@ import { knownProvider, validEnrollment, validateEnrollment } from "./enrollment
 import { listProjects } from "../core/projects/registry.ts";
 import { createHash, randomUUID } from "node:crypto";
 
-import { pathExists, readJsonFileLocked, updateJsonFile, updateJsonFileWithCommit } from "../core/infra/fs.ts";
+import { pathExists, readJsonFile, readJsonFileLocked, updateJsonFile, updateJsonFileWithCommit } from "../core/infra/fs.ts";
 import { recordOperationalEvent, type OperationalHistoryInput } from "../core/tasks/history.ts";
 import type { ConnectorAuthMethod, ConnectorConnection, ConnectorConnectionConfig, ProjectSelection } from "../core/types.ts";
 
@@ -117,6 +117,20 @@ async function storedConnections(root: string) {
     await flushConnectorEvents(root, rows(file));
     return file;
   });
+}
+
+// Inspection must not flush the connector event outbox.
+export async function readConnectionSnapshot(root: string) {
+  const file = await readJsonFile<ConnectorsFile>(root, CONNECTORS_PATH, { connections: [] });
+  return {
+    connections: rows(file).filter(row => uniqueConnection(rows(file), row.id) !== null).map(publicConnection),
+    originalClickUpId: selected(file, "clickup", undefined, "original")?.id ?? file.original?.clickup ?? undefined,
+    legacyIssueOwners: {
+      github: selected(file, "github", undefined, "legacy")?.id,
+      gitlab: selected(file, "gitlab", undefined, "legacy")?.id,
+      clickup: selected(file, "clickup", undefined, "legacy")?.id
+    }
+  };
 }
 
 export async function listConnections(root: string, projectDefaults = false): Promise<ConnectorConnection[]> {

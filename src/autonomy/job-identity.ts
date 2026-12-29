@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { ClaimKey, Lease } from "../core/storage/claims.ts";
 
 const owner = "maintenance";
@@ -19,4 +20,8 @@ export function attemptLineage(id?: string): string | undefined {
   } catch {
     return;
   }
+}
+
+export function jobReviewId(attempt: { lineage: string; occurrence: string; generation: number }) {
+  return createHash("sha256").update(JSON.stringify(attempt)).digest("hex");
 }

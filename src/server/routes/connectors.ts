@@ -30,6 +30,12 @@ function discoveryResponse<T>(result: DiscoveryResult<T>, detailed: boolean) {
   return result.items;
 }
 
+function issueResponse(issues: Awaited<ReturnType<typeof listDiscoveredIssues>>, detailed: boolean) {
+  const result = discoveryResponse(issues, detailed);
+  if (!Array.isArray(result)) return result;
+  return result.map(({ verifiedAt: _verified, fetchedThisScan: _fresh, ...ticket }) => ticket);
+}
+
 export function createConnectorsRouter(options: ServerOptions): Router {
   const router = Router();
 
@@ -131,7 +137,7 @@ export function createConnectorsRouter(options: ServerOptions): Router {
     asyncRoute(async (req, res) => {
       const id = param(req.params["connectionId"], "connectionId");
       const { detailed, continuation } = discoveryQuery(req.query);
-      const issues = await discoverIssues(options.root, id, { ...connectorVaultOptions(options), detailed }, continuation);
+      const issues = await discoverIssues(options.root, id, { ...connectorVaultOptions(options), detailed, incremental: detailed && req.query["incremental"] === "1" }, continuation);
       const partial = issues.coverage?.complete === false;
       await recordOperationalEvent(options.root, {
         id: `connector:${id}:import:${randomUUID()}`,
@@ -140,11 +146,11 @@ export function createConnectorsRouter(options: ServerOptions): Router {
         action: "connector_imported",
         outcome: partial ? "partial" : "success",
         summary: partial ? "Ticket discovery incomplete. Previous results retained." :
-          `Discovered ${issues.items.length} open ticket${issues.items.length === 1 ? "" : "s"}.`,
+          `Discovered ${issues.total ?? issues.items.length} open ticket${(issues.total ?? issues.items.length) === 1 ? "" : "s"}.`,
         targetId: id,
         targetTitle: "Provider connection"
       });
-      res.json(discoveryResponse(issues, detailed));
+      res.json(issueResponse(issues, detailed));
     })
   );
 
@@ -152,7 +158,7 @@ export function createConnectorsRouter(options: ServerOptions): Router {
     const { detailed, continuation } = discoveryQuery(req.query);
     if (continuation) throw new Error("Resume ticket discovery through import.");
     const issues = await listDiscoveredIssues(options.root, param(req.params["connectionId"], "connectionId"));
-    res.json(discoveryResponse(issues, detailed));
+    res.json(issueResponse(issues, detailed));
   }));
 
   router.post("/connectors/:connectionId/issues/start", asyncRoute(async (req, res) => {

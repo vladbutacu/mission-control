@@ -12,6 +12,7 @@ import {
 } from "./state.js";
 
 type Listener = () => void;
+let referringProject: { id: string; tab: ProjectTab } | null = null;
 let metricsHash = "#/metrics";
 const listeners = new Set<Listener>();
 
@@ -67,6 +68,7 @@ export function navigate(
 
   if (view === "task" && taskId && previousView !== "task") {
     if (previousView === "metrics") metricsHash = window.location.hash;
+    referringProject = previousView === "project" && ui.taskId ? { id: ui.taskId, tab: ui.projectTab } : null;
     ui.referringView = previousView;
     ui.referringTasksFilter =
       previousView === "tasks" || previousView === "home" ? ui.tasksFilter : null;
@@ -115,6 +117,10 @@ export function navigateBack(): void {
     navigate(ref === "tasks" ? "home" : ref, null, {
       filter: ui.referringTasksFilter ?? "all"
     });
+    return;
+  }
+  if (ref === "project" && referringProject) {
+    navigate("project", referringProject.id, { projectTab: referringProject.tab });
     return;
   }
   if (ref === "metrics") {

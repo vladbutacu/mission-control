@@ -1,3 +1,4 @@
+import { useCatalogState } from "@ui/shared/components/catalog-session.js";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ConnectorProviderStatus } from "../../../core/types.ts";
 import type { GoogleAttempt, GoogleProvider, GoogleSettings } from "../../../shared/google-connectors.ts";
@@ -187,7 +188,7 @@ export function GoogleDetail({ provider, google, linked }: {
   linked: string | null;
 }) {
   const { settings, error, refresh } = google;
-  const [choice, choose] = useState<string | null>();
+  const [choice, choose] = useCatalogState<string | null | undefined>(`google.${provider.id}`, undefined, !!linked);
   const accounts = settings?.accounts.filter(row => row.providerId === provider.id) ?? [];
   const requested = choice === undefined ? linked : choice;
   const account = requested === null && choice === undefined && accounts.length === 1

@@ -167,6 +167,10 @@ it("routes task activity to the task list without replacing the detail activity 
   const scopes = apply.mock.calls[0]![1];
   expect(scopesForView(scopes, "tasks")).toContain("tasks");
   expect(scopesForView(scopes, "task")).toEqual(["task:x:activity"]);
+  const review = { id: "one", jobId: "cleanup", label: "Cleanup" };
+  expect(scopesForView(scopes, "task", [review], undefined)).toEqual(["task:x:activity", "chrome"]);
+  expect(scopesForView(scopes, "task", [review], [{ ...review }])).toEqual(["task:x:activity"]);
+  expect(scopesForView(scopes, "task", [review], [{ ...review, projectId: "p" }])).toContain("chrome");
 });
 
 it("publishes complete snapshots during continuous task events and drains the tail", async () => {

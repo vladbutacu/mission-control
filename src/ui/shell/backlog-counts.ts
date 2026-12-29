@@ -1,0 +1,39 @@
+import { api } from "@ui/data/api.js";
+
+type Counts = { projects: Record<string, number>; unassigned: number; partial?: boolean };
+let counts: Counts | null = null;
+let loading = false;
+let pending = false;
+
+export function backlogCounts(): Counts | null {
+  return counts;
+}
+
+function validCounts(value: Counts | null): Counts | null {
+  const valid = (count: number) => Number.isSafeInteger(count) && count >= 0;
+  if (!value || !valid(value.unassigned) || !value.projects ||
+      typeof value.projects !== "object" || Array.isArray(value.projects)) return null;
+  return Object.values(value.projects).every(valid) ? value : null;
+}
+
+export async function refreshBacklogCounts(): Promise<void> {
+  if (loading) {
+    pending = true;
+    return;
+  }
+  loading = true;
+  try {
+    do {
+      pending = false;
+      const next = await api<Counts>("/api/projects/backlog/counts", {
+        cache: "no-store", signal: AbortSignal.timeout(15000)
+      }).then(validCounts).catch(() => null);
+      if (!pending && JSON.stringify(next) !== JSON.stringify(counts)) {
+        counts = next;
+        document.dispatchEvent(new Event("harness:backlog-counts"));
+      }
+    } while (pending);
+  } finally {
+    loading = false;
+  }
+}
