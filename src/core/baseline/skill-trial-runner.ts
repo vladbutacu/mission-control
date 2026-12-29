@@ -24,6 +24,7 @@ export async function createSkillTrialRunner(root: string, projectId: string): P
     if (context.model !== modelNameOf(launch.pool) || context.effort !== (launch.effort ?? "medium"))
       throw Error("The resolved model or effort configuration changed.");
     const temp = await mkdtemp(path.join(os.tmpdir(), "mc-skill-trial-"));
+    const abort = () => runner.abort();
     try {
       await ensureHarnessRepository(temp);
       const workspace = path.join(temp, "workspace");
@@ -44,7 +45,8 @@ export async function createSkillTrialRunner(root: string, projectId: string): P
       const task = { ...created, ...(launch.effort ? { effort: launch.effort } : {}) };
       const started = Date.now();
       let cost: number | null = null;
-      const abort = () => runner.abort();
+      if ((await readIsolation(root, projectId))?.digest !== approved.digest) throw Error("Isolation changed.");
+      signal.throwIfAborted();
       signal.addEventListener("abort", abort, { once: true });
       const result = await runner.runTurn({
         mode: "plan", task, cwd: workspace, turnNumber: 1, harnessRoot: temp,
@@ -56,11 +58,13 @@ export async function createSkillTrialRunner(root: string, projectId: string): P
           cost = event.usageMode === "cumulative" ? Math.max(cost ?? 0, event.costUsd) : (cost ?? 0) + event.costUsd;
         }
       });
-      signal.removeEventListener("abort", abort);
       signal.throwIfAborted();
       if (result.exitCode !== 0 || !result.reply) throw Error(result.blockedReason ?? "Model trial incomplete.");
       return { caseId: example.id, reply: result.reply, elapsedMs: Date.now() - started, cost, complete: true };
-    } finally { await rm(temp, { recursive: true, force: true }); }
+    } finally {
+      signal.removeEventListener("abort", abort);
+      await rm(temp, { recursive: true, force: true });
+    }
   }
   return { model: modelNameOf(launch.pool), effort: launch.effort ?? "medium", execute };
 }

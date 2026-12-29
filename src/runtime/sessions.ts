@@ -11,6 +11,11 @@ export function registerInflightTurn(taskId: string, runner: AgentRunner, runId?
   inflight.set(taskId, { runner, ...(runId !== undefined ? { runId } : {}) });
 }
 
+export function canLaunchInflightTurn(taskId: string, runId: string): boolean {
+  const turn = inflight.get(taskId);
+  return turn?.runId === runId && !turn.interrupting;
+}
+
 export function clearInflightTurn(taskId: string, runId?: string): void {
   const current = inflight.get(taskId);
   if (runId !== undefined && current?.runId !== undefined && current.runId !== runId) {

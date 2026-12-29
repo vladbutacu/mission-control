@@ -8,9 +8,10 @@ vi.mock("../src/core/tasks/runs.ts", () => ({ listAllRuns: vi.fn(), updateRun: v
 vi.mock("../src/core/tasks/tasks.ts", () => ({ getTask: vi.fn(), pauseTask: vi.fn() }));
 vi.mock("../src/runtime/sessions.ts", () => ({ abortInflightTurn: vi.fn() }));
 
+beforeEach(() => { vi.resetAllMocks(); });
+
 describe("stopping a ticket run", () => {
   beforeEach(() => {
-    vi.resetAllMocks();
     vi.mocked(listAllRuns).mockResolvedValue([{ id: "old", taskId: "task", status: "running" }] as never);
     vi.mocked(getTask).mockResolvedValue({ id: "task", runId: "new" } as never);
   });
@@ -37,4 +38,37 @@ describe("stopping a ticket run", () => {
     expect(abortInflightTurn).toHaveBeenCalledWith("task", "old");
     expect(pauseTask).toHaveBeenCalledWith("/fixture", "task", expect.objectContaining({ runId: "old" }), "old");
   });
+});
+
+it("aborts a runner that registers while the pause is being persisted", async () => {
+  const sessions = await vi.importActual<typeof import("../src/runtime/sessions.ts")>("../src/runtime/sessions.ts");
+  const runner = { abort: vi.fn() };
+  vi.mocked(listAllRuns).mockResolvedValue([{ id: "run", taskId: "task", status: "running" }] as never);
+  vi.mocked(getTask).mockResolvedValue({ id: "task", runId: "run" } as never);
+  vi.mocked(abortInflightTurn).mockImplementation(sessions.abortInflightTurn);
+  vi.mocked(pauseTask).mockImplementation(async () => {
+    sessions.registerInflightTurn("task", runner as never, "run");
+    return { id: "task", runId: "run", pausedAt: new Date().toISOString() } as never;
+  });
+  try {
+    expect((await stopRun("/fixture", "run")).aborted).toBe(true);
+    expect(runner.abort).toHaveBeenCalledOnce();
+    expect(sessions.canLaunchInflightTurn("task", "run")).toBe(false);
+  } finally { sessions.clearInflightTurn("task", "run"); }
+});
+
+it("still aborts the matching runner if persisting the task pause fails", async () => {
+  vi.mocked(getTask).mockResolvedValue({ id: "task", runId: "run" } as never);
+  vi.mocked(listAllRuns).mockResolvedValue([{ id: "run", taskId: "task", status: "running" }] as never);
+  vi.mocked(pauseTask).mockRejectedValueOnce(Error("Write failed"));
+  await expect(stopRun("/fixture", "run")).rejects.toThrow("Write failed");
+  expect(abortInflightTurn).toHaveBeenCalledWith("task", "run");
+});
+
+it("stops a registered run when its task link is still pending", async () => {
+  vi.mocked(getTask).mockResolvedValue({ id: "task" } as never);
+  vi.mocked(listAllRuns).mockResolvedValue([{ id: "run", taskId: "task", status: "running" }] as never);
+  vi.mocked(pauseTask).mockResolvedValue({ id: "task", runId: "run" } as never);
+  vi.mocked(abortInflightTurn).mockImplementation((_task, run) => run === "run");
+  expect((await stopRun("/fixture", "run")).aborted).toBe(true);
 });

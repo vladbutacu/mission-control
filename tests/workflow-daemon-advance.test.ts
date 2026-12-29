@@ -51,6 +51,9 @@ describe("workflow-driven daemon", () => {
       expectedUpdatedAt: queued.updatedAt
     }).expect(409);
     expect(response.body.code).toBe("STALE_ATTEMPT");
+    await request(app).post(`/api/tasks/${task.id}/approve`).send({
+      expectedRunId: queued.runId ?? null, expectedStepId: "plan_gate"
+    }).expect(409);
     expect((await getTask(root, task.id))?.workflowRun?.currentStepId).toBe("plan_gate");
   });
 

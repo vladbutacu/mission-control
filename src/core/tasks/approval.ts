@@ -1,3 +1,4 @@
+import { canApprovePlan } from "../prompts/plan-approval.ts";
 import crypto from "node:crypto";
 import { assertReviewSnapshot } from "../baseline/review-source.ts";
 import type { HarnessTask, Resolution } from "../types.ts";
@@ -53,6 +54,9 @@ export async function approveTask(root: string, taskId: string, actor = "unknown
     const step = getCurrentStep(workflow, run);
     if (isVersionedPlanStep(run, step.id)) {
       throw new PlanDecisionConflict("This step requires a versioned plan decision.");
+    }
+    if (expected && canApprovePlan(current, workflow)) {
+      throw new PlanDecisionConflict("Use the plan approval action to review the current plan.");
     }
     const workflowRun = effectiveStepNeedsApproval(step, run) ? markStepApproved(run, step.id) : run;
     return applyOverrideClearing(
