@@ -191,6 +191,13 @@ export async function saveConnection(
       nextConnections = nextConnections.filter(entry => entry.providerId !== connection.providerId || entry.status !== "error");
     }
     const index = nextConnections.findIndex((entry) => entry.id === connection.id);
+    if (connection.providerId === "clickup") {
+      const current = nextConnections[index]?.listEnrollments;
+      const config = connection.config.clickup;
+      const lists = new Set([...(config?.subscribedListIds ?? []), ...(config?.listId ? [config.listId] : [])]);
+      connection = { ...connection, listEnrollments: Object.fromEntries([...lists].map(id =>
+        [id, current?.[id] ?? randomUUID()])) };
+    }
     if (index >= 0) nextConnections[index] = connection;
     else nextConnections.push(connection);
     await queueConnectorEvent(root, nextConnections, {

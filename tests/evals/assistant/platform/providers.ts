@@ -17,7 +17,7 @@ const reads = new Map<string, unknown>([
   ["gitlab.com/api/v4/user", { id: 22, username: "Example" }],
   ["gitlab.com/api/v4/projects", [{ id: 11, path_with_namespace: "org/demo" }]],
   ["gitlab.com/api/v4/projects/11/issues", [{ iid: 7, title: "Example", web_url: providers[1].url }]],
-  ["gitlab.com/api/v4/projects/11/issues/7", { iid: 7, state: "opened" }],
+  ["gitlab.com/api/v4/projects/11/issues/7", { project_id: 11, iid: 7, state: "opened" }],
   ["api.clickup.com/api/v2/user", { user: { id: 23 } }],
   ["api.clickup.com/api/v2/team", { teams: [{ id: "1", name: "Example" }] }],
   ["api.clickup.com/api/v2/team/1/space", { spaces: [{ id: "2", name: "Work" }] }],
@@ -31,7 +31,7 @@ const reads = new Map<string, unknown>([
 
 const writes = new Map<string, unknown>([
   ["PATCH api.github.com/repos/org/demo/issues/7", { number: 7, state: "closed" }],
-  ["PUT gitlab.com/api/v4/projects/11/issues/7", { iid: 7, state: "closed" }],
+  ["PUT gitlab.com/api/v4/projects/11/issues/7", { project_id: 11, iid: 7, state: "closed" }],
   ["PUT api.clickup.com/api/v2/task/7", { id: "7", status: { type: "closed" } }]
 ]);
 

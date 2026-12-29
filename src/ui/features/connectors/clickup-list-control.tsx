@@ -114,7 +114,7 @@ export function ClickUpListControl({ connection, resources, projects, onChange }
     <>
       <div class="connector-lists-toolbar">
         <span class="connector-map-count">
-          <b>{subscribedCount}</b> of {rows.length} {rows.length === 1 ? "list" : "lists"} polled for <code>@omc</code>
+          <b>{subscribedCount}</b> of {rows.length} {rows.length === 1 ? "list" : "lists"} subscribed
         </span>
         {rows.length > 6 ? (
           <input
@@ -162,7 +162,7 @@ export function ClickUpListControl({ connection, resources, projects, onChange }
         <EditGroup title="Polling">
           <label class="connector-list-poll">
             <input type="checkbox" checked={draftOn} onChange={(e) => setDraftOn((e.currentTarget as HTMLInputElement).checked)} />
-            <span>Poll tasks and comments for @omc</span>
+            <span>Include this list in sync</span>
           </label>
         </EditGroup>
         <EditGroup title="Project">

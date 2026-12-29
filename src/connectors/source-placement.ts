@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import type { ProjectRecord } from "../core/projects/registry.ts";
 import type { ConnectorConnection, UpstreamIssue } from "../core/types.ts";
 import type { AssignmentGroup, PlacementReason } from "../shared/source-assignment.ts";
-import { textContainsHarnessTrigger } from "./providers/clickup-markers.ts";
-import { repositoryKey } from "./issue-links.ts";
+import { hasMcLabel } from "./automation-policy.ts";
+import { issueIdentity, repositoryKey } from "./issue-links.ts";
 
 export function fingerprint(value: unknown) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -12,6 +12,7 @@ export function fingerprint(value: unknown) {
 export interface SourceDecisions {
   bindings?: Record<string, { repository: string; projectId: string }>;
   deferred?: Record<string, string>;
+  overrides?: Record<string, { projectId: string; source: string }>;
 }
 
 export function sourceKey(connection: ConnectorConnection, source: string, project?: string) {
@@ -29,12 +30,20 @@ export function conflictingAccount(connections: ConnectorConnection[], account: 
     other.status === "connected" && other.id !== account.id && other.config.projectIds?.includes(projectId));
 }
 
+export function issueSourceRevision(connection: ConnectorConnection, issue: UpstreamIssue) {
+  const source = issue.provider === "clickup"
+    ? [...new Set(issue.listIds?.length ? issue.listIds : issue.listId ? [issue.listId] : [])].sort()
+    : repositoryKey(issue.provider, issue.url);
+  return fingerprint([connection.providerId, connection.id, connection.identity?.subject, source]);
+}
+
 interface Placement {
   id: string;
   source: string;
   projectId?: string;
   reason?: PlacementReason;
   repairProjectId?: string;
+  overrideProjectId?: string;
 }
 
 export function sourceResolver(projects: ProjectRecord[], origins: Map<string, string>, connections: ConnectorConnection[],
@@ -46,6 +55,22 @@ export function sourceResolver(projects: ProjectRecord[], origins: Map<string, s
     const lists = issue.listIds ?? (issue.listId ? [issue.listId] : []);
     const source = repo ?? (issue.provider === "clickup" ? [...lists].sort().join(", ") : "");
     const id = sourceKey(connection, source, issue.project);
+    const override = decisions.overrides?.[issueIdentity(issue)];
+    if (override) {
+      const hold = (reason: PlacementReason): Placement =>
+        ({ id, source, reason, repairProjectId: override.projectId, overrideProjectId: override.projectId });
+      if (override.source !== issueSourceRevision(connection, issue)) return hold("changed");
+      if (connection.lastError || (connection.authMethod === "gh_cli" && !connection.identity)) return hold("permissions");
+      const project = byId.get(override.projectId);
+      if (!project || unavailable.has(override.projectId)) return hold("missing");
+      if (project.status !== "active") return hold("paused");
+      if (conflictingAccount(connections, connection, project.id)) return hold("conflict");
+      if (issue.provider === "clickup") {
+        const config = connection.config.clickup;
+        if (!lists.length || lists.some(list => config?.listId !== list && !config?.subscribedListIds?.includes(list))) return hold("membership");
+      }
+      return { id, source, projectId: project.id, overrideProjectId: project.id };
+    }
     const cached = resolved.get(id);
     if (cached && cached.source === source) return cached;
     const hold = (reason: PlacementReason, repairProjectId?: string): Placement =>
@@ -87,11 +112,11 @@ export function sourceResolver(projects: ProjectRecord[], origins: Map<string, s
 
 export function groupAssignments(rows: Array<{ key: string; connectionId: string; projectId: string | undefined;
   title: string; labels: string[]; description: string | undefined; taskId: string | undefined; ambiguousLink: boolean;
-  placement: Placement }>, connections: ConnectorConnection[], decisions: SourceDecisions) {
+  automationReason?: string; placement: Placement }>, connections: ConnectorConnection[], decisions: SourceDecisions) {
   const groups = new Map<string, AssignmentGroup>();
   for (const row of rows) {
     const { id, source, reason, repairProjectId } = row.placement;
-    if (row.projectId || !reason || row.taskId || row.ambiguousLink) continue;
+    if (row.projectId || row.placement.overrideProjectId || !reason || row.taskId || row.ambiguousLink) continue;
     const account = connections.find(c => c.id === row.connectionId)!;
     const group: AssignmentGroup = groups.get(id) ?? {
       id, source, reason, provider: account.providerId, connectionId: account.id, account: account.accountLabel || account.id,
@@ -99,8 +124,7 @@ export function groupAssignments(rows: Array<{ key: string; connectionId: string
     };
     group.count++;
     if (group.examples.length < 3) group.examples.push(row.title.slice(0, 140));
-    if (row.labels.some(label => /^mc$/i.test(label)) || /(?:^|[^\w])@mc\b/i.test(row.description ?? "") ||
-      (account.providerId === "clickup" && textContainsHarnessTrigger(row.description))) group.signals++;
+    if (hasMcLabel(row.labels) || row.automationReason?.startsWith("@mc ")) group.signals++;
     groups.set(id, group);
   }
   return [...groups.values()];

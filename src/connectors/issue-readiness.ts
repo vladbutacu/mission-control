@@ -14,6 +14,7 @@ export interface IssueDependencies {
 }
 
 interface ReadinessIssue {
+  url?: string;
   id: string;
   labels?: string[];
   priority?: string;
@@ -35,7 +36,8 @@ function priorityRank(issue: ReadinessIssue): number | undefined {
 export function backlogReadiness(issue: ReadinessIssue) {
   const dependencies = issue.dependencies;
   const blockers = dependencies?.blockers ?? [];
-  const cycle = !!dependencies?.cycle || blockers.some(blocker => blocker.id === issue.id && blocker.state === "open");
+  const cycle = !!dependencies?.cycle || blockers.some(blocker => blocker.id === issue.id && blocker.state === "open" &&
+    (!issue.url || !blocker.url || issue.url.toLowerCase() === blocker.url.toLowerCase()));
   const readiness = cycle || blockers.some(blocker => blocker.state === "open") ? "blocked" as const
     : !dependencies?.complete || blockers.some(blocker => blocker.state === "inaccessible") ? "unverified" as const
     : "ready" as const;

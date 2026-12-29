@@ -79,9 +79,9 @@ describe("linked issue closure", () => {
 
   it("retries a rejected GitLab close after rereading the issue and stops after acknowledgement", async () => {
     const task = await linked(gitlab, { resolution: "completed" });
-    const opened = () => Response.json({ iid: 9, state: "opened" });
+    const opened = () => Response.json({ project_id: 123, iid: 9, state: "opened" });
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(opened()).mockResolvedValueOnce(new Response(null, { status: 403 }))
-      .mockResolvedValueOnce(opened()).mockResolvedValueOnce(Response.json({ iid: 9, state: "closed" }));
+      .mockResolvedValueOnce(opened()).mockResolvedValueOnce(Response.json({ project_id: 123, iid: 9, state: "closed" }));
     await reconcileLinkedIssues(root, { vault, fetchImpl });
     expect((await getTask(root, task.id))?.upstream?.error).toMatch(/403/);
     await reconcileLinkedIssues(root, { vault, fetchImpl });

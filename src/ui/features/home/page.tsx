@@ -50,7 +50,7 @@ function HomeView() {
     <div class="view intake-view" id="homeView">
       <div class="intake-layout">
         <header class="home-head">
-          <h1 class="view-title">
+          <h1 class="view-title" id="home-queue-heading" tabIndex={-1}>
             Needs you
             {total > 0 ? <span class="home-head-count">{total}</span> : null}
           </h1>

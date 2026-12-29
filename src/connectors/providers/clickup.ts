@@ -1,4 +1,6 @@
-import { listClickUpTasks } from "./clickup-client.ts";
+import { clickUpTaskKey, readClickUpTaskPage, type ClickUpTaskSummary } from "./clickup-client.ts";
+import { scanIssuePages } from "./issue-pages.ts";
+import { listResourcePages, type ResourcePageOptions } from "./resource-pages.ts";
 import type { ConnectorResourceOption, CreateTaskInput } from "../../core/types.ts";
 
 type FetchLike = typeof fetch;
@@ -112,30 +114,56 @@ export async function fetchClickUpResources(
   return resources;
 }
 
-export async function importClickUpTasks(options: {
+export async function importClickUpTasks(options: ResourcePageOptions & {
   listId?: string;
+  listIds?: string[];
   token?: string;
   fetchImpl?: FetchLike;
 }): Promise<CreateTaskInput[]> {
-  if (!options.listId || !options.token) {
-    return [];
-  }
-  const tasks = await listClickUpTasks({
-    token: options.token, listId: options.listId,
-    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {})
+  const lists = [...new Set([...(options.listIds ?? []), ...(options.listId ? [options.listId] : [])])].sort();
+  if (!options.token) throw new Error("ClickUp token is required.");
+  const pairs = await scanIssuePages<string, ClickUpTaskSummary>(options, {
+    resources: scan => listResourcePages(scan, async page => {
+      const start = (page - 1) * 100;
+      const pages = Math.ceil(lists.length / 100);
+      return Response.json(lists.slice(start, start + 100), { headers: { "x-total-pages": String(Math.max(1, pages)),
+        ...(page < pages && { "x-next-page": String(page + 1) }) } });
+    }, list => [list]),
+    resourceKey: list => list,
+    selected: () => true,
+    request: (listId, page, signal) => readClickUpTaskPage({
+      token: options.token!, listId, page, signal, ...(options.fetchImpl && { fetchImpl: options.fetchImpl })
+    }),
+    issueKey: task => clickUpTaskKey(task)[0]!,
+    include: openClickUpTask
   });
-  return tasks.filter(task => !(typeof task.status === "object" && task.status && "type" in task.status && task.status.type === "closed")).map((task) => {
+  return clickUpInputs(lists, pairs);
+}
+
+export function openClickUpTask(task: ClickUpTaskSummary) {
+  return !(typeof task.status === "object" && task.status && "type" in task.status && task.status.type === "closed");
+}
+
+export function clickUpInputs(lists: string[], pairs: Array<{ resource: string; issue: ClickUpTaskSummary }>) {
+  const inputs = new Map<string, CreateTaskInput>();
+  for (const { resource: listId, issue: task } of pairs) {
+    const existing = inputs.get(task.id);
+    if (existing?.upstream) {
+      existing.upstream.listIds = [...new Set([...(existing.upstream.listIds ?? []), listId])];
+      continue;
+    }
     const url = task.url || `https://app.clickup.com/t/${encodeURIComponent(task.id)}`;
-    return {
+    inputs.set(task.id, {
       title: `ClickUp ${task.id}: ${task.name}`,
       description: `Imported from ClickUp task ${task.id}`,
       source: "clickup",
-      upstream: { provider: "clickup", id: task.id, url, ...(options.listId && { listId: options.listId }),
+      upstream: { provider: "clickup", id: task.id, url, listId: task.list?.id && lists.includes(task.list.id) ? task.list.id : listId, listIds: [listId],
         description: task.markdown_description ?? task.text_content ?? task.description ?? "",
         labels: (task.tags ?? []).map(tag => tag.name),
         ...(task.priority?.priority ? { priority: task.priority.priority } : {}),
         ...(task.date_updated && Math.abs(Number(task.date_updated)) <= 8640000000000000 && { updatedAt: new Date(Number(task.date_updated)).toISOString() }) },
       links: [{ label: task.id, url }]
-    };
-  });
+    });
+  }
+  return [...inputs.values()];
 }

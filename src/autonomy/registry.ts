@@ -4,6 +4,7 @@ import type { ProjectRecord } from "../core/projects/registry.ts";
 import { runMergeStatusSweep } from "./handlers/merge-status-sweep.ts";
 import { runWorktreeCleanupSweep } from "./handlers/worktree-cleanup.ts";
 import { runWorkflowReconcileSweep } from "./handlers/workflow-reconcile-sweep.ts";
+import { runSourcePoll } from "./handlers/source-poll.ts";
 import { runClickUpTicketSync } from "./handlers/clickup-ticket-sync.ts";
 
 export interface AutonomyJobContext {
@@ -29,6 +30,7 @@ export function registeredJobHandler(
  * review, self-improvement, error triage) likewise runs per-project.
  */
 export const AUTONOMY_JOB_HANDLERS: Record<string, AutonomyJobHandler> = {
+  "source-issue-poll": root => runSourcePoll(root),
   "linked-issue-sync": root => reconcileLinkedIssues(root),
   "merge-status-sweep": runMergeStatusSweep,
   "worktree-cleanup-sweep": runWorktreeCleanupSweep,

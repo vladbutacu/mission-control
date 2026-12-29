@@ -4,12 +4,12 @@ import { readIssueDependencies } from "./issue-dependencies.ts";
 
 let active = 0;
 const waiters: Array<() => void> = [];
-async function boundedRead(issue: UpstreamIssue, token: string, signal: AbortSignal, allowedLists: string[]) {
+async function boundedRead(issue: UpstreamIssue, token: string, signal: AbortSignal, allowedLists: string[], fetchImpl: typeof fetch) {
   if (active >= 4) await new Promise<void>(resolve => waiters.push(resolve));
   else active++;
   try {
     if (signal.aborted) return { complete: false, blockers: [], blocking: [] };
-    return await readIssueDependencies(issue, token, fetch, signal, allowedLists);
+    return await readIssueDependencies(issue, token, fetchImpl, signal, allowedLists);
   } finally {
     const next = waiters.shift();
     if (next) next();
@@ -19,7 +19,7 @@ async function boundedRead(issue: UpstreamIssue, token: string, signal: AbortSig
 
 // Dependency state can change independently of the issue revision, so reuse is time limited.
 export async function enrichIssueDependencies<T extends CreateTaskInput & { upstream: UpstreamIssue }>(
-  inputs: T[], previous: CreateTaskInput[], token: string, refresh = false, allowedLists: string[] = []
+  inputs: T[], previous: CreateTaskInput[], token: string, refresh = false, allowedLists: string[] = [], fetchImpl: typeof fetch = fetch
 ): Promise<T[]> {
   const prior = new Map(previous.flatMap(input => input.upstream ? [[issueKey(input.upstream), input.upstream] as const] : []));
   const result = [...inputs];
@@ -38,7 +38,7 @@ export async function enrichIssueDependencies<T extends CreateTaskInput & { upst
         result[current] = { ...input, upstream: { ...issue, dependencies: old.dependencies } };
         continue;
       }
-      const dependencies = await boundedRead(issue, token, signal, allowedLists);
+      const dependencies = await boundedRead(issue, token, signal, allowedLists, fetchImpl);
       result[current] = { ...input, upstream: { ...issue, dependencies: { ...dependencies, checkedAt: new Date().toISOString() } } };
     }
   }

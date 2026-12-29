@@ -1,5 +1,8 @@
+import type { ConnectorConnection, UpstreamIssue } from "../core/types.ts";
+import { checkedIssueOverride } from "./issue-project-override.ts";
+import { projectAssignmentForList } from "./providers/clickup-sync-state.ts";
 import { readConnectionSnapshot } from "./store.ts";
-import { sourceKey } from "./source-placement.ts";
+import { conflictingAccount, sourceKey } from "./source-placement.ts";
 import { listProjects, resolveGitTopLevel, type ProjectRecord } from "../core/projects/registry.ts";
 import { parseGitIssueUrl, parseRemoteRepoRef, readOriginRemote } from "./repo-bind.ts";
 
@@ -48,6 +51,30 @@ export async function resolveIssueProject(
   }
   if (resolveGitTopLevel(project.repoPath) !== project.repoPath) {
     throw new Error(`The checkout for "${project.name}" is unavailable. Update its local path before starting work.`);
+  }
+  return project;
+}
+
+export async function resolveEffectiveIssueProject(root: string, account: ConnectorConnection, issue: UpstreamIssue) {
+  const state = await readConnectionSnapshot(root);
+  const connection = state.connections.find(c => c.id === account.id && c.providerId === issue.provider && c.status === "connected");
+  if (!connection) throw Error("Source account unavailable.");
+  const projects = await listProjects(root);
+  const override = checkedIssueOverride(connection, issue, state.sourceDecisions, projects, state.connections);
+  if (override) return override;
+  if (issue.provider === "clickup") {
+    const config = connection.config.clickup;
+    const lists = issue.listIds?.length ? issue.listIds : issue.listId ? [issue.listId] : [];
+    const bindings = lists.map(list => (config?.listId === list || config?.subscribedListIds?.includes(list))
+      ? config.listProjectBindings?.[list] : undefined);
+    if (!bindings.length || !bindings[0] || !bindings.every(value => value === bindings[0])) return;
+    const assignment = await projectAssignmentForList(root, lists[0]!, connection.id);
+    return projects.find(p => p.id === assignment.projectId && p.status === "active" &&
+      resolveGitTopLevel(p.repoPath) === p.repoPath);
+  }
+  const project = await resolveIssueProject(root, issue.provider, issue.url, connection.id, issue.project);
+  if (project && conflictingAccount(state.connections, connection, project.id)) {
+    throw Error("The project uses a different account. Review connection access.");
   }
   return project;
 }

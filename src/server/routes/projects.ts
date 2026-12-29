@@ -1,3 +1,4 @@
+import { decideIssueAssignment } from "../../connectors/issue-assignment.ts";
 import { decideAssignment } from "../../connectors/source-assignment.ts";
 import { orderBacklog } from "../../connectors/issue-readiness.ts";
 import { projectBacklogSnapshot } from "../../connectors/project-backlog.ts";
@@ -83,6 +84,10 @@ export function createProjectsRouter(options: ServerOptions): Router {
     if (!match) return res.json(null);
     const { placement: _placement, ...row } = match;
     return res.json({ ...row, readiness: row.stale ? "unverified" : row.readiness });
+  }));
+
+  router.post("/projects/backlog/issue-assignment", asyncRoute(async (req, res) => {
+    res.json(await decideIssueAssignment(options.root, req.body));
   }));
 
   router.post("/projects/backlog/assignment", asyncRoute(async (req, res) => {

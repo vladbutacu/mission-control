@@ -128,7 +128,7 @@ describe("project repository links", () => {
       accountLabel: "team", connectedAt: new Date().toISOString(), config: {}
     });
     await vault.set(connection.id, { accessToken: "fixture-token" });
-    const issue = { iid: 18, title: "Handle a ticket", state: "opened", web_url: `${repositoryUrl}/-/issues/18` };
+    const issue = { project_id: 73, iid: 18, title: "Handle a ticket", state: "opened", web_url: `${repositoryUrl}/-/issues/18` };
     vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
       switch (new URL(String(url)).pathname) {
         case "/api/v4/projects": return Response.json([{ id: 73, path_with_namespace: "team/subgroup/app" }]);

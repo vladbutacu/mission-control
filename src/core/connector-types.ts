@@ -34,6 +34,7 @@ export type ProjectSelection = "automatic" | string[] | null;
 
 export interface ConnectorConnection {
   defaultProjectAccess?: true;
+  listEnrollments?: Record<string, string>;
   identity?: {
     domain: "engineering";
     issuer: string;

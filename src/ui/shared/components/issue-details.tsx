@@ -20,6 +20,10 @@ export interface Row {
   directDependents: number;
   integrationNotes: string[];
   description?: string;
+  projectName?: string;
+  defaultProjectName?: string;
+  overrideProjectId?: string;
+  automationReason?: string;
   taskId?: string;
   ambiguousLink?: boolean;
 }

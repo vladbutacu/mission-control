@@ -1,3 +1,4 @@
+import { IssueProjectAssignment } from "./issue-project-assignment.js";
 import { SourceAssignments } from "./source-assignments.js";
 import { IssueDetails, type Row } from "../../shared/components/issue-details.js";
 import type { DiscoveryCoverage } from "../../../shared/connector-coverage.ts";
@@ -27,6 +28,7 @@ const initial: Selection = { search: "", source: "", label: "", readiness: "", p
 function BacklogItem({ row, start, starting, unassigned }: {
   row: Row; start: (row: Row) => void; starting: boolean; unassigned: boolean
 }) {
+  const [assigning, setAssigning] = useState(false);
   const link = ticketLink(row.source, row.url);
   const reference = `${sources[row.source]} #${row.number}`;
   const checked = new Date(row.checkedAt);
@@ -41,8 +43,16 @@ function BacklogItem({ row, start, starting, unassigned }: {
           {row.stale ? "Stale cache" : "Synced"} {checked.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
         </time>
       </div>
+      <div class="backlog-meta">
+        <span>{row.projectName ?? "Unassigned"}{row.overrideProjectId ? " · Individual assignment" : " · Source default"}</span>
+        {row.automationReason && <span>{row.automationReason}</span>}
+      </div>
       <IssueDetails row={row} />
     </div>
+    {!row.taskId && !row.ambiguousLink && <button class="btn" type="button" disabled={row.stale}
+      onClick={() => setAssigning(true)}>Assign project</button>}
+    {assigning && <IssueProjectAssignment row={row} close={() => setAssigning(false)}
+      refresh={() => document.dispatchEvent(new Event("harness:backlog-invalidated"))} />}
     {row.ambiguousLink ? <span>Multiple linked tickets</span> : row.taskId ? <button class="btn" type="button" onClick={() => navigate("task", row.taskId!)}>Open ticket</button>
       : row.readiness && <button class="btn" type="button"
         disabled={starting || unassigned || row.stale || row.readiness !== "ready"}

@@ -5,11 +5,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { runClickUpTicketSync } from "../src/autonomy/handlers/clickup-ticket-sync.ts";
-import {
-  commentContainsHarnessTrigger,
-  textContainsHarnessTrigger
-} from "../src/connectors/providers/clickup-markers.ts";
+import { runClickUpTicketSync as runWithoutEnrollment } from "../src/autonomy/handlers/clickup-ticket-sync.ts";
+import { runEnrolledClickUpSync as runClickUpTicketSync } from "./helpers/clickup-automation.ts";
+import { hasMention, trustedText } from "../src/connectors/automation-policy.ts";
 import {
   createClickUpComment,
   isClickUpApiUrl,
@@ -119,14 +117,10 @@ describe("ClickUp polling sync", () => {
     await rm(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
   });
 
-  it("detects operator triggers while ignoring harness-authored marker comments", () => {
-    expect(textContainsHarnessTrigger("Please @omc implement this")).toBe(true);
-    expect(textContainsHarnessTrigger("please @Omc check this")).toBe(true);
-    expect(textContainsHarnessTrigger("Please discuss harness design")).toBe(false);
-
-    expect(commentContainsHarnessTrigger({ text: "New detail for @omc", authorId: "u1" }, "bot")).toBe(true);
-    expect(commentContainsHarnessTrigger({ text: "Mission Control picked this up", authorId: "bot" }, "bot"))
-      .toBe(false);
+  it("rejects old markers and untrusted comments", () => {
+    expect(hasMention("Please @omc implement this")).toBe(false);
+    expect(hasMention("please @MC check this")).toBe(true);
+    expect(trustedText({ body: "New detail for @mc", author: "1" }, ["42"])).toBe(false);
   });
 
   it("normalizes legacy single-list ClickUp config into subscribed list ids", async () => {
@@ -151,7 +145,7 @@ describe("ClickUp polling sync", () => {
       if (url.includes("page=0")) {
         return json({ tasks: Array.from({ length: 100 }, (_, index) => ({ id: `t-${index}`, name: `Task ${index}` })) });
       }
-      return json({ tasks: [{ id: "t-100", name: "Task 100", markdown_description: "@omc", date_updated: "2000" }] });
+      return json({ tasks: [{ id: "t-100", name: "Task 100", markdown_description: "@mc", date_updated: "2000" }] });
     };
 
     const tasks = await listClickUpTasks({
@@ -166,6 +160,69 @@ describe("ClickUp polling sync", () => {
     expect(calls[0]).toContain("order_by=updated");
     expect(calls[0]).toContain("date_updated_gt=1000");
     expect(calls[1]).toContain("page=1");
+  });
+
+  it("keeps the existing link when a managed task moves to another subscribed list", async () => {
+    const task = await createTask(root, { title: "Managed", description: "Existing", source: "clickup",
+      upstream: { provider: "clickup", id: "moved", connectionId: "conn-clickup", listId: "list-1",
+        url: "https://app.clickup.com/t/moved" } });
+    await linkClickUpTask(root, "moved", task.id);
+    await updateConnectionConfig(root, "conn-clickup", { clickup: await boundList(root, "list-2") });
+    const result = await runClickUpTicketSync(root, { token: "fixture", fetchImpl: async input => {
+      const url = String(input);
+      if (url.includes("/list/list-2/task")) return json({ tasks: [{ id: "moved", name: "Managed" }] });
+      if (url.includes("/comment")) return json({ comments: [] });
+      return json({ id: "moved", list: { id: "list-2" }, attachments: [] });
+    } });
+    expect(result.status).toBe("completed");
+    expect(await listTasks(root)).toHaveLength(1);
+    expect((await getClickUpSyncState(root, "conn-clickup")).tasks["moved"]).toMatchObject({
+      harnessTaskId: task.id, listId: "list-2"
+    });
+  });
+
+  it("refreshes the project Backlog from scheduled lists without starting ordinary work", async () => {
+    await connectClickUpList(root);
+    const { projectBacklogSnapshot } = await import("../src/connectors/project-backlog.ts");
+    const task = { id: "ordinary", name: "Ordinary", list: { id: "list-1" }, tags: [{ name: "design" }], dependencies: [] };
+    const sync = (tasks: typeof task[]) => runWithoutEnrollment(root, { token: "fixture", fetchImpl: async input =>
+      String(input).includes("/list/list-1/task") ? json({ tasks }) : json(task) });
+    await sync([task]);
+    const snapshot = await projectBacklogSnapshot(root);
+    expect(snapshot.rows).toMatchObject([{ number: "ordinary", projectId: snapshot.projects[0]!.id,
+      labels: ["design"], stale: false, readiness: "ready" }]);
+    expect(await listTasks(root)).toEqual([]);
+    await sync([]);
+    expect((await projectBacklogSnapshot(root)).rows).toEqual([]);
+  });
+
+  it("does not start an MC-tagged task without explicit source enrollment", async () => {
+    await connectClickUpList(root);
+    const calls: string[] = [];
+    const result = await runWithoutEnrollment(root, { token: "fixture", fetchImpl: async input => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes("/list/list-1/task")) return json({ tasks: [{ id: "new", name: "New", tags: [{ name: "MC" }] }] });
+      return json({ id: "new", list: { id: "list-1" }, tags: [{ name: "MC" }] });
+    } });
+    expect(result.status).toBe("completed");
+    expect(await listTasks(root)).toEqual([]);
+    expect(calls.some(url => url.includes("/attachment") || url.includes("/comment"))).toBe(false);
+  });
+
+  it("keeps legacy markers idle even on an enrolled list", async () => {
+    await connectClickUpList(root);
+    const calls: string[] = [];
+    const result = await runClickUpTicketSync(root, { token: "fixture", fetchImpl: async input => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes("/list/list-1/task")) return json({ tasks: [{ id: "new", name: "New", description: "@omc" }] });
+      if (url.includes("/comment")) return json({ comments: [] });
+      return json({ id: "new", list: { id: "list-1" }, dependencies: [], attachments: [] });
+    } });
+    expect(result.status).toBe("completed");
+    expect(await listTasks(root)).toEqual([]);
+    expect(calls.some(url => url.includes("/attachment"))).toBe(false);
   });
 
   it("creates one harness task for a tagged ClickUp task and records sync state", async () => {
@@ -187,7 +244,7 @@ describe("ClickUp polling sync", () => {
             {
               id: "cu-1",
               name: "Fix checkout flow",
-              markdown_description: "Please @omc implement the fix.",
+              markdown_description: "Please @mc implement the fix.",
               date_updated: "2000",
               url: "https://app.clickup.com/t/cu-1"
             }
@@ -210,7 +267,7 @@ describe("ClickUp polling sync", () => {
       title: "Fix checkout flow",
       links: [{ label: "ClickUp cu-1", url: "https://app.clickup.com/t/cu-1" }]
     });
-    expect(tasks[0]?.description).toContain("Please @omc implement the fix.");
+    expect(tasks[0]?.description).toContain("Please @mc implement the fix.");
     const state = await getClickUpSyncState(root);
     expect(state.tasks["cu-1"]?.harnessTaskId).toBe(tasks[0]?.id);
     expect(state.tasks["cu-1"]?.triggerSource).toBe("description");
@@ -239,14 +296,15 @@ describe("ClickUp polling sync", () => {
       const url = String(input);
       if (url.includes("/list/list-1/task")) {
         return json({
-          tasks: [{ id: "cu-project", name: "Route to project", markdown_description: "@omc", date_updated: "2000" }]
+          tasks: [{ id: "cu-project", name: "Route to project", markdown_description: "@mc", date_updated: "2000" }]
         });
       }
       if (url.includes("/task/cu-project/comment")) return json({ comments: [] });
       return json({});
     };
 
-    await runClickUpTicketSync(root, { token: "token", fetchImpl });
+    const result = await runClickUpTicketSync(root, { token: "token", fetchImpl });
+    expect(result.summary).toContain("created 1");
 
     const [task] = await listTasks(root);
     expect(task?.projectId).toBe(project.id);
@@ -271,7 +329,7 @@ describe("ClickUp polling sync", () => {
         return json({ tasks: [{ id: "cu-comment", name: "Comment only request", date_updated: "2000" }] });
       }
       if (url.includes("/task/cu-comment/comment")) {
-        return json({ comments: [{ id: "c-trigger", comment_text: "@omc build the export", date: "1900" }] });
+        return json({ comments: [{ id: "c-trigger", comment_text: "@mc build the export", date: "1900" }] });
       }
       return json({});
     };
@@ -280,7 +338,7 @@ describe("ClickUp polling sync", () => {
 
     const [task] = await listTasks(root);
     expect(task?.description).toContain("ClickUp trigger comment c-trigger");
-    expect(task?.description).toContain("@omc build the export");
+    expect(task?.description).toContain("@mc build the export");
     expect((await getClickUpSyncState(root)).tasks["cu-comment"]?.triggerSource).toBe("comment");
   });
 
@@ -308,7 +366,7 @@ describe("ClickUp polling sync", () => {
         return json({ tasks: [{ id: "cu-old", name: "Old task", date_updated: "1000" }] });
       }
       if (url.includes("/task/cu-old/comment")) {
-        return json({ comments: [{ id: "c-old", comment_text: "@omc take over this task", date: "9500" }] });
+        return json({ comments: [{ id: "c-old", comment_text: "@mc take over this task", date: "9500" }] });
       }
       return json({});
     };
@@ -320,7 +378,7 @@ describe("ClickUp polling sync", () => {
     expect(result.summary).toContain("created 1");
     const [task] = await listTasks(root);
     expect(task?.title).toBe("Old task");
-    expect(task?.description).toContain("@omc take over this task");
+    expect(task?.description).toContain("@mc take over this task");
     expect((await getClickUpSyncState(root)).tasks["cu-old"]?.triggerSource).toBe("comment");
   });
 
@@ -361,7 +419,7 @@ describe("ClickUp polling sync", () => {
         return json({ tasks: [{ id: "cu-2", name: "Managed task", date_updated: "3000" }] });
       }
       if (url.includes("/task/cu-2/comment")) {
-        return json({ comments: [{ id: "c-1", comment_text: "@omc use the new API", date: "2500", user: { id: 42 } }] });
+        return json({ comments: [{ id: "c-1", comment_text: "@mc use the new API", date: "2500", user: { id: 42 } }] });
       }
       return json({});
     };
@@ -372,9 +430,36 @@ describe("ClickUp polling sync", () => {
     const [updated] = await listTasks(root);
     expect(updated?.messages.at(-1)).toMatchObject({
       author: "operator",
-      body: expect.stringContaining("@omc use the new API")
+      body: expect.stringContaining("@mc use the new API")
     });
     expect((await getClickUpSyncState(root)).tasks["cu-2"]?.lastProcessedCommentAt).toBe("2500");
+  });
+
+  it("keeps each list's enrollment cutoff for follow-ups after a newer list starts work", async () => {
+    const { identityFor } = await import("../src/connectors/enrollment.ts");
+    const config = await boundList(root);
+    const connection = await saveConnection(root, { id: "conn-clickup", providerId: "clickup", status: "connected",
+      authMethod: "token", identity: identityFor("clickup", 42, 1), connectedAt: "test",
+      config: { clickup: { subscribedListIds: ["list-1", "list-2"],
+        listProjectBindings: { ...config.listProjectBindings, "list-2": config.listProjectBindings["list-1"]! } } } });
+    await writeJsonFile(root, "data/state/issue-automation.json", ["list-2", "list-1"].map((source, index) => ({
+      connectionId: connection.id, provider: "clickup", account: "42", source, authors: ["42"],
+      since: index ? 1000 : 2000, revision: source, paused: false, listEnrollment: connection.listEnrollments?.[source]
+    })));
+    const fetchImpl = async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes("/list/")) return json({ tasks: [{ id: "multi", name: "Multi", list: { id: "list-1" } }] });
+      if (url.includes("/comment")) return json({ comments: [
+        { id: "new", date: "3000", comment_text: "@mc new", user: { id: 42 } },
+        { id: "old", date: "1500", comment_text: "@mc earlier", user: { id: 42 } }
+      ] });
+      return json({ id: "multi", list: { id: "list-1" }, attachments: [] });
+    };
+    await runWithoutEnrollment(root, { token: "fixture", fetchImpl });
+    await runWithoutEnrollment(root, { token: "fixture", fetchImpl });
+    const [task] = await listTasks(root);
+    expect(task?.upstream?.triggerCommentId).toBe("new");
+    expect(task?.messages.map(message => message.body)).toEqual([expect.stringContaining("@mc earlier")]);
   });
 
   function inbound(ids: string[]) {
@@ -382,7 +467,7 @@ describe("ClickUp polling sync", () => {
       const url = String(input);
       if (url.includes("/list/list-1/task")) return json({ tasks: [{ id: "inbound", name: "Managed" }] });
       if (url.endsWith("/comment")) return json({ comments: ids.map(id => ({
-        id, date: id.split("-")[0], comment_text: "@omc " + id
+        id, date: id.split("-")[0], comment_text: "@mc " + id
       })) });
       return json({});
     };
@@ -391,7 +476,7 @@ describe("ClickUp polling sync", () => {
 
   async function imported() {
     const [task] = await listTasks(root);
-    return task!.messages.map(message => message.body.split("@omc ")[1]);
+    return task!.messages.map(message => message.body.split("@mc ")[1]);
   }
 
   it("imports reversed and tied comments once across polls without replaying the legacy cursor", async () => {
@@ -407,7 +492,7 @@ describe("ClickUp polling sync", () => {
   it("keeps the original trigger in the description and imports the other comments once", async () => {
     await connectClickUpList(root);
     await inbound(["30-trigger", "30-other", "20"]);
-    expect((await listTasks(root))[0]!.description).toContain("@omc 30-trigger");
+    expect((await listTasks(root))[0]!.description).toContain("@mc 30-trigger");
     expect.soft(await imported()).toEqual(["20", "30-other"]);
     await inbound(["20", "30-other", "30-trigger"]);
     expect(await imported()).toEqual(["20", "30-other"]);
@@ -429,7 +514,7 @@ describe("ClickUp polling sync", () => {
     await expect(inbound(["30-trigger", "20"])).rejects.toThrow("link interrupted");
     await inbound(["20", "30-trigger"]);
     expect(await listTasks(root)).toHaveLength(1);
-    expect((await listTasks(root))[0]!.description).toContain("@omc 30-trigger");
+    expect((await listTasks(root))[0]!.description).toContain("@mc 30-trigger");
     expect(await imported()).toEqual(["20"]);
   });
 
@@ -445,7 +530,7 @@ describe("ClickUp polling sync", () => {
       const url = String(input);
       if (url.includes("/list/shared/task")) return json({ tasks: [{ id: "shared", name: owner }] });
       if (url.endsWith("/comment")) return json({ comments: ["1", "2"].map(id => ({
-        id, date: "100", comment_text: "@omc " + owner + id
+        id, date: "100", comment_text: "@mc " + owner + id
       })) });
       return json({});
     };
@@ -454,7 +539,7 @@ describe("ClickUp polling sync", () => {
     expect(tasks).toHaveLength(2);
     for (const task of tasks) {
       expect(task.messages).toHaveLength(1);
-      expect(task.messages[0]!.body).toContain("@omc " + task.upstream!.connectionId + "2");
+      expect(task.messages[0]!.body).toContain("@mc " + task.upstream!.connectionId + "2");
     }
     expect(tasks[0]!.messages[0]!.id).not.toBe(tasks[1]!.messages[0]!.id);
   });
@@ -465,7 +550,7 @@ describe("ClickUp polling sync", () => {
       if (String(input).includes("/list/list-1/task")) {
         await updateConnectionConfig(root, "conn-clickup", { clickup: { ...await boundList(root),
           cachedResources: [{ id: "list-1", label: "Workspace" }], resourcesSyncedAt: new Date().toISOString() } });
-        return json({ tasks: [{ id: "inbound", name: "Managed", description: "@omc example" }] });
+        return json({ tasks: [{ id: "inbound", name: "Managed", description: "@mc example" }] });
       }
       return json({});
     };
@@ -561,14 +646,14 @@ describe("ClickUp polling sync", () => {
 
   it("starts reopened work only after a new upstream trigger", async () => {
     const upstream = { provider: "clickup" as const, id: "cu-reopen", url: "https://app.clickup.com/t/cu-reopen" };
-    const previous = await createTask(root, { source: "clickup", title: "Work", description: "@omc work", upstream });
+    const previous = await createTask(root, { source: "clickup", title: "Work", description: "@mc work", upstream });
     await persistTask(root, previous, { resolution: "cancelled", upstream: { ...upstream, closedAt: new Date(2000).toISOString() } });
     await linkClickUpTask(root, upstream.id, previous.id);
     let date = "1000";
     const fetchImpl = async (input: string | URL | Request) => {
       const url = String(input);
-      if (url.includes("/list/list-1/task")) return json({ tasks: [{ id: upstream.id, name: "Reopened", description: "@omc work" }] });
-      if (url.endsWith("/comment")) return json({ comments: [{ id: date, comment_text: "@omc start again", date }] });
+      if (url.includes("/list/list-1/task")) return json({ tasks: [{ id: upstream.id, name: "Reopened", description: "@mc work" }] });
+      if (url.endsWith("/comment")) return json({ comments: [{ id: date, comment_text: "@mc start again", date }] });
       return json({});
     };
     await runClickUpTicketSync(root, { token: "token", fetchImpl });
@@ -577,7 +662,7 @@ describe("ClickUp polling sync", () => {
     await runClickUpTicketSync(root, { token: "token", fetchImpl });
     const tasks = await listTasks(root);
     expect(tasks).toHaveLength(2);
-    expect(tasks.find(task => !task.resolution)?.description).toContain("@omc start again");
+    expect(tasks.find(task => !task.resolution)?.description).toContain("@mc start again");
     expect((await getClickUpSyncState(root)).tasks[upstream.id]?.harnessTaskId).not.toBe(previous.id);
   });
 
@@ -714,7 +799,7 @@ describe("ClickUp polling sync", () => {
             {
               id: "cu-att",
               name: "Ship the brief",
-              markdown_description: "Please @omc build this.",
+              markdown_description: "Please @mc build this.",
               date_updated: "2000"
             }
           ]
@@ -779,7 +864,7 @@ describe("ClickUp polling sync", () => {
             {
               id: "cu-stale",
               name: "Gone",
-              markdown_description: "Please @omc build this.",
+              markdown_description: "Please @mc build this.",
               date_updated: "2000"
             }
           ]
@@ -829,7 +914,7 @@ describe("ClickUp polling sync", () => {
             {
               id: "cu-leak",
               name: "Token leak check",
-              markdown_description: "Please @omc build this.",
+              markdown_description: "Please @mc build this.",
               date_updated: "2000"
             }
           ]
@@ -881,7 +966,7 @@ describe("ClickUp polling sync", () => {
             {
               id: "cu-authed",
               name: "Authed download check",
-              markdown_description: "Please @omc build this.",
+              markdown_description: "Please @mc build this.",
               date_updated: "2000"
             }
           ]
@@ -1016,7 +1101,7 @@ describe("ClickUp polling sync", () => {
         return json({
           tasks: [
             { id: "cu-flaky", name: "Flaky", date_updated: "2000" },
-            { id: "cu-ok", name: "Ok", markdown_description: "@omc", date_updated: "2000" }
+            { id: "cu-ok", name: "Ok", markdown_description: "@mc", date_updated: "2000" }
           ]
         });
       }

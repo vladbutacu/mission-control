@@ -435,17 +435,5 @@ async function importTasks(root: string, connection: ConnectorConnection, token:
   }
   const config = connection.config.clickup;
   const lists = new Set([...(config?.subscribedListIds ?? []), ...(config?.listId ? [config.listId] : [])]);
-  const inputs = new Map<string, CreateTaskInput>();
-  for (const listId of lists) {
-    for (const input of await importClickUpTasks({ token, fetchImpl, listId })) {
-      if (!input.upstream) continue;
-      const previous = inputs.get(input.upstream.id);
-      if (previous?.upstream) {
-        previous.upstream.listIds = [...new Set([...(previous.upstream.listIds ?? []), listId])];
-      } else {
-        inputs.set(input.upstream.id, { ...input, upstream: { ...input.upstream, listIds: [listId] } });
-      }
-    }
-  }
-  return [...inputs.values()];
+  return importClickUpTasks({ ...scan, token, fetchImpl, listIds: [...lists] });
 }

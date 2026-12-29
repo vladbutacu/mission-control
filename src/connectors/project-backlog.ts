@@ -1,3 +1,4 @@
+import { automationReasons } from "./issue-automation.ts";
 import { backlogReadiness, markDependencyCycles } from "./issue-readiness.ts";
 import { groupAssignments, sourceResolver, type SourceDecisions } from "./source-placement.ts";
 import { stat } from "node:fs/promises";
@@ -12,17 +13,19 @@ import { parseRemoteRepoRef, readOriginRemote } from "./repo-bind.ts";
 import { readConnectionSnapshot } from "./store.ts";
 
 type Input = { title: string; upstream: UpstreamIssue };
-type Snapshot = { connection: ConnectorConnection; checkedAt: string; complete: boolean; inputs: Input[]; verifiedAt?: Record<string, string> | undefined; count?: number | undefined };
+type Snapshot = { polled?: Record<string, true> | undefined; connection: ConnectorConnection; checkedAt: string; complete: boolean; inputs: Input[]; verifiedAt?: Record<string, string> | undefined; count?: number | undefined };
 
 export function projectBacklogRows(snapshots: Snapshot[], projects: ProjectRecord[], tasks: HarnessTask[], origins: Map<string, string>, legacyOwners = new Map<string, string>(),
   decisions: SourceDecisions = {}, unavailable = new Set<string>(), connections = snapshots.map(s => s.connection)) {
   const lookup = indexIssueLinks(tasks, legacyOwners);
   const resolve = sourceResolver(projects, origins, connections, decisions, unavailable);
+  const resolveDefault = sourceResolver(projects, origins, connections, { ...decisions, overrides: {} }, unavailable);
   const rows = new Map<string, ReturnType<typeof backlogReadiness> & {
     placement: ReturnType<typeof resolve>; description: string | undefined;
     key: string; startKey: string; connectionId: string; source: UpstreamIssue["provider"]; number: string; title: string;
     url: string; labels: string[]; priority: string | undefined; updatedAt: string | undefined; checkedAt: string;
-    stale: boolean; projectId: string | undefined; taskId: string | undefined; ambiguousLink: boolean;
+    stale: boolean; projectId: string | undefined; overrideProjectId: string | undefined; defaultProjectId: string | undefined;
+    projectName: string | undefined; defaultProjectName: string | undefined; automationReason?: string; taskId: string | undefined; ambiguousLink: boolean;
   }>();
   for (const snapshot of snapshots) for (const [index, input] of snapshot.inputs.entries()) {
     const issue = input.upstream;
@@ -32,14 +35,18 @@ export function projectBacklogRows(snapshots: Snapshot[], projects: ProjectRecor
     const projectId = placement.projectId;
     const verifiedAt = snapshot.verifiedAt?.[issueKey(issue)];
     const checkedAt = verifiedAt ?? snapshot.checkedAt;
-    const stale = (!snapshot.complete && index >= (snapshot.count ?? 0)) ||
+    const stale = (!snapshot.complete && !snapshot.polled?.[issueKey(issue)] && (issue.provider === "clickup" || index >= (snapshot.count ?? 0))) ||
       Date.now() - Date.parse(checkedAt) > 15 * 60 * 1000;
     const match = lookup(issue, checkedAt);
     if (!match) continue;
     const row = { key, startKey: issueKey(issue), connectionId: snapshot.connection.id, source: issue.provider, number: issue.id,
       title: input.title, url: issue.url, labels: issue.labels ?? [], priority: issue.priority,
       updatedAt: issue.updatedAt, checkedAt, stale,
-      projectId, placement, description: issue.description, ...backlogReadiness(issue), ...match };
+      projectId, placement, overrideProjectId: placement.overrideProjectId,
+      defaultProjectId: resolveDefault(snapshot.connection, issue).projectId,
+      projectName: projects.find(p => p.id === projectId)?.name,
+      defaultProjectName: projects.find(p => p.id === resolveDefault(snapshot.connection, issue).projectId)?.name,
+      description: issue.description, ...backlogReadiness(issue), ...match };
     const previous = rows.get(key);
     // A task in multiple lists cannot be routed when their bindings disagree.
     if (previous && previous.projectId !== projectId) row.projectId = undefined;
@@ -114,8 +121,13 @@ export async function projectBacklogSnapshot(root: string) {
   }
   const rows = projectBacklogRows(snapshots.flatMap(({ connection, cache }) => cache ? [{
     connection, checkedAt: cache.checkedAt, complete: cache.coverage?.complete === true,
-    inputs: markDependencyCycles(cache.inputs), verifiedAt: cache.verifiedAt, count: cache.progress?.count
+    inputs: markDependencyCycles(cache.inputs), verifiedAt: cache.verifiedAt, polled: cache.polled, count: cache.progress?.count
   }] : []), projects, tasks, origins, legacyOwners, connectionSnapshot.sourceDecisions, unavailable, connections);
+  const reasons = await automationReasons(root);
+  for (const row of rows) {
+    const reason = reasons[row.startKey];
+    if (reason) row.automationReason = reason;
+  }
   const sources: Array<{ id: string; source: ConnectorConnection["providerId"]; coverage: DiscoveryCoverage | null }> =
     snapshots.map(({ connection, cache }) => ({ id: connection.id, source: connection.providerId, coverage: cache?.coverage ?? null }));
   const groups = groupAssignments(rows, connections, connectionSnapshot.sourceDecisions);
