@@ -11,7 +11,7 @@ import { ensureRepositoryReady } from "../bootstrap/repository.ts";
 import { listProjects, projectDir } from "../projects/registry.ts";
 import { EntityNotFoundError } from "./errors.ts";
 import { isRunId } from "./run-id.ts";
-import { listTasks } from "./store.ts";
+import { listTasks, readStoredTasks } from "./store.ts";
 import type { HarnessRun, SkillRevision } from "../types.ts";
 
 /**
@@ -130,7 +130,13 @@ export async function cleanRuns(root: string, projectId?: string): Promise<{ del
     return attempt && attempt.phase !== "finished" ? [attempt.runId] : [];
   }));
   let deleted: HarnessRun[] = [];
-  await updateJsonFile<HarnessRun[]>(root, runsPathFor(root, projectId), [], (runs) => {
+  await updateJsonFile<HarnessRun[]>(root, runsPathFor(root, projectId), [], async (runs) => {
+    const tasks = await readStoredTasks(root);
+    for (const task of tasks) {
+      for (const [id, usage] of Object.entries(task.executionBudget?.runs ?? {})) {
+        if (!usage.billed) activeAttempts.add(id);
+      }
+    }
     const keep = (run: HarnessRun) => run.status === "running" || activeAttempts.has(run.id);
     deleted = runs.filter((run) => !keep(run));
     return runs.filter(keep);

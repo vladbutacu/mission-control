@@ -79,9 +79,9 @@ export async function listDiscoveredIssues(root: string, id: string) {
 }
 
 export async function discoverIssues(
-  root: string, id: string, options: { vault?: ConnectorVault; detailed?: boolean; incremental?: boolean; refreshDependencies?: boolean }, continuation?: string
+  root: string, id: string, options: { scope?: unknown; vault?: ConnectorVault; detailed?: boolean; incremental?: boolean; refreshDependencies?: boolean }, continuation?: string
 ) {
-  const connection = await requireConnection(root, id);
+  const connection = await requireConnection(root, id, options.scope);
   const prior = await cachedDiscovery<LinkedInput>(root, connection, "issues");
   const latest = await scanDiscovery<LinkedInput>(root, connection, "issues", continuation,
     item => issueKey(item.upstream), async scan => {
@@ -109,8 +109,8 @@ export async function discoverIssues(
   return { items, coverage: latest.coverage ?? null, ...(latest.coverage?.complete && { total: candidates.length }) };
 }
 
-export async function startDiscoveredIssue(root: string, id: string, key: unknown, options: { vault?: ConnectorVault; expectedProjectId?: unknown; fetchImpl?: typeof fetch; triggerCommentId?: string; triggerText?: string; automatic?: (retired: HarnessTask | undefined) => Promise<void> }) {
-  const connection = await requireConnection(root, id);
+export async function startDiscoveredIssue(root: string, id: string, key: unknown, options: { scope?: unknown; vault?: ConnectorVault; expectedProjectId?: unknown; fetchImpl?: typeof fetch; triggerCommentId?: string; triggerText?: string; automatic?: (retired: HarnessTask | undefined) => Promise<void> }) {
+  const connection = await requireConnection(root, id, options.scope);
   const discovery = await cachedDiscovery<LinkedInput>(root, connection, "issues");
   if (connection.providerId === "clickup" && !discovery?.coverage?.complete) {
     throw Error("Finish syncing all ClickUp lists before starting.");

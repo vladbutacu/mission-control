@@ -3,13 +3,14 @@ import { googleChanges, type GoogleDelta, type MailBacklog } from "./changes.ts"
 import { parseFragment, type DefaultTreeAdapterTypes } from "parse5";
 import type { GoogleCalendar } from "../../shared/google-connectors.ts";
 
-export type GoogleScopes = { gmail: boolean; calendar: boolean };
+export type GoogleScopes = { gmail: boolean; calendar: boolean; send?: boolean };
 export type GoogleReads = {
   received(from: number, until: number, signal: AbortSignal): Promise<number[]>;
   eventStarts(calendarId: string, from: number, until: number, signal: AbortSignal): ReturnType<typeof eventStarts>;
   changes(calendarId: string | undefined, cursor: string | undefined, signal: AbortSignal, backlog?: MailBacklog): Promise<GoogleDelta>;
   searchMail(query: string, page: string | undefined, signal: AbortSignal): Promise<unknown>;
   readMail(id: string, signal: AbortSignal): Promise<unknown>;
+  thread(id: string, signal: AbortSignal): Promise<unknown>;
   event(calendarId: string, eventId: string, signal: AbortSignal): Promise<{
     title: string; from: string; until: string; version: string;
   }>;
@@ -154,6 +155,14 @@ export function googleReads(scopes: GoogleScopes, get: Get, mailbox?: string): G
         return message(metadata, false);
       }));
       return { messages, ...nextPage(result) };
+    },
+    async thread(id, signal) {
+      if (!scopes.gmail) throw Error("Google denied");
+      requireGoogle(/^[a-zA-Z0-9_-]+$/.test(id));
+      const url = new URL("https://gmail.googleapis.com/gmail/v1/users/me/threads/" + id);
+      url.searchParams.set("format", "metadata");
+      for (const name of ["From", "Reply-To", "Subject", "Message-ID"]) url.searchParams.append("metadataHeaders", name);
+      return get(url, signal);
     },
     async readMail(id, signal) {
       if (!scopes.gmail) throw Error("Google denied");

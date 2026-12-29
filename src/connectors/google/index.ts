@@ -13,6 +13,7 @@ type Connection = Pick<GoogleAccount, "id" | "providerId" | "calendars"> & {
   monitor?: string;
   grant?: string;
   calendarKeys?: { id: string; key: string }[];
+  reply?: { credentials: GoogleCredentials; id: string; expiresAt: number };
 };
 type State = { client?: GoogleClient; clientId?: string; accounts: Connection[] };
 type Attempt = { result: GoogleAttempt; cancel?: () => void };
@@ -40,6 +41,7 @@ export function createGoogleConnectors(root: string, vault: ConnectorVault) {
   const published = clientId?.endsWith(".apps.googleusercontent.com") ? { clientId } : undefined;
   const key = "google-" + createHash("sha256").update(resolve(root)).digest("hex");
   const sessions = new Map<string, GoogleGrant>();
+  const replySessions = new Map<string, GoogleGrant>();
   const choices = new Map<string, GoogleCalendar[]>();
   const denied = new Set<string>();
   const attempts = new Map<string, Attempt>();
@@ -96,6 +98,8 @@ export function createGoogleConnectors(root: string, vault: ConnectorVault) {
   function drop(id: string) {
     sessions.get(id)?.close();
     sessions.delete(id);
+    replySessions.get(id)?.close();
+    replySessions.delete(id);
     denied.delete(id);
     choices.delete(id);
   }
@@ -154,6 +158,7 @@ export function createGoogleConnectors(root: string, vault: ConnectorVault) {
             existing.paused = "confirm";
             delete existing.monitor;
             delete existing.calendarKeys;
+            delete existing.reply;
           } else {
             next.accounts.push({ id: accountId, providerId, credentials, calendars: [] });
           }
@@ -176,6 +181,88 @@ export function createGoogleConnectors(root: string, vault: ConnectorVault) {
     timer.unref();
     attempts.set(id, { result: { status: "pending" }, cancel: login.cancel });
     return { id, url: login.url };
+  }
+
+
+  async function connectReply(accountId: string) {
+    const data = await state();
+    const row = lookup(data, accountId);
+    const config = client(data);
+    requireGoogle(row.providerId === "gmail" && config && !stopped);
+    const subject = row.credentials.subject;
+    const id = randomUUID();
+    const login = await startLogin(config, { gmail: true, calendar: false, send: true }, async grant => {
+      const attempt = attempts.get(id);
+      if (!attempt || attempt.result.status !== "pending") throw Error("Sign-in ended");
+      if (!grant) { attempt.result = { status: "failed" }; return; }
+      const credentials = grant.credentials();
+      try {
+        await update(next => {
+          const selected = client(next);
+          const current = lookup(next, accountId);
+          requireGoogle(attempt.result.status === "pending" && selected?.clientId === config.clientId &&
+            selected.clientSecret === config.clientSecret && current.providerId === "gmail" &&
+            current.credentials.subject === subject && credentials.subject === subject &&
+            credentials.email === current.credentials.email);
+          current.reply = { credentials, id: randomUUID(), expiresAt: Date.now() + 30 * 86400000 };
+          delete attempt.cancel;
+        }, () => {
+          replySessions.get(accountId)?.close();
+          replySessions.delete(accountId);
+          attempt.result = { status: "connected", accountId };
+        });
+      } catch {
+        if (attempt.result.status === "pending") attempt.result = { status: "failed" };
+        throw Error("Reply access could not be saved");
+      }
+    });
+    if (stopped) { login.cancel(); throw Error("Sign-in ended"); }
+    const timer = setTimeout(() => attempts.delete(id), 10 * 60_000);
+    timer.unref();
+    attempts.set(id, { result: { status: "pending" }, cancel: login.cancel });
+    return { id, url: login.url };
+  }
+
+  async function revokeReply(accountId: string) {
+    await update(data => { delete lookup(data, accountId).reply; }, () => {
+      replySessions.get(accountId)?.close();
+      replySessions.delete(accountId);
+      sam?.changed();
+    });
+  }
+
+  async function replyAccess(source: GoogleSource) {
+    const data = await state();
+    const row = data.accounts.find(item => item.providerId === "gmail" &&
+      item.credentials.subject === source.subject && item.credentials.email === source.email && active(item) &&
+      (item.grant ?? item.id) === source.grant);
+    const config = client(data);
+    if (!row?.reply || !config || row.reply.expiresAt <= Date.now() ||
+        process.env["HARNESS_GMAIL_REPLY_VALIDATED_SUBJECT"] !== row.credentials.subject) return;
+    const reply = row.reply;
+    const accountId = row.id;
+    let grant = replySessions.get(accountId);
+    if (!grant) {
+      const restored = restoreGoogle(config, { gmail: true, calendar: false, send: true }, reply.credentials, {
+        rotated: tokens => update(next => {
+          const current = lookup(next, accountId).reply;
+          requireGoogle(current?.id === reply.id);
+          current.credentials.tokens = tokens;
+        }),
+        denied: () => revokeReply(accountId),
+      });
+      replySessions.set(accountId, restored);
+      grant = restored;
+    }
+    const session = grant;
+    async function request(url: string, options?: RequestInit) {
+      const current = lookup(await state(), accountId);
+      requireGoogle(active(current) && current.reply?.id === reply.id && current.reply.expiresAt > Date.now() &&
+        (current.grant ?? current.id) === source.grant && replySessions.get(accountId) === session &&
+        process.env["HARNESS_GMAIL_REPLY_VALIDATED_SUBJECT"] === current.credentials.subject);
+      return session.gmailRequest(url, AbortSignal.timeout(15000), options);
+    }
+    return { id: reply.id, expiresAt: reply.expiresAt, request, thread: session.reads.thread };
   }
 
   async function calendars(id: string) {
@@ -267,6 +354,7 @@ export function createGoogleConnectors(root: string, vault: ConnectorVault) {
         data.client = config;
       });
     },
+    connectReply, revokeReply, replyAccess,
     pending(id: string) {
       const attempt = attempts.get(id);
       requireGoogle(attempt);
@@ -298,6 +386,7 @@ export function createGoogleConnectors(root: string, vault: ConnectorVault) {
           id: row.id, group: groups.get(row.credentials.subject)!, providerId: row.providerId,
           email: row.credentials.email, calendars: row.calendars,
           shared: configured && active(row),
+          ...(row.providerId === "gmail" && { replyAccess: row.reply && row.reply.expiresAt > Date.now() ? "connected" : "off" }),
           ...(configured && active(row) && row.monitor && sam && { monitoring: sam.monitoring(row.monitor) }),
           ...((!configured || row.paused === "denied" || denied.has(row.id)) && { reconnect: true }),
         })),
@@ -316,7 +405,7 @@ export function createGoogleConnectors(root: string, vault: ConnectorVault) {
       stopped = true;
       for (const attempt of attempts.values()) attempt.cancel?.();
       attempts.clear();
-      for (const id of sessions.keys()) drop(id);
+      for (const id of new Set([...sessions.keys(), ...replySessions.keys()])) drop(id);
       sam = undefined;
     },
   };

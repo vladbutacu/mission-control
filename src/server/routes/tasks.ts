@@ -1,3 +1,4 @@
+import { createTaskSettingsRouter } from "./task-settings.ts";
 import { Router } from "express";
 import { createTaskDeletionRouter } from "./task-deletion.ts";
 import { createTaskTurnsRouter } from "./task-turns.ts";
@@ -6,7 +7,6 @@ import { createTaskUsageRouter } from "./task-usage.ts";
 import {
   runTaskTurn
 } from "../../daemon/processor.ts";
-import { bindTaskRepoTarget } from "../../core/tasks/repo-binding.ts";
 import {
   approvePlanForImplementation,
   approveTask,
@@ -29,8 +29,6 @@ import {
 import { revertTaskToWorkflowStep } from "../../core/tasks/workflow-revert.ts";
 import { PlanDecisionConflict, requestVersionedPlanChanges } from "../../core/tasks/plan-decisions.ts";
 import { acknowledgeFinalArtifact, FinalArtifactConflict } from "../../core/tasks/final-artifacts.ts";
-import { launchEditorForTask } from "../../core/editors/launch.ts";
-import { isEditorId } from "../../core/editors/registry.ts";
 import {
   applyWorkflowNodeAction,
   nodeActionAllowed,
@@ -187,64 +185,6 @@ export function createTasksRouter(options: ServerOptions): Router {
     "/tasks/:id/requeue",
     asyncRoute(async (req, res) => {
       res.json(await requeueTask(options.root, param(req.params["id"], "id"), "operator"));
-    })
-  );
-
-  router.post(
-    "/tasks/:id/bind-repo",
-    asyncRoute(async (req, res) => {
-      const id = param(req.params["id"], "id");
-      const body = req.body as { path?: string };
-      const repoPath = body.path?.trim();
-      if (!repoPath) {
-        res.status(400).json({ error: "path is required." });
-        return;
-      }
-
-      const current = await getTask(options.root, id);
-      if (!current) {
-        res.status(404).json({ error: "Task not found." });
-        return;
-      }
-      if (isTaskRunning(current, listInflightTaskIds())) {
-        res.status(409).json({ error: "Cannot change project while the task is running. Stop it first." });
-        return;
-      }
-
-      const task = await bindTaskRepoTarget(options.root, id, repoPath);
-
-      res.json({
-        task: (await getTask(options.root, id)) ?? task,
-        suggestedPath: options.root
-      });
-    })
-  );
-
-  router.post(
-    "/tasks/:id/open-in-editor",
-    asyncRoute(async (req, res) => {
-      const id = param(req.params["id"], "id");
-      const editorId = (req.body as { editor?: string }).editor?.trim();
-      if (!editorId || !isEditorId(editorId)) {
-        res.status(400).json({ error: "editor is required (vscode, cursor, codex, or kiro)." });
-        return;
-      }
-      const task = await getTask(options.root, id);
-      if (!task) {
-        res.status(404).json({ error: "Task not found." });
-        return;
-      }
-      try {
-        const result = await launchEditorForTask({
-          root: options.root,
-          task,
-          editorId,
-          ...(options.editorSpawner ? { spawn: options.editorSpawner } : {})
-        });
-        res.json({ ok: true, editor: result.editorId, worktreePath: result.worktreePath });
-      } catch (error) {
-        res.status(409).json({ error: (error as Error).message });
-      }
     })
   );
 
@@ -518,6 +458,7 @@ export function createTasksRouter(options: ServerOptions): Router {
     })
   );
 
+  router.use(createTaskSettingsRouter(options));
   router.use(createTaskDeletionRouter(options));
   router.use(createTaskTurnsRouter(options));
   router.use(createTaskUsageRouter(options));

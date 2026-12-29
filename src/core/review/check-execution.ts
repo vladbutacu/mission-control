@@ -2,6 +2,8 @@ import { failureExcerpt } from "./check-diagnostics.ts";
 import path from "node:path";
 import { dependencyEnvironment } from "../worktrees/dependency-runtime.ts";
 import { runShell } from "../worktrees/worktrees.ts";
+import { runIsolatedCheck } from "../agents/isolation/runtime.ts";
+import type { IsolationPolicy } from "../agents/isolation/policy.ts";
 import type { CheckOutcome, CheckPlan, CheckRunResult, CheckSummary } from "./checks.ts";
 
 const MAX_OUTPUT_BYTES = 32 * 1024;
@@ -37,7 +39,9 @@ function parseCommand(command: string): { cmd: string | null; args: string[] } {
 export async function runCheckPlan(
   plan: CheckPlan,
   workspacePath: string,
-  onChunk?: (chunk: string) => void
+  onChunk?: (chunk: string) => void,
+  isolation?: IsolationPolicy,
+  signal?: AbortSignal
 ): Promise<CheckSummary> {
   const results: CheckRunResult[] = [];
 
@@ -58,7 +62,9 @@ export async function runCheckPlan(
     if (!cmd) continue;
     const runCwd = spec.cwd ? path.resolve(workspacePath, spec.cwd) : workspacePath;
     onChunk?.(`\n[check] ${spec.name}: ${spec.command}\n`);
-    const { exitCode, output } = await runShell(cmd, args, runCwd, onChunk, DEFAULT_CHECK_TIMEOUT_MS, dependencyEnvironment(workspacePath, process.env));
+    const { exitCode, output } = isolation
+      ? await runIsolatedCheck(isolation, workspacePath, [cmd, ...args], DEFAULT_CHECK_TIMEOUT_MS, spec.cwd, onChunk, signal)
+      : await runShell(cmd, args, runCwd, onChunk, DEFAULT_CHECK_TIMEOUT_MS, dependencyEnvironment(workspacePath, process.env));
     results.push({
       name: spec.name,
       command: spec.command,

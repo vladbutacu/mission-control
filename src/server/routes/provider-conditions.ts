@@ -1,6 +1,6 @@
 import { Router } from "express";
 
-import { dismissProviderCondition, listProviderConditions, markProviderConditionsRead } from "../../core/agents/provider-conditions.ts";
+import { setConditionDismissal, listProviderConditions, markProviderConditionsRead } from "../../core/agents/provider-conditions.ts";
 import { emitStateChange } from "../../core/infra/state-bus.ts";
 import { asyncRoute, type ServerOptions } from "./helpers.ts";
 
@@ -13,7 +13,7 @@ export function createProviderConditionsRouter(options: ServerOptions): Router {
       const pageSize = typeof req.query["pageSize"] === "string" ? Number(req.query["pageSize"]) : undefined;
       const cursor = typeof req.query["cursor"] === "string" ? req.query["cursor"] : undefined;
       res.json(await listProviderConditions(options.root, {
-        queue: req.query["queue"] === "1",
+        dismissed: req.query["dismissed"] === "1", queue: req.query["queue"] === "1",
         ...(pageSize !== undefined ? { pageSize } : {}),
         ...(cursor ? { cursor } : {})
       }));
@@ -36,19 +36,20 @@ export function createProviderConditionsRouter(options: ServerOptions): Router {
   );
 
   router.post(
-    "/provider-conditions/dismiss",
+    ["/provider-conditions/dismiss", "/provider-conditions/restore"],
     asyncRoute(async (req, res) => {
       const { id, lastSeenAt } = req.body ?? {};
       if (typeof id !== "string" || !id || id.length > 500 || typeof lastSeenAt !== "string" || !Number.isFinite(Date.parse(lastSeenAt))) {
         res.status(400).json({ error: "Select a warning to dismiss." });
         return;
       }
-      if (!await dismissProviderCondition(options.root, id, lastSeenAt)) {
+      const dismissed = req.path.endsWith("/dismiss");
+      if (!await setConditionDismissal(options.root, id, lastSeenAt, dismissed)) {
         res.status(409).json({ error: "This warning changed. Review the latest update." });
         return;
       }
       emitStateChange(["tasks"]);
-      res.json({ dismissed: true });
+      res.json({ dismissed });
     })
   );
 

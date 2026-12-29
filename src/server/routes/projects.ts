@@ -1,3 +1,4 @@
+import { validateBudgetPolicy } from "../../core/tasks/execution-budget.ts";
 import { decideIssueAssignment } from "../../connectors/issue-assignment.ts";
 import { decideAssignment } from "../../connectors/source-assignment.ts";
 import { orderBacklog } from "../../connectors/issue-readiness.ts";
@@ -69,12 +70,23 @@ export function createProjectsRouter(options: ServerOptions): Router {
   router.get("/projects/backlog/counts", asyncRoute(async (_req, res) => {
     const { rows, connections, groups } = await projectBacklogSnapshot(options.root);
     const projects: Record<string, number> = {};
+    const targets = new Map<string, Map<string, string>>();
     let unassigned = 0;
     for (const row of rows) {
-      if (row.projectId) projects[row.projectId] = (projects[row.projectId] ?? 0) + 1;
-      else unassigned++;
+      if (!row.projectId) {
+        unassigned++;
+        continue;
+      }
+      projects[row.projectId] = (projects[row.projectId] ?? 0) + 1;
+      const names = targets.get(row.connectionId) ?? new Map<string, string>();
+      names.set(row.projectId, row.projectName ?? row.projectId);
+      targets.set(row.connectionId, names);
     }
-    res.json({ projects, unassigned, groups, partial: connections.some(c => c.coverage?.complete === false) });
+    const destinations = connections.map(({ id, checkedAt, coverage }) => ({
+      id, checkedAt, partial: coverage?.complete === false,
+      projects: Array.from(targets.get(id) ?? [], ([id, name]) => ({ id, name }))
+    }));
+    res.json({ projects, unassigned, groups, destinations, partial: connections.some(c => c.coverage?.complete === false) });
   }));
 
   router.get("/projects/backlog/linked/:id", asyncRoute(async (req, res) => {
@@ -194,6 +206,15 @@ export function createProjectsRouter(options: ServerOptions): Router {
       const projectId = param(req.params["id"], "id");
       const body = req.body as UpdateProjectInput;
       const input: UpdateProjectInput = {};
+      if (body.delivery !== undefined) input.delivery = body.delivery;
+      if (body.executionBudget !== undefined) {
+        try {
+          input.executionBudget = body.executionBudget === null ? null : validateBudgetPolicy(body.executionBudget);
+        } catch {
+          res.status(400).json({ error: "Invalid execution budget." });
+          return;
+        }
+      }
       if (body.dcoSignoff !== undefined) {
         if (typeof body.dcoSignoff !== "boolean") {
           res.status(400).json({ error: "DCO sign-off must be on or off." });

@@ -1,3 +1,4 @@
+import { runTrustedVerification, assertTrustedVerification } from "../core/review/trusted-verification.ts";
 import { assertContractChecks, assertContractPaths, approvedContract } from "./execution-contract.ts";
 import { contractKey } from "../core/workflows/review-policy.ts";
 import { runProjectChecks } from "../core/projects/project-checks.ts";
@@ -11,7 +12,7 @@ import { applySteeringReceipts } from "../runtime/steering.ts";
 import { artifactHandoffForRun } from "../core/tasks/final-artifacts.ts";
 import { submitTicketChanges, TicketChecksFailed } from "../runners/ticket-handoff.ts";
 import type { AgentTurnResult } from "../runners/types.ts";
-import { advanceAuthorTurnWorkflow } from "./agent-turn.ts";
+import { advanceAuthorTurnWorkflow } from "./schedule-review.ts";
 import { verifiedLocalSubmission } from "./local-review.ts";
 import { reviewBeforePushForWorkflow } from "../core/workflows/local-review.ts";
 import { verifyAuthorAttempt, verifyNoChangeAttempt } from "./author-attempt.ts";
@@ -69,26 +70,31 @@ export async function completeStructuredAuthor(context: AuthorOutcomeContext): P
     if (!run.authorBaseline) return repairStructuredAttempt(context, "The author attempt did not record its starting revision.");
     try {
       if (localReview && !noChange) {
+        let evidence;
         if (submission) {
-          await submitTicketChanges({
+          const submitted = await submitTicketChanges({
             task: internal.task, cwd: workspace.cwd, harnessRoot: root, runId: run.id,
             turnNumber: internal.turnNumber, prompt: internal.prompt, onOutput
           }, run.authorBaseline.branch, submission.files, AbortSignal.timeout(30 * 60_000));
+          evidence = submitted.evidence;
         }
         authorResult = await verifiedLocalSubmission(workspace, await getTask(root, task.id), run.id, step.id);
+        const verificationEvidence = evidence ?? await runTrustedVerification(root, task.projectId, workspace.cwd, authorResult.revision, false, task.id);
+        await assertTrustedVerification(root, task.projectId, workspace.cwd, authorResult.revision, verificationEvidence);
+        if (verificationEvidence) authorResult.verificationEvidence = verificationEvidence;
         await addTaskMessage(root, task.id, { author: "system", body: authorResult.checks, stepId: step.id });
       } else if (submission) {
-        const { checks } = await submitTicketChanges({
+        const { checks, evidence } = await submitTicketChanges({
           task: internal.task, cwd: workspace.cwd, harnessRoot: root, runId: run.id,
           turnNumber: internal.turnNumber, prompt: internal.prompt, onOutput
         }, run.authorBaseline.branch, submission.files, AbortSignal.timeout(30 * 60_000));
         const published = await verifyAuthorAttempt(workspace, run.authorBaseline);
-        authorResult = { branch: published.branch, revision: published.revision, checks };
+        authorResult = { branch: published.branch, revision: published.revision, checks, ...(evidence ? { verificationEvidence: evidence } : {}) };
         await addTaskMessage(root, task.id, { author: "system", body: checks, stepId: step.id });
       } else {
         if (noChange) await verifyNoChangeAttempt(workspace, run.authorBaseline);
         const first = noChange ? undefined : await verifyAuthorAttempt(workspace, run.authorBaseline);
-        const checks = await runProjectChecks(root, task.projectId, workspace.cwd, onOutput);
+        const checks = await runProjectChecks(root, task.projectId, workspace.cwd, onOutput, task.id);
         const checksMessage = describeChecksOutcome(checks);
         await addTaskMessage(root, task.id, { author: "system", body: checksMessage, stepId: step.id });
         if (checks.pass) assertContractChecks(task, checks);
@@ -103,7 +109,10 @@ export async function completeStructuredAuthor(context: AuthorOutcomeContext): P
           if (first?.revision !== afterChecks.revision) {
             return repairStructuredAttempt(context, "The published revision changed while the checks were running.");
           }
-          authorResult = { branch: afterChecks.branch, revision: afterChecks.revision, checks: checksMessage };
+          const verificationEvidence = await runTrustedVerification(root, task.projectId, workspace.cwd, afterChecks.revision, false, task.id);
+          await assertTrustedVerification(root, task.projectId, workspace.cwd, afterChecks.revision, verificationEvidence);
+          authorResult = { branch: afterChecks.branch, revision: afterChecks.revision, checks: checksMessage,
+            ...(verificationEvidence ? { verificationEvidence } : {}) };
         }
       }
     } catch (error) {

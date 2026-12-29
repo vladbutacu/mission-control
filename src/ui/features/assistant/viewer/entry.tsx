@@ -1,4 +1,3 @@
-import { inboxCount } from "../../../../assistant/personal/contract.ts";
 import { render } from "preact";
 import { viewerSession } from "@ui/features/assistant/viewer/session.js";
 import { Reader } from "./reader.js";
@@ -31,7 +30,7 @@ function Locked({ message }: { message: string }) {
 const session = viewerSession((state, message = "") => {
   if (location.hash === "#recent") {
     render(typeof state !== "string" && state.personal && state.chat
-      ? <PrivateRail chat={state.chat} dashboard={state.personal.dashboard} count={inboxCount(state.personal) ?? 0} />
+      ? <PrivateRail chat={state.chat} dashboard={state.personal.dashboard} />
       : null, root);
     return;
   }
@@ -44,7 +43,7 @@ const session = viewerSession((state, message = "") => {
       <button onClick={() => session.lock()}>Cancel</button>
     </main>, root);
   } else if (state.personal && state.chat) {
-    render(<PersonalReader initialPage="today" change={session.change} report={session.report} act={session.act} key={state.personal.context} profile={state.personal} chat={state.chat}
+    render(<PersonalReader initialPage="today" change={session.change} report={session.report} act={session.act} key={state.personal.context} profile={state.personal} engineering={session.engineering} tickets={session.tickets} chat={state.chat}
       send={session.send} clearChat={session.clearChat} />, root);
   } else if (state.health.coverage === "interactive") {
     render(<main class="sam private loading"><p role="status">Updating sources…</p></main>, root);

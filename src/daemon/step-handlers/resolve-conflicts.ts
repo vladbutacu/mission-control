@@ -1,3 +1,4 @@
+import { assertSafeGit, taskIsolation } from "../../core/agents/isolation/boundary.ts";
 import {
   abortMerge,
   attemptBaseMerge,
@@ -13,6 +14,7 @@ import {
   updateTask
 } from "../../core/tasks/tasks.ts";
 import { deriveExecution } from "../../core/tasks/status.ts";
+import { runTrustedVerification, assertTrustedVerification } from "../../core/review/trusted-verification.ts";
 import { runProjectChecks } from "../../core/projects/project-checks.ts";
 import { describeChecksOutcome } from "../../core/review/checks.ts";
 import { REPO_BINDING_BLOCKED_REASON } from "../../core/tasks/repo-binding.ts";
@@ -53,6 +55,7 @@ export async function executeResolveConflictsStep(
   options?: ProcessOptions
 ): Promise<TurnSummary> {
   const runId = task.runId ?? task.id;
+  if (await taskIsolation(root, task.projectId, task.id)) await assertSafeGit(workspace.cwd);
   const local = reviewBeforePushForWorkflow(workflow)?.resolveStepId === step.id;
 
   if (!workspace.isRepo || !workspace.repoPath) {
@@ -99,7 +102,16 @@ export async function executeResolveConflictsStep(
   }
 
   if (!local && result.status === "merged_clean" && workspace.branch) {
-    const checks = expected && await runProjectChecks(root, task.projectId, workspace.cwd);
+    const checks = expected && await runProjectChecks(root, task.projectId, workspace.cwd, undefined, task.id);
+    let verificationEvidence;
+    try {
+      const revision = await inspectGit(workspace.cwd, ["rev-parse", "HEAD"]);
+      verificationEvidence = await runTrustedVerification(root, task.projectId, workspace.cwd, revision, false, task.id);
+      await assertTrustedVerification(root, task.projectId, workspace.cwd, revision, verificationEvidence);
+    } catch (error) {
+      await markTaskBlocked(root, task.id, (error as Error).message, { completedAt: now() });
+      return { runId, execution: "blocked" };
+    }
     try {
       if (expected?.contractProof) await assertContractPaths(task, workspace.cwd, expected.contractProof.baseRevision);
       if (checks) assertContractChecks(task, checks);
@@ -130,7 +142,8 @@ export async function executeResolveConflictsStep(
         pushedAt: now(),
         updatedAt: now(),
         ...(expected && merged && checks ? {
-          validatedAuthorRevision: { ...expected, revision: merged.revision, checks: describeChecksOutcome(checks) }
+          validatedAuthorRevision: { ...expected, revision: merged.revision, checks: describeChecksOutcome(checks),
+            ...(verificationEvidence ? { verificationEvidence } : {}) }
         } : {})
       }));
     } catch (error) {

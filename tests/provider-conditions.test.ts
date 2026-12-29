@@ -95,12 +95,36 @@ describe("provider condition episodes", () => {
     expect(entries.filter(entry => entry.state === "resolved").map(entry => entry.scope.taskId)).toEqual(["deleted"]);
   });
 
+  it("keeps critical failures visible even when dismissed from an old tab", async () => {
+    const app = request(createServer({ root, testMode: true }));
+    const current = await observeProviderCondition(root, observation("2026-12-02T19:00:00.000Z"));
+    await app.post("/api/provider-conditions/dismiss").send({ id: current.id, lastSeenAt: current.lastSeenAt }).expect(409);
+    expect((await listProviderConditions(root, { queue: true })).entries[0]?.id).toBe(current.id);
+  });
+
+  it("resurfaces legacy dismissed critical and stage-blocking episodes", async () => {
+    const critical = await observeProviderCondition(root, observation("2026-12-02T19:00:00.000Z"));
+    const stage = await observeProviderCondition(root, {
+      ...observation("2026-12-02T19:00:01.000Z"),
+      scope: { kind: "stage", toolId: "claude", taskId: "task", stageId: "plan" },
+      reason: "stage-blocked", severity: "warning"
+    });
+    const file = "data/state/provider-conditions.json";
+    const store = await readJsonFile<{ episodes: Array<{ dismissed?: boolean }> }>(root, file, { episodes: [] });
+    store.episodes.forEach(entry => { entry.dismissed = true; });
+    await writeJsonFile(root, file, store);
+    expect((await listProviderConditions(root, { queue: true })).entries.map(e => e.id).sort()).toEqual([critical.id, stage.id].sort());
+    const app = request(createServer({ root, testMode: true }));
+    await app.post("/api/provider-conditions/dismiss").send({ id: stage.id, lastSeenAt: stage.lastSeenAt }).expect(409);
+  });
+
   it("dismisses only the displayed warning, preserves routing and shows a later recurrence", async () => {
     const app = request(createServer({ root, testMode: true }));
     const warning = {
       ...observation("2026-12-02T19:00:00.000Z"),
       scope: { kind: "tool", toolId: "claude" },
       reason: "authentication-failed",
+      severity: "warning",
       summary: "Claude needs sign-in."
     } as const;
     const first = await observeProviderCondition(root, warning);
@@ -113,6 +137,11 @@ describe("provider condition episodes", () => {
       unreadCount: 0, entries: [{ id: first.id, state: "open", read: false, dismissed: true }]
     });
     expect(await unavailableToolsForRouting(root)).toContain("claude");
+    const restore = (lastSeenAt: string) => app.post("/api/provider-conditions/restore").send({ id: first.id, lastSeenAt });
+    await restore(first.lastSeenAt).expect(409);
+    await restore(current.lastSeenAt).expect(200, { dismissed: false });
+    expect((await listProviderConditions(root, { queue: true })).entries[0]?.id).toBe(first.id);
+    await dismiss(current.lastSeenAt).expect(200);
     await resolveProviderCondition(root, warning.scope, warning.reason, "2026-12-02T19:10:00.000Z");
     await observeProviderCondition(root, { ...warning, evidenceAt: "2026-12-02T19:15:00.000Z" });
     const next = await listProviderConditions(root);

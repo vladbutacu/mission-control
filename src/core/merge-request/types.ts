@@ -28,6 +28,7 @@ export interface MergeRequestReadyInput {
   number: number;
   expectedHeadRevision?: string;
   expectedUrl?: string;
+  includeUnattestedApprovals?: boolean;
 }
 
 export type MergeRequestReviewState = "approved" | "changes_requested";
@@ -44,6 +45,9 @@ export interface MergeRequestHumanReview {
 }
 
 export interface MergeRequestReviewSnapshot {
+  targetBranch?: string;
+  mergeRevision?: string;
+  mergedAt?: string;
   provider: MergeRequestProviderId;
   number: number;
   url: string;

@@ -84,3 +84,18 @@ it("applies a completed queue refresh while a newer one is still loading", async
   try { await vi.waitFor(() => expect(dismiss()).toBeNull()); }
   finally { await act(async () => { finish({ entries: [] }); }); }
 });
+
+it("keeps critical and stage-blocking warnings actionable without a dismiss control", async () => {
+  vi.mocked(api).mockResolvedValue({ entries: [
+    { ...entry, severity: "critical" },
+    { ...entry, id: "stage", severity: "warning", reason: "stage-blocked", scope: { kind: "stage" } }
+  ] });
+  await act(async () => {
+    startToolConditions();
+    document.dispatchEvent(new Event("harness:state-applied"));
+    render(h(Queue, {}), root);
+  });
+  await vi.waitFor(() => expect(root.querySelectorAll(".queue-row")).toHaveLength(2));
+  expect(dismiss()).toBeNull();
+  expect(root.querySelectorAll(".backlog-details")).toHaveLength(2);
+});

@@ -9,6 +9,8 @@ let current: ProviderConditionEntry[] = [];
 let generation = 0;
 let applied = 0;
 let started = false;
+let stale = false;
+export const warningsStale = () => stale;
 
 /** Open warnings that ask something of the operator. Resolved and info-only entries leave the queue. */
 export function openToolConditions(): ProviderConditionEntry[] {
@@ -42,14 +44,19 @@ async function load(): Promise<void> {
     const next = await readWarnings(fetchWarningPage);
     if (request < applied) return;
     applied = request;
-    const changed = next.length !== current.length || next.some((entry, i) => {
+    const changed = stale || next.length !== current.length || next.some((entry, i) => {
       const previous = current[i];
       return entry.id !== previous?.id || entry.read !== previous?.read || entry.lastSeenAt !== previous?.lastSeenAt;
     });
     current = next;
+    stale = false;
     if (changed) document.dispatchEvent(new Event(TOOL_CONDITIONS_EVENT));
   } catch {
-    // Keep the last known list. The next state update retries.
+    if (request < applied) return;
+    applied = request;
+    stale = true;
+    current = [...current];
+    document.dispatchEvent(new Event(TOOL_CONDITIONS_EVENT));
   }
 }
 

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
-import { advanceAuthorTurnWorkflow } from "../src/daemon/agent-turn.ts";
+import { advanceAuthorTurnWorkflow } from "../src/daemon/schedule-review.ts";
 import { runTaskTurn } from "../src/daemon/processor.ts";
 import { createRun } from "../src/core/tasks/runs.ts";
 import { createTask, getTask, updateTask } from "../src/core/tasks/tasks.ts";

@@ -1,3 +1,5 @@
+import { readIsolation } from "../agents/isolation/policy.ts";
+import { assertSafeGit, taskIsolation } from "../agents/isolation/boundary.ts";
 import {
   DEFAULT_CHECK_REMEDIATION_ROUNDS,
   planChecks,
@@ -142,9 +144,13 @@ export async function runProjectChecks(
   root: string,
   projectId: string | undefined,
   workspacePath: string,
-  onChunk?: (chunk: string) => void
+  onChunk?: (chunk: string) => void,
+  taskId?: string,
+  signal?: AbortSignal
 ): Promise<CheckSummary> {
-  return runCheckPlan(await planProjectChecks(root, projectId, workspacePath), workspacePath, onChunk);
+  const isolation = taskId ? await taskIsolation(root, projectId, taskId) : await readIsolation(root, projectId);
+  if (isolation) await assertSafeGit(workspacePath);
+  return runCheckPlan(await planProjectChecks(root, projectId, workspacePath), workspacePath, onChunk, isolation?.policy, signal);
 }
 
 /**
@@ -179,5 +185,6 @@ export async function runProjectGateChecks(
     maxRounds: DEFAULT_CHECK_REMEDIATION_ROUNDS,
     source: "quality-gate"
   };
-  return runCheckPlan(plan, repoPath, onChunk);
+  const isolation = await readIsolation(root, projectId);
+  return runCheckPlan(plan, repoPath, onChunk, isolation?.policy);
 }

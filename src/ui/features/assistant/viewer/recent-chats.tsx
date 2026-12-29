@@ -50,7 +50,7 @@ export function RecentChats({ rows, selected, open }: {
   </>;
 }
 
-export function PrivateRail({ chat, dashboard, count }: { chat: Chat; dashboard: string; count: number }) {
+export function PrivateRail({ chat, dashboard }: { chat: Chat; dashboard: string }) {
   const [selected, select] = useState("");
   const rail = useRef<HTMLElement>(null);
   const origin = dashboardOrigin(dashboard);
@@ -62,17 +62,17 @@ export function PrivateRail({ chat, dashboard, count }: { chat: Chat; dashboard:
       select(event.data.selected);
       document.documentElement.dataset["theme"] = event.data.light ? "light" : "dark";
     }
-    const size = () => window.parent.postMessage({ type: "sam-size", height: node!.offsetHeight, count }, origin);
+    const size = () => window.parent.postMessage({ type: "sam-size", height: node!.offsetHeight }, origin);
     const observer = new ResizeObserver(size);
     observer.observe(node);
     window.addEventListener("message", receive);
     size();
     return () => {
       observer.disconnect();
-      window.parent.postMessage({ type: "sam-size", height: 0, count: 0 }, origin);
+      window.parent.postMessage({ type: "sam-size", height: 0 }, origin);
       window.removeEventListener("message", receive);
     };
-  }, [origin, count]);
+  }, [origin]);
   if (!origin) return null;
   return <nav class="sam-recent" ref={rail} aria-label="Assistant chats">
     <RecentChats rows={chat.conversations ?? []} selected={selected}

@@ -1,4 +1,6 @@
+import type { TicketControl, TicketResponse } from "../../../../shared/assistant-tickets.ts";
 import type { Control as ConversationControl } from "../../../../assistant/service/conversations.ts";
+import type { EngineeringControl, EngineeringPreview } from "../../../../shared/assistant-engineering.ts";
 import type { PersonalAction } from "../../../../assistant/personal/contract.ts";
 import { dashboardProof } from "./dashboard.js";
 import type { RecordImpact } from "../../../../assistant/service/memory/records.ts";
@@ -38,7 +40,7 @@ export type Change = {
   persist?: (flush: (save: Save) => Promise<void>) => Promise<void>;
 };
 export type Address = { edit?: string; id: string; revision: number; draftRevision: number };
-type Content = Command | RecordRequest | Message | { body: string } | Exclude<Parameters<PersonalAction>[2], string | undefined>;
+type Content = Parameters<TicketControl>[0] | Parameters<EngineeringControl>[0] | Command | RecordRequest | Message | { body: string } | Exclude<Parameters<PersonalAction>[2], string | undefined>;
 function post(path: string, credential: string, signal?: AbortSignal, headers: Record<string, string> = {}, message?: Content) {
   return fetch("/v1/" + path, {
     method: "POST", cache: "no-store", credentials: "omit", redirect: "error", mode: "same-origin",
@@ -402,5 +404,7 @@ export function viewerSession(display: Display) {
     const content = typeof body === "string" ? { body } : body;
     await operate("personal/" + action, { "X-Target": ref, ...(content && { "Content-Type": "application/json" }) }, content);
   };
-  return { act, change, clearChat, records, open, unlock: (code: string) => start(code), lock, control, memory, checks, send, report };
+  const engineering: EngineeringControl = input => operate<EngineeringPreview>("project-access", { "Content-Type": "application/json" }, input);
+  const tickets: TicketControl = input => operate<TicketResponse>("ticket-handoff", { "Content-Type": "application/json" }, input);
+  return { act, engineering, tickets, change, clearChat, records, open, unlock: (code: string) => start(code), lock, control, memory, checks, send, report };
 }

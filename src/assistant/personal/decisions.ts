@@ -72,6 +72,12 @@ export function createDecisions(state: PersonalStore, actions: ReturnType<typeof
     const ref = req.headers["x-target"];
     if (typeof ref !== "string" || changing || session.answering) return false;
     const action = req.url?.slice("/v1/personal/".length);
+    if (action === "reconcile") {
+      const receipt = findSpace(await state.read(), grants)?.receipt;
+      if (!current() || !receipt?.reply || receipt.reply.intent !== ref || receipt.state !== "unverified") return false;
+      if (!await actions.reconcile(receipt, grants) || !authorized()) return false;
+      return state.receipt(grants, { ...receipt, state: "verified", at: Date.now() }, ref, authorized);
+    }
     if (action === "unlink" || action === "keep") {
       const expected = action === "unlink" ? (await viewerInput(req).catch(() => null))?.body : undefined;
       let updated = false;

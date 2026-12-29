@@ -47,25 +47,17 @@ function button(label: string) {
   return match!;
 }
 
-it("discovers without starting work, then starts only the chosen issue and opens its ticket", async () => {
-  fetchMock.mockImplementation(async (input, init) => {
-    if (String(input).endsWith("/issues?coverage=1")) return Response.json({ items: [], coverage: null });
-    if (String(input).includes("/import?coverage=1")) return Response.json({
-      items: [issue], coverage: { complete: true, reason: "complete", continuation: null, nextPage: null, issueLimit: false }
-    });
-    if (String(input).endsWith("/start")) {
-      expect(JSON.parse(String(init?.body))).toEqual({ key: issue.key });
-      return Response.json({ id: "local-1" });
-    }
-    return Response.json([]);
-  });
+it("links to current destinations without loading issues or offering pickup in Settings", async () => {
+  fetchMock.mockImplementation(async input => Response.json(String(input).endsWith("/backlog/counts")
+    ? { destinations: [{ id: "gh", checkedAt: "2026-01-02", projects: [{ id: "portal", name: "Portal" }] }] } : []));
   await mount();
-  await vi.waitFor(() => expect(button("Sync issues").disabled).toBe(false));
-  await act(async () => button("Sync issues").click());
-  await vi.waitFor(() => expect(host.querySelector("a[href='" + issue.url + "']")?.textContent).toBe(issue.title));
-  expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/start"))).toHaveLength(0);
-  await act(async () => button("Start work").click());
-  await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith("task", "local-1"));
+  await vi.waitFor(() => expect(host.textContent).toContain("Last sync"));
+  expect(host.textContent).not.toMatch(/Open issues|Sync issues|Start work/);
+  expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/issues"))).toBe(false);
+  await act(async () => button("Portal").click());
+  expect(navigate).toHaveBeenCalledWith("project", "portal", { projectTab: "backlog" });
+  await act(async () => button("Unassigned").click());
+  expect(navigate).toHaveBeenCalledWith("project", "~unassigned", { projectTab: "backlog" });
 });
 
 it("previews the PR plans and dismisses only the displayed IDs after confirmation", async () => {

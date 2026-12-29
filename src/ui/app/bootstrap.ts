@@ -1,3 +1,4 @@
+import { watchPriorities } from "@ui/features/home/priorities.js";
 import { refreshBacklogCounts } from "@ui/shell/backlog-counts.js";
 import { bindJobReviewNavigation } from "@ui/features/autonomy/job-review-panel.js";
 import { DashboardLoginRequired } from "@ui/data/api.js";
@@ -204,6 +205,11 @@ watchAssistant(() => {
   if (ui.view === "assistant") void renderCurrentView();
 }, () => toast("Couldn’t refresh Assistant. Reopen Assistant to retry.", { tone: "error" }));
 
+function refreshAttention() {
+  renderChrome();
+  if (ui.view === "home" || ui.view === "project") mounted?.applyScopes?.(["tasks"]);
+}
+watchPriorities(refreshAttention);
 document.addEventListener("harness:backlog-counts", () => {
   renderChrome();
   if (ui.view === "home") mounted?.applyScopes?.(["tasks"]);

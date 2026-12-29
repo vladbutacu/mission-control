@@ -125,3 +125,15 @@ it("counts each unresolved source once and keeps deferred sources out of Needs y
   await refreshBacklogCounts();
   checkCount(0);
 });
+
+it("does not claim All clear after losing the backlog feed", async () => {
+  mountShell();
+  ui.tasksReady = true;
+  const { refreshBacklogCounts } = await import("../src/ui/shell/backlog-counts.ts");
+  vi.stubGlobal("fetch", async () => { throw Error("offline"); });
+  await refreshBacklogCounts();
+  act(updateHomeView);
+  updateChromeCounts();
+  expect(document.querySelector("#homeView")?.textContent).toContain("Imports unavailable");
+  expect(document.querySelector('[data-tone="clear"]')).toBeNull();
+});

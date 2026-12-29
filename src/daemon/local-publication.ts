@@ -1,3 +1,5 @@
+import { assertTrustedVerification } from "../core/review/trusted-verification.ts";
+import { assertSafeGit, assertSafePush, taskIsolation } from "../core/agents/isolation/boundary.ts";
 import { assertContractDelivery } from "./execution-contract.ts";
 import { getTask, updateTask } from "../core/tasks/tasks.ts";
 import type { HarnessTask } from "../core/types.ts";
@@ -16,11 +18,14 @@ export async function publishReviewedRevision(
   const local = candidate?.localReview;
   const base = local?.base;
   const { cwd, repoPath } = workspace;
+  const isolation = await taskIsolation(root, task.projectId, task.id);
+  if (isolation) await assertSafeGit(cwd);
   if (!candidate?.checks || !local || !base || !repoPath ||
       review?.decision !== "approved" || review.revision !== candidate.revision || review.baseRevision !== base.revision) {
     throw new Error("Publication requires an approved local review of the checked revision and base.");
   }
   await assertContractDelivery(task, cwd);
+  await assertTrustedVerification(root, task.projectId, cwd, candidate.revision, candidate.verificationEvidence);
   const current = await assertLocalCandidate(workspace, candidate);
   const authorized = (latest: HarnessTask | undefined): latest is HarnessTask =>
     Boolean(latest?.workflowRun?.currentStepId === flow.publishStepId &&
@@ -58,12 +63,14 @@ export async function publishReviewedRevision(
     const latest = await getTask(root, task.id);
     if (!authorized(latest)) return null;
     await assertContractDelivery(latest, cwd);
+    await assertTrustedVerification(root, latest.projectId, cwd, candidate.revision, latest.validatedAuthorRevision?.verificationEvidence);
     if ((await assertLocalCandidate(workspace, candidate)).remoteRevision !== local.remoteRevision) {
       throw new Error("The remote task branch changed after local review.");
     }
     if (!await baseIsCurrent(current.remoteRevision)) return null;
     try {
-      await inspectGit(cwd, ["push", "origin", candidate.revision + ":refs/heads/" + candidate.branch], 60_000);
+      if (isolation) await assertSafePush(cwd);
+      await inspectGit(cwd, ["push", "origin", candidate.revision + ":refs/heads/" + candidate.branch], 60_000, Boolean(isolation));
     } catch (error) {
       const stderr = (error as { stderr?: string }).stderr?.trim().slice(-800);
       throw new Error("Could not push the approved revision." + (stderr ? " " + stderr : ""));

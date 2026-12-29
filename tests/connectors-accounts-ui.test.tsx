@@ -12,7 +12,7 @@ const { data, api } = vi.hoisted(() => ({
     connectors: {} as ConnectorsState,
     projects: [{ id: "p", name: "Portal" }, { id: "q", name: "Queue" }, { id: "r", name: "Reports" }]
   },
-  api: vi.fn(async (url: string): Promise<unknown> => url.endsWith("/issues?coverage=1") ? { items: [], coverage: null } : [])
+  api: vi.fn(async (_url: string): Promise<unknown> => [])
 }));
 vi.mock("@ui/app/state.js", () => ({ ui: { data } }));
 vi.mock("@ui/data/api.js", () => ({ api }));
@@ -64,7 +64,7 @@ it("requires a choice for duplicate names and never switches after revocation", 
   expect(host.querySelector(".catalog-health-line")?.textContent).toContain("1 provider · 2 accounts");
   expect(api).not.toHaveBeenCalled();
   await choose("202");
-  expect(api).toHaveBeenCalledWith("/api/connectors/202/issues?coverage=1");
+  expect(api).toHaveBeenCalledWith("/api/projects/backlog/counts");
   await mount(account("101"));
   expect(picker().value).toBe("");
   expect(host.querySelector('[aria-label="Edit Sign-in method"]')).toBeNull();
@@ -289,10 +289,8 @@ it("gates issue sync and requires explicit confirmation of the original CLI logi
   });
   await mount(verified);
   expect(host.querySelector(".catalog-badge")?.textContent).toBe("Connected");
-  await vi.waitFor(() => expect([...host.querySelectorAll("button")].some(b => b.textContent === "Sync issues" && !b.disabled)).toBe(true));
-  api.mockResolvedValueOnce({ items: [], coverage: { complete: true } });
-  await click("Sync issues");
-  expect(api).toHaveBeenCalledWith("/api/connectors/101/import?coverage=1&incremental=1", { method: "POST" });
+  expect(host.textContent).toContain("Unassigned");
+  expect(host.textContent).not.toContain("Sync issues");
 });
 
 it("drops late CLI previews and handles signed-out sessions without offering to save", async () => {

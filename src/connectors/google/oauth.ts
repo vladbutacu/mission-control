@@ -7,6 +7,7 @@ export type GoogleGrant = {
   email: string;
   scopes: GoogleScopes;
   reads: GoogleReads;
+  gmailRequest(url: string, signal: AbortSignal, options?: RequestInit): Promise<Record<string, unknown>>;
   credentials(): GoogleCredentials;
   close(): void;
   revoke(signal: AbortSignal): Promise<void>;
@@ -27,7 +28,7 @@ async function request(url: URL | string, signal: AbortSignal, options: RequestI
   if ([400, 401, 403].includes(response.status)) throw Object.assign(Error("Google denied"), { status: response.status });
   if (!response.ok) {
     const status = response.status;
-    const error = Object.assign(Error("Google unavailable"), url instanceof URL ? { status } : {});
+    const error = Object.assign(Error("Google unavailable"), { status });
     const retry = (status === 429 || status >= 500) ? response.headers.get("Retry-After") : null;
     if (retry) {
       const delay = /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - Date.now();
@@ -109,7 +110,7 @@ function session(scopes: GoogleScopes, exchange: Exchange, { tokens: initial, su
     }
     tokens = next;
   }
-  const reads = googleReads(scopes, async (url, caller) => {
+  async function authenticated(url: URL | string, caller: AbortSignal, options: RequestInit = {}) {
     if (!tokens) deny();
     const signal = AbortSignal.any([caller, life.signal]);
     if (pending || tokens.expires <= Date.now() + 30_000) {
@@ -121,12 +122,26 @@ function session(scopes: GoogleScopes, exchange: Exchange, { tokens: initial, su
       await refreshing;
     }
     if (!tokens || signal.aborted) deny();
-    const data = await request(url, signal, bearer(tokens.access));
+    const data = await request(url, signal, { ...options, headers: { ...options.headers, ...bearer(tokens.access).headers } });
     if (life.signal.aborted) deny();
     return data;
-  }, email);
+  }
+  const reads = googleReads(scopes, (url, caller) => authenticated(url, caller), email);
   return {
     subject, email, scopes, reads, close,
+    async gmailRequest(url, signal, options) {
+      requireGoogle(scopes.send);
+      const parsed = new URL(url);
+      requireGoogle(parsed.origin === "https://gmail.googleapis.com" &&
+        /^\/gmail\/v1\/users\/me\/(?:messages(?:\/[a-zA-Z0-9_-]+|\/send)?|threads\/[a-zA-Z0-9_-]+)$/.test(parsed.pathname) &&
+        (!options?.method || options.method === "GET" || (options.method === "POST" && parsed.pathname.endsWith("/messages/send"))));
+      try { return await authenticated(url, signal, options); }
+      catch (error) {
+        const status = typeof error === "object" && error !== null && "status" in error ? error.status : undefined;
+        if (typeof status === "number" && [400, 401, 403, 404].includes(status)) throw Object.assign(Error("Google rejected request"), { rejected: true });
+        throw Error("Google unavailable");
+      }
+    },
     credentials() {
       if (!tokens) deny();
       return { subject, email, tokens };
@@ -144,6 +159,7 @@ function permissions(scopes: GoogleScopes) {
   if (!scopes.gmail && !scopes.calendar) deny();
   const required = ["openid", "email"];
   if (scopes.gmail) required.push("https://www.googleapis.com/auth/gmail.readonly");
+  if (scopes.send) { requireGoogle(scopes.gmail); required.push("https://www.googleapis.com/auth/gmail.send"); }
   if (scopes.calendar) required.push("https://www.googleapis.com/auth/calendar.events.readonly",
     "https://www.googleapis.com/auth/calendar.calendarlist.readonly");
   return required;

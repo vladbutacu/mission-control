@@ -226,7 +226,7 @@ export function createGithubMergeRequestProvider(fetchImpl: FetchLike = fetch): 
       const detailResponse = await fetchImpl(base, { headers });
       if (!detailResponse.ok) throw new Error(`GitHub pull request lookup failed (${detailResponse.status})`);
       const detail = await detailResponse.json() as GithubPullDetail & {
-        merged?: boolean;
+        merged?: boolean; base?: { ref?: string }; merge_commit_sha?: string; merged_at?: string | null;
       };
       const reviews = await fetchAllGithubReviews(fetchImpl, `${base}/reviews?per_page=100`, headers);
       const normalizedState = detail.merged ? "merged" : detail.state === "open" ? "open" : "closed";
@@ -238,6 +238,9 @@ export function createGithubMergeRequestProvider(fetchImpl: FetchLike = fetch): 
         state: normalizedState,
         draft: detail.draft,
         headRevision: detail.head?.sha ?? null,
+        ...(detail.base?.ref && { targetBranch: detail.base.ref }),
+        ...(detail.merged && detail.merge_commit_sha && { mergeRevision: detail.merge_commit_sha }),
+        ...(detail.merged && detail.merged_at && { mergedAt: detail.merged_at }),
         reviews: humanReviews,
         changesRequested: humanReviews.some((review) => review.state === "changes_requested"),
         checkedAt: new Date().toISOString()

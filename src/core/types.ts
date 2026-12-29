@@ -1,3 +1,4 @@
+import type { TaskExecutionBudgetState } from "./tasks/execution-budget.ts";
 import type { IssueDependencies } from "../connectors/issue-readiness.ts";
 import type { ExecutionContract } from "./workflows/execution-contract.ts";
 import type { ConnectorProviderId } from "./connector-types.ts";
@@ -146,6 +147,7 @@ export interface UpstreamIssue {
 }
 
 export interface HarnessTask {
+  executionBudget?: TaskExecutionBudgetState;
   assessment?: Assessment;
   agentSessionRoute?: string;
   upstream?: UpstreamIssue;

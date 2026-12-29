@@ -1,4 +1,8 @@
-import { backlogCounts } from "@ui/shell/backlog-counts.js";
+import { QueueHistory } from "./priority-controls.js";
+import { PriorityRows } from "./priority-rows.js";
+import { openSam } from "@ui/shell/sam-rail.js";
+import { warningsStale } from "./tool-conditions.js";
+import { backlogCounts, importsUnavailable } from "@ui/shell/backlog-counts.js";
 import { openSourceGroup, sourceLabel } from "../projects/source-focus.js";
 import { render } from "preact";
 
@@ -56,27 +60,34 @@ function HomeView() {
           </h1>
           <div class="home-head-actions">
             <button type="button" class="home-link" onClick={() => navigate("maintenance")}>Review history</button>
+            {ui.assistantEnabled && ui.viewerOrigin && <button class="home-link" type="button" onClick={() => openSam("inbox")}>Sam Inbox</button>}
             <NotificationControl />
           </div>
         </header>
 
         <SetupChecklist hasProjects={projects.length > 0} />
 
+        <QueueHistory tasks={tasks} />
+        {warningsStale() && <div role="status">Tool warnings unavailable. Showing last known results.</div>}
+        {importsUnavailable() && <div role="status">Imports unavailable</div>}
+        {backlogCounts()?.partial && <div role="status">Import counts incomplete</div>}
         {total > 0 ? (
           <div class={`queue${wide ? " is-wide" : ""}`}>
             {beforeTools.map((section) => <AttentionSectionBlock key={section.id} section={section} />)}
             <JobReviewGroup reviews={reviews} />
             {sources.length > 0 && <section class="queue-group" aria-labelledby="home-section-sources" data-section="sources">
               <GroupHead id="home-section-sources" title="Choose a project" kind="review" iconName="folder" count={sources.length} />
-              {sources.map(group => <QueueRow key={group.id} title={sourceLabel(group)}
+              <PriorityRows section="sources" title="Choose a project" entries={sources}
+                identify={group => ({ id: group.id, updatedAt: "" })} label={sourceLabel}
+                render={group => <QueueRow title={sourceLabel(group)}
                 project={group.account} detail={group.count === 1 ? "1 import" : group.count + " imports"}
-                groupTitle="Choose a project" kind="review" iconName="folder" onOpen={() => openSourceGroup(group.id)} />)}
+                groupTitle="Choose a project" kind="review" iconName="folder" onOpen={() => openSourceGroup(group.id)} />} />
             </section>}
             <ToolsGroup entries={tools} />
             {afterTools.map((section) => <AttentionSectionBlock key={section.id} section={section} />)}
           </div>
         ) : (
-          <AllClear running={runningTasks(tasks, sections).length} />
+          !warningsStale() && !importsUnavailable() && !backlogCounts()?.partial && <AllClear running={runningTasks(tasks, sections).length} />
         )}
       </div>
     </div>

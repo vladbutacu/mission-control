@@ -54,9 +54,14 @@ function matchesCache<T>(cache: DiscoveryCache<T>, connection: ConnectorConnecti
   return cache.scope.startsWith("partial:") === partial && sameScope(cache.scope, scopeKey(connection));
 }
 
-export async function requireConnection(root: string, id: string): Promise<ConnectorConnection> {
+export function discoveryScope(connection: ConnectorConnection) {
+  return createHash("sha256").update(scopeKey(connection)).digest("hex");
+}
+
+export async function requireConnection(root: string, id: string, scope?: unknown): Promise<ConnectorConnection> {
   const connection = await getConnection(root, id);
   if (!connection || connection.status !== "connected") throw new Error("Connection unavailable.");
+  if (scope !== undefined && scope !== discoveryScope(connection)) throw new Error("This account changed. Refresh its tickets.");
   return connection;
 }
 

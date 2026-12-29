@@ -1,3 +1,5 @@
+import { BudgetDialog } from "./budget-dialog.js";
+import { TaskRevision } from "@ui/shared/components/revision-panel.js";
 import { LinkedIssueDetails } from "./linked-issue.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "@ui/data/api.js";
@@ -34,6 +36,7 @@ export function pmStatusLabel(status: PmStatus): string {
 function TicketMenu({ task }: { task: HarnessTask }) {
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [budgetOpen, setBudgetOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const cancelLabel = task.comparisonFingerprint ? "Reject proposal" : "Cancel ticket";
   const editors = canOpenWorktree(task) ? ui.data?.editors ?? [] : [];
@@ -101,6 +104,7 @@ function TicketMenu({ task }: { task: HarnessTask }) {
 
   return (
     <div class="tk-menu" ref={ref}>
+      {budgetOpen && <BudgetDialog task={task} close={() => setBudgetOpen(false)} />}
       <button class="btn btn-ghost btn-sm" type="button" aria-label="Ticket actions" aria-haspopup="menu"
         aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         ⋯
@@ -113,6 +117,10 @@ function TicketMenu({ task }: { task: HarnessTask }) {
             </button>
           ))}
           {editors.length ? <hr /> : null}
+          {(!task.runId && !task.turnCount || task.executionBudget && task.blockedReason) &&
+            <button type="button" role="menuitem" class="tk-menu-item" onClick={() => { setOpen(false); setBudgetOpen(true); }}>
+              {task.executionBudget ? "Edit execution budget…" : "Set execution budget…"}
+            </button>}
           <button type="button" role="menuitem" class="tk-menu-item" onClick={() => void moveToBacklog()}>Move to Backlog</button>
           {task.resolution ? null : (
             <button type="button" role="menuitem" class="tk-menu-item is-danger" onClick={() => void cancelTicket()}>{cancelLabel}…</button>
@@ -188,6 +196,7 @@ export function TicketHeader({
         </div>
       </div>
       {task.upstream && !task.upstream.closedAt && <LinkedIssueDetails key={task.id} taskId={task.id} />}
+      <TaskRevision task={task} />
       <TicketSignalBand task={task} signal={signal} routing={routing} />
     </header>
   );

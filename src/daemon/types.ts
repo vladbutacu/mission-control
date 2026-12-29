@@ -29,6 +29,8 @@ export interface TurnSummary {
 }
 
 export interface RunTurnInternal {
+  budgetDeadline?: number;
+  budgetEnabled?: boolean;
   requiredSkill?: { section: string; revision: SkillRevision };
   task: HarnessTask;
   prompt: string;

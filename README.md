@@ -156,6 +156,22 @@ The runtime state directory contains settings, tasks, runs, generated indexes, s
 
 Mission Control is for a trusted personal machine. It listens only on `127.0.0.1`. Keep the launch file and [API token](./docs/reference/interfaces.md#access-rules) private. Other local software and accounts must be trusted.
 
+### Isolated project execution
+
+Open a project and select **Execution profile** to preview and approve a Docker image pinned by digest, network access, credential variable names, and resource limits. Install the agent CLI and required project tools in the image. The image must already exist in the local Docker engine. Credentials are read from the selected environment variables at launch and are never saved in the profile.
+
+| Host | Headless | Interactive | ACP |
+| --- | --- | --- | --- |
+| Linux | Local Linux Docker engine | Uses headless execution | Unavailable |
+| macOS | Docker Desktop Linux engine | Uses headless execution | Unavailable |
+| Windows | Unavailable | Unavailable | Unavailable |
+
+An isolated project requires a non-root host user and a local Docker socket with memory, CPU and process limits. Planning and review mount the workspace read-only. Coding turns can edit workspace files. Each container uses a private copy of Git metadata. The agent has no host home or Mission Control tool mounts. Network access is disabled unless the operator approves bridge networking. Bridge networking permits access to reachable network services, including host services exposed to the container.
+
+Checks run without credentials or network access. Host hooks and dependency installation are unavailable for isolated projects. Use a clean Git configuration without executable hooks, filters or credential helpers, including in system and global settings. Leave workspace edits unstaged so Mission Control can commit them. Put required dependencies in the image or prepare them in the workspace before starting. The workspace itself is accessible to the agent, so keep secrets out of it. Container cleanup is attempted after completion, cancellation and timeout. Native execution remains available for projects without an approved profile.
+
+To exercise the live isolation test, set `MC_TEST_DOCKER_IMAGE` to a locally available digest pinned image containing Node.js and run the isolated execution test.
+
 ## Configure Sam
 
 Sam is an optional personal assistant. You can chat, compare figures in a chart and confirm reminders without connecting any accounts.

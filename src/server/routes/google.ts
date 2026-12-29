@@ -53,6 +53,13 @@ export function createGoogleRouter(google: GoogleConnectors) {
     });
     res.sendStatus(204);
   }));
+  router.post("/accounts/:id/reply", asyncRoute(async (req, res) => {
+    res.json(await google.connectReply(param(req.params["id"], "id")));
+  }));
+  router.delete("/accounts/:id/reply", asyncRoute(async (req, res) => {
+    await google.revokeReply(param(req.params["id"], "id"));
+    res.sendStatus(204);
+  }));
   router.delete("/accounts/:id", asyncRoute(async (req, res) => {
     res.json(await google.disconnect(param(req.params["id"], "id")));
   }));

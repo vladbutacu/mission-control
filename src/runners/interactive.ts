@@ -18,6 +18,8 @@ import {
 import { emitStateChange, taskScopes } from "../core/infra/state-bus.ts";
 import type { AgentRunner, AgentTurnRequest, AgentTurnResult } from "./types.ts";
 import type { RunnerLaunchContext } from "./headless.ts";
+import { HeadlessAgentRunner } from "./headless.ts";
+import { taskIsolation } from "../core/agents/isolation/boundary.ts";
 
 const HANDOFF_POLL_MS = 5_000;
 
@@ -43,6 +45,7 @@ export class InteractiveAgentRunner implements AgentRunner {
   private currentTaskId: string | null = null;
   private currentSessionId: string | null = null;
   private aborted = false;
+  private isolatedRunner: HeadlessAgentRunner | undefined;
 
   private readonly reviewer: boolean;
 
@@ -55,6 +58,7 @@ export class InteractiveAgentRunner implements AgentRunner {
 
   abort(): void {
     this.aborted = true;
+    this.isolatedRunner?.abort();
     const taskId = this.currentTaskId;
     if (taskId) {
       completeInteractiveTurn(taskId, {
@@ -65,6 +69,11 @@ export class InteractiveAgentRunner implements AgentRunner {
   }
 
   async runTurn(request: AgentTurnRequest): Promise<AgentTurnResult> {
+    if (request.harnessRoot && await taskIsolation(request.harnessRoot, request.task.projectId, request.task.id)) {
+      const runner = new HeadlessAgentRunner(this.agent, { tool: this.tool, pool: this.pool }, this.reviewer);
+      this.isolatedRunner = runner;
+      try { return await runner.runTurn(request); } finally { this.isolatedRunner = undefined; }
+    }
     this.aborted = false;
     this.currentTaskId = request.task.id;
 

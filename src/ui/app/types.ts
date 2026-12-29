@@ -1,3 +1,5 @@
+import type { DeliveryTarget } from "../../core/merge-request/delivery.ts";
+import type { BudgetPolicy, TaskExecutionBudgetState } from "../../core/tasks/execution-budget.ts";
 import type { ExecutionContract } from "../../core/workflows/execution-contract.ts";
 import type { JobReview } from "../../shared/job-review.js";
 import type { ReviewRemediation } from "../../core/review/rework.ts";
@@ -49,6 +51,7 @@ export interface HarnessAttachment {
 }
 
 export interface HarnessTask {
+  executionBudget?: TaskExecutionBudgetState;
   comparisonFingerprint?: string;
   id: string;
   title: string;
@@ -262,6 +265,8 @@ export interface IntakeSession {
 }
 
 export interface ProjectSummary {
+  delivery?: DeliveryTarget;
+  executionBudget?: BudgetPolicy;
   id: string;
   name: string;
   repoPath: string;

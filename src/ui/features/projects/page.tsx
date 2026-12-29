@@ -16,6 +16,7 @@ import { intakeMessagePayload, type IntakeReviewPreference } from "@ui/features/
 import { forgeReviewSection } from "@ui/features/home/selectors.js";
 import { AttentionSectionBlock } from "@ui/features/home/attention-section.js";
 import { ProjectBacklog } from "./backlog.js";
+import { IsolationControl } from "./isolation-dialog.js";
 import { ProjectTickets } from "./project-tickets.js";
 import type { HarnessAttachment, IntakeSession, ProjectSummary, QuickStart, QuickstartsFile } from "@ui/app/types.js";
 
@@ -308,6 +309,7 @@ function ProjectOverview({ project }: { project: ProjectSummary }) {
     <>
       {forgeReview.tasks.length ? <AttentionSectionBlock section={forgeReview} projectScoped /> : null}
       <button class="btn" type="button" onClick={() => navigate("project", project.id, { projectTab: "backlog" })}>Open backlog</button>
+      <IsolationControl projectId={project.id} />
       <ProjectIntake project={project} />
       <ProjectTickets tasks={tasks} />
     </>

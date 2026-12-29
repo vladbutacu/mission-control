@@ -141,6 +141,25 @@ it("marks sidebar counts incomplete and scopes filtered totals to the chosen pro
   const client = request(createServer({ root, testMode: true }));
   const counts = await client.get("/api/projects/backlog/counts").expect(200);
   expect(counts.body).toMatchObject({ partial: true, unassigned: 2 });
+  expect(counts.body.destinations).toEqual(expect.arrayContaining([
+    { id: "github", checkedAt: expect.any(String), partial: true, projects: [] },
+    { id: "gitlab", checkedAt: expect.any(String), partial: false, projects: [] }
+  ]));
   const result = await client.get("/api/projects/~unassigned/backlog?source=gitlab").expect(200);
   expect(result.body).toMatchObject({ total: 1, count: 1 });
+});
+
+it("rejects sync and pickup from a replaced account before reading the provider", async () => {
+  await saveConnection(root, { id: "gh", providerId: "github", status: "connected",
+    authMethod: "token", accountLabel: "Example", connectedAt: "first", config: {} });
+  const api = request(createServer({ root, testMode: true }));
+  const { body } = await api.get("/api/projects/~unassigned/backlog").expect(200);
+  const scope = body.connections[0].scope;
+  expect(scope).toEqual(expect.any(String));
+  await saveConnection(root, { id: "gh", providerId: "github", status: "connected",
+    authMethod: "token", accountLabel: "Replacement", connectedAt: "second", config: {} });
+  const sync = await api.post("/api/connectors/gh/import?coverage=1&scope=" + scope);
+  expect(sync.body.error).toMatch(/account changed/i);
+  const start = await api.post("/api/connectors/gh/issues/start").send({ key: "missing", scope });
+  expect(start.body.error).toMatch(/account changed/i);
 });

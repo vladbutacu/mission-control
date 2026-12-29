@@ -5,6 +5,8 @@ type Counts = { projects: Record<string, number>; unassigned: number; partial?: 
 let counts: Counts | null = null;
 let loading = false;
 let pending = false;
+let unavailable = false;
+export const importsUnavailable = () => unavailable;
 
 export function backlogCounts(): Counts | null {
   return counts;
@@ -30,7 +32,8 @@ export async function refreshBacklogCounts(): Promise<void> {
       const next = await api<Counts>("/api/projects/backlog/counts", {
         cache: "no-store", signal: AbortSignal.timeout(15000)
       }).then(validCounts).catch(() => null);
-      if (!pending && JSON.stringify(next) !== JSON.stringify(counts)) {
+      if (!pending && (unavailable !== (next === null) || JSON.stringify(next) !== JSON.stringify(counts))) {
+        unavailable = next === null;
         counts = next;
         document.dispatchEvent(new Event("harness:backlog-counts"));
       }

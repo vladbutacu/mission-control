@@ -51,7 +51,7 @@ else if (!process.argv.includes("--version")) {
 }`, { mode: 0o755 });
     const runner = createAgentRunner("pi", { tool: { ...tool, command }, pool }, { stepContext: { stepKind: "review", reviewer: true } });
     const result = await runner.runTurn({
-      task: { targets: [] } as unknown as HarnessTask,
+      task: { id: "pi-task", targets: [] } as unknown as HarnessTask,
       prompt: "review", cwd: root, harnessRoot: root, runId: "test", runDir: root, turnNumber: 1
     });
     expect(result.command).toContain("--tools read,grep,find,ls");

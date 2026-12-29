@@ -1,3 +1,4 @@
+import { GmailReplyAccess } from "./gmail-reply-access.js";
 import { useEffect, useState } from "preact/hooks";
 import type { GoogleAccount, GoogleCalendar, GoogleSettings } from "../../../shared/google-connectors.ts";
 import { api } from "@ui/data/api.js";
@@ -119,6 +120,7 @@ function AccessDialog({ account, sam, refresh, close }: AccessProps & { close: (
             ))}
         </EditGroup>
       )}
+      {!calendar && !account.reconnect && <GmailReplyAccess account={account} refresh={refresh} />}
       {!account.reconnect && (sam || account.shared) && (
         <EditGroup title="Sam">
           <label class="connector-project-choice">

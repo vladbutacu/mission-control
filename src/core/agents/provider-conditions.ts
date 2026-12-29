@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { isQueueCondition } from "../../shared/provider-conditions.ts";
+import { canDismissCondition, isQueueCondition } from "../../shared/provider-conditions.ts";
 import { readJsonFile, updateJsonFile } from "../infra/fs.ts";
 import { redactSecrets } from "../inventory/redact.ts";
 import type { ModelPoolId, ToolId } from "../types.ts";
@@ -265,23 +265,23 @@ export async function reconcileTaskConditions(root: string): Promise<void> {
 }
 
 /** Dismissal only affects attention. Routing still uses the open condition until recovery. */
-export async function dismissProviderCondition(root: string, id: string, lastSeenAt: string): Promise<boolean> {
-  let dismissed = false;
+export async function setConditionDismissal(root: string, id: string, lastSeenAt: string, value: boolean): Promise<boolean> {
+  let changed = false;
   await updateJsonFile<ProviderConditionStore>(root, CONDITIONS_PATH, { version: 1, episodes: [] }, store => {
     const episode = store.episodes.find(e => e.id === id && e.state === "open" && e.lastSeenAt === lastSeenAt);
-    if (episode) {
-      episode.dismissed = true;
-      dismissed = true;
+    if (episode && (!value || canDismissCondition(episode))) {
+      episode.dismissed = value;
+      changed = true;
     }
     return store;
   });
-  return dismissed;
+  return changed;
 }
 
 /** Return a bounded, newest-first page of provider condition episodes. */
 export async function listProviderConditions(
   root: string,
-  options: { pageSize?: number; cursor?: string; queue?: boolean } = {}
+  options: { pageSize?: number; cursor?: string; queue?: boolean; dismissed?: boolean } = {}
 ): Promise<ProviderConditionSnapshot> {
   const requested = options.pageSize ?? DEFAULT_PAGE_SIZE;
   const pageSize = Number.isFinite(requested) ? Math.max(1, Math.min(MAX_PAGE_SIZE, Math.floor(requested))) : DEFAULT_PAGE_SIZE;
@@ -289,7 +289,7 @@ export async function listProviderConditions(
     readJsonFile<ProviderConditionStore>(root, CONDITIONS_PATH, { version: 1, episodes: [] }),
     readJsonFile<ProviderConditionReadStore>(root, READS_PATH, { version: 1, readAtByEventId: {} })
   ]);
-  const episodes = (options.queue ? store.episodes.filter(isQueueCondition) : store.episodes).sort(compareEntries);
+  const episodes = (options.dismissed ? store.episodes.filter(e => e.state === "open" && e.dismissed && canDismissCondition(e)) : options.queue ? store.episodes.filter(isQueueCondition) : store.episodes).sort(compareEntries);
   const cursor = decodeCursor(options.cursor);
   const cursorIndex = cursor ? episodes.findIndex((entry) => entry.id === cursor.id && entry.lastSeenAt === cursor.lastSeenAt) : -1;
   const afterMissingCursor = cursor ? episodes.findIndex((entry) => isAfterCursor(entry, cursor)) : -1;
@@ -299,7 +299,7 @@ export async function listProviderConditions(
   const hasMore = pageStart + page.length < episodes.length;
   return {
     entries: page.map((entry) => ({ ...entry, read: Boolean(reads.readAtByEventId[entry.id]) })),
-    unreadCount: episodes.filter(entry => !entry.dismissed && !reads.readAtByEventId[entry.id]).length,
+    unreadCount: episodes.filter(entry => (!entry.dismissed || !canDismissCondition(entry)) && !reads.readAtByEventId[entry.id]).length,
     totalCount: episodes.length,
     pageSize,
     nextCursor: hasMore && page.length ? encodeCursor(page.at(-1)!) : null

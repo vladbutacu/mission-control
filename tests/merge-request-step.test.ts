@@ -1,3 +1,4 @@
+import { rmRoot } from "./helpers/rm-root.ts";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -17,7 +18,7 @@ describe("create_merge_request workflow step", () => {
   });
 
   afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
+    await rmRoot(root);
   });
 
   it("validates create_merge_request as a workflow step kind", async () => {

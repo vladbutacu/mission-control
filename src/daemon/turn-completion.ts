@@ -2,8 +2,10 @@ import { appendFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 
+import { settleBudgetRun } from "../core/tasks/execution-budget-store.ts";
 import { freshReviewTask } from "../core/review/independence.ts";
-import { runHooks } from "../core/review/hooks.ts";
+import { listHooks, runHooks } from "../core/review/hooks.ts";
+import { readIsolation } from "../core/agents/isolation/policy.ts";
 import { updateRun } from "../core/tasks/runs.ts";
 import { appendRunEvent, type RunEventInput } from "../core/runs/events.ts";
 import { isLiveRunner } from "../runners/types.ts";
@@ -133,6 +135,20 @@ export async function completeAgentTurn(params: CompleteAgentTurnParams): Promis
     beforeLaunch.workflowRun.currentStepId !== step.id || currentStepNeedsApproval(workflow, beforeLaunch.workflowRun) ||
     !matchesPreparedPlan(task.workflowRun, beforeLaunch.workflowRun)));
   let timedOut = false;
+  let budgetTimedOut = internal.budgetDeadline !== undefined && Date.now() >= internal.budgetDeadline;
+  let budgetTimer: ReturnType<typeof setTimeout> | undefined;
+  const scheduleBudgetDeadline = () => {
+    if (internal.budgetDeadline === undefined) return;
+    const remaining = internal.budgetDeadline - Date.now();
+    if (remaining <= 0) {
+      budgetTimedOut = true;
+      abortInflightTurn(task.id, run.id, true);
+    } else {
+      budgetTimer = setTimeout(scheduleBudgetDeadline, Math.min(remaining, 2_147_483_647));
+      budgetTimer.unref();
+    }
+  };
+  if (!stopBeforeLaunch && !budgetTimedOut) scheduleBudgetDeadline();
   const providerTimeout = structured && !stopBeforeLaunch ? setTimeout(() => {
     timedOut = true;
     abortInflightTurn(task.id, run.id, true);
@@ -143,9 +159,9 @@ export async function completeAgentTurn(params: CompleteAgentTurnParams): Promis
     if (!internal.reviewer) onSessionId(id);
     else if (id && id === task.agentSessionId && internal.agent === task.agentSessionAgent) reusedSession = true;
   };
-  const providerResult = stopBeforeLaunch
+  const providerResult = stopBeforeLaunch || budgetTimedOut
     ? { reply: "", exitCode: 1, command: "", rawLog: "",
-      blockedReason: stopRequested ? "Stopped by operator" : "Step authorization changed before dispatch." }
+      blockedReason: budgetTimedOut ? "Execution time budget exhausted." : stopRequested ? "Stopped by operator" : "Step authorization changed before dispatch." }
     : await resolvedRunner.runTurn({
     task: internal.reviewer ? freshReviewTask(runnerTask) : runnerTask,
     prompt,
@@ -161,8 +177,9 @@ export async function completeAgentTurn(params: CompleteAgentTurnParams): Promis
     harnessRoot: root,
     runId: run.id,
     runDir,
-    ...(structured ? { onProcessSpawn: async (providerPid: number, providerProcessGroup: boolean) => {
+    ...((structured || internal.budgetEnabled) ? { onProcessSpawn: async (providerPid: number, providerProcessGroup: boolean) => {
       await updateRun(root, run.id, { providerPid, providerProcessGroup });
+      if (!structured) return;
       const owner = await getTask(root, task.id);
       const active = owner?.activeSteeringAttempt;
       if (!owner?.workflowRun || owner.resolution || active?.runId !== run.id || active.pauseRequestedAt ||
@@ -173,8 +190,8 @@ export async function completeAgentTurn(params: CompleteAgentTurnParams): Promis
     } } : {}),
     ...(internal.enabledExtensionIds !== undefined ? { enabledExtensionIds: internal.enabledExtensionIds } : {}),
     ...(internal.extensionEntries !== undefined ? { extensionEntries: internal.extensionEntries } : {})
-  }).finally(() => clearTimeout(providerTimeout));
-  const timeoutReason = timedOut ? [
+  }).finally(() => { clearTimeout(providerTimeout); clearTimeout(budgetTimer); });
+  const timeoutReason = budgetTimedOut ? "Execution time budget exhausted." : timedOut ? [
     "The provider exceeded the time limit for this attempt.",
     inferAgentFailureReason(providerResult.rawLog, "", internal.agent)
   ].filter(Boolean).join(" ") : undefined;
@@ -218,6 +235,7 @@ export async function completeAgentTurn(params: CompleteAgentTurnParams): Promis
 
   // Close out the canonical event stream so SSE clients see a terminal event.
   await eventWrite;
+  if (internal.budgetEnabled) await settleBudgetRun(root, task.id, run);
   await appendRunEvent(
     root,
     run.id,
@@ -249,13 +267,17 @@ export async function completeAgentTurn(params: CompleteAgentTurnParams): Promis
 
   if (!scopeChange && !isAborted && !approvalChanged && !internal.reviewer && !internal.checksRemediation &&
       !internal.conversation && (!structured || (runnerMode !== "plan" && turnSucceeded))) {
-    const hookBlockComplete = await runHooks(workspace.cwd, "on_turn_complete", {
+    const isolation = await readIsolation(root, task.projectId);
+    const hookBlockComplete = isolation
+      ? (await listHooks(workspace.cwd)).length
+        ? { reason: "Project hooks require host execution and are unavailable in isolated projects." } : undefined
+      : await runHooks(workspace.cwd, "on_turn_complete", {
       task: { id: task.id, title: task.title, description: task.description, agent: internal.agent },
       runId: run.id,
       reply: replyBody,
       exitCode: result.exitCode,
       workspace: { cwd: workspace.cwd, isRepo: workspace.isRepo }
-    }, onOutput);
+      }, onOutput);
     if (hookBlockComplete) {
       await updateRun(root, run.id, { status: "blocked", completedAt, blockedReason: hookBlockComplete.reason });
       const blocked = await markTaskBlocked(root, task.id, hookBlockComplete.reason, {

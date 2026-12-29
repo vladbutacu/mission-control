@@ -11,11 +11,22 @@ function outcome(kind: Receipt["kind"]) {
     : "Sam couldn’t verify whether the event moved. Check your calendar before making another change.";
 }
 
-export function GoogleReceipt({ receipt, timeZone }: { receipt: Receipt; timeZone: string }) {
-  const verified = receipt.kind === "mail" ? "Email sent." : "Event moved.";
+export function GoogleReceipt({ receipt, timeZone, act }: { receipt: Receipt; timeZone: string; act?: PersonalAction }) {
+  const [busy, setBusy] = useState(false);
+  const [error, fail] = useState("");
+  const verified = receipt.kind === "mail" ? "Gmail accepted the reply." : "Event moved.";
   const stale = receipt.kind === "mail" ? "Email preview expired." : "Event preview expired.";
   return <p role="status">
-    {receipt.state === "verified" ? verified : receipt.state === "stale" ? stale : outcome(receipt.kind)}
+    {receipt.state === "verified" ? verified : receipt.state === "stale" ? stale :
+      receipt.state === "rejected" ? "Gmail rejected the reply." : outcome(receipt.kind)}
+    {receipt.reply && <a target="_blank" rel="noopener noreferrer"
+      href={"https://mail.google.com/mail/?authuser=" + encodeURIComponent(receipt.reply.account) + "#all/" + encodeURIComponent(receipt.reply.target.thread)}>Open Gmail thread</a>}
+    {receipt.reply && receipt.state === "unverified" && act && <button disabled={busy} onClick={() => {
+      setBusy(true); fail("");
+      void act("reconcile", receipt.reply!.intent).catch(() => fail("Could not verify the reply. Check Gmail before sending again."))
+        .finally(() => setBusy(false));
+    }}>Check Gmail result</button>}
+    {error && <small role="alert">{error}</small>}
     <small><ReminderTime due={receipt.at} timeZone={timeZone} /></small>
   </p>;
 }
@@ -24,6 +35,11 @@ function Details({ change, timeZone }: { change: Preview["change"]; timeZone: st
   if (change.kind === "mail") return <>
     <small>From · <bdi>{change.account}</bdi></small>
     <small>To · <bdi>{change.to}</bdi></small>
+    {change.reply && <>
+      <small>Original From · <bdi>{change.reply.from}</bdi></small>
+      {change.reply.replyTo && <small>Reply-To · <bdi>{change.reply.replyTo}</bdi></small>}
+      <small>Thread · {change.reply.thread}</small>
+    </>}
     <p><bdi><b>{change.subject}</b></bdi></p>
     <p dir="auto">{change.body}</p>
   </>;
@@ -93,10 +109,10 @@ export function GoogleReview({ proposal, act, timeZone }: Props) {
         <div ref={fields} onInput={() => mark(true)}>
           {mail ? <>
             <EditField label="To" htmlFor="draft-to">
-              <input id="draft-to" name="to" required defaultValue={change.to} />
+              <input id="draft-to" name="to" required readOnly={!!change.reply} defaultValue={change.to} />
             </EditField>
             <EditField label="Subject" htmlFor="draft-subject">
-              <input id="draft-subject" name="subject" defaultValue={change.subject} />
+              <input id="draft-subject" name="subject" readOnly={!!change.reply} defaultValue={change.subject} />
             </EditField>
             <EditField label="Body" htmlFor="draft-body">
               <textarea rows={7} id="draft-body" name="body" defaultValue={change.body} />
