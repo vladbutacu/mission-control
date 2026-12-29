@@ -115,7 +115,7 @@ export function ProjectBacklog({ projectId }: { projectId: string }) {
     setError("");
     try {
       const task = await api<{ id: string }>(`/api/connectors/${encodeURIComponent(row.connectionId)}/issues/start`, {
-        method: "POST", body: JSON.stringify({ key: row.startKey })
+        method: "POST", body: JSON.stringify({ key: row.startKey, expectedProjectId: projectId })
       });
       if (!task?.id) throw new Error("Start result unavailable. Refresh to check the linked ticket.");
       setStarted(previous => ({ ...previous, [row.key]: task.id }));

@@ -43,6 +43,14 @@ it("prioritizes an uncertain attempt over an older failure and rejects rerun", a
   await runAutonomyJob(root, target.jobId);
   expect(await inspectFailedJob(root, target)).toMatchObject({ action: "review", reason: "Old failure" });
   await expect(runFailedJobAgain(root, target, "retry")).rejects.toThrow();
+  const { inspectJobResolution, resolveJobReview } = await import("../src/autonomy/job-review-resolution.ts");
+  const id = (await inspectFailedJob(root, target)).reviewId!;
+  const inspection = await inspectJobResolution(root, id);
+  if (inspection.status !== "pending" || !inspection.token) throw Error("Missing inspection");
+  expect(await resolveJobReview(root, id, "operator", inspection.token, "committed", "completed")).toBe(true);
+  expect(await inspectFailedJob(root, target)).toMatchObject({ action: "none", lastStatus: "completed",
+    history: expect.arrayContaining([{ reason: "Old failure" }]) });
+  await expect(runFailedJobAgain(root, target, "another")).rejects.toThrow();
   expect(handler).toHaveBeenCalledTimes(2);
 });
 

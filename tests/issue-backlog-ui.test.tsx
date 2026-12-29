@@ -28,7 +28,8 @@ it("starts only verified ready rows and opens the returned ticket", async () => 
   expect(starts.map(button => button.disabled)).toEqual([false, true, true]);
   await act(async () => starts[0]!.click());
   await act(async () => Promise.resolve());
-  expect(api.mock.calls.some(([path, options]) => path.includes("/issues/start") && options.method === "POST")).toBe(true);
+  expect(api.mock.calls.some(([path, options]) => path.includes("/issues/start") && options.method === "POST" &&
+    JSON.parse(options.body).expectedProjectId === "demo")).toBe(true);
   expect(host.textContent).toContain("Open ticket");
 });
 

@@ -34,6 +34,9 @@ it("checks ClickUp dependencies only within subscribed lists", async () => {
     if (id === "b2") return Response.json({ id, name: "Block", list: { id: "22" }, status: { type: "open" }, url: "https://app.clickup.com/t/b2" });
     return Response.json({ id, name: "Private", list: { id: "99" }, status: { type: "open" }, url: "https://app.clickup.com/t/c3" });
   });
+  const moved = async () => Response.json({ id: "a1", list: { id: "33" }, dependencies: [] });
+  const stale = await readIssueDependencies({ ...clickup, listId: "22" }, "secret", moved, undefined, ["22", "33"]);
+  expect(stale.complete).toBe(false);
   const result = await readIssueDependencies(clickup, "secret", fetcher as typeof fetch, undefined, ["22"]);
   expect(result).toEqual({ complete: true, blockers: [{ id: "b2", title: "Block", state: "open",
     url: "https://app.clickup.com/t/b2" }], blocking: [{ id: "", state: "inaccessible" }] });

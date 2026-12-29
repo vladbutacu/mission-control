@@ -95,7 +95,7 @@ export async function discoverIssues(
   return { items, coverage: latest.coverage ?? null, ...(latest.coverage?.complete && { total: candidates.length }) };
 }
 
-export async function startDiscoveredIssue(root: string, id: string, key: unknown, options: { vault?: ConnectorVault }) {
+export async function startDiscoveredIssue(root: string, id: string, key: unknown, options: { vault?: ConnectorVault; expectedProjectId?: unknown }) {
   const connection = await requireConnection(root, id);
   const input = (await cachedDiscovery<LinkedInput>(root, connection, "issues"))?.inputs.find(candidate => issueKey(candidate.upstream) === key);
   if (!input || input.upstream.connectionId !== id || input.upstream.provider !== connection.providerId) {
@@ -155,6 +155,9 @@ export async function startDiscoveredIssue(root: string, id: string, key: unknow
         const bound = bindIssueToLocalRepo(provider, url, project.repoPath);
         task = { ...selected, ...bound, description: state.description ? `${bound.description}\n\n${state.description}` : bound.description,
           projectId: project.id, repoPath: project.repoPath };
+      }
+      if (options.expectedProjectId !== undefined && task.projectId !== options.expectedProjectId) {
+        throw new Error("Project changed. Refresh the backlog before starting.");
       }
       const details = [
         ...(upstream.labels?.length ? [`Labels: ${upstream.labels.join(", ")}`] : []),

@@ -108,6 +108,7 @@ async function readClickUpDependencies(source: UpstreamIssue, token: string, fet
   }
   try {
     const current = await task(source.id);
+    if (source.listId && current.list?.id !== source.listId) return incomplete;
     if (!Array.isArray(current.dependencies) || current.dependencies.length > 20 ||
         current.status?.type === "closed" || current.list?.id && !allowedLists.includes(current.list.id)) return incomplete;
     const blockers: IssueRelation[] = [];

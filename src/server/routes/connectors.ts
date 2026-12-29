@@ -163,7 +163,9 @@ export function createConnectorsRouter(options: ServerOptions): Router {
 
   router.post("/connectors/:connectionId/issues/start", asyncRoute(async (req, res) => {
     const id = param(req.params["connectionId"], "connectionId");
-    res.json(await startDiscoveredIssue(options.root, id, req.body?.key, connectorVaultOptions(options)));
+    res.json(await startDiscoveredIssue(options.root, id, req.body?.key, {
+      ...connectorVaultOptions(options), expectedProjectId: req.body?.expectedProjectId
+    }));
   }));
 
   return router;

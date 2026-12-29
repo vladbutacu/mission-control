@@ -287,7 +287,7 @@ The dashboard and browser devtools probe use paths outside `/api`. The `Input` c
 | GET | `/api/connectors/:connectionId/resources` | path `connectionId`; query `refresh` (`1` or `true`), optional | Resource list | 400 |
 | POST | `/api/connectors/:connectionId/import` | path `connectionId`, optional query `refreshDependencies=1` for current blockers, `coverage=1` to enable `continuation` and `incremental=1` | Discovered open tickets with source links and requested scan progress | 400 |
 | GET | `/api/connectors/:connectionId/issues` | path `connectionId`, optional query `coverage=1` | Last discovered tickets and requested scan progress | 400 |
-| POST | `/api/connectors/:connectionId/issues/start` | body `key` from discovery | Linked local task | 400 |
+| POST | `/api/connectors/:connectionId/issues/start` | body `key` from discovery, optional `expectedProjectId` to reject a changed destination | Linked local task | 400 |
 | GET | `/api/connectors/legacy-pr-plans` | none | Dismissible GitHub PR imports | 400 |
 | POST | `/api/connectors/legacy-pr-plans/dismiss` | body `ids` array from preview | Number dismissed locally | 400 |
 

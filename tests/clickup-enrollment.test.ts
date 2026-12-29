@@ -55,7 +55,7 @@ async function accounts() {
       id: "same", name: owner, markdown_description: "@omc investigate", date_updated: owner === "left" ? "100" : "200"
     }] });
     if (path.endsWith("/comment")) return Response.json({ comments: [] });
-    if (path.endsWith("/task/same")) return Response.json({ id: "same", dependencies: [], attachments: [{
+    if (path.endsWith("/task/same")) return Response.json({ id: "same", list: { id: "shared" }, dependencies: [], attachments: [{
       id: "same", title: "sample.txt", url: "https://api.clickup.com/fixture"
     }] });
     if (path === "/fixture") return new Response(owner);

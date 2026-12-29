@@ -107,10 +107,15 @@ export async function reconcileJobDispatch(
     if (!intent || intent.decision !== decision || !await matchesIntent(root, current, comment, intent)) return false;
     await reconcileAgentRun(root, current);
     if (lineage === "clickup-ticket-sync") await reconcileComment(root, attemptId(current), decision, { expected: comment, token: intent.token });
-    if (decision === "committed" && occurrence.startsWith("due:")) {
+    if (decision === "committed" && (occurrence.startsWith("due:") || occurrence.startsWith("manual:"))) {
       const due = occurrence.slice(4);
       await updateJsonFile<AutonomyJob[]>(root, file, [], jobs => jobs.map(job => {
-        if (job.id !== jobId || job.nextRunAt !== due) return job;
+        if (job.id !== jobId) return job;
+        if (occurrence.startsWith("manual:")) {
+          if (job.lastStatus !== "blocked") return job;
+          return { ...job, lastStatus: "completed", lastSummary: "Operator confirmed completion.", lastRunAt: new Date().toISOString() };
+        }
+        if (job.nextRunAt !== due) return job;
         return recordRun(job, {
           jobId, status: "completed", proposalsCreated: 0, summary: "Operator confirmed completion."
         });

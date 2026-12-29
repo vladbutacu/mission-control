@@ -51,6 +51,7 @@ async function setup() {
 
 it("rechecks blockers and incomplete reads at pickup, including stale controls", async () => {
   const { vault, key, remote } = await setup();
+  await expect(startDiscoveredIssue(root, "gh", key, { vault, expectedProjectId: "previous" })).rejects.toThrow(/project changed/i);
   remote.blocker = true;
   await expect(startDiscoveredIssue(root, "gh", key, { vault })).rejects.toThrow(/block/i);
   remote.blocker = false;
