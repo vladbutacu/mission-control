@@ -144,7 +144,7 @@ it.each(["conflict", "pause"])("holds automatic pickup after a destination %s", 
     if (String(url).includes("/list/")) return Response.json({ tasks: [{ id: "1", name: "Test", description: "@omc" }] });
     if (String(url).endsWith("/comment")) return Response.json({ comments: [] });
     if (mode === "pause") await updateProject(root, first.id, { status: "paused" });
-    return Response.json({ id: "1", dependencies: [], attachments: [] });
+    return Response.json({ id: "1", list: { id: "55" }, dependencies: [], attachments: [] });
   } });
   expect(await readStoredTasks(root)).toEqual([]);
 });
@@ -155,16 +155,21 @@ it("checks scheduled ClickUp blockers again before planning", async () => {
     connectedAt: "test", config: { clickup: { subscribedListIds: ["55"], listProjectBindings: { "55": project.id } } } });
   const { runClickUpTicketSync } = await import("../src/autonomy/handlers/clickup-ticket-sync.ts");
   let status = "open";
+  let listId = "55";
   const run = () => runClickUpTicketSync(root, { token: "fixture", fetchImpl: async url => {
     if (String(url).includes("/list/")) return Response.json({ tasks: [{ id: "1", name: "Test", description: "@omc" }] });
     if (String(url).endsWith("/comment")) return Response.json({ comments: [] });
     if (String(url).endsWith("/2")) return Response.json({ id: "2", list: { id: "55" },
       status: { type: status }, url: "https://app.clickup.com/t/2" });
-    return Response.json({ id: "1", dependencies: [{ task_id: "1", depends_on: "2" }] });
+    return Response.json({ id: "1", list: { id: listId }, dependencies: [{ task_id: "1", depends_on: "2" }] });
   } });
   await run();
   expect(await readStoredTasks(root)).toEqual([]);
   status = "closed";
+  listId = "66";
+  await run();
+  expect(await readStoredTasks(root)).toEqual([]);
+  listId = "55";
   await run();
   expect(await readStoredTasks(root)).toMatchObject([{ projectId: project.id, workflowRun: { currentStepId: "plan" } }]);
 });

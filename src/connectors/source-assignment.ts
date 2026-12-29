@@ -1,4 +1,3 @@
-import { realpath } from "node:fs/promises";
 import { basename, isAbsolute, relative, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { withFileLock } from "../core/infra/fs.ts";
@@ -34,8 +33,8 @@ async function preview(snapshot: Snapshot, choice: Choice) {
     throw Error("This project uses a different account. Check project access in Connectors.");
   }
   const path = project?.repoPath ?? choice.repoPath?.trim();
-  const repoPath = path && isAbsolute(path) ? resolveGitTopLevel(path) : null;
-  if (!path || !repoPath || await realpath(path) !== repoPath || (project && path !== repoPath)) {
+  const repoPath = path && isAbsolute(path) ? resolveGitTopLevel(path, { requireRoot: true }) : null;
+  if (!repoPath || (project && path !== repoPath)) {
     throw Error("Choose the root folder of an available Git checkout.");
   }
   if (!project && snapshot.projects.some(p => nested(p.repoPath, repoPath) || nested(repoPath, p.repoPath))) {
