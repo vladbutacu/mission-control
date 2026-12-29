@@ -58,20 +58,14 @@ function now(): string {
   return new Date().toISOString();
 }
 
-export function resolveGitTopLevel(repoPath: string, options?: { requireRoot?: boolean }): string | null {
+export function resolveGitTopLevel(repoPath: string): string | null {
   try {
-    const command = options?.requireRoot ? "git rev-parse --show-prefix --show-toplevel" : "git rev-parse --show-toplevel";
-    const result = execSync(command, {
+    const result = execSync("git rev-parse --show-toplevel", {
       cwd: repoPath,
       encoding: "utf8",
       stdio: ["pipe", "pipe", "pipe"]
-    });
-    if (options?.requireRoot) {
-      // Git emits an empty prefix line only at the worktree root.
-      const top = /^\r?\n([^\r\n]+)\r?\n?$/.exec(result)?.[1];
-      return top && path.isAbsolute(top) ? path.resolve(top) : null;
-    }
-    return path.resolve(result.trim());
+    }).trim();
+    return path.resolve(result);
   } catch {
     return null;
   }

@@ -63,6 +63,7 @@ async function requireProject(root: string, projectId: string): Promise<void> {
 
 export function createProjectsRouter(options: ServerOptions): Router {
   const router = Router();
+  let picked: { path: string; expiresAt: number } | undefined;
 
   router.get("/projects/backlog/counts", asyncRoute(async (_req, res) => {
     const { rows, connections, groups } = await projectBacklogSnapshot(options.root);
@@ -85,7 +86,7 @@ export function createProjectsRouter(options: ServerOptions): Router {
   }));
 
   router.post("/projects/backlog/assignment", asyncRoute(async (req, res) => {
-    res.json(await decideAssignment(options.root, req.body));
+    res.json(await decideAssignment(options.root, req.body, picked));
   }));
 
   router.get("/projects/:projectId/backlog", asyncRoute(async (req, res) => {
@@ -135,6 +136,7 @@ export function createProjectsRouter(options: ServerOptions): Router {
         res.json({ canceled: true });
         return;
       }
+      picked = { path: result.path, expiresAt: Date.now() + 10 * 60_000 };
       res.json({ path: result.path });
     })
   );

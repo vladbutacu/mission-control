@@ -163,7 +163,7 @@ The dashboard and browser devtools probe use paths outside `/api`. The `Input` c
 | GET | `/api/projects` | none | Array of projects | 400 |
 | GET | `/api/projects/backlog/counts` | none | Cached import counts by project, unassigned count, grouped assignment prompts and partial coverage flag | 400 |
 | GET | `/api/projects/backlog/linked/:id` | local ticket `id` | Current cached source details or null without an active match | 400 |
-| POST | `/api/projects/backlog/assignment` | source group `id`, `action` (later, preview or confirm), destination `projectId` or `repoPath` and optional `name`, preview `revision` on confirmation | Deferred group, preview or destination with optional binding retry | 400 |
+| POST | `/api/projects/backlog/assignment` | source group `id`, `action` (later, preview or confirm), destination `projectId` or `repoPath` (under the Projects directory or the most recent native folder selection within 10 minutes) and optional `name`, preview `revision` on confirmation | Deferred group, preview or destination with optional binding retry | 400 |
 | GET | `/api/projects/:projectId/backlog` | path `projectId` or `~unassigned`, optional query `source`, `label`, `readiness`, `search`, `page` | Up to 50 imports, counts, labels and connection coverage | 400 |
 | POST | `/api/projects/pick-folder` | none | `{ path }`, or `{ canceled: true }` | 501 when no native picker exists |
 | POST | `/api/projects` | body `repoPath` string, required; `name` string, optional | Created project. Quick starts and the quality gate are generated in the background | 400 missing repoPath |

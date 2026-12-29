@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { rmRoot } from "./helpers/rm-root.ts";
-import { mkdir, mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import request from "supertest";
@@ -12,11 +12,14 @@ import { scanDiscovery } from "../src/connectors/discovery-coverage.ts";
 import { getConnection, saveConnection } from "../src/connectors/store.ts";
 import { resolveIssueProject } from "../src/connectors/project-issue-binding.ts";
 import type { UpstreamIssue } from "../src/core/types.ts";
+import { updateHarnessSettings } from "../src/core/settings.ts";
+import * as picker from "../src/core/projects/folder-picker.ts";
 
 let root: string;
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "source-assignment-"));
   await ensureHarnessRepository(root);
+  await updateHarnessSettings(root, { projectsRoot: root });
 });
 afterEach(async () => { await rmRoot(root); });
 const client = () => request(createServer({ root, testMode: true }));
@@ -172,4 +175,26 @@ it("checks scheduled ClickUp blockers again before planning", async () => {
   listId = "55";
   await run();
   expect(await readStoredTasks(root)).toMatchObject([{ projectId: project.id, workflowRun: { currentStepId: "plan" } }]);
+});
+
+
+it("accepts an external checkout only after a native folder selection", async () => {
+  await seed("cu", 1, true);
+  const repoPath = await checkout("external");
+  const directory = join(root, "repos");
+  await mkdir(directory);
+  await updateHarnessSettings(root, { projectsRoot: directory });
+  const choice = { id: (await counts()).groups[0].id, repoPath, action: "preview" };
+  const app = client();
+  const submit = (body: object) => app.post("/api/projects/backlog/assignment").send(body);
+  await submit(choice).expect(400);
+  const alias = join(directory, "alias");
+  await symlink(repoPath, alias, "dir");
+  await submit({ ...choice, repoPath: alias }).expect(400);
+  const pick = vi.spyOn(picker, "pickFolder").mockResolvedValue({ path: repoPath });
+  try {
+    await app.post("/api/projects/pick-folder").expect(200);
+    const { body } = await submit(choice).expect(200);
+    await submit({ ...choice, action: "confirm", revision: body.revision }).expect(200);
+  } finally { pick.mockRestore(); }
 });

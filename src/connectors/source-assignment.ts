@@ -1,4 +1,6 @@
-import { basename, isAbsolute, relative, sep } from "node:path";
+import { readdir, realpath } from "node:fs/promises";
+import { readStoredSettings } from "../core/settings.ts";
+import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { withFileLock } from "../core/infra/fs.ts";
 import { registerProjectLocked, resolveGitTopLevel, withProjectRegistryLock } from "../core/projects/registry.ts";
@@ -23,7 +25,25 @@ function nested(parent: string, child: string) {
   return rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel);
 }
 
-async function preview(snapshot: Snapshot, choice: Choice) {
+type CheckoutScope = { root: string; picked: { path: string; expiresAt: number } | undefined };
+
+async function checkoutPath(scope: CheckoutScope, requested: string) {
+  if (scope.picked?.path === requested && scope.picked.expiresAt > Date.now()) return realpath(scope.picked.path);
+  const { projectsRoot } = await readStoredSettings(scope.root);
+  const hint = "Choose a checkout in the Projects directory or use Browse to select another folder.";
+  if (!isAbsolute(requested) || !nested(projectsRoot, requested)) throw Error(hint);
+  let current = await realpath(projectsRoot);
+  for (const segment of relative(projectsRoot, requested).split(sep).filter(Boolean)) {
+    const entries = await readdir(current, { withFileTypes: true });
+    const child = entries.find(entry => entry.isDirectory() && entry.name === segment);
+    if (!child) throw Error(hint);
+    current = join(current, child.name);
+    if (await realpath(current) !== current) throw Error(hint);
+  }
+  return current;
+}
+
+async function preview(snapshot: Snapshot, choice: Choice, scope: CheckoutScope) {
   const { group, connection } = select(snapshot, choice.id);
   if (["membership", "permissions"].includes(group.reason)) throw Error("Check list membership and permissions in Connectors.");
   if (Boolean(choice.projectId) === Boolean(choice.repoPath)) throw Error("Choose one project or checkout.");
@@ -32,9 +52,8 @@ async function preview(snapshot: Snapshot, choice: Choice) {
   if (project && conflictingAccount(snapshot.connectionSnapshot.connections, connection, project.id)) {
     throw Error("This project uses a different account. Check project access in Connectors.");
   }
-  const path = project?.repoPath ?? choice.repoPath?.trim();
-  const repoPath = path && isAbsolute(path) ? resolveGitTopLevel(path, { requireRoot: true }) : null;
-  if (!repoPath || (project && path !== repoPath)) {
+  const repoPath = project?.repoPath ?? await checkoutPath(scope, choice.repoPath?.trim() ?? "");
+  if (!isAbsolute(repoPath) || resolveGitTopLevel(repoPath) !== repoPath) {
     throw Error("Choose the root folder of an available Git checkout.");
   }
   if (!project && snapshot.projects.some(p => nested(p.repoPath, repoPath) || nested(repoPath, p.repoPath))) {
@@ -61,13 +80,13 @@ async function preview(snapshot: Snapshot, choice: Choice) {
   return { name, repoPath, count: group.count, signals: group.signals, revision };
 }
 
-export async function decideAssignment(root: string, choice: Choice) {
+export async function decideAssignment(root: string, choice: Choice, picked?: CheckoutScope["picked"]) {
   if (!choice || typeof choice.id !== "string" || !["later", "preview", "confirm"].includes(choice.action) ||
     [choice.projectId, choice.name, choice.repoPath].some(value => value !== undefined && typeof value !== "string")) {
     throw Error("Invalid source assignment.");
   }
   const initial = await projectBacklogSnapshot(root);
-  if (choice.action === "preview") return preview(initial, choice);
+  if (choice.action === "preview") return preview(initial, choice, { root, picked });
   const { connection: original } = select(initial, choice.id);
   return withFileLock(root, "data/state/issue-pickup", () => withProjectRegistryLock(root, () =>
     withFileLock(root, discoveryCachePath(original.id, "issues"), async () => {
@@ -76,7 +95,7 @@ export async function decideAssignment(root: string, choice: Choice) {
       let projectId = choice.projectId;
       let created = false;
       if (choice.action === "confirm") {
-        const target = await preview(current, choice);
+        const target = await preview(current, choice, { root, picked });
         if (target.revision !== choice.revision) throw Error("Assignment changed. Review the current imports and destination.");
         if (!projectId) {
           projectId = (await registerProjectLocked(root, target, target.repoPath, true)).id;
