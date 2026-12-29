@@ -1,3 +1,4 @@
+import { createRouteRateLimiter } from "../rate-limit.ts";
 import express from "express";
 import type { GoogleConnectors } from "../../connectors/google/index.ts";
 import { record, requireGoogle, string } from "../../connectors/google/reads.ts";
@@ -56,7 +57,7 @@ export function createGoogleRouter(google: GoogleConnectors) {
   router.post("/accounts/:id/reply", asyncRoute(async (req, res) => {
     res.json(await google.connectReply(param(req.params["id"], "id")));
   }));
-  router.post("/accounts/:id/reply/verification", asyncRoute(async (req, res) => {
+  router.post("/accounts/:id/reply/verification", createRouteRateLimiter(30), asyncRoute(async (req, res) => {
     const id = param(req.params["id"], "id");
     const body = record(req.body);
     const action = body["action"];

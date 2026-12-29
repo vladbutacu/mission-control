@@ -1,3 +1,4 @@
+import { createRouteRateLimiter } from "../rate-limit.ts";
 import { readPollStatus } from "../../connectors/source-poll-state.ts";
 import { configureAutomation, automationSources } from "../../connectors/automation-sources.ts";
 import { requireConnection } from "../../connectors/discovery-coverage.ts";
@@ -66,7 +67,7 @@ export function createConnectorsRouter(options: ServerOptions): Router {
     res.set("Cache-Control", "no-store").json(await automationView(param(req.params["connectionId"], "connectionId")));
   }));
 
-  router.post("/clickup/reviewed-comment/preview", asyncRoute(async (req, res) => {
+  router.post("/clickup/reviewed-comment/preview", createRouteRateLimiter(30), asyncRoute(async (req, res) => {
     const taskId = typeof req.body?.taskId === "string" ? req.body.taskId : "";
     const task = taskId ? await getTask(options.root, taskId) : undefined;
     const upstream = task?.upstream;
@@ -113,7 +114,7 @@ export function createConnectorsRouter(options: ServerOptions): Router {
       milestones: selected, milestoneOptions, mentions: [], comment });
   }));
 
-  router.post("/clickup/reviewed-comment/submit", asyncRoute(async (req, res) => {
+  router.post("/clickup/reviewed-comment/submit", createRouteRateLimiter(30), asyncRoute(async (req, res) => {
     const { attempt, taskId, connectionId, text, authorize, confirm, repeatAcknowledged } = req.body ?? {};
     if (![attempt, taskId, connectionId, text].every(value => typeof value === "string" && value.trim()) ||
         authorize !== true || confirm !== true || text.length > 8000) { res.status(400).json({ error: "Review and authorize the comment before posting." }); return; }
@@ -198,7 +199,7 @@ export function createConnectorsRouter(options: ServerOptions): Router {
     }
   }));
 
-  router.post("/clickup/reviewed-comment/reconcile", asyncRoute(async (req, res) => {
+  router.post("/clickup/reviewed-comment/reconcile", createRouteRateLimiter(30), asyncRoute(async (req, res) => {
     const attempt = typeof req.body?.attempt === "string" ? req.body.attempt : "";
     const state = await getClickUpSyncState(options.root, typeof req.body?.connectionId === "string" ? req.body.connectionId : undefined);
     const entry = state.reviewedComments?.[attempt];

@@ -31,6 +31,12 @@ try {
   await execFileAsync("npm", ["install", "--omit=dev", "--omit=optional", "--no-audit", "--no-fund", archive], {
     cwd: scratch, maxBuffer: 10 * 1024 * 1024
   });
+  const packedManifest = JSON.parse(await readFile(path.join(scratch, "node_modules/@vladbutacu/mission-control/package.json"), "utf8"));
+  const lock = JSON.parse(await readFile(path.join(scratch, "package-lock.json"), "utf8"));
+  const schemas = Object.entries(lock.packages).filter(([name]) => name.endsWith("node_modules/zod"));
+  if (!schemas.length || schemas.some(([, entry]) => entry.version !== packedManifest.dependencies.zod)) {
+    throw new Error("The installed package must use the pinned Zod version throughout.");
+  }
   const installed = path.join(scratch, "node_modules", "@vladbutacu", "mission-control");
   // Node only strips TypeScript outside node_modules. Inspect the same archive beside its installed dependencies.
   await execFileAsync("tar", ["-xzf", archive, "-C", scratch]);

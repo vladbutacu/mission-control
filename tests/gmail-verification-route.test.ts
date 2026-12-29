@@ -21,3 +21,13 @@ it("accepts only same-origin mailbox decisions and never accepts a supplied dest
     expect(verifyMailbox).toHaveBeenLastCalledWith("one", body);
   }
 });
+
+it("limits mailbox verification before calling the provider", async () => {
+  const verifyMailbox = vi.fn(async () => ({ state: "no-thread" }));
+  const app = express().use(express.json()).use(createGoogleRouter({ verifyMailbox } as unknown as GoogleConnectors));
+  const preview = () => request(app).post("/accounts/one/reply/verification")
+    .set({ Host: "localhost:4827", Origin: "http://localhost:4827" }).send({ action: "preview" });
+  for (let count = 0; count < 30; count++) await preview().expect(200);
+  await preview().expect(429);
+  expect(verifyMailbox).toHaveBeenCalledTimes(30);
+});

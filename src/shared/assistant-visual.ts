@@ -1,4 +1,4 @@
-import { Catalog, CreateSurfaceMessageSchema, MessageProcessor, STRICT_VALIDATION, type CreateSurfaceMessage } from "@a2ui/web_core/v1_0";
+import { Catalog, CreateSurfaceMessageSchema, MessageProcessor, STRICT_VALIDATION } from "@a2ui/web_core/v1_0";
 import { z } from "zod";
 
 import { activityCatalogId, visualDataset, type VisualDataset } from "./visual-dataset.ts";
@@ -10,8 +10,9 @@ export type ActivityComponent = {
   component: typeof visualComponents[number];
 } & z.infer<typeof properties>;
 
-export type ActivitySurface = CreateSurfaceMessage & {
-  createSurface: { catalogId: typeof activityCatalogId; components: [ActivityComponent] };
+export type ActivitySurface = {
+  version: "1.0";
+  createSurface: { surfaceId: string; catalogId: typeof activityCatalogId; components: [ActivityComponent] };
 };
 
 const index = z.number().int().nonnegative();

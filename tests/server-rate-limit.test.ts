@@ -62,12 +62,15 @@ describe("rate-limited CodeQL sinks", () => {
   // draft-8 policy header carries the configured limit. The requests stay
   // below the limit and fail inside the handler (no token, unknown ids).
   it.each<[string, (app: express.Express) => request.Test, number]>([
+    ["POST ClickUp preview", app => request(app).post("/api/clickup/reviewed-comment/preview").send({}), 30],
+    ["POST ClickUp submit", app => request(app).post("/api/clickup/reviewed-comment/submit").send({}), 30],
+    ["POST ClickUp reconcile", app => request(app).post("/api/clickup/reviewed-comment/reconcile").send({}), 30],
     ["GET /api/attachments/:id", (app) => request(app).get("/api/attachments/missing"), 60],
     ["GET /api/runs/:runId/tail", (app) => request(app).get("/api/runs/run-1/tail"), 600],
     ["GET /api/runs/:runId/artifacts/:fileName", (app) => request(app).get("/api/runs/run-1/artifacts/out.txt"), 60],
     ["GET /api/kernel/:section", (app) => request(app).get("/api/kernel/missing"), 60],
     ["DELETE /api/workflows/:id", (app) => request(app).delete("/api/workflows/missing"), 60]
-  ])("%s is limited to %i requests per minute", async (_name, send, limit) => {
+  ])("%s applies the configured request limit", async (_name, send, limit) => {
     const app = createServer({ root, testMode: true });
 
     const res = await send(app);

@@ -1,3 +1,4 @@
+import { uiAliases } from "./vite.aliases.ts";
 import preact from "@preact/preset-vite";
 import { defineConfig } from "vite";
 import path from "node:path";
@@ -7,15 +8,7 @@ export default defineConfig(({ mode }) => ({
   root: mode === "viewer" ? "src/ui/features/assistant/viewer" : "src/ui",
   publicDir: mode === "viewer" ? false : "public",
   resolve: {
-    alias: {
-      "@harness/core": path.resolve(__dirname, "src/core"),
-      "@ui/app": path.resolve(__dirname, "src/ui/app"),
-      "@ui/data": path.resolve(__dirname, "src/ui/data"),
-      "@ui/shell": path.resolve(__dirname, "src/ui/shell"),
-      "@ui/features": path.resolve(__dirname, "src/ui/features"),
-      "@ui/shared": path.resolve(__dirname, "src/ui/shared"),
-      "@ui/overlays": path.resolve(__dirname, "src/ui/overlays")
-    }
+    alias: uiAliases()
   },
   build: mode === "viewer" ? {
     outDir: path.resolve(__dirname, "dist/viewer"),

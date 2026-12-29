@@ -1,3 +1,4 @@
+import { uiAliases } from "./vite.aliases.ts";
 import preact from "@preact/preset-vite";
 import path from "node:path";
 import { defineConfig } from "vite";
@@ -12,17 +13,10 @@ export default defineConfig({
   publicDir: path.resolve(__dirname, "src/ui/public"),
   base: `${siteBase}demo/`,
   resolve: {
-    alias: {
+    alias: uiAliases({
       "@ui/app/assistant-host.js": path.resolve(__dirname, "src/ui/demo/backend/assistant-host.ts"),
       "@ui/features/assistant/viewer/session.js": path.resolve(__dirname, "src/ui/demo/backend/sam-session.ts"),
-      "@harness/core": path.resolve(__dirname, "src/core"),
-      "@ui/app": path.resolve(__dirname, "src/ui/app"),
-      "@ui/data": path.resolve(__dirname, "src/ui/data"),
-      "@ui/shell": path.resolve(__dirname, "src/ui/shell"),
-      "@ui/features": path.resolve(__dirname, "src/ui/features"),
-      "@ui/shared": path.resolve(__dirname, "src/ui/shared"),
-      "@ui/overlays": path.resolve(__dirname, "src/ui/overlays")
-    }
+    })
   },
   build: {
     outDir: path.resolve(__dirname, "_site/demo"),
