@@ -23,7 +23,8 @@ it("reviews selected milestones, posts the edit once and recovers a pending rece
       comments.push(JSON.parse(String(init?.body)));
       return { state: "pending" };
     }
-    if (path.endsWith("/reconcile")) return { state: "verified", url };
+    if (path.endsWith("/reconcile")) return JSON.parse(String(init?.body)).confirmCommentId === "7"
+      ? { state: "verified", url } : { state: "candidate", commentId: "7", url };
     throw Error("Unexpected request");
   });
   const mount = () => act(async () => render(h(ClickUpProgressReview, { taskId: "42" }), root));
@@ -53,6 +54,10 @@ it("reviews selected milestones, posts the edit once and recovers a pending rece
     await mount();
     await vi.waitFor(() => expect(root.textContent).toContain("Reconcile pending comment"));
     await click("Reconcile pending comment");
+    expect(root.textContent).not.toContain("Open ClickUp comment");
+    expect(root.querySelector("a")?.href).toBe(url);
+    await click("Confirm this is the posted comment");
+    expect(root.textContent).toContain("Open ClickUp comment");
     expect(root.querySelector("a")?.href).toBe(url);
     expect(comments).toHaveLength(1);
   } finally {

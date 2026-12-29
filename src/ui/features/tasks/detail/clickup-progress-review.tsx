@@ -13,6 +13,7 @@ export function ClickUpProgressReview({ taskId }: { taskId: string }) {
   const [authorized, setAuthorized] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<{ attempt: string; connectionId: string }>();
+  const [candidate, setCandidate] = useState<{ commentId: string; url: string }>();
   const [verifiedUrl, setVerifiedUrl] = useState("");
   const [showRepeat, setShowRepeat] = useState(false);
   const [repeatAcknowledged, setRepeatAcknowledged] = useState(false);
@@ -54,11 +55,15 @@ export function ClickUpProgressReview({ taskId }: { taskId: string }) {
     }
     finally { setBusy(false); }
   }
-  async function reconcile() {
+  async function reconcile(confirmCommentId?: string) {
     if (!pending) return;
     setBusy(true);
-    try { const result = await api<{ state: "verified" | "pending"; url?: string }>("/api/clickup/reviewed-comment/reconcile", {
-      method: "POST", body: JSON.stringify(pending) });
+    setError(""); setCandidate(undefined);
+    try { const result = await api<{ state: "verified" | "pending" | "candidate"; url?: string; commentId?: string }>("/api/clickup/reviewed-comment/reconcile", {
+      method: "POST", body: JSON.stringify({ ...pending, confirmCommentId }) });
+      if (result?.state === "candidate" && result.url && result.commentId) {
+        setCandidate({ commentId: result.commentId, url: result.url });
+      } else if (result?.state === "pending") setError("No matching comment confirmed yet. Check again later.");
       if (result?.state === "verified" && result.url) { setPending(undefined); setVerifiedUrl(result.url); }
     } catch { setError("Could not reconcile the ClickUp comment."); }
     finally { setBusy(false); }
@@ -77,6 +82,12 @@ export function ClickUpProgressReview({ taskId }: { taskId: string }) {
   return <div class="clickup-progress-review">
     <button class="btn btn-sm" type="button" disabled={busy || !!pending} onClick={() => void prepare()}>Review progress comment</button>
     {pending && <button class="btn btn-sm" type="button" disabled={busy} onClick={() => void reconcile()}>Reconcile pending comment</button>}
+    {candidate && <div role="status">
+      <a href={candidate.url} target="_blank" rel="noopener noreferrer">Check possible match in ClickUp</a>
+      <button type="button" class="btn btn-sm" disabled={busy} onClick={() => void reconcile(candidate.commentId)}>
+        Confirm this is the posted comment
+      </button>
+    </div>}
     {verifiedUrl && <a class="btn btn-sm" href={verifiedUrl} target="_blank" rel="noopener noreferrer">Open ClickUp comment</a>}
     {error && <span role="alert">{error}</span>}
     <EditDialog open={!!review} title="Review ClickUp progress comment" description="Confirm the linked destination and exact comment before posting."

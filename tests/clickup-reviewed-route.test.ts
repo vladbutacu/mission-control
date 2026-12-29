@@ -110,7 +110,10 @@ it("keeps a lost POST response unresolved without posting again", async () => {
   const lookup = { attempt: payload.attempt, connectionId };
   expect((await post("reconcile", lookup).expect(200)).body.state).toBe("pending");
   provider.date = "";
-  expect((await post("reconcile", lookup).expect(200)).body.state).toBe("verified");
+  const result = await post("reconcile", lookup).expect(200);
+  expect(result.body).toMatchObject({ state: "candidate", commentId: "123", url: expect.stringContaining("123") });
+  expect((await post("reconcile", { ...lookup, confirmCommentId: "another" }).expect(200)).body.state).toBe("candidate");
+  expect((await post("reconcile", { ...lookup, confirmCommentId: "123" }).expect(200)).body.state).toBe("verified");
   expect(writes).toHaveLength(1);
 });
 
@@ -189,4 +192,11 @@ it("requires a second decision only when the final edited text repeats a verifie
   expect(writes).toHaveLength(1);
   await post("submit", { ...next, repeatAcknowledged: true }).expect(200);
   expect(writes).toHaveLength(2);
+});
+
+it("invalidates the review when recorded milestone times change", async () => {
+  const { post, payload, writes } = await fixture();
+  await updateTask(root, payload.taskId, task => ({ ...task, startedAt: "2026-01-02T10:00:00Z" }));
+  await post("submit", payload).expect(409);
+  expect(writes).toEqual([]);
 });

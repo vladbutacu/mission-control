@@ -36,7 +36,7 @@ function discoveryQuery(query: Record<string, unknown>) {
 
 function clickUpReviewDigest(task: NonNullable<Awaited<ReturnType<typeof getTask>>>) {
   return createHash("sha256").update(JSON.stringify({ title: task.title, resolution: task.resolution,
-    statusOverride: task.statusOverride, workflowRun: task.workflowRun })).digest("hex");
+    startedAt: task.startedAt, completedAt: task.completedAt, statusOverride: task.statusOverride, workflowRun: task.workflowRun })).digest("hex");
 }
 
 function discoveryResponse<T>(result: DiscoveryResult<T>, detailed: boolean) {
@@ -209,7 +209,11 @@ export function createConnectorsRouter(options: ServerOptions): Router {
       Number(comment.date) >= Date.parse(entry.submissionStartedAt ?? ""));
     if (matches.length !== 1) { res.json({ state: "pending" }); return; }
     const url = `https://app.clickup.com/t/${encodeURIComponent(entry.clickUpTaskId)}?comment=${encodeURIComponent(matches[0]!.id)}`;
-    await verifyReviewedClickUpComment(options.root, entry.connectionId, attempt, matches[0]!.id, url);
+    const commentId = matches[0]!.id;
+    if (!entry.commentId && req.body?.confirmCommentId !== commentId) {
+      res.json({ state: "candidate", commentId, url }); return;
+    }
+    await verifyReviewedClickUpComment(options.root, entry.connectionId, attempt, commentId, url);
     res.json({ state: "verified", url });
   }));
 
