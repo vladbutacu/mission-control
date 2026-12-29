@@ -349,6 +349,8 @@ describe("token rotation", () => {
           ready();
           return Response.json({ id: 1, login: "fixture" });
         } });
+        // The contender can reject before the winning connection finishes.
+        void contender.catch(() => {});
       });
     };
     await connectWithToken(root, "github", "second", { vault, fetchImpl });
