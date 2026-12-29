@@ -61,7 +61,11 @@ describe("workflow-driven daemon", () => {
     expect(current?.messages?.some((m) => m.body.includes("Add tests/core.test.ts"))).toBe(true);
 
     const app = createServer({ root, runner, testMode: true });
-    await request(app).post(`/api/tasks/${task.id}/approve-plan`).expect(200);
+    await request(app).post(`/api/tasks/${task.id}/approve-plan`).send({
+      expectedRunId: current?.runId ?? null,
+      expectedStepId: current?.workflowRun?.currentStepId,
+      expectedUpdatedAt: current?.updatedAt
+    }).expect(200);
 
     current = await waitForTask(root, task.id, (t) => (t.turnCount ?? 0) >= 2);
     expect(current?.turnCount).toBe(2);

@@ -1,3 +1,4 @@
+import { approveTaskRequest } from "./helpers/approve-task-request.ts";
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -37,7 +38,7 @@ describe("operational history", () => {
     });
     const app = createServer({ root, packageRoot: process.cwd(), testMode: true });
 
-    await request(app).post(`/api/tasks/${task.id}/approve`).expect(200);
+    await approveTaskRequest(app, root, task.id);
 
     const response = await request(app).get(`/api/tasks/${task.id}/history`).expect(200);
     expect(response.body.entries).toEqual([

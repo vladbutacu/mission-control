@@ -39,4 +39,5 @@ export type Request = {
   turns: { text: string; answer: string }[];
   instructions: string;
   tools: ReadTool[];
+  beforeRound?: () => void;
 };

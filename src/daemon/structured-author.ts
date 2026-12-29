@@ -167,6 +167,9 @@ export async function completeStructuredAuthor(context: AuthorOutcomeContext): P
       ...rest,
       ...baseUpdates,
       workflowRun: advanceWorkflowStep(workflow, latest.workflowRun, noChange ? "no_change" : undefined, step.id).run,
+      ...(artifactHandoff && latest.artifactHandoff && latest.artifactHandoff.version !== artifactHandoff.version
+        ? { artifactHistory: [...(latest.artifactHistory ?? []).filter((item) => item.version !== latest.artifactHandoff!.version), latest.artifactHandoff] }
+        : {}),
       ...(artifactHandoff ? { artifactHandoff } : {}),
       ...(authorResult ? {
         ...(localReview ? {} : { pushedAt: completedAt }),

@@ -19,6 +19,7 @@ describe.skipIf(process.platform === "win32")("Mission Control macOS app", () =>
   let bundle: string;
   let registration: string;
   let installed: boolean;
+  let menuLoaded: boolean;
   let port: number;
 
   beforeEach(async () => {
@@ -28,6 +29,7 @@ describe.skipIf(process.platform === "win32")("Mission Control macOS app", () =>
     bundle = path.join(home, "Applications", "Mission Control.app");
     registration = path.join(home, "Library", "LaunchAgents", "io.github.vladbutacu.mission-control.plist");
     installed = false;
+    menuLoaded = false;
     await ensureHarnessRepository(root);
     for (const dir of ["bin", "dist/ui"]) await mkdir(path.join(packageRoot, dir), { recursive: true });
     await writeFile(path.join(packageRoot, "bin", "mission-control.icns"), "icon fixture");
@@ -45,6 +47,12 @@ describe.skipIf(process.platform === "win32")("Mission Control macOS app", () =>
     vi.mocked(execFileSync).mockImplementation((file, args) => {
       if (file !== "/bin/launchctl") return "";
       const [operation, target] = args as string[];
+      if (args?.some(value => String(value).match(/mission-control\.menu(?:\.plist)?$/))) {
+        if (operation === "print" && !menuLoaded) throw new Error("Missing");
+        if (operation === "bootstrap") menuLoaded = true;
+        if (operation === "bootout") menuLoaded = false;
+        return "status";
+      }
       if (operation === "print" && target?.includes(".mission-control") && !installed) throw new Error("Missing");
       if (operation === "bootstrap") installed = true;
       if (operation === "bootout") installed = false;
@@ -78,6 +86,82 @@ describe.skipIf(process.platform === "win32")("Mission Control macOS app", () =>
     expect(plist).toContain("Runtime &amp; Data");
     expect(plist).toContain("Installed Package/dist/server.js");
     expect(installed).toBe(true);
+  });
+
+  it("opts into the menu separately and cleans its login item on uninstall", async () => {
+    await run("install");
+    const agent = registration.replace(".plist", ".menu.plist");
+    const source = path.join(packageRoot, "bin", "menu.swift");
+    await writeFile(source, "// fixture");
+    await expect(stat(agent)).rejects.toMatchObject({ code: "ENOENT" });
+    await run("menu");
+    const xml = await readFile(agent, "utf8");
+    expect(xml).toContain("<key>RunAtLoad</key><true/>");
+    expect(xml).toContain("Mission Control.app/Contents/MacOS/mission-menu");
+    expect(xml).not.toContain("token");
+    await run("uninstall");
+    await expect(stat(agent)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("removes the shortcut process independently and starts the service again on demand", async () => {
+    await run("install");
+    await writeFile(path.join(packageRoot, "bin", "menu.swift"), "// fixture");
+    await run("menu");
+    expect(menuLoaded).toBe(true);
+    await run("menu-off");
+    expect(menuLoaded).toBe(false);
+    expect(installed).toBe(true);
+    await run("menu");
+    installed = false;
+    await rm(serverInfoPath(root));
+    await run("sam");
+    expect(installed).toBe(true);
+    await run("uninstall");
+    expect(menuLoaded).toBe(false);
+    expect(installed).toBe(false);
+  });
+
+  it("reports only a coarse attention state, never ticket content", async () => {
+    const { menuAttention } = await import("../src/server/menu-status.ts");
+    const legacy = path.join(root, "workflows/ticket.yml");
+    await writeFile(legacy, "# untouched");
+    expect(await menuAttention(root)).toBe("clear");
+    expect(await readFile(legacy, "utf8")).toBe("# untouched");
+    await writeFile(path.join(root, "data/state/tasks.json"), JSON.stringify([
+      { id: "p", links: [], title: "Private subject", resolution: "completed", artifactHandoff: { status: "pending" } }
+    ]));
+    expect(await menuAttention(root)).toBe("pending");
+  });
+
+  it("distinguishes a stalled agent from an actively progressing run", async () => {
+    const { menuAttention } = await import("../src/server/menu-status.ts");
+    const now = new Date().toISOString();
+    await writeFile(path.join(root, "data/state/runs.json"), JSON.stringify([{ id: "r", taskId: "t", status: "running" }]));
+    const task = { id: "t", links: [], title: "Test", runId: "r", startedAt: now, lastProgressAt: now };
+    const file = path.join(root, "data/state/tasks.json");
+    await writeFile(file, JSON.stringify([task]));
+    expect(await menuAttention(root)).toBe("clear");
+    await writeFile(file, JSON.stringify([{ ...task, lastProgressAt: new Date(Date.now() - 600000).toISOString() }]));
+    expect(await menuAttention(root)).toBe("pending");
+  });
+
+  it("does not start a stopped service or open a browser to read menu status", async () => {
+    await run("install");
+    installed = false;
+    await rm(serverInfoPath(root));
+    vi.mocked(execFileSync).mockClear();
+    await expect(run("menu-status")).resolves.toBe("offline");
+    expect(installed).toBe(false);
+    expect(vi.mocked(execFileSync).mock.calls.some(([file]) => file === "/usr/bin/open")).toBe(false);
+  });
+
+  it("routes menu actions through the registered private launch file", async () => {
+    await run("install");
+    await run("capture");
+    await run("sam");
+    const urls = vi.mocked(execFileSync).mock.calls.filter(c => c[0] === "/usr/bin/open").map(c => String(c[1]));
+    expect(urls.map(url => new URL(url).hash)).toEqual(["#capture", "#sam"]);
+    expect(urls.every(url => url.startsWith("file:///") && !url.includes("?"))).toBe(true);
   });
 
   it("keeps the explicit Sam configuration path across desktop launches without copying credentials", async () => {

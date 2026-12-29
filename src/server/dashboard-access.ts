@@ -69,8 +69,13 @@ export function dashboardAccess(root: string) {
     const html = `<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer">
 <title>Mission Control</title>
 <form action="http://${host}/auth/session" method="post" autocomplete="off">
+<input type="hidden" name="destination" value="">
 <input type="hidden" name="code" value="${next}"><button>Open Mission Control</button></form>
-<script>document.forms[0].submit()</script>`;
+<script>
+const destination = location.hash.slice(1);
+if (destination === "sam" || destination === "capture") document.forms[0].elements.destination.value = destination;
+document.forms[0].submit()
+</script>`;
     try {
       await writeFile(temporary, html, { mode: 0o600, flag: "wx" });
       await rename(temporary, file);
@@ -103,7 +108,7 @@ export function dashboardAccess(root: string) {
   function protect(app: express.Express) {
     const outer = express();
     outer.use((req, res, next) => {
-      res.set("X-Frame-Options", "DENY");
+      res.set("X-Frame-Options", req.method === "GET" && req.path === "/" && req.query["ticketPane"] === "1" ? "SAMEORIGIN" : "DENY");
       if (!host || req.headers.host !== host) return res.status(403).end();
       next();
     });
@@ -118,7 +123,8 @@ export function dashboardAccess(root: string) {
         code = "";
         void rotate().then(() => {
           res.cookie(cookie, issueSession(), { path: "/api", httpOnly: true, sameSite: "strict" });
-          res.redirect(303, "/");
+          const destination = req.body?.destination;
+          res.redirect(303, destination === "capture" ? "/#/assistant?capture=1" : destination === "sam" ? "/#/assistant?menu=1" : "/");
         }).catch(() => res.status(503).send("Restart Mission Control to sign in."));
       });
     });

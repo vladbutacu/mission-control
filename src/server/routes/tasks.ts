@@ -1,5 +1,6 @@
 import { createTaskSettingsRouter } from "./task-settings.ts";
 import { Router } from "express";
+import { TaskAttemptConflict } from "../../core/tasks/errors.ts";
 import { createTaskDeletionRouter } from "./task-deletion.ts";
 import { createTaskTurnsRouter } from "./task-turns.ts";
 import { createTaskUsageRouter } from "./task-usage.ts";
@@ -28,7 +29,7 @@ import {
 } from "../../core/tasks/tasks.ts";
 import { revertTaskToWorkflowStep } from "../../core/tasks/workflow-revert.ts";
 import { PlanDecisionConflict, requestVersionedPlanChanges } from "../../core/tasks/plan-decisions.ts";
-import { acknowledgeFinalArtifact, FinalArtifactConflict } from "../../core/tasks/final-artifacts.ts";
+import { acknowledgeFinalArtifact, requestFinalArtifactChanges, FinalArtifactConflict } from "../../core/tasks/final-artifacts.ts";
 import {
   applyWorkflowNodeAction,
   nodeActionAllowed,
@@ -85,7 +86,21 @@ export function createTasksRouter(options: ServerOptions): Router {
   router.post(
     "/tasks/:id/approve",
     asyncRoute(async (req, res) => {
-      res.json(await approveTask(options.root, param(req.params["id"], "id"), "operator"));
+      const body = req.body as { expectedRunId?: unknown; expectedStepId?: unknown } | undefined;
+      if ((typeof body?.expectedRunId !== "string" && body?.expectedRunId !== null) ||
+          (typeof body?.expectedStepId !== "string" && body?.expectedStepId !== null)) {
+        res.status(400).json({ error: "Expected run and step are required." });
+        return;
+      }
+      try {
+        res.json(await approveTask(options.root, param(req.params["id"], "id"), "operator", {
+          runId: body.expectedRunId,
+          stepId: body.expectedStepId
+        }));
+      } catch (error) {
+        if (!(error instanceof TaskAttemptConflict)) throw error;
+        res.status(409).json({ code: "STALE_ATTEMPT", error: error.message });
+      }
     })
   );
 
@@ -93,8 +108,30 @@ export function createTasksRouter(options: ServerOptions): Router {
     "/tasks/:id/approve-plan",
     asyncRoute(async (req, res) => {
       const id = param(req.params["id"], "id");
-      const body = req.body as { version?: number; contract?: unknown } | undefined;
-      const task = await approvePlanForImplementation(options.root, id, body?.version, "operator", body?.contract);
+      const body = req.body as { version?: number; contract?: unknown; expectedRunId?: unknown; expectedStepId?: unknown; expectedUpdatedAt?: unknown } | undefined;
+      const current = await getTask(options.root, id);
+      if (!current) {
+        res.status(404).json({ error: "Task not found." });
+        return;
+      }
+      const expected = current.workflowRun?.reviewPolicy ? undefined :
+        typeof body?.expectedRunId === "string" || body?.expectedRunId === null
+          ? typeof body?.expectedStepId === "string" && typeof body.expectedUpdatedAt === "string"
+            ? { runId: body.expectedRunId as string | null, stepId: body.expectedStepId, updatedAt: body.expectedUpdatedAt }
+            : null
+          : null;
+      if (!current.workflowRun?.reviewPolicy && !expected) {
+        res.status(400).json({ error: "Expected run, step, and plan revision are required." });
+        return;
+      }
+      let task;
+      try {
+        task = await approvePlanForImplementation(options.root, id, body?.version, "operator", body?.contract, expected ?? undefined);
+      } catch (error) {
+        if (!(error instanceof PlanDecisionConflict)) throw error;
+        res.status(409).json({ code: "STALE_ATTEMPT", error: error.message });
+        return;
+      }
       if (task.workflowRun?.reviewPolicy) {
         res.json({ task, turn: null });
         return;
@@ -132,6 +169,19 @@ export function createTasksRouter(options: ServerOptions): Router {
   );
 
   router.post(
+    "/tasks/:id/request-artifact-changes",
+    asyncRoute(async (req, res) => {
+      const body = req.body as { version?: number; feedback?: string } | undefined;
+      try {
+        res.json({ task: await requestFinalArtifactChanges(options.root, param(req.params["id"], "id"), body?.version, body?.feedback ?? "") });
+      } catch (error) {
+        if (!(error instanceof FinalArtifactConflict)) throw error;
+        res.status(409).json({ error: error.message });
+      }
+    })
+  );
+
+  router.post(
     "/tasks/:id/cancel",
     asyncRoute(async (req, res) => {
       const id = param(req.params["id"], "id");
@@ -153,7 +203,7 @@ export function createTasksRouter(options: ServerOptions): Router {
     "/tasks/:id/interactive/complete",
     asyncRoute(async (req, res) => {
       const id = param(req.params["id"], "id");
-      const body = req.body as { outcome?: string; note?: string };
+      const body = req.body as { outcome?: string; note?: string; runId?: string };
       const outcomeRaw = (body.outcome ?? "").trim().toLowerCase();
       if (outcomeRaw !== "done" && outcomeRaw !== "blocked") {
         res.status(400).json({ error: "outcome must be 'done' or 'blocked'." });
@@ -166,6 +216,10 @@ export function createTasksRouter(options: ServerOptions): Router {
           error: "No interactive turn is waiting for this task.",
           interactiveSessions: listInteractiveWaits()
         });
+        return;
+      }
+      if (wait.runId !== body.runId) {
+        res.status(409).json({ code: "STALE_ATTEMPT", error: "This interactive run is no longer current. Refresh the ticket." });
         return;
       }
       const ok = completeInteractiveTurn(id, {

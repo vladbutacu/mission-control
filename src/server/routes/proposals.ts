@@ -1,4 +1,6 @@
 import { proposeReviewComparison } from "../../core/baseline/review-comparison.ts";
+import { evaluationContext, localSkillWriter, skillEvaluationService, type TrialRequest } from "../../core/baseline/skill-evaluation.ts";
+import { createSkillTrialRunner } from "../../core/baseline/skill-trial-runner.ts";
 import { Router } from "express";
 
 import { isProposalTicket } from "../../core/proposals/ticket.ts";
@@ -26,6 +28,57 @@ export function createProposalsRouter(options: ServerOptions): Router {
     } finally {
       comparing = false;
     }
+  }));
+
+  const evaluationInput = (id: string, value: unknown): TrialRequest => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw Error("Invalid evaluation request.");
+    const body = value as Record<string, unknown>;
+    if (typeof body["projectId"] !== "string" || typeof body["candidate"] !== "string" ||
+        !Array.isArray(body["caseIds"]) || !body["caseIds"].every(item => typeof item === "string")) throw Error("Select a project, candidate and holdout sample.");
+    return { proposalId: id, projectId: body["projectId"], candidate: body["candidate"],
+      caseIds: body["caseIds"], derived: [] };
+  };
+  const service = (executor?: Awaited<ReturnType<typeof createSkillTrialRunner>>) => skillEvaluationService(options.root, {
+    context: (input, allowAdopted, rollbackRecovery) => evaluationContext(options.root, input, allowAdopted, rollbackRecovery), execute: executor?.execute ?? (async () => { throw Error("Evaluation unavailable."); }), mode: "live", write: (skill, expected, content) => localSkillWriter(options.root, skill, expected, content)
+  });
+
+  router.post("/proposals/:id/skill-evaluation/prepare", asyncRoute(async (req, res) => {
+    try {
+      const input = evaluationInput(param(req.params["id"], "id"), req.body);
+      const context = await evaluationContext(options.root, input);
+      const cases = context.cases.map(({ id, sourceRunId }) => ({ id, sourceRunId }));
+      res.json({ skill: context.skill, baseline: context.baseline, model: context.model, effort: context.effort,
+        criteria: "Every case passes all protected checks with zero regressions. Provider cost and available intervention data are reported separately.",
+        projectId: context.projectId, isolation: context.isolation, budget: context.budget, cases });
+    } catch (error) { res.status(409).json({ error: error instanceof Error ? error.message : "Evaluation unavailable." }); }
+  }));
+
+  router.get("/proposals/:id/skill-evaluation", asyncRoute(async (req, res) => {
+    const id = param(req.params["id"], "id");
+    const current = service();
+    res.json(await current.get(id));
+  }));
+
+  router.post("/proposals/:id/skill-evaluation", asyncRoute(async (req, res) => {
+    try {
+      const input = evaluationInput(param(req.params["id"], "id"), req.body);
+      const current = service(await createSkillTrialRunner(options.root, input.projectId));
+      await current.run(input, report => res.status(report.state === "running" ? 202 : 200).json(report));
+    } catch (error) {
+      if (res.headersSent) console.error("Could not finalize skill evaluation.", error);
+      else res.status(409).json({ error: error instanceof Error ? error.message : "Evaluation failed." });
+    }
+  }));
+
+  router.post("/proposals/:id/skill-evaluation/:action", asyncRoute(async (req, res) => {
+    try {
+      const id = param(req.params["id"], "id");
+      const action = req.params["action"];
+      if (action !== "adopt" && action !== "rollback") return res.status(404).end();
+      const input = evaluationInput(id, req.body);
+      const current = service();
+      res.json(await current.decide(input, String(req.body?.evaluationId ?? ""), action));
+    } catch (error) { res.status(409).json({ error: error instanceof Error ? error.message : "Evaluation changed." }); }
   }));
 
   router.post(

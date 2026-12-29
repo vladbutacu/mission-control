@@ -1,3 +1,4 @@
+import { TaskAttemptConflict } from "./errors.ts";
 import { withFileLock } from "../infra/fs.ts";
 import { spreadDefined } from "../infra/record.ts";
 import type { HarnessTask, Resolution } from "../types.ts";
@@ -33,10 +34,12 @@ export async function patchTaskExecution(
   updates: Partial<HarnessTask> = {},
   options?: {
     clear?: Array<keyof HarnessTask>;
+    expectedRunId?: string | null;
     history?: (previous: HarnessTask, next: HarnessTask) => OperationalHistoryInput | undefined;
   }
 ): Promise<HarnessTask> {
   const updated = await updateTask(root, taskId, (task) => {
+    if (options?.expectedRunId !== undefined && (task.resolution || (task.runId ?? null) !== options.expectedRunId)) throw new TaskAttemptConflict();
     const merged: HarnessTask = {
       ...omitTaskKeys(task, options?.clear ?? []),
       ...spreadDefined(updates as Record<string, unknown>),

@@ -110,7 +110,9 @@ describe("adaptive workflow review", () => {
     });
     expect(settled.workflowRun?.planDecision).toMatchObject({ version: 1, status: "pending" });
     const app = createServer({ root, testMode: true });
-    await request(app).post(`/api/tasks/${task.id}/approve`).expect(409);
+    await request(app).post(`/api/tasks/${task.id}/approve`).send({
+      expectedRunId: settled.runId ?? null, expectedStepId: "plan_gate"
+    }).expect(409);
     await request(app).post(`/api/tasks/${task.id}/workflow-step`)
       .send({ stepId: "plan_gate", action: "skip" }).expect(409);
     await request(app).patch(`/api/tasks/${task.id}`)

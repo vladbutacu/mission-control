@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { pathExists } from "../core/infra/fs.ts";
-import { listProjects } from "../core/projects/registry.ts";
+import { readStoredProjects } from "../core/projects/registry.ts";
 import { engineeringReviews, interruptEngineeringDispatches } from "../core/storage/claims.ts";
 import type { JobReview } from "../shared/job-review.ts";
 import { withJobClaims } from "./claim-store.ts";
@@ -31,7 +31,7 @@ export async function listJobReviews(root: string): Promise<JobReview[]> {
   const { owner, effect } = jobClaimKey("*", "*");
   const pending = await withJobClaims(root, tx => engineeringReviews(tx, owner, effect, Date.now()));
   if (!pending.length) return [];
-  const projects = await listProjects(root);
+  const projects = await readStoredProjects(root);
   return pending.filter(attempt => !inflightJobIds.has(attempt.lineage)).map(attempt => {
     const [, projectId, name] = /^project:([^:]+):(.+)$/.exec(attempt.lineage) ?? [];
     const jobId = name ?? attempt.lineage;

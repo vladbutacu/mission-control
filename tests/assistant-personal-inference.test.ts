@@ -196,3 +196,14 @@ test("keeps the active tool exchange intact on a later context rejection", async
     { type: "function_call_output", call_id: "r1", output: '{"value":"read"}' },
   ]);
 });
+
+test("rechecks the active source scope before every model round", async () => {
+  const post = fake({ output: [call] }, { output: [answer] });
+  let active = true;
+  const beforeRound = vi.fn(() => { if (!active) throw Error("Source access changed"); });
+  const read = vi.fn(async () => { active = false; return { value: "revoked evidence" }; });
+  const scopedTools = [{ ...tools[0]!, execute: read }];
+  await expect(createInference(profile)({ ...request, tools: scopedTools, beforeRound }, signal)).rejects.toThrow("Inference unavailable");
+  expect(beforeRound).toHaveBeenCalledTimes(2);
+  expect(post).toHaveBeenCalledTimes(1);
+});

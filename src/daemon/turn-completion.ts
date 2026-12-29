@@ -33,7 +33,8 @@ import {
 import type { HarnessMessage, HarnessRun, HarnessTask } from "../core/types.ts";
 import type { AgentActivity, AgentRunner } from "../runners/types.ts";
 import { isDeletingTask } from "../runtime/task-execution.ts";
-import { abortInflightTurn, clearInflightTurn } from "../runtime/sessions.ts";
+import { mayDispatchTaskTurn } from "./dispatch-authorization.ts";
+import { abortInflightTurn, canLaunchInflightTurn, clearInflightTurn } from "../runtime/sessions.ts";
 import { markPoolExhaustedFromFailure } from "../core/agents/config/usage-store.ts";
 import { completePlanningTurn } from "./planning-completion.ts";
 import { completePlanReview } from "./plan-review.ts";
@@ -127,10 +128,11 @@ export async function completeAgentTurn(params: CompleteAgentTurnParams): Promis
 
   const nativeArtifactTurn = structured && !workspace.isRepo && !stepModifiesRepo(step);
   const runnerMode = structured && (internal.reviewer || planning || nativeArtifactTurn) ? "plan" : stepRunnerMode(step);
-  const beforeLaunch = structured ? await getTask(root, task.id) : task;
+  const beforeLaunch = await getTask(root, task.id);
   const currentAttempt = beforeLaunch?.activeSteeringAttempt;
   const stopRequested = structured && (currentAttempt?.pauseRequestedAt || currentAttempt?.scopeChange);
-  const stopBeforeLaunch = isDeletingTask(root, task.id) || (structured && (!beforeLaunch?.workflowRun || beforeLaunch.resolution ||
+  const stopBeforeLaunch = isDeletingTask(root, task.id) || !canLaunchInflightTurn(task.id, run.id) ||
+    !mayDispatchTaskTurn(beforeLaunch, run.id) || (structured && (!beforeLaunch || !beforeLaunch.workflowRun ||
     currentAttempt?.runId !== run.id || currentAttempt.pauseRequestedAt || currentAttempt.scopeChange ||
     beforeLaunch.workflowRun.currentStepId !== step.id || currentStepNeedsApproval(workflow, beforeLaunch.workflowRun) ||
     !matchesPreparedPlan(task.workflowRun, beforeLaunch.workflowRun)));

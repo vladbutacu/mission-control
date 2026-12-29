@@ -31,7 +31,7 @@ describe("interactive complete API", () => {
 
     const res = await request(app)
       .post("/api/tasks/task-x/interactive/complete")
-      .send({ outcome: "done", note: "ship it" })
+      .send({ outcome: "done", note: "ship it", runId: "run_1" })
       .expect(200);
 
     expect(res.body.completed).toBe(true);

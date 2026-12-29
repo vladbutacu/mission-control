@@ -32,7 +32,7 @@ export async function prepareSam(config: SamConfig, stateRoot?: string, google?:
       activate: personal.activate,
       connect: personal.connect,
       detachSources: personal.detachSources,
-      pairDashboard: (origin: string) => viewer.pairDashboard(origin),
+      pairDashboard(origin: string) { viewer.pairDashboard(origin); personal.pair(origin); },
       async stop() {
         resolve();
         await Promise.all([viewer.stop(), personal.close()]);

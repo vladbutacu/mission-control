@@ -1,7 +1,9 @@
+import { DeliveryLearning } from "./delivery-learning.js";
 import { ui } from "@ui/app/state.js";
 import { dimensions, type Dimension, type MetricsReport, type MetricsQuery } from "../../../core/metrics/report.ts";
 import { labels, primary, sections, value, format, hint, money, type Metric } from "./values.js";
 import { Trend } from "./trend.js";
+import type { ExecutionLearning } from "../../../shared/execution-learning.ts";
 
 const names: Record<Dimension, string> = {
   model: "Model", project: "Project", provider: "Provider", harness: "Harness", class: "Class",
@@ -38,7 +40,7 @@ function projectName(id: string) {
   return ui.data?.projects?.find(p => p.id === id)?.name ?? id;
 }
 
-type Props = { report: MetricsReport; query: MetricsQuery };
+type Props = { report: MetricsReport & { learning?: ExecutionLearning | null }; query: MetricsQuery };
 function Filters({ report, query }: Props) {
   const extra = dimensions.slice(2);
   const active = extra.filter(key => query[key]).length;
@@ -149,6 +151,7 @@ export function MetricsView({ report, query }: Props) {
           {labels[key]}<strong>{format(value(total, key), key)}</strong>
           <small>{key === "runs" ? "By " + names[report.group].toLowerCase() + " · " + report.grouped.length : hint(total, key)}</small>
         </button>)}</div>
+      {report.learning && <DeliveryLearning learning={report.learning} />}
       {query["bucket"] || query["value"] ? <Details report={report} query={query} /> : <>
         <section class="metrics-panel">
           <div class="metrics-row">

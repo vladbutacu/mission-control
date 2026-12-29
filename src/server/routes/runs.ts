@@ -11,6 +11,7 @@ import { usesStructuredExecution } from "../../core/workflows/review-policy.ts";
 import { deliverOperatorMessageToLiveTurn } from "../../runtime/sessions.ts";
 import { requestSteeringPause, SteeringConflictError, submitSteeringCommand } from "../../runtime/steering.ts";
 import { asyncRoute, param, type ServerOptions } from "./helpers.ts";
+import { TaskAttemptConflict } from "../../core/tasks/errors.ts";
 import { stopRun } from "./run-control.ts";
 import { createRouteRateLimiter } from "../rate-limit.ts";
 
@@ -26,7 +27,12 @@ export function createRunsRouter(options: ServerOptions): Router {
       const run = (await listAllRuns(options.root)).find((candidate) => candidate.id === runId);
       const task = run && await getTask(options.root, run.taskId);
       if (!task || !usesStructuredExecution(task.workflowRun)) {
-        res.json(await stopRun(options.root, runId));
+        try {
+          res.json(await stopRun(options.root, runId));
+        } catch (error) {
+          if (!(error instanceof TaskAttemptConflict)) throw error;
+          res.status(409).json({ code: "STALE_ATTEMPT", error: error.message });
+        }
         return;
       }
       try {
@@ -181,15 +187,16 @@ export function createRunsRouter(options: ServerOptions): Router {
     "/runs/:runId/artifacts/:fileName",
     artifactLimiter,
     asyncRoute(async (req, res) => {
+      const base = path.join(options.root, "data", "runs");
       const artifact = containedPath(
-        path.join(options.root, "data", "runs"),
+        base,
         path.join(parseRunId(param(req.params["runId"], "runId")), param(req.params["fileName"], "fileName"))
       );
       if (!artifact) {
         res.status(400).json({ error: "Artifact must stay inside the runs directory." });
         return;
       }
-      res.sendFile(artifact);
+      res.sendFile(path.relative(base, artifact), { root: base });
     })
   );
 

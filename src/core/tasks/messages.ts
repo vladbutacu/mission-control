@@ -7,11 +7,12 @@ import {
 } from "../infra/state-bus.ts";
 import type { HarnessMessage } from "../types.ts";
 import { updateTask } from "./store.ts";
+import { TaskAttemptConflict } from "./errors.ts";
 
 export async function addTaskMessage(
   root: string,
   taskId: string,
-  input: Pick<HarnessMessage, "author" | "body" | "stepId"> & { attachmentIds?: string[] }
+  input: Pick<HarnessMessage, "author" | "body" | "stepId"> & { attachmentIds?: string[]; expectedRunId?: string | null }
 ): Promise<HarnessMessage> {
   const attachments = input.attachmentIds?.length
     ? await requireAttachments(root, input.attachmentIds)
@@ -27,13 +28,14 @@ export async function addTaskMessage(
   if (!message.body) {
     throw new Error("Message body is required.");
   }
-  await appendTaskMessages(root, taskId, [message]);
+  await appendTaskMessages(root, taskId, [message], input.expectedRunId);
   return message;
 }
 
-export async function appendTaskMessages(root: string, taskId: string, messages: HarnessMessage[]): Promise<number> {
+export async function appendTaskMessages(root: string, taskId: string, messages: HarnessMessage[], expectedRunId?: string | null): Promise<number> {
   const added: HarnessMessage[] = [];
   const task = await updateTask(root, taskId, current => {
+    if (expectedRunId !== undefined && (current.runId ?? null) !== expectedRunId) throw new TaskAttemptConflict();
     const seen = new Set(current.messages?.map(message => message.id));
     for (const message of messages) {
       if (seen.has(message.id)) continue;

@@ -144,3 +144,12 @@ it("issues a separate opaque session per launch and keeps earlier browsers signe
   expect(first === second).toBe(false);
   for (const cookie of [first, second]) await api.get("/api/state/shell").set("Cookie", cookie).expect(200);
 });
+
+it("accepts only fixed menu destinations when consuming a private launch", async () => {
+  const { start } = await fixture();
+  for (const [destination, expected] of [["capture", "/#/assistant?capture=1"], ["sam", "/#/assistant?menu=1"], ["https://example.org", "/"]]) {
+    const { api, code } = await start();
+    const response = await api.post("/auth/session").set("Origin", "null").type("form").send({ code, destination });
+    expect(response.headers["location"]).toBe(expected);
+  }
+});

@@ -25,7 +25,7 @@ it("renders Assistant sections together, reuses the provider and keeps personal 
   const accounts = vi.fn(async () => Response.json({ configured: true, accounts: [
     { providerId: "gmail", id: "private-account", email: "private@example.test", calendars: [] },
   ] }));
-  vi.stubGlobal("fetch", (path: string) => path === "/api/connectors/google" ? accounts() : provider());
+  vi.stubGlobal("fetch", (path: string) => path === "/api/assistant/mcp" ? Promise.resolve(Response.json([])) : path === "/api/connectors/google" ? accounts() : provider());
   act(() => render(h(AssistantSettings, {}), root));
   expect(root.textContent).toContain("Inference");
   expect(root.textContent).toContain("Sources");
@@ -74,7 +74,7 @@ it("refreshes the Skills list without unmounting its search field", async () => 
 it("never displays a previous viewer's provider summary while the next viewer starts", async () => {
   const request = vi.fn().mockResolvedValueOnce(Response.json({ revision: "a", profiles: [] }))
     .mockResolvedValueOnce(Response.json({ revision: "b", profiles: [], unavailable: "provider" }));
-  vi.stubGlobal("fetch", (path: string) => path === "/api/connectors/google"
+  vi.stubGlobal("fetch", (path: string) => path === "/api/assistant/mcp" ? Promise.resolve(Response.json([])) : path === "/api/connectors/google"
     ? Promise.resolve(Response.json({ configured: true, accounts: [] })) : request());
   ui.viewerOrigin = "http://[::1]:51111";
   act(() => render(h(AssistantSettings, {}), root));

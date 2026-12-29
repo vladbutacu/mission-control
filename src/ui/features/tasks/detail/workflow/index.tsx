@@ -1,3 +1,4 @@
+import { draftTarget, type DraftTarget } from "./panel/draft-target.js";
 import { useState } from "preact/hooks";
 
 import { isStepActive, stepRunForStep, ui, workflowForTask } from "@ui/app/state.js";
@@ -84,7 +85,7 @@ export function WorkflowPane({
   onRefreshUsage
 }: WorkflowPaneProps) {
   const workflow = workflowForTask(task);
-  const [draft, setDraft] = useState("");
+  const [drafts, setDrafts] = useState<Record<string, { text: string; target: DraftTarget }>>({});
   const [detailsOpen, setDetailsOpen] = useState(false);
   const stepId = resolveTaskStepId(task, workflow ?? null, selectedStepId);
   const currentStepId = task.workflowRun?.currentStepId ?? null;
@@ -106,6 +107,10 @@ export function WorkflowPane({
   );
   const headerRouting = stepId === currentStepId ? routing : otherRouting;
   const signal = ticketSignal(task, headerRouting);
+  const draftKey = JSON.stringify([task.id, stepId]);
+  const currentTarget = stepId ? draftTarget(task.id, stepId, task.activeSteeringAttempt?.stepId === stepId
+    ? task.activeSteeringAttempt.runId : task.runId) : null;
+  const draft = drafts[draftKey];
 
   const details = (
     <DetailsSheet task={task} open={detailsOpen} usage={usage} onRefreshUsage={onRefreshUsage} onClose={() => setDetailsOpen(false)} />
@@ -149,7 +154,16 @@ export function WorkflowPane({
       </div>
       <div class="tk-mainwrap" id="tk-main">
         {showTerminal ? <TerminalPane sessionId={interactiveSessionId} active={taskIsRunning(task)} /> : null}
-        {showChat ? <StepChat task={task} stepId={stepId} draft={draft} onDraftChange={setDraft} routing={routing} /> : null}
+        {showChat ? <StepChat key={JSON.stringify(currentTarget)} task={task} stepId={stepId} draft={draft?.text ?? ""} draftTarget={draft?.target ?? null}
+          currentTarget={currentTarget!} onDraftChange={(text) => setDrafts(previous => {
+            const next = { ...previous };
+            if (!text) delete next[draftKey];
+            else next[draftKey] = { text, target: previous[draftKey]?.target ?? currentTarget! };
+            return next;
+          })} onReviewDraft={() => setDrafts(previous => {
+            const existing = previous[draftKey];
+            return existing ? { ...previous, [draftKey]: { ...existing, target: currentTarget! } } : previous;
+          })} routing={routing} /> : null}
       </div>
       <aside class="tk-rail" aria-label="Ticket context">
         <div class="tk-ctx">

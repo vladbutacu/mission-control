@@ -31,7 +31,7 @@ const protocolVersion = "2025-06-18";
 export async function lookup(connection: Connection, binding: Binding, intent: Intent,
   currentGrant: () => string | null, signal: AbortSignal): Promise<Batch> {
   const { input, output } = connection;
-  const deadline = AbortSignal.any([signal, AbortSignal.timeout(1000)]);
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
   const close = () => { input.destroy(); output.destroy(); };
   deadline.addEventListener("abort", close, { once: true });
   output.once("error", close);

@@ -157,6 +157,10 @@ export function DetailPrimaryActionButton({ spec }: { spec: PrimaryActionSpec })
   );
 }
 
+function approvalTarget(task: HarnessTask) {
+  return { expectedRunId: task.runId ?? null, expectedStepId: task.workflowRun?.currentStepId ?? null };
+}
+
 export async function executeTaskAction(
   task: HarnessTask,
   action: string,
@@ -174,12 +178,16 @@ export async function executeTaskAction(
 
   try {
     if (action === "approve") {
-      await api(`/api/tasks/${id}/approve`, { method: "POST" });
+      await api(`/api/tasks/${id}/approve`, { method: "POST", body: JSON.stringify(approvalTarget(task)) });
       if (refresh) requestRefresh();
       return;
     }
     if (action === "approve-plan") {
-      await api(`/api/tasks/${id}/approve-plan`, { method: "POST" });
+      await api(`/api/tasks/${id}/approve-plan`, { method: "POST", body: JSON.stringify({
+        expectedRunId: task.runId ?? null,
+        expectedStepId: task.workflowRun?.currentStepId ?? null,
+        expectedUpdatedAt: task.updatedAt
+      }) });
       toast(
         options?.approvePlanMessage ?? "Approved — running through to merge request.",
         { tone: "success" }
@@ -189,7 +197,7 @@ export async function executeTaskAction(
     }
     if (action === "run") {
       if (uiLegacyStatus(task) === "queued" && !planRefinementReady(task)) {
-        await api(`/api/tasks/${id}/approve`, { method: "POST" });
+        await api(`/api/tasks/${id}/approve`, { method: "POST", body: JSON.stringify(approvalTarget(task)) });
       }
       await api(`/api/tasks/${id}/turn`, { method: "POST" });
       options?.onNavigate?.(id);

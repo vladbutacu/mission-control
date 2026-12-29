@@ -136,6 +136,8 @@ export async function startPrivateViewer(service: Service, { reply, sampleChat, 
       personal && /^\/v1\/chat\/(new|select|version|rename|delete|discuss)$/.test(req.url ?? "") ? 24576 :
       personal && (req.url === "/v1/personal/edit-routine" || req.url === "/v1/personal/edit-reminder") ? 8192 :
       personal && req.url === "/v1/ticket-handoff" ? 24576 :
+      personal && req.url === "/v1/engineering-briefing" ? 8192 :
+      personal && req.url === "/v1/project-knowledge" ? 8192 :
       personal && req.url === "/v1/project-access" ? 512 :
       personal && req.url === "/v1/personal/unlink" ? 128 :
       personal && req.url === "/v1/personal/remove-reminder" ? 64 :

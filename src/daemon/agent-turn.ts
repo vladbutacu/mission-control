@@ -54,6 +54,7 @@ import { beginAuthorAttempt } from "./author-attempt.ts";
 import { executionContractBase } from "./execution-contract.ts";
 import { resolveTurnAgent, routingDecisionForTurn } from "./turn-routing.ts";
 import { reviewBeforePushForWorkflow } from "../core/workflows/local-review.ts";
+import { mayDispatchTaskTurn } from "./dispatch-authorization.ts";
 export { AgentCapacityError, requireStepAgent, resolveTurnAgent } from "./turn-routing.ts";
 
 export async function executeAgentTurn(root: string, internal: RunTurnInternal): Promise<TurnSummary | null> {
@@ -271,8 +272,8 @@ async function launchAgentTurn(root: string, internal: RunTurnInternal): Promise
     return { runId: run.id, execution: deriveExecution(blocked) };
   }
 
-  const current = structured || launched.upstream ? await getTask(root, task.id) : launched;
-  if (isDeletingTask(root, task.id) || !current || current.upstream?.closedAt || (structured && (current.runId !== run.id || current.resolution ||
+  const current = await getTask(root, task.id);
+  if (isDeletingTask(root, task.id) || !current || !mayDispatchTaskTurn(current, run.id) || current.upstream?.closedAt || (structured && (current.runId !== run.id || current.resolution ||
       current.workflowRun?.currentStepId !== step.id || currentStepNeedsApproval(workflow, current.workflowRun) ||
       !matchesPreparedPlan(task.workflowRun, current.workflowRun)))) {
     await updateRun(root, run.id, { status: "interrupted", completedAt: now(), blockedReason: "The workflow changed before dispatch." });

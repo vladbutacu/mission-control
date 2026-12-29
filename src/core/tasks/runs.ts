@@ -9,7 +9,7 @@ import { readJsonFile, updateJsonFile } from "../infra/fs.ts";
 import { emitStateChange, type StateScope } from "../infra/state-bus.ts";
 import { ensureRepositoryReady } from "../bootstrap/repository.ts";
 import { listProjects, projectDir } from "../projects/registry.ts";
-import { EntityNotFoundError } from "./errors.ts";
+import { EntityNotFoundError, TaskAttemptConflict } from "./errors.ts";
 import { isRunId } from "./run-id.ts";
 import { listTasks, readStoredTasks } from "./store.ts";
 import type { HarnessRun, SkillRevision } from "../types.ts";
@@ -45,7 +45,10 @@ export async function listRuns(root: string, projectId?: string): Promise<Harnes
 
 /** Every run across the maintenance bucket and all onboarded projects. */
 export async function listAllRuns(root: string): Promise<HarnessRun[]> {
-  const projects = await listProjects(root);
+  return readRunBuckets(root, await listProjects(root));
+}
+
+export async function readRunBuckets(root: string, projects: { id: string }[]): Promise<HarnessRun[]> {
   const buckets = await Promise.all([
     readJsonFile<HarnessRun[]>(root, runsPathFor(root), []),
     ...projects.map((project) => readJsonFile<HarnessRun[]>(root, runsPathFor(root, project.id), []))
@@ -87,7 +90,7 @@ export async function claimRunForTask(root: string, input: Omit<HarnessRun, "id"
   return claimed;
 }
 
-export async function updateRun(root: string, runId: string, updates: Partial<HarnessRun>): Promise<HarnessRun> {
+export async function updateRun(root: string, runId: string, updates: Partial<HarnessRun>, expectedStatus?: HarnessRun["status"]): Promise<HarnessRun> {
   const located = (await listAllRuns(root)).find((run) => run.id === runId);
   if (!located) {
     throw new EntityNotFoundError("run", runId);
@@ -98,6 +101,7 @@ export async function updateRun(root: string, runId: string, updates: Partial<Ha
   let updated: HarnessRun = located;
   await updateJsonFile<HarnessRun[]>(root, runsPathFor(root, located.projectId), [], (runs) => {
     const index = runs.findIndex((run) => run.id === runId);
+    if (expectedStatus && runs[index]?.status !== expectedStatus) throw new TaskAttemptConflict();
     if (index === -1) return runs;
     updated = { ...runs[index]!, ...defined };
     const next = [...runs];

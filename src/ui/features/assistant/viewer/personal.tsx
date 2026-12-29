@@ -1,3 +1,6 @@
+import type { BriefingControl } from "../../../../shared/assistant-briefing.ts";
+import { KnowledgeSettings } from "./knowledge-settings.js";
+import type { KnowledgeControl } from "../../../../shared/assistant-knowledge.ts";
 import { TicketPanel, TicketOriginLinks } from "./ticket-panel.js";
 import type { TicketControl } from "../../../../shared/assistant-tickets.ts";
 import { EngineeringSettings } from "./engineering-settings.js";
@@ -22,6 +25,8 @@ import "./personal.css";
 type Props = {
   initialPage?: "chat" | "today";
   engineering?: EngineeringControl;
+  briefings?: BriefingControl;
+  knowledge?: KnowledgeControl;
   tickets?: TicketControl;
   profile: PersonalProfile;
   chat: NonNullable<ViewerSnapshot["sampleChat"]>;
@@ -32,23 +37,35 @@ type Props = {
   clearChat: ClearChat;
 };
 
-export function PersonalReader({ initialPage = "chat", profile, chat, send, change, clearChat, act, report, engineering, tickets }: Props) {
+export function PersonalReader({ initialPage = "chat", profile, chat, send, change, clearChat, act, report, engineering, knowledge, briefings, tickets }: Props) {
   const privateChat = usePrivateChat(chat, change, send);
   const personal = chat.id && change ? privateChat : undefined;
   const [deletion, reviewDeletion] = useState<NonNullable<Chat["conversations"]>[number] | null>(null);
   const [error, reportError] = useState("");
   const [target, focus] = useState("");
-  const [page, show] = useState<"chat" | "inbox" | "schedule" | "memory" | "today" | "chats" | "engineering" | "tickets">(initialPage);
+  const [page, show] = useState<"chat" | "inbox" | "schedule" | "memory" | "today" | "chats" | "engineering" | "knowledge" | "tickets">(initialPage);
   const [ticketSource, setTicketSource] = useState<{ chatId?: string; inboxRef?: string; excerpt?: string }>({});
   function openTicket(inboxRef?: string, inboxExcerpt?: string) {
     const excerpt = inboxRef ? inboxExcerpt : window.getSelection()?.toString().trim().slice(0, 4000);
     setTicketSource({ ...(inboxRef ? { inboxRef } : chat.id ? { chatId: chat.id } : {}), ...(excerpt && { excerpt }) });
     show("tickets");
   }
+  const [briefingRequest, draftBriefing] = useState("");
+  const composer = personal && briefings && profile.briefings && !chat.topic ? {
+    ...personal,
+    async submit(text: string, edit?: string) {
+      if (!edit && /^(?:brief me|send me (?:a |my )?(?:engineering )?briefing) (?:every weekday|weekdays|monday (?:to|through) friday)\b/i.test(text.trim())) {
+        draftBriefing(text.trim());
+        show("schedule");
+        return true;
+      }
+      return personal.submit(text, edit);
+    }
+  } : personal;
   const memory = page === "memory";
   const [topic, link] = useState<{ id: string; revision: number } | null>(null);
   const items = profile.inbox ?? [];
-  const enabled = initialPage === "today" || !!chat.topic || profile.monitoring !== undefined || items.length > 0 || profile.reminders !== undefined;
+  const enabled = !!profile.briefings || initialPage === "today" || !!chat.topic || profile.monitoring !== undefined || items.length > 0 || profile.reminders !== undefined;
   const inbox = enabled && page === "inbox";
   const schedule = enabled && page === "schedule";
   const today = page === "today";
@@ -76,6 +93,11 @@ export function PersonalReader({ initialPage = "chat", profile, chat, send, chan
 
   async function navigate(destination: string, ref?: string) {
     reportError("");
+    if (destination === "capture") {
+      show("today");
+      requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.composer input[aria-label="Message Sam"]')?.focus());
+      return;
+    }
     if (destination.startsWith("review-delete:")) {
       const row = chat.conversations?.find(item => item.id === destination.slice("review-delete:".length));
       if (row && !document.querySelector("dialog[open]")) reviewDeletion(row);
@@ -127,6 +149,8 @@ export function PersonalReader({ initialPage = "chat", profile, chat, send, chan
         {!personal && history && chat.revision !== undefined &&
           <ChatRemoval compact key={chat.revision} revision={chat.revision} control={clearChat} />}
         {tickets && page === "chat" && <button onClick={() => openTicket()}>Project ticket</button>}
+        {knowledge && profile.knowledge && <button onClick={() => show(page === "knowledge" ? "chat" : "knowledge")}>
+          {page === "knowledge" ? "Chat" : "Project knowledge"}</button>}
         {engineering && profile.engineering && <button onClick={() => show(page === "engineering" ? "chat" : "engineering")}>
           {page === "engineering" ? "Chat" : "Project access"}</button>}
         {act && !memory && <button class="memory-link" onClick={() => show("memory")}>Memory</button>}
@@ -158,6 +182,7 @@ export function PersonalReader({ initialPage = "chat", profile, chat, send, chan
           <ProposalReview key={profile.proposal.ref} timeZone={profile.timeZone} proposal={profile.proposal} act={act} />}
       </div></div>}
       {page === "tickets" && tickets && <TicketPanel control={tickets} {...ticketSource} close={() => show("chat")} />}
+      {page === "knowledge" && knowledge && profile.knowledge && <KnowledgeSettings settings={profile.knowledge} control={knowledge} />}
       {page === "engineering" && engineering && profile.engineering && <EngineeringSettings settings={profile.engineering} control={engineering} />}
       {memory && act && <PersonalMemory records={profile.records ?? []} timeZone={profile.timeZone} act={act}
         conversations={personal ? chat.conversations ?? [] : []} navigate={navigate} />}
@@ -167,13 +192,13 @@ export function PersonalReader({ initialPage = "chat", profile, chat, send, chan
           link({ id, revision: 1 });
           show("chat");
         }} />
-        {(today || schedule) && <PersonalSchedule open={today ? ref => { focus(ref ?? ""); show("schedule"); } : undefined} profile={profile} target={target} act={act} />}
+        {(today || schedule) && <PersonalSchedule request={briefingRequest} consume={() => draftBriefing("")} briefings={briefings} open={today ? ref => { focus(ref ?? ""); show("schedule"); } : undefined} profile={profile} target={target} act={act} />}
       </div>}
       {today && personal && <TodayComposer chat={chat} personal={personal} open={() => {
         focusNew.current = true;
         show("chat");
       }} />}
-      {(!personal || chatting) && <Composer key={chat.id} sample={personal ? undefined : turn} personal={personal} visible={chatting} send={send}
+      {(!personal || chatting) && <Composer key={chat.id} sample={personal ? undefined : turn} personal={composer} visible={chatting} send={send}
         topic={chat.topic ? { id: chat.topic, revision: 1 } : topic} clear={() => link(null)}
         items={items.map(item => ({
           id: item.ref, revision: 1, subject: item.title, account: item.source.account,

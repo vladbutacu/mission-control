@@ -1,3 +1,4 @@
+import { remediationNotice } from "../shared/execution-learning.ts";
 import crypto from "node:crypto";
 
 import { sanitizeAgentMessageBody } from "../core/agents/output.ts";
@@ -224,7 +225,7 @@ export async function runInlineChecksRemediationLoop(
 
     await addTaskMessage(params.root, task.id, {
       author: "system",
-      body: "Mechanical checks failed. Re-running author with the failure attached.",
+      body: remediationNotice,
       ...(task.workflowRun?.currentStepId ? { stepId: task.workflowRun.currentStepId } : {})
     });
     await markTaskRunning(params.root, task.id, params.baseUpdates);

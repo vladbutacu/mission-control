@@ -2741,3 +2741,8 @@ it("keeps autonomy job names readable alongside status and policy chips", () => 
   expect(css).toMatch(/\.autonomy-job\s*\{[^}]*flex-wrap:\s*wrap/);
   expect(css).toMatch(/\.autonomy-title\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere/);
 });
+
+it("contains long project names inside the narrow navigation rail", async () => {
+  const css = await readFile(path.join(process.cwd(), "src/ui/styles/responsive.css"), "utf8");
+  expect(css).toMatch(/@media \(max-width: 720px\)[\s\S]*?\.app-shell \.app-rail \.rail-project-link\s*\{[^}]*min-width:\s*0;[^}]*overflow:\s*hidden/);
+});

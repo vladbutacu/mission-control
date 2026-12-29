@@ -2,6 +2,7 @@ import { execFileSync, type ExecFileSyncOptionsWithStringEncoding } from "node:c
 import { constants, existsSync } from "node:fs";
 import { access, copyFile, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
+import { pathToFileURL } from "node:url";
 import { homedir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -184,14 +185,46 @@ exec /usr/bin/osascript -e 'on run argv' -e 'display alert "Mission Control" mes
     return `Installed ${app}. Mission Control is running and will start at login.`;
   }
 
-  if (!["open", "status", "logs", "uninstall"].includes(command ?? "")) {
-    throw new Error("Usage: mission-control app install|open|status|logs|uninstall");
+  if (!["open", "sam", "capture", "menu", "menu-off", "menu-status", "status", "logs", "uninstall"].includes(command ?? "")) {
+    throw new Error("Usage: mission-control app install|open|menu|menu-off|status|logs|uninstall");
   }
   if (command === "logs") {
     if (!existsSync(log)) return "Mission Control has no service logs yet.";
     return execFileSync("/usr/bin/tail", ["-n", "100", log], COMMAND_OPTIONS).trimEnd();
   }
   if (!existsSync(config)) throw new Error("Install the macOS app with `mission-control app install` first.");
+  const menuTarget = target + ".menu";
+  const menuAgent = path.join(path.dirname(registration), LABEL + ".menu.plist");
+  const menuBinary = path.join(contents, "MacOS", "mission-menu");
+  if (command === "menu") {
+    if (existsSync(menuAgent)) throw Error("Menu already installed. Run mission-control app menu-off before reinstalling.");
+    const node = await nodePath();
+    const entry = path.join(packageRoot, "dist", "server.js");
+    const source = path.join(packageRoot, "bin", "menu.swift");
+    await Promise.all([access(entry, constants.R_OK), access(source, constants.R_OK)]);
+    execFileSync("/usr/bin/swiftc", [source, "-o", menuBinary], { ...COMMAND_OPTIONS, timeout: 120_000 });
+    await writeFile(menuAgent, plist({
+      Label: string(LABEL + ".menu"),
+      ProgramArguments: `<array>${string(menuBinary)}${string(node)}${string(entry)}</array>`,
+      RunAtLoad: "<true/>"
+    }), { flag: "wx", mode: 0o600 });
+    try {
+      launchctl("bootstrap", domain, menuAgent);
+    } catch (error) {
+      await rm(menuAgent, { force: true });
+      await rm(menuBinary, { force: true });
+      throw error;
+    }
+    return "Mission Control menu enabled. Choose a Sam shortcut in the menu.";
+  }
+  if (command === "uninstall" || command === "menu-off") {
+    if (existsSync(menuAgent)) {
+      if (loaded(menuTarget)) launchctl("bootout", menuTarget);
+      await rm(menuAgent, { force: true });
+    }
+    await rm(menuBinary, { force: true });
+    if (command === "menu-off") return "Mission Control menu disabled.";
+  }
   if (command === "uninstall") {
     launchctl("print", domain);
     if (loaded(target)) launchctl("bootout", target);
@@ -204,8 +237,16 @@ exec /usr/bin/osascript -e 'on run argv' -e 'display alert "Mission Control" mes
   }
 
   const { root: registeredRoot, port } = JSON.parse(await readFile(config, "utf8")) as { root: string; port: number };
+  if (command === "menu-status") {
+    const info = await readRunningServerInfo(registeredRoot);
+    if (!info || info.host !== "127.0.0.1" || info.port !== port) return "offline";
+    const { menuAttention } = await import("./menu-status.ts");
+    return menuAttention(registeredRoot).catch(() => "stale");
+  }
   if (!loaded(target)) launchctl("bootstrap", domain, registration);
   await startService(target, registeredRoot, port);
-  execFileSync("/usr/bin/open", [launchFile(registeredRoot)], COMMAND_OPTIONS);
+  const file = launchFile(registeredRoot);
+  const destination = command === "sam" || command === "capture" ? pathToFileURL(file).href + "#" + command : file;
+  execFileSync("/usr/bin/open", [destination], COMMAND_OPTIONS);
   return "";
 }

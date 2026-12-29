@@ -11,6 +11,11 @@ export function registerInflightTurn(taskId: string, runner: AgentRunner, runId?
   inflight.set(taskId, { runner, ...(runId !== undefined ? { runId } : {}) });
 }
 
+export function canLaunchInflightTurn(taskId: string, runId: string): boolean {
+  const turn = inflight.get(taskId);
+  return turn?.runId === runId && !turn.interrupting;
+}
+
 export function clearInflightTurn(taskId: string, runId?: string): void {
   const current = inflight.get(taskId);
   if (runId !== undefined && current?.runId !== undefined && current.runId !== runId) {
@@ -19,9 +24,9 @@ export function clearInflightTurn(taskId: string, runId?: string): void {
   inflight.delete(taskId);
 }
 
-export function abortInflightTurn(taskId: string, runId?: string, keepRegistered = false): boolean {
+export function abortInflightTurn(taskId: string, runId?: string | null, keepRegistered = false): boolean {
   const current = inflight.get(taskId);
-  if (!current || (runId !== undefined && current.runId !== runId)) return false;
+  if (!current || (runId !== undefined && (current.runId ?? null) !== runId)) return false;
   if (current.interrupting) return true;
   current.interrupting = true;
   try {

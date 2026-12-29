@@ -22,11 +22,11 @@ afterEach(() => {
 async function show(data: object, accounts: object[] = []) {
   document.body.append(root);
   const request = vi.fn().mockResolvedValueOnce(Response.json(data));
-  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => url === "/api/connectors/google"
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => url === "/api/assistant/mcp" ? Promise.resolve(Response.json([])) : url === "/api/connectors/google"
     ? Promise.resolve(Response.json({ configured: true, accounts }))
     : request(url, init));
   await act(async () => render(h(AssistantSettings, {}), root));
-  await vi.waitFor(() => expect(root.querySelector("button")).toBeTruthy());
+  await vi.waitFor(() => expect(root.querySelector(".provider-setup button, [aria-label='Edit Provider']")).toBeTruthy());
   return request;
 }
 async function click(label: string) {

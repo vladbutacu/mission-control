@@ -23,7 +23,9 @@ it("keeps the coding task, run and project page intact across simulation changes
     const api = client();
     const task = await api.post("/api/tasks").send({ title: "Test parser", description: "Test an empty input.",
       agent: "codex", source: "manual", links: [] }).expect(201);
-    await api.post("/api/tasks/" + task.body.id + "/approve").expect(200);
+    await api.post("/api/tasks/" + task.body.id + "/approve").send({
+      expectedRunId: task.body.runId ?? null, expectedStepId: task.body.workflowRun?.currentStepId ?? null
+    }).expect(200);
     const run = await api.post("/api/daemon/process-one").expect(200);
     expect(run.body.runId).toBeTruthy();
     await api.post("/api/memory/pages").send({ projectId: project.id, slug: "parser", type: "project",
