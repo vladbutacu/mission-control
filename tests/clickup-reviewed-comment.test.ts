@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 import { saveConnection } from "../src/connectors/store.ts";
-import { beginReviewedClickUpComment, cancelPreparedClickUpComment, getClickUpSyncState, prepareReviewedClickUpComment, updateClickUpSyncState } from "../src/connectors/providers/clickup-sync-state.ts";
+import { verifyReviewedClickUpComment, recordReviewedClickUpCommentId, beginReviewedClickUpComment, cancelPreparedClickUpComment, getClickUpSyncState, prepareReviewedClickUpComment, updateClickUpSyncState } from "../src/connectors/providers/clickup-sync-state.ts";
 
 it("returns the provider comment identity and URL after creating a reviewed comment", async () => {
   const requests: Array<{ url: string; init?: RequestInit }> = [];
@@ -42,5 +42,8 @@ it("keeps uncertain comments durable and reserves one pending write per ClickUp 
     expect(await beginReviewedClickUpComment(root, { ...other, state: "pending" })).toBe(true);
     expect((await getClickUpSyncState(root, "clickup-review")).reviewedComments?.["attempt-2"]).toMatchObject({ state: "pending", text: "Progress reviewed." });
     expect(await cancelPreparedClickUpComment(root, "clickup-review", "attempt-2")).toBe(false);
+    expect(await recordReviewedClickUpCommentId(root, "clickup-review", "attempt-2", "known", "actual")).toBe(true);
+    expect(await verifyReviewedClickUpComment(root, "clickup-review", "attempt-2", "other", "manual")).toBe(false);
+    expect(await verifyReviewedClickUpComment(root, "clickup-review", "attempt-2", "known", "actual")).toBe(true);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

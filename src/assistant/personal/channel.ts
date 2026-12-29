@@ -250,7 +250,7 @@ export async function openChannel(config: SamConfig, read: () => Promise<ViewerS
         if (!current()) return finish(409);
         const shared = sources.map(({ providerId, email, calendars }) => ({ providerId, email, calendars }));
         return finish(200, { ...snapshot, conversation: true, chat: queue.project(saved),
-          personal: { slack: slackSettings, drive: driveSettings, name, model, destination, timeZone, dashboard, context, ...(briefingSettings && { briefings: briefingSettings }), ...(projectSettings && { engineering: projectSettings }), ...(knowledgeSettings && { knowledge: knowledgeSettings }), sources: shared, accounts, records, routines: inventory(space), receipt: visibleReceipt(data, grants),
+          personal: { slack: slackSettings, drive: driveSettings, name, model, destination, timeZone, dashboard, context, ...(briefingSettings && { briefings: briefingSettings }), ...(projectSettings && { engineering: projectSettings }), ...(knowledgeSettings && { knowledge: knowledgeSettings }), sources: shared, accounts, records, routines: inventory(space), receipt: visibleReceipt(data, grants, sources),
             proposal: queue.busy(saved.id) ? undefined : decisions.preview(session),
             ...updates, ...agenda(space, updates.inbox, timeZone) } });
       }
@@ -328,7 +328,7 @@ export async function openChannel(config: SamConfig, read: () => Promise<ViewerS
         const origin = session.selected;
         if (!origin || origin !== session.sample.id) return finish(409);
         if (queue.busy(origin) && /^\/v1\/personal\/(confirm|cancel|revise|renew)$/.test(req.url)) return finish(409);
-        const accepted = await decisions.handle(req, session, store, grants, () => current() && session.selected === origin, current);
+        const accepted = await decisions.handle(req, session, store, grants, () => current() && session.selected === origin, current, sources);
         if (!accepted) return finish(409);
         void scheduler.refresh();
         refresh();

@@ -19,7 +19,7 @@ export type GoogleEffects = {
 };
 
 type Binding = { source: GoogleSource; scope: Scope; grant?: WriteGrant; version?: string; replyGrant?: string; moveGrant?: string };
-type Save = (receipt: GoogleReceipt, key?: string, sourceGrant?: string) => Promise<boolean>;
+type Save = (receipt: GoogleReceipt, key?: string) => Promise<boolean>;
 
 function email(input: Record<string, unknown>) {
   const to = string(input["to"]).trim();
@@ -217,7 +217,7 @@ export function googleActions(provider?: GoogleEffects, google?: GoogleConnector
       const intent = createHash("sha256").update(JSON.stringify([source.subject, target, change.body])).digest("hex");
       const bodyHash = createHash("sha256").update(change.body).digest("hex");
       const receipt = { target, account: source.email, intent, bodyHash };
-      if (!current() || !await save({ kind: "mail", at: Date.now(), state: "unverified", reply: receipt }, intent, source.grant)) return false;
+      if (!current() || !await save({ kind: "mail", at: Date.now(), state: "unverified", reply: receipt }, intent)) return false;
       if (!current()) return false;
       const outcome = await dispatchReply(target, change.body, intent, access.request, async () => {}, source.email);
       if (current() && outcome !== "unconfirmed") {
@@ -250,7 +250,7 @@ export function googleActions(provider?: GoogleEffects, google?: GoogleConnector
       if (!access || access.id !== moveGrant || access.expiresAt <= Date.now()) return stale();
       const move = { intent: key, account: source.email, calendarId: string(scope.calendarId), event: change.event,
         start: change.start, end: change.end, version: version! };
-      if (!current() || !await save({ kind: "event", at: Date.now(), state: "unverified", move }, key, source.grant)) return false;
+      if (!current() || !await save({ kind: "event", at: Date.now(), state: "unverified", move }, key)) return false;
       if (!current()) return false;
       if (signal.aborted || access.expiresAt <= Date.now()) {
         await save({ kind: "event", at: Date.now(), state: "stale", move }, key);

@@ -194,9 +194,16 @@ it("requires a second decision only when the final edited text repeats a verifie
   expect(writes).toHaveLength(2);
 });
 
-it("invalidates the review when recorded milestone times change", async () => {
+it.each(["startedAt", "completedAt"] as const)("invalidates the review after removal of %s", async field => {
   const { post, payload, writes } = await fixture();
-  await updateTask(root, payload.taskId, task => ({ ...task, startedAt: "2026-01-02T10:00:00Z" }));
-  await post("submit", payload).expect(409);
+  await updateTask(root, payload.taskId, task => ({ ...task, startedAt: "2026-01-02T10:00:00Z",
+    completedAt: "2026-01-02T11:00:00Z", resolution: "completed" }));
+  const preview = await post("preview", { taskId: payload.taskId }).expect(200);
+  await updateTask(root, payload.taskId, task => {
+    const changed = { ...task };
+    delete changed[field];
+    return changed;
+  });
+  await post("submit", { ...payload, attempt: preview.body.attempt }).expect(409);
   expect(writes).toEqual([]);
 });

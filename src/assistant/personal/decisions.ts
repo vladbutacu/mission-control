@@ -69,16 +69,16 @@ export function createDecisions(state: PersonalStore, actions: ReturnType<typeof
   }
 
   async function handle(req: IncomingMessage, session: Discussion, history: SampleHistory, grants: string[],
-    current: () => boolean, authorized: () => boolean) {
+    current: () => boolean, authorized: () => boolean, sources: GoogleSource[] = []) {
     const ref = req.headers["x-target"];
     if (typeof ref !== "string" || changing || session.answering) return false;
     const action = req.url?.slice("/v1/personal/".length);
     if (action === "reconcile") {
-      const receipt = visibleReceipt(await state.read(), grants);
+      const receipt = visibleReceipt(await state.read(), grants, sources);
       const intent = receipt?.reply?.intent ?? receipt?.move?.intent;
       if (!current() || !receipt || intent !== ref || receipt.state !== "unverified") return false;
       if (!await actions.reconcile(receipt, grants) || !authorized()) return false;
-      return state.receipt(grants, { ...receipt, state: "verified", at: Date.now() }, intent, authorized);
+      return state.receipt(grants, { ...receipt, state: "verified", at: Date.now() }, intent, authorized, sources);
     }
     if (action === "unlink" || action === "keep") {
       const expected = action === "unlink" ? (await viewerInput(req).catch(() => null))?.body : undefined;
@@ -165,7 +165,7 @@ export function createDecisions(state: PersonalStore, actions: ReturnType<typeof
         }
         present(session.sample);
         return await actions.execute(proposal, authorized,
-          (receipt, key, sourceGrant) => state.receipt(grants, receipt, key, authorized, sourceGrant), review?.validate);
+          (receipt, key) => state.receipt(grants, receipt, key, authorized, sources), review?.validate);
       }
       const body = action === "correct" ? (await viewerInput(req).catch(() => null))?.body : undefined;
       if (action === "correct" && !memoryText(body)) return false;

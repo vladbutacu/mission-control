@@ -43,13 +43,19 @@ it.runIf(process.platform === "darwin")("recovers a move when other sources chan
   await ensureHarnessRepository(root);
   const store = await openPersonalStore(root);
   try {
-    expect(await store.receipt(["calendar"], event, "move", () => true, "calendar")).toBe(true);
+    const source = { providerId: "google-calendar" as const, email: account, subject: "person", grant: "calendar",
+      calendars: [{ id: "private", label: "Private", primary: false }] };
+    const rotated = { ...source, grant: "new", calendars: [...source.calendars, { id: "extra", label: "Extra", primary: false }] };
+    expect(await store.receipt(["calendar"], event, "move", () => true, [source])).toBe(true);
+    expect(visibleReceipt(await store.read(), ["new"], [rotated])).toEqual(event);
+    expect(visibleReceipt(await store.read(), ["new"], [{ ...rotated, calendars: [] }])).toBeUndefined();
+    expect(visibleReceipt(await store.read(), ["new"], [{ ...rotated, subject: "other" }])).toBeUndefined();
     expect(visibleReceipt(await store.read(), ["gmail"])).toBeUndefined();
-    expect(visibleReceipt(await store.read(), grants)).toEqual(event);
-    expect(await store.receipt(grants, mail, "mail", () => true)).toBe(false);
-    expect(await store.receipt(grants, { ...event, state: "verified" }, "move", () => true)).toBe(true);
+    expect(visibleReceipt(await store.read(), grants, [source])).toEqual(event);
+    expect(await store.receipt(grants, mail, "mail", () => true, [source])).toBe(false);
+    expect(await store.receipt(["new"], { ...event, state: "verified" }, "move", () => true, [rotated])).toBe(true);
     expect(visibleReceipt(await store.read(), ["calendar"])?.state).not.toBe("unverified");
-    expect(visibleReceipt(await store.read(), grants)?.state).toBe("verified");
+    expect(visibleReceipt(await store.read(), ["new"])?.state).toBe("verified");
   } finally {
     store.close();
     await rm(root, { recursive: true, force: true });

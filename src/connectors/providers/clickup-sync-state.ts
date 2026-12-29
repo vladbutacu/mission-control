@@ -120,7 +120,8 @@ export async function verifyReviewedClickUpComment(root: string, connectionId: s
   let verified = false;
   await updateClickUpSyncState(root, current => {
     const entry = current.reviewedComments?.[attempt];
-    if (!entry || entry.connectionId !== connectionId || entry.state !== "pending") return current;
+    if (!entry || entry.connectionId !== connectionId || entry.state !== "pending" ||
+        (entry.commentId && entry.commentId !== commentId)) return current;
     verified = true;
     return { ...current, reviewedComments: { ...current.reviewedComments, [attempt]: { ...entry,
       state: "verified", commentId, url } } };

@@ -1,3 +1,4 @@
+import type { GoogleSource } from "../../connectors/google/index.ts";
 import type { SavedBriefing } from "./briefings.ts";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -28,7 +29,7 @@ export type PersonalSpace = {
   reminders?: Reminder[];
   routines?: Routine[];
   receipt?: GoogleReceipt;
-  receiptGrant?: string;
+  receiptSubject?: string;
   slack?: SlackSavedState;
   drive?: { revision: number; scopeId: string; documents: DriveFile[]; pending: DriveFile[]; states: Record<string, "current" | "changed" | "unavailable" | "unsupported">; shared: { fileId: string; project: string; binding: string; excerpt: string; version: string }[]; consumed: string[] };
 };
@@ -39,14 +40,23 @@ export function findSpace(data: PersonalState, grants: string[]) {
   return data.spaces?.find(row => row.grants.length === grants.length && row.grants.every((id, i) => grants[i] === id));
 }
 
-function pendingSpace(data: PersonalState, grants: string[], intent?: string) {
+type ReceiptSource = Pick<GoogleSource, "subject" | "email" | "grant" | "providerId" | "calendars">;
+
+function receiptSource(receipt: GoogleReceipt, grants: string[], sources: ReceiptSource[]) {
+  return sources.find(source => source.grant && grants.includes(source.grant) && (receipt.move
+    ? source.providerId === "google-calendar" && source.email === receipt.move.account &&
+      source.calendars.some(calendar => calendar.id === receipt.move!.calendarId)
+    : source.providerId === "gmail" && source.email === receipt.reply?.account));
+}
+
+function pendingSpace(data: PersonalState, grants: string[], sources: ReceiptSource[], intent?: string) {
   return data.spaces?.find(row => row.receipt?.state === "unverified" &&
-    row.receiptGrant && grants.includes(row.receiptGrant) &&
+    row.receiptSubject && receiptSource(row.receipt, grants, sources)?.subject === row.receiptSubject &&
     (!intent || (row.receipt.reply?.intent ?? row.receipt.move?.intent) === intent));
 }
 
-export function visibleReceipt(data: PersonalState, grants: string[]) {
-  return pendingSpace(data, grants)?.receipt ?? findSpace(data, grants)?.receipt;
+export function visibleReceipt(data: PersonalState, grants: string[], sources: ReceiptSource[] = []) {
+  return pendingSpace(data, grants, sources)?.receipt ?? findSpace(data, grants)?.receipt;
 }
 
 export function spaceFor(data: PersonalState, grants: string[]): PersonalSpace {
@@ -105,16 +115,16 @@ export async function openPersonalStore(directory: string, stateRoot?: string, o
     });
   }
 
-  async function receipt(grants: string[], outcome: GoogleReceipt, key: string | undefined, current: () => boolean, sourceGrant?: string) {
+  async function receipt(grants: string[], outcome: GoogleReceipt, key: string | undefined, current: () => boolean, sources: ReceiptSource[] = []) {
     await check();
     return withTransaction(store, async tx => {
       if (closed || !current()) return false;
       const [row] = await tx.all<{ state: string }>("SELECT state FROM personal WHERE scope=?", [scope]);
       if (!row) return false;
       const data: PersonalState = JSON.parse(row.state);
-      if (sourceGrant && !grants.includes(sourceGrant)) return false;
+      const subject = receiptSource(outcome, grants, sources)?.subject;
       const space = spaceFor(data, grants);
-      const pending = pendingSpace(data, grants, key) ?? pendingSpace(data, grants);
+      const pending = pendingSpace(data, grants, sources, key) ?? pendingSpace(data, grants, sources);
       const previous = pending?.receipt ?? space.receipt;
       const pendingIntent = previous?.reply?.intent ?? previous?.move?.intent;
       if (pendingIntent && previous?.state === "unverified" && !(key === pendingIntent &&
@@ -129,11 +139,11 @@ export async function openPersonalStore(directory: string, stateRoot?: string, o
       const destination = pending && pending !== space && space.receipt?.state === "unverified" ? pending : space;
       if (pending && pending !== destination) {
         delete pending.receipt;
-        delete pending.receiptGrant;
+        delete pending.receiptSubject;
       }
       destination.receipt = outcome;
-      if (sourceGrant) destination.receiptGrant = sourceGrant;
-      else delete destination.receiptGrant;
+      if (subject) destination.receiptSubject = subject;
+      else delete destination.receiptSubject;
       await tx.run("UPDATE personal SET state=? WHERE scope=?", [JSON.stringify(data), scope]);
       if (!current() || closed) throw Error("Session changed");
       return true;

@@ -181,7 +181,9 @@ export function createConnectorsRouter(options: ServerOptions): Router {
       }
       const comments = await listClickUpTaskComments({ token, taskId: upstream.id });
       if (!comments.some(comment => comment.id === created.id && comment.text === text)) { res.json({ state: "pending" }); return; }
-      await verifyReviewedClickUpComment(options.root, connectionId, attempt, created.id, created.url);
+      if (!await verifyReviewedClickUpComment(options.root, connectionId, attempt, created.id, created.url)) {
+        res.status(409).json({ error: "Comment receipt changed. Refresh the ticket." }); return;
+      }
       res.json({ state: "verified", url: created.url });
     } catch (error) {
       if (!providerCreated && (error instanceof ClickUpRateLimitError || error instanceof ClickUpApiError && error.status >= 400 && error.status < 500 && error.status !== 408)) {
@@ -213,7 +215,9 @@ export function createConnectorsRouter(options: ServerOptions): Router {
     if (!entry.commentId && req.body?.confirmCommentId !== commentId) {
       res.json({ state: "candidate", commentId, url }); return;
     }
-    await verifyReviewedClickUpComment(options.root, entry.connectionId, attempt, commentId, url);
+    if (!await verifyReviewedClickUpComment(options.root, entry.connectionId, attempt, commentId, url)) {
+      res.status(409).json({ error: "Comment receipt changed. Refresh the ticket." }); return;
+    }
     res.json({ state: "verified", url });
   }));
 

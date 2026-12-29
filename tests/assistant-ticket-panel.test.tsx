@@ -3,6 +3,7 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
+import { PersonalReader } from "../src/ui/features/assistant/viewer/personal.tsx";
 import { TicketPanel } from "../src/ui/features/assistant/viewer/ticket-panel.tsx";
 import type { TicketCommand, TicketControl } from "../src/shared/assistant-tickets.ts";
 
@@ -72,5 +73,28 @@ it("keeps per-ticket delivery choices editable and sends the exact suggestion to
       milestone: "validated", fingerprint: "fingerprint-1", body: "A qualified update" });
     await click("Unlink conversation");
     expect(control).toHaveBeenCalledWith({ action: "unlink", ref: "handoff-1" });
+    await act(async () => render(null, host));
+    const display = (review: boolean) => render(h(PersonalReader, {
+      initialPage: "today", tickets: control as TicketControl, send: vi.fn(), clearChat: vi.fn(), act: vi.fn(),
+      chat: { turns: [] },
+      profile: { dashboard: "https://dashboard.invalid", model: "fixture", destination: "model.invalid",
+        context: "one", name: "Sam", timeZone: "UTC", sources: [],
+        inbox: [{ ref: "inbox-1", title: "Export", detail: "Customer report", at: 1,
+          source: { provider: "Gmail", account: "me@example.test" } }],
+        ...(review && { proposal: { ref: "reply", allowed: true, kind: "google" as const, change: {
+          kind: "mail" as const, account: "me@example.test", to: "customer@example.test", subject: "Re: Export", body: suggestion.body,
+          reply: { thread: "thread", message: "original", messageId: "<report@example.test>", to: "customer@example.test", subject: "Re: Export" }
+        } } })
+      }
+    }), host);
+    await act(async () => display(false));
+    await click("Draft ticket from summary");
+    await vi.waitFor(() => expect(host.textContent).toContain("Prepare update"));
+    await click("Prepare update");
+    await click("Review reply in Gmail");
+    await act(async () => display(true));
+    expect(host.querySelector('[aria-label="Project ticket handoff"]')).toBeNull();
+    expect(host.textContent).toContain("customer@example.test");
+    expect(host.textContent).toContain("Send email");
   } finally { act(() => render(null, host)); }
 });
