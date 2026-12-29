@@ -42,6 +42,11 @@ export interface ClickUpTaskComment {
   authorId?: string;
 }
 
+export interface CreatedClickUpComment {
+  id: string;
+  url: string;
+}
+
 export class ClickUpRateLimitError extends Error {
   constructor(message = "ClickUp API rate limited the sync request.") {
     super(message);
@@ -340,4 +345,28 @@ export async function createClickUpComment(options: {
     { method: "POST", headers: jsonHeaders(options.token), body: JSON.stringify({ comment_text: options.text }) }
   );
   await readJsonResponse<unknown>(response, "ClickUp comment create");
+}
+
+/** Create one reviewed comment and retain the provider identity for verification. */
+export async function createReviewedClickUpComment(options: {
+  token: string;
+  taskId: string;
+  text: string;
+  fetchImpl?: FetchLike;
+}): Promise<CreatedClickUpComment> {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const response = await fetchImpl(
+    `https://api.clickup.com/api/v2/task/${encodeURIComponent(options.taskId)}/comment`,
+    { method: "POST", headers: jsonHeaders(options.token), body: JSON.stringify({ comment_text: options.text }) }
+  );
+  const data = await readJsonResponse<Record<string, unknown>>(response, "ClickUp reviewed comment create");
+  const id = typeof data["id"] === "string" || typeof data["id"] === "number" ? String(data["id"]) : "";
+  if (!id) throw new Error("ClickUp did not return a comment identity.");
+  return { id, url: `https://app.clickup.com/t/${encodeURIComponent(options.taskId)}?comment=${encodeURIComponent(id)}` };
+}
+
+export async function readClickUpTaskForReview(options: { token: string; taskId: string; fetchImpl?: FetchLike }) {
+  const response = await (options.fetchImpl ?? fetch)(`https://api.clickup.com/api/v2/task/${encodeURIComponent(options.taskId)}`,
+    { headers: authHeaders(options.token) });
+  return readJsonResponse<Record<string, unknown>>(response, "ClickUp task review");
 }
