@@ -1,3 +1,4 @@
+import { backlogCounts } from "./backlog-counts.js";
 import { openSam, syncSamRail } from "./sam-rail.js";
 import { missionControlLogo } from "@ui/shared/brand.js";
 import { $, escapeHtml } from "@ui/shell/dom.js";
@@ -5,7 +6,7 @@ import { icon } from "@ui/shell/icons.js";
 import { ui, type ViewName } from "@ui/app/state.js";
 import { navigate } from "@ui/app/router.js";
 import { countTaskBuckets, type TaskFilter } from "@ui/features/tasks/filters.js";
-import { needsYouCount, runningTasks } from "@ui/features/home/selectors.js";
+import { attentionQueue, runningTasks } from "@ui/features/home/selectors.js";
 import { startToolConditions } from "@ui/features/home/tool-conditions.js";
 import { bindStatusPills, updateStatusPills } from "@ui/shell/status-pills.js";
 import { taskIsComplete, uiLegacyStatus } from "@ui/app/task-status.js";
@@ -145,7 +146,7 @@ export function renderRail(): void {
   const target = ui.view === "task" ? "home" : ui.view;
   rail.querySelectorAll<HTMLElement>(".rail-link").forEach(link => {
     link.classList.toggle("active", link.dataset["view"] === target &&
-      (target === "project" ? link.dataset["projectId"] === ui.taskId : !link.dataset["filter"]));
+      (target === "project" ? link.dataset["projectId"] === ui.taskId && (link.dataset["projectTab"] === "backlog") === (ui.projectTab === "backlog") : !link.dataset["filter"]));
   });
   syncSamRail(rail);
 }
@@ -161,7 +162,8 @@ function bindRail(rail: HTMLElement): void {
         return;
       }
       const projectId = link.dataset["projectId"];
-      navigate(view, projectId ?? null);
+      const projectTab = link.dataset["projectTab"];
+      navigate(view, projectId ?? null, projectTab === "backlog" ? { projectTab: "backlog" } : undefined);
     });
   });
 
@@ -214,6 +216,9 @@ function bindRail(rail: HTMLElement): void {
 
 function projectRailHtml(): string {
   const projects = ui.data?.projects ?? [];
+  const backlog = backlogCounts();
+  const unassignedLabel = backlog?.partial ? "Unassigned · partial"
+    : backlog ? `Unassigned ${backlog.unassigned}` : "Unassigned";
   const tasks = ui.data?.tasks ?? [];
   const collapsed = readCollapsedProjects();
   const expanded = readExpandedProjects();
@@ -224,6 +229,8 @@ function projectRailHtml(): string {
       .filter((task) => !taskIsComplete(task))
       .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
     const isCollapsed = collapsed.has(project.id);
+    const backlogLabel = backlog?.partial ? "Backlog · partial"
+      : backlog ? `Backlog ${backlog.projects[project.id] ?? 0}` : "Backlog";
     const isExpanded = expanded.has(project.id);
     const visible = isExpanded ? open : open.slice(0, RAIL_TICKET_LIMIT);
     const overflow = Math.max(open.length - visible.length, 0);
@@ -236,20 +243,20 @@ function projectRailHtml(): string {
           <button class="rail-link rail-project-link" data-view="project" data-project-id="${escapeHtml(project.id)}" type="button" data-tip="${escapeHtml(railTip(project.name, open.length || null))}" aria-label="${escapeHtml(railTip(project.name, open.length || null))}">
             ${icon("folder", 16)}
             <span class="label">${escapeHtml(project.name)}</span>
-            ${open.length ? `<span class="count">${open.length}</span>` : ""}
           </button>
           <button class="rail-project-edit" data-edit-project-id="${escapeHtml(project.id)}" type="button"
             title="Edit project" aria-label="Edit project ${escapeHtml(project.name)}" aria-haspopup="dialog">
             ${icon("edit", 14)}
           </button>
         </div>
-        ${projectStatusHtml(scoped)}
+        <div class="rail-project-status rail-project-counts">
+          <button class="rail-link" data-view="project" data-project-id="${escapeHtml(project.id)}" data-project-tab="backlog"
+            aria-label="${escapeHtml(project.name)} ${backlogLabel}" type="button">${backlogLabel}</button>
+          <span>${ui.tasksReady ? `Open tickets ${open.length}` : "Loading tickets…"}</span>
+        </div>
+        ${projectStatusHtml(scoped, project.id)}
         <div class="rail-project-tickets">
-          ${
-            visible.length
-              ? visible.map(projectTicketHtml).join("")
-              : `<span class="rail-project-empty">${ui.tasksReady ? "No open tickets" : "Loading tickets…"}</span>`
-          }
+          ${visible.map(projectTicketHtml).join("")}
           ${railExpandToggleHtml(project.id, overflow, isExpanded, open.length)}
         </div>
       </div>
@@ -274,6 +281,10 @@ function projectRailHtml(): string {
       </div>
     </div>
     <div class="rail-section rail-projects">
+      <button class="rail-link" data-view="project" data-project-id="~unassigned" data-project-tab="backlog" type="button"
+        data-tip="${unassignedLabel}" aria-label="${unassignedLabel}">
+        ${icon("inbox", 16)}<span class="label">Unassigned</span>${backlog ? `<span class="count">${backlog.partial ? "partial" : backlog.unassigned}</span>` : ""}
+      </button>
       ${
         rows.length
           ? rows.join("")
@@ -299,9 +310,10 @@ function railExpandToggleHtml(
 }
 
 /** Two numbers per project, counted the same way as the top bar: what needs you, and what runs. */
-function projectStatusHtml(tasks: HarnessTask[]): string {
-  const need = needsYouCount(tasks, 0);
-  const running = runningTasks(tasks).length;
+function projectStatusHtml(tasks: HarnessTask[], projectId: string): string {
+  const reviews = ui.data?.jobReviews?.filter(review => review.projectId === projectId);
+  const { total: need, sections } = attentionQueue(tasks, reviews);
+  const running = runningTasks(tasks, sections).length;
   const entries = [
     { label: "need you", count: need, tone: "need" },
     { label: "running", count: running, tone: "running" }

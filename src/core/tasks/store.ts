@@ -2,7 +2,7 @@ import path from "node:path";
 import { prepareDescriptionForMarkdown, sanitizeAgentMessageBody } from "../agents/output.ts";
 import { reconcileTaskConditions } from "../agents/provider-conditions.ts";
 import { ensureRepositoryReady } from "../bootstrap/repository.ts";
-import { readJsonFileLocked, updateJsonFile, updateJsonFileWithCommit } from "../infra/fs.ts";
+import { readJsonFile, readJsonFileLocked, updateJsonFile, updateJsonFileWithCommit } from "../infra/fs.ts";
 import { emitStateChange, taskActivityScope, taskScopes, type StateScope } from "../infra/state-bus.ts";
 import { normalizeLegacyProposalTicket } from "../proposals/ticket.ts";
 import type { HarnessTask } from "../types.ts";
@@ -68,6 +68,11 @@ function normalizeTasks(tasks: HarnessTask[], workflows: Map<string, WorkflowDef
     return repaired.task;
   });
   return { tasks: normalized, changed };
+}
+
+/** Inspection must not normalize stored tasks or flush pending history events. */
+export function readStoredTasks(root: string) {
+  return readJsonFile<HarnessTask[]>(root, tasksPath(root), []);
 }
 
 export async function listTasks(root: string): Promise<HarnessTask[]> {

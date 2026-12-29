@@ -1,11 +1,10 @@
-import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { pathExists } from "../core/infra/fs.ts";
 import { listProjects } from "../core/projects/registry.ts";
 import { engineeringReviews, interruptEngineeringDispatches } from "../core/storage/claims.ts";
 import type { JobReview } from "../shared/job-review.ts";
 import { withJobClaims } from "./claim-store.ts";
-import { attemptLineage, jobClaimKey } from "./job-identity.ts";
+import { attemptLineage, jobClaimKey, jobReviewId } from "./job-identity.ts";
 import type { HarnessRun } from "../core/types.ts";
 import { listAllRuns } from "../core/tasks/runs.ts";
 import type { AutonomyJob } from "./job-types.ts";
@@ -39,7 +38,7 @@ export async function listJobReviews(root: string): Promise<JobReview[]> {
     const project = projects.find(item => item.id === projectId);
     const title = jobId.replace(/-/g, " ");
     return {
-      id: createHash("sha256").update(JSON.stringify(attempt)).digest("hex"),
+      id: jobReviewId(attempt),
       jobId, ...(projectId ? { projectId } : {}),
       label: projectId ? `${project?.name ?? projectId} · ${title}` : title
     };
@@ -54,6 +53,7 @@ export type AutonomyJobWithRuntime = AutonomyJob & {
   isRunning: boolean;
   activeRunId?: string;
   needsReview: boolean;
+  reviewId?: string;
 };
 
 export async function attachAutonomyJobRuntime(
@@ -75,10 +75,12 @@ export async function attachAutonomyJobRuntime(
     const lineage = job.scopeId ? `project:${job.scopeId}:${job.id}` : job.id;
     const activeRunId = runningRunByJobId.get(lineage);
     const isRunning = inflight.has(lineage) || Boolean(activeRunId);
+    const review = pending.find(row => row.projectId === job.scopeId && row.jobId === job.id);
     return {
       ...job,
       isRunning,
-      needsReview: pending.some(row => row.projectId === job.scopeId && row.jobId === job.id),
+      needsReview: Boolean(review),
+      ...(review ? { reviewId: review.id } : {}),
       ...(activeRunId ? { activeRunId } : {})
     };
   });

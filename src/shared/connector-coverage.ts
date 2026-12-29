@@ -4,6 +4,7 @@ export interface DiscoveryCoverage {
   nextPage: number | null;
   continuation: string | null;
   issueLimit: boolean;
+  position?: { resourcePage: number; resourceIndex: number; issuePage: number };
 }
 
 export interface DiscoveryResult<T> {

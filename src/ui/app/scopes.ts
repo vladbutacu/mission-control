@@ -1,3 +1,4 @@
+import type { JobReview } from "../../shared/job-review.js";
 import { stateDomains, type StateDomain, type StateScope } from "../../shared/state-scopes.js";
 export type { StateScope } from "../../shared/state-scopes.js";
 
@@ -14,7 +15,14 @@ export function scopedDomains(scopes: StateScope[]): StateDomain[] {
   }))];
 }
 
-export function scopesForView(scopes: StateScope[], view: string): StateScope[] {
+export function scopesForView(
+  scopes: StateScope[], view: string, previous: JobReview[] = [], next: JobReview[] = []
+): StateScope[] {
+  // Task activity also fetches job reviews, including decisions made outside the dashboard.
+  if (view === "task" && (previous.length !== next.length ||
+    previous.some((review, i) => review.id !== next[i]?.id || review.projectId !== next[i]?.projectId))) {
+    return unionScopes(scopes, ["chrome"]);
+  }
   return view !== "task" && scopes.some(scope => scope.startsWith("task:"))
     ? unionScopes(scopes, ["tasks"])
     : scopes;

@@ -20,6 +20,8 @@ export function isClickUpApiUrl(rawUrl: string): boolean {
 }
 
 export interface ClickUpTaskSummary {
+  tags?: Array<{ name: string }>;
+  priority?: { priority: string } | null;
   id: string;
   name: string;
   markdown_description?: string;

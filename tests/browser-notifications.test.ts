@@ -256,8 +256,10 @@ it("renders job status and disables repeat dispatch until reviewed", async () =>
     renderToString(h(AutonomyJobRow, { job: { ...job, ...state }, scopeId: "proj-a" }));
   expect(render({ isRunning: true })).toContain("Running");
   expect(render({ lastStatus: "blocked" })).toContain("Failed");
-  const review = render({ needsReview: true });
+  const review = render({ needsReview: true, reviewId: "attempt" });
   expect(review).toContain("Awaiting review");
-  expect(review).toContain("jobs inspect project-self-improvement --project proj-a");
+  expect(review).toMatch(/<button[^>]*>Review<\/button>/);
+  expect(review).not.toContain("jobs inspect");
+  expect(render({ needsReview: true })).toContain("Review unavailable");
   expect(review).toMatch(/data-run-job="project-self-improvement"[^>]*disabled/);
 });

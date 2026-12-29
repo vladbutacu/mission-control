@@ -3,12 +3,14 @@
 @import "./attention.css";
 @import "./components.css";
 @import "./projects.css";
+@import "../features/projects/backlog.css";
 @import "./tasks.css";
 @import "./task-detail.css";
 @import "./workflow-canvas.css";
 @import "./workflow-activity.css";
 @import "./terminal.css";
 @import "./settings.css";
+@import "./settings-navigation.css";
 @import "./system.css";
 @import "./agents.css";
 @import "./overlays.css";

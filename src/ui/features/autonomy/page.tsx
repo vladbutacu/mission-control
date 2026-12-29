@@ -45,7 +45,7 @@ function jobsForScope(jobs: AutonomyJob[], scope: AutonomyScope): AutonomyJob[] 
 
 export function AutonomyJobRow({ job, scopeId }: { job: AutonomyJob; scopeId?: string }) {
   const lastLine = job.needsReview
-    ? `Review with mission-control jobs inspect ${job.id}${scopeId ? " --project " + scopeId : ""}`
+    ? "Mission Control could not confirm the job outcome."
     : job.lastSummary ?? job.description;
   const status = job.isRunning ? "Running" : job.needsReview ? "Awaiting review" : job.lastStatus === "blocked" ? "Failed" : "";
   const when = job.lastRunAt ? relativeTime(job.lastRunAt) : "never";
@@ -130,6 +130,16 @@ export function AutonomyJobRow({ job, scopeId }: { job: AutonomyJob; scopeId?: s
       </div>
       <div class="autonomy-when">{when}</div>
       <div class="autonomy-actions">
+        {job.needsReview && !job.reviewId && <span role="status">Review unavailable</span>}
+        {job.needsReview && job.reviewId && <button class="btn btn-sm btn-ghost" type="button" onClick={() => {
+          if (!job.reviewId) return;
+          const review = {
+            id: job.reviewId, jobId: job.id,
+            ...(scopeId ? { projectId: scopeId } : {}),
+            label: job.scopeLabel ? `${job.scopeLabel} · ${job.title}` : job.title
+          };
+          document.dispatchEvent(new CustomEvent("harness:open-job", { detail: review }));
+        }}>Review</button>}
         {job.isRunning ? <div class="autonomy-progress" aria-hidden="true" /> : null}
         {!isProject ? (
           <label class="autonomy-active" title="Activate or pause this job">

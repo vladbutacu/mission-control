@@ -1,3 +1,4 @@
+import { useCatalogState, useCatalogRail } from "@ui/shared/components/catalog-session.js";
 import { groupSkillsByCategory } from "../../../core/catalog/skill-categories.ts";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "@ui/data/api.js";
@@ -37,11 +38,11 @@ function useDebounced<T>(value: T, ms: number): T {
 }
 
 function SkillsView({ data, onCreated }: { data: SkillsResponse; onCreated: (name: string) => void }) {
-  const [query, setQuery] = useState("");
-  const [searchText, setSearchText] = useState(false);
-  const [selection, setSelection] = useState<Selection | null>(null);
+  const [query, setQuery] = useCatalogState("skills.query", "");
+  const [searchText, setSearchText] = useCatalogState("skills.searchText", false);
+  const [selection, setSelection] = useCatalogState<Selection | null>("skills.selection", null);
   const [creating, setCreating] = useState(false);
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => {
+  const [collapsed, setCollapsed] = useCatalogState<Set<string>>("skills.collapsed", () => {
     // Start collapsed: every category group plus the kernel group, except the default pick's.
     const ids = new Set<string>([KERNEL_GROUP_ID]);
     for (const skill of data.skills) ids.add(skill.category);
@@ -57,6 +58,7 @@ function SkillsView({ data, onCreated }: { data: SkillsResponse; onCreated: (nam
   const text = useGuardedLoad<SkillsResponse>(textKey, (key) =>
     api<SkillsResponse>(`/api/skills?q=${encodeURIComponent(key)}`)
   );
+  const rail = useCatalogRail("skills", text.status !== "loading");
   const textMatches = new Set(textKey && text.data?.textMatches ? text.data.textMatches : []);
   const filteredSkills = filterSkills(data.skills, query, textMatches);
   const groups = groupSkillsByCategory(filteredSkills);
@@ -129,7 +131,7 @@ function SkillsView({ data, onCreated }: { data: SkillsResponse; onCreated: (nam
   return (
     <div class="settings-embedded-panel catalog-view" id="skillsView" ref={rootRef}>
       <div class="catalog-shell">
-        <aside class="catalog-rail">
+        <aside ref={rail} class="catalog-rail">
           <CatalogListHead
             title="Skills"
             total={total}

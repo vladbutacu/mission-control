@@ -1,3 +1,4 @@
+import { inspectJobReview } from "../../autonomy/job-review-inspection.ts";
 import { manualRequest } from "../../autonomy/job-claims.ts";
 import { Router } from "express";
 
@@ -7,6 +8,13 @@ import { asyncRoute, param, type ServerOptions } from "./helpers.ts";
 
 export function createAutonomyRouter(options: ServerOptions): Router {
   const router = Router();
+
+  router.get(
+    "/autonomy/reviews/:id",
+    asyncRoute(async (req, res) => {
+      res.json(await inspectJobReview(options.root, param(req.params["id"], "id")));
+    })
+  );
 
   router.post(
     "/autonomy/jobs/:id/run",

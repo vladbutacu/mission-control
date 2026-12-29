@@ -59,9 +59,10 @@ describe("connector discovery", () => {
 
   it("keeps ClickUp native identity and excludes closed tasks", async () => {
     const tasks = await importClickUpTasks({ listId: "22", token: "token", fetchImpl: async () => Response.json({
-      tasks: [{ id: "a1", name: "open" }, { id: "a2", name: "closed", status: { type: "closed" } }]
+      tasks: [{ id: "a1", name: "open", tags: [{ name: "bug" }], priority: { priority: "high" } },
+        { id: "a2", name: "closed", status: { type: "closed" } }]
     }) });
-    expect(tasks.map(task => task.upstream)).toEqual([input.upstream]);
+    expect(tasks.map(task => task.upstream)).toEqual([{ ...input.upstream, listId: "22", labels: ["bug"], priority: "high" }]);
   });
 
   it("discovers GitLab issues only from the selected project and preserves the project-scoped IID", async () => {

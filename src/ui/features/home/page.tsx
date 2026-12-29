@@ -5,7 +5,7 @@ import { navigate } from "@ui/app/router.js";
 import { $ } from "@ui/shell/dom.js";
 import { icon } from "@ui/shell/icons.js";
 import { RUNNING_MENU_EVENT } from "@ui/shell/running-menu.js";
-import { attentionSections, runningTasks } from "./selectors.js";
+import { attentionQueue, runningTasks } from "./selectors.js";
 import { AttentionSectionBlock, Icon, JobReviewGroup } from "./attention-section.js";
 import { SetupChecklist } from "./setup-checklist.js";
 import { NotificationControl } from "./notification-control.js";
@@ -38,10 +38,7 @@ function AllClear({ running }: { running: number }) {
 function HomeView() {
   const projects = ui.data?.projects ?? [];
   const tasks = ui.data?.tasks ?? [];
-  const sections = attentionSections(tasks);
-  const tools = useToolConditions();
-  const reviews = ui.data?.jobReviews ?? [];
-  const total = reviews.length + sections.reduce((sum, section) => sum + section.tasks.length, 0) + tools.length;
+  const { sections, reviews, tools, total } = attentionQueue(tasks, ui.data?.jobReviews, useToolConditions());
   const wide = total >= 8;
   // Tools sit between Stalled and Resume in the urgency order.
   const beforeTools = sections.filter((s) => s.id !== "resumable");
@@ -71,7 +68,7 @@ function HomeView() {
             {afterTools.map((section) => <AttentionSectionBlock key={section.id} section={section} />)}
           </div>
         ) : (
-          <AllClear running={runningTasks(tasks).length} />
+          <AllClear running={runningTasks(tasks, sections).length} />
         )}
       </div>
     </div>

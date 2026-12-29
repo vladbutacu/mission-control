@@ -1,3 +1,4 @@
+import { useCatalogState, useCatalogRail } from "@ui/shared/components/catalog-session.js";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 
@@ -78,9 +79,10 @@ function WorkflowsView() {
   const [creating, setCreating] = useState(false);
   const [routing, setRouting] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [query, setQuery] = useState("");
-  const [selectedId, setSelectedId] = useState<string>("");
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => {
+  const rail = useCatalogRail("workflows");
+  const [query, setQuery] = useCatalogState("workflows.query", "");
+  const [selectedId, setSelectedId] = useCatalogState("workflows.selection", "");
+  const [collapsed, setCollapsed] = useCatalogState<Set<string>>("workflows.collapsed", () => {
     // Start collapsed except the group holding the default pick.
     const groups = groupWorkflowsByCategory(summaries);
     const first = summaries[0]?.id;
@@ -141,7 +143,7 @@ function WorkflowsView() {
   return (
     <div class="settings-embedded-panel catalog-view">
       <div class="catalog-shell">
-        <aside class="catalog-rail">
+        <aside ref={rail} class="catalog-rail">
           <CatalogListHead
             title="Workflows"
             total={summaries.length}

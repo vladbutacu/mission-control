@@ -2106,7 +2106,7 @@ describe("ui navigation restructure", () => {
 
     const home = await readFile(path.join(process.cwd(), "src/ui/features/home/page.tsx"), "utf8");
     expect(home).toContain("Needs you");
-    expect(home).toContain("attentionSections");
+    expect(home).toContain("attentionQueue");
     expect(home).not.toContain("project-picker");
   });
 
@@ -2448,7 +2448,13 @@ describe("project intake review preference layout", () => {
 });
 
 describe("settings v2 layout", () => {
-  const css = () => readFile(path.join(process.cwd(), "src/ui/styles/settings.css"), "utf8");
+  const css = async () => {
+    const styles = path.join(process.cwd(), "src/ui/styles");
+    const index = await readFile(path.join(styles, "index.css"), "utf8");
+    expect(index).toContain('@import "./settings-navigation.css";');
+    return (await Promise.all(["settings.css", "settings-navigation.css"].map(file =>
+      readFile(path.join(styles, file), "utf8")))).join("\n");
+  };
 
   it("stacks Tools & models through 1080px and splits list and detail from 1081px", async () => {
     const text = await css();
@@ -2490,6 +2496,13 @@ describe("settings v2 layout", () => {
       vi.unstubAllGlobals();
       await browser.close();
     }
+  });
+
+  it("keeps the Settings section switcher above a single catalog at desktop widths", async () => {
+    const text = await css();
+    expect(text).not.toMatch(/\.settings-rail-toggle\s*\{[^}]*display:\s*none/);
+    expect(text).not.toMatch(/\.catalog-view\.settings-view\s*\{[^}]*grid-template-columns:/);
+    expect(text).toMatch(/\.settings-rail-list\s*\{[^}]*max-height:[^}]*overflow:\s*auto/);
   });
 
   it("shows keyboard focus on rail links and tool items, and sheets dialogs on phones", async () => {
@@ -2553,7 +2566,7 @@ describe("catalog search, retry and reflow", () => {
     const desktop = css.slice(css.indexOf(".settings-embedded-panel > .catalog-shell {\n    flex: 1 1 0;"));
     expect(desktop).toMatch(/^[^}]*grid-template-columns:\s*minmax\(220px, 280px\) minmax\(0, 1fr\)/);
     expect(css).toMatch(/\.settings-embedded-panel\s*\{[^}]*container-type:\s*inline-size/);
-    // Settings menu + app nav leave too little width at 1081-1300px: stack there, keep both regions bounded.
+    // A wide app sidebar can leave the catalog too narrow for two columns.
     expect(css).toMatch(
       /@media \(min-width: 1081px\)\s*\{\s*@container \(max-width: 719px\)\s*\{\s*\.settings-embedded-panel > \.catalog-shell\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);[^}]*grid-template-rows:/
     );

@@ -1,9 +1,11 @@
+import { projectBacklogSnapshot } from "../../connectors/project-backlog.ts";
 import { manualRequest } from "../../autonomy/job-claims.ts";
 import { gitSignoffEnabled } from "../../core/infra/git.ts";
 import { Router } from "express";
 
 import {
   getProject,
+  readStoredProjects,
   listProjects,
   onboardProject,
   updateProject,
@@ -59,6 +61,40 @@ async function requireProject(root: string, projectId: string): Promise<void> {
 
 export function createProjectsRouter(options: ServerOptions): Router {
   const router = Router();
+
+  router.get("/projects/backlog/counts", asyncRoute(async (_req, res) => {
+    const { rows, connections } = await projectBacklogSnapshot(options.root);
+    const projects: Record<string, number> = {};
+    let unassigned = 0;
+    for (const row of rows) {
+      if (row.projectId) projects[row.projectId] = (projects[row.projectId] ?? 0) + 1;
+      else unassigned++;
+    }
+    res.json({ projects, unassigned, partial: connections.some(c => c.coverage?.complete === false) });
+  }));
+
+  router.get("/projects/:projectId/backlog", asyncRoute(async (req, res) => {
+    const id = param(req.params["projectId"], "projectId");
+    if (id !== "~unassigned" && !(await readStoredProjects(options.root)).some(project => project.id === id)) {
+      throw new Error(`Project not found: ${id}`);
+    }
+    const snapshot = await projectBacklogSnapshot(options.root);
+    const rows = snapshot.rows.filter(row => (row.projectId ?? "~unassigned") === id);
+    const source = typeof req.query["source"] === "string" ? req.query["source"] : "";
+    const label = typeof req.query["label"] === "string" ? req.query["label"] : "";
+    const search = typeof req.query["search"] === "string" ? req.query["search"].toLowerCase().trim() : "";
+    const scoped = rows.filter(row => !source || row.source === source);
+    const filtered = scoped.filter(row =>
+      (!label || row.labels.includes(label)) &&
+      (!search || [row.number, row.title, ...row.labels].some(value => value.toLowerCase().includes(search))));
+    const rawPage = Number(req.query["page"] ?? 1);
+    const size = 50;
+    const requestedPage = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1;
+    const page = Math.min(requestedPage, Math.max(1, Math.ceil(filtered.length / size)));
+    const connections = snapshot.connections;
+    res.json({ items: filtered.slice((page - 1) * size, page * size), total: filtered.length,
+      count: scoped.length, labels: [...new Set(rows.flatMap(row => row.labels))].sort(), page, size, connections });
+  }));
 
   router.get(
     "/projects",

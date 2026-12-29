@@ -15,6 +15,7 @@ import { RunsPanel } from "@ui/features/runs/page.js";
 import { intakeMessagePayload, type IntakeReviewPreference } from "@ui/features/projects/intake-review.js";
 import { forgeReviewSection } from "@ui/features/home/selectors.js";
 import { AttentionSectionBlock } from "@ui/features/home/attention-section.js";
+import { ProjectBacklog } from "./backlog.js";
 import { ProjectTickets } from "./project-tickets.js";
 import type { HarnessAttachment, IntakeSession, ProjectSummary, QuickStart, QuickstartsFile } from "@ui/app/types.js";
 
@@ -22,6 +23,7 @@ let projectHost: HTMLElement | null = null;
 
 const PROJECT_TAB_DEFS: Array<{ id: ProjectTab; label: string }> = [
   { id: "overview", label: "Overview" },
+  { id: "backlog", label: "Backlog" },
   { id: "runs", label: "Runs" },
   { id: "autonomy", label: "Autonomy" },
   { id: "memory", label: "Memory" },
@@ -305,6 +307,7 @@ function ProjectOverview({ project }: { project: ProjectSummary }) {
   return (
     <>
       {forgeReview.tasks.length ? <AttentionSectionBlock section={forgeReview} projectScoped /> : null}
+      <button class="btn" type="button" onClick={() => navigate("project", project.id, { projectTab: "backlog" })}>Open backlog</button>
       <ProjectIntake project={project} />
       <ProjectTickets tasks={tasks} />
     </>
@@ -312,6 +315,7 @@ function ProjectOverview({ project }: { project: ProjectSummary }) {
 }
 
 function ProjectTabPanel({ project, tab }: { project: ProjectSummary; tab: ProjectTab }) {
+  if (tab === "backlog") return <ProjectBacklog projectId={project.id} />;
   if (tab === "runs") {
     return <RunsPanel projectId={project.id} />;
   }
@@ -368,6 +372,10 @@ function mountProject(): void {
   const root = $("#viewContent");
   if (!root) return;
   projectHost = root;
+  if (ui.taskId === "~unassigned") {
+    render(<div class="view project-view"><header class="view-header"><h1>Unassigned</h1></header><ProjectBacklog projectId="~unassigned" /></div>, root);
+    return;
+  }
   const project = (ui.data?.projects ?? []).find((candidate) => candidate.id === ui.taskId);
   if (!project) {
     render(

@@ -1,3 +1,4 @@
+import { CatalogSession } from "@ui/shared/components/catalog-session.js";
 import type { HarnessSettings } from "../../../core/settings.ts";
 import { useEffect, useState } from "preact/hooks";
 import { render } from "preact";
@@ -17,7 +18,9 @@ import { AppearanceSection } from "./appearance-section.js";
 import { SettingsRail } from "./chrome.js";
 import { PluginsPanel } from "./plugins.js";
 import { DirectorySection, RepositoriesSection } from "./projects-section.js";
-import { CATALOG_TABS, locateSection, railLabel } from "./sections.js";
+import { CATALOG_TABS, locateSection } from "./sections.js";
+
+const catalogSession = new Map<string, unknown>();
 
 const DEFAULT_SETTINGS: HarnessSettings = {
   defaultAgent: "grok",
@@ -61,32 +64,31 @@ function SettingsView({ pending }: { pending: boolean }) {
     <div class="view catalog-view settings-view">
       <SettingsRail active={ui.settingsSection} />
       <div class="settings-main">
-      <h1 class="settings-pagetitle">{railLabel(ui.settingsSection)}</h1>
-      <div class={`settings-body${catalog ? " settings-body-catalog" : ""}`}>
-        {pending ? <div role="status" aria-busy="true" aria-label="Preparing settings" /> : catalog ? (
-          <main class="catalog-detail settings-detail-system">
-            <div class="catalog-detail-inner settings-system-inner">
-              {tab === "connectors" ? <ConnectorsPanel /> : null}
-              {tab === "skills" ? <SkillsPanel /> : null}
-              {tab === "workflows" ? <WorkflowsPanel /> : null}
-            </div>
-          </main>
-        ) : (
-          <main class="settings-page">
-            {tab === "agents" && current === "assistant" ? <AssistantSettings /> : null}
-            {tab === "agents" && current === "defaults" ? <AgentDefaults settings={settings} applyPatch={applyPatch} /> : null}
-            {tab === "agents" && current === "tools" ? <ToolsAndModels /> : null}
-            {tab === "projects" && current === "repositories" ? <RepositoriesSection /> : null}
-            {tab === "projects" && current === "directory" ? <DirectorySection settings={settings} applyPatch={applyPatch} /> : null}
-            {tab === "plugins" ? <PluginsPanel /> : null}
-            {tab === "system" && current === "jobs" ? <MaintenancePanel /> : null}
-            {tab === "system" && current === "appearance" ? (
-              <AppearanceSection theme={theme} onChange={(next) => { setThemeValue(next); void applyPatch({ theme: next }); }} />
-            ) : null}
-            {tab === "system" && current === "about" ? <AboutSettings root={ui.data?.root ?? ""} /> : null}
-          </main>
-        )}
-      </div>
+        <div class={`settings-body${catalog ? " settings-body-catalog" : ""}`}>
+          {pending ? <div role="status" aria-busy="true" aria-label="Preparing settings" /> : catalog ? (
+            <main class="catalog-detail settings-detail-system">
+              <div class="catalog-detail-inner settings-system-inner">
+                {tab === "connectors" ? <ConnectorsPanel /> : null}
+                {tab === "skills" ? <SkillsPanel /> : null}
+                {tab === "workflows" ? <WorkflowsPanel /> : null}
+              </div>
+            </main>
+          ) : (
+            <main class="settings-page">
+              {tab === "agents" && current === "assistant" ? <AssistantSettings /> : null}
+              {tab === "agents" && current === "defaults" ? <AgentDefaults settings={settings} applyPatch={applyPatch} /> : null}
+              {tab === "agents" && current === "tools" ? <ToolsAndModels /> : null}
+              {tab === "projects" && current === "repositories" ? <RepositoriesSection /> : null}
+              {tab === "projects" && current === "directory" ? <DirectorySection settings={settings} applyPatch={applyPatch} /> : null}
+              {tab === "plugins" ? <PluginsPanel /> : null}
+              {tab === "system" && current === "jobs" ? <MaintenancePanel /> : null}
+              {tab === "system" && current === "appearance" ? (
+                <AppearanceSection theme={theme} onChange={(next) => { setThemeValue(next); void applyPatch({ theme: next }); }} />
+              ) : null}
+              {tab === "system" && current === "about" ? <AboutSettings root={ui.data?.root ?? ""} /> : null}
+            </main>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -95,5 +97,5 @@ function SettingsView({ pending }: { pending: boolean }) {
 export function renderSettingsView(pending = false): void {
   const root = $("#viewContent");
   if (!root) return;
-  render(<SettingsView pending={pending} />, root);
+  render(<CatalogSession.Provider value={catalogSession}><SettingsView pending={pending} /></CatalogSession.Provider>, root);
 }

@@ -196,6 +196,7 @@ export interface AutonomyJob {
   lastRunAt?: string;
   lastSummary?: string;
   needsReview?: boolean;
+  reviewId?: string;
   lastStatus?: "blocked" | "completed";
   isRunning?: boolean;
   activeRunId?: string;
