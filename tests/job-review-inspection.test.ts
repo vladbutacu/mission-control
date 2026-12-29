@@ -66,7 +66,7 @@ it("inspects only the selected attempt and reports an expired review without sub
     const target = { role: "operator", scope: "project", projectId: "one", jobId: "project-self-improvement" } as const;
     const lease = await inspectJobDispatch(root, target);
     await reconcileJobDispatch(root, target, lease!, "retry");
-    expect(await inspectJobReview(root, selected.id)).toEqual({ status: "resolved" });
+    expect(await inspectJobReview(root, selected.id)).toMatchObject({ status: "resolved", decision: "retry" });
     expect((await listJobReviews(root)).map(row => row.projectId)).toEqual(["two"]);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

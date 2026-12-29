@@ -1,3 +1,7 @@
+import { backlogReadiness, markDependencyCycles } from "./issue-readiness.ts";
+import { groupAssignments, sourceResolver, type SourceDecisions } from "./source-placement.ts";
+import { stat } from "node:fs/promises";
+import { join } from "node:path";
 import { readStoredProjects, type ProjectRecord } from "../core/projects/registry.ts";
 import { readStoredTasks } from "../core/tasks/store.ts";
 import type { DiscoveryCoverage } from "../shared/connector-coverage.ts";
@@ -10,19 +14,13 @@ import { readConnectionSnapshot } from "./store.ts";
 type Input = { title: string; upstream: UpstreamIssue };
 type Snapshot = { connection: ConnectorConnection; checkedAt: string; complete: boolean; inputs: Input[]; verifiedAt?: Record<string, string> | undefined; count?: number | undefined };
 
-export function projectBacklogRows(snapshots: Snapshot[], projects: ProjectRecord[], tasks: HarnessTask[], origins: Map<string, string>, legacyOwners = new Map<string, string>()) {
+export function projectBacklogRows(snapshots: Snapshot[], projects: ProjectRecord[], tasks: HarnessTask[], origins: Map<string, string>, legacyOwners = new Map<string, string>(),
+  decisions: SourceDecisions = {}, unavailable = new Set<string>(), connections = snapshots.map(s => s.connection)) {
   const lookup = indexIssueLinks(tasks, legacyOwners);
-  const defaults = new Map<string, string | undefined>();
-  const resolveRepo = (key: string) => {
-    if (defaults.has(key)) return defaults.get(key);
-    const explicit = projects.filter(p => p.repositoryUrl?.toLowerCase() === key);
-    const matches = explicit.length ? explicit : projects.filter(p => !p.repositoryUrl && origins.get(p.id) === key);
-    const id = matches.length === 1 && matches[0]?.status === "active" ? matches[0].id : undefined;
-    defaults.set(key, id);
-    return id;
-  };
-  const rows = new Map<string, {
-    key: string; connectionId: string; source: UpstreamIssue["provider"]; number: string; title: string;
+  const resolve = sourceResolver(projects, origins, connections, decisions, unavailable);
+  const rows = new Map<string, ReturnType<typeof backlogReadiness> & {
+    placement: ReturnType<typeof resolve>; description: string | undefined;
+    key: string; startKey: string; connectionId: string; source: UpstreamIssue["provider"]; number: string; title: string;
     url: string; labels: string[]; priority: string | undefined; updatedAt: string | undefined; checkedAt: string;
     stale: boolean; projectId: string | undefined; taskId: string | undefined; ambiguousLink: boolean;
   }>();
@@ -30,27 +28,18 @@ export function projectBacklogRows(snapshots: Snapshot[], projects: ProjectRecor
     const issue = input.upstream;
     if (issue.connectionId !== snapshot.connection.id || issue.provider !== snapshot.connection.providerId) continue;
     const key = issueIdentity(issue);
-    const repo = repositoryKey(issue.provider, issue.url);
-    const config = snapshot.connection.config.clickup;
-    const memberships = issue.listIds ?? (issue.listId ? [issue.listId] : []);
-    const bindings = memberships.map(listId => {
-      const subscribed = config?.listId === listId || config?.subscribedListIds?.includes(listId);
-      return subscribed ? config?.listProjectBindings?.[listId] : undefined;
-    });
-    const bound = bindings.length && bindings.every(id => id === bindings[0]) ? bindings[0] : undefined;
-    const projectId = issue.provider === "clickup"
-      ? projects.find(p => p.id === bound && p.status === "active")?.id
-      : repo ? resolveRepo(repo) : undefined;
+    const placement = resolve(snapshot.connection, issue);
+    const projectId = placement.projectId;
     const verifiedAt = snapshot.verifiedAt?.[issueKey(issue)];
     const checkedAt = verifiedAt ?? snapshot.checkedAt;
     const stale = (!snapshot.complete && index >= (snapshot.count ?? 0)) ||
       Date.now() - Date.parse(checkedAt) > 15 * 60 * 1000;
     const match = lookup(issue, checkedAt);
     if (!match) continue;
-    const row = { key, connectionId: snapshot.connection.id, source: issue.provider, number: issue.id,
+    const row = { key, startKey: issueKey(issue), connectionId: snapshot.connection.id, source: issue.provider, number: issue.id,
       title: input.title, url: issue.url, labels: issue.labels ?? [], priority: issue.priority,
       updatedAt: issue.updatedAt, checkedAt, stale,
-      projectId, ...match };
+      projectId, placement, description: issue.description, ...backlogReadiness(issue), ...match };
     const previous = rows.get(key);
     // A task in multiple lists cannot be routed when their bindings disagree.
     if (previous && previous.projectId !== projectId) row.projectId = undefined;
@@ -104,6 +93,7 @@ export async function projectBacklogSnapshot(root: string) {
   if (needsOrigins) await Promise.all(projects.filter(p => !p.repositoryUrl).map(async p => {
     const origin = await cachedOrigin(p);
     const ref = origin && parseRemoteRepoRef(origin);
+    if (origin && !ref) origins.set(p.id, "unsupported");
     if (ref) origins.set(p.id, `https://${ref.host}/${ref.slug}`.toLowerCase());
   }));
   const tasks = await readStoredTasks(root);
@@ -115,11 +105,19 @@ export async function projectBacklogSnapshot(root: string) {
   }
   const current = await readStoredProjects(root);
   if (JSON.stringify(projects) !== JSON.stringify(current)) throw new Error("Projects changed. Refresh the backlog.");
+  const unavailable = new Set<string>();
+  if (snapshots.some(s => s.cache?.inputs.length)) {
+    await Promise.all(projects.map(async project => {
+      const marker = await stat(join(project.repoPath, ".git")).catch(() => undefined);
+      if (!marker?.isDirectory() && !marker?.isFile()) unavailable.add(project.id);
+    }));
+  }
   const rows = projectBacklogRows(snapshots.flatMap(({ connection, cache }) => cache ? [{
     connection, checkedAt: cache.checkedAt, complete: cache.coverage?.complete === true,
-    inputs: cache.inputs, verifiedAt: cache.verifiedAt, count: cache.progress?.count
-  }] : []), projects, tasks, origins, legacyOwners);
+    inputs: markDependencyCycles(cache.inputs), verifiedAt: cache.verifiedAt, count: cache.progress?.count
+  }] : []), projects, tasks, origins, legacyOwners, connectionSnapshot.sourceDecisions, unavailable, connections);
   const sources: Array<{ id: string; source: ConnectorConnection["providerId"]; coverage: DiscoveryCoverage | null }> =
     snapshots.map(({ connection, cache }) => ({ id: connection.id, source: connection.providerId, coverage: cache?.coverage ?? null }));
-  return { rows, connections: sources };
+  const groups = groupAssignments(rows, connections, connectionSnapshot.sourceDecisions);
+  return { rows, connections: sources, groups, projects, connectionSnapshot };
 }

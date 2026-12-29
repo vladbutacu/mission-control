@@ -10,6 +10,7 @@ import type { HarnessTask } from "@ui/app/types.js";
 import type { RoutingDecisionView } from "../../../../core/runs/routing-decision.ts";
 
 import { EditDialog, EditField } from "@ui/shared/components/edit-dialog.js";
+import { ContractDialog, supportsContract } from "./contract-dialog.js";
 import { CheckDetails } from "./check-details.js";
 import { BlockedRecovery, canRetryWithAnotherAgent } from "./blocked-recovery.js";
 import { RepoBindingRecovery } from "./repo-binding-recovery.js";
@@ -34,6 +35,7 @@ function ActionButton({ spec, primary }: { spec: PrimaryActionSpec; primary: boo
 function PlanActions({ task }: { task: HarnessTask }) {
   const [open, setOpen] = useState(false);
   const [feedback, setFeedback] = useState("");
+  const [contractOpen, setContractOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const version = task.workflowRun?.planDecision?.version;
   if (version === undefined) return null;
@@ -55,10 +57,25 @@ function PlanActions({ task }: { task: HarnessTask }) {
         <button class="btn" type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
           Request changes…
         </button>
-        <button class="btn btn-primary" type="button" disabled={busy} onClick={() => void run(() => approvePlanVersion(task.id, version))}>
-          Approve plan
-        </button>
+        {supportsContract(task, workflowForTask(task)) && (
+          <button class="btn" type="button" disabled={busy} onClick={() => setContractOpen(true)}>
+            {task.workflowRun?.executionContract ? "Review contract…" : "Approve with contract…"}
+          </button>
+        )}
+        {!task.workflowRun?.executionContract && (
+          <button class="btn btn-primary" type="button" disabled={busy} onClick={() => void run(() => approvePlanVersion(task.id, version))}>
+            Approve plan
+          </button>
+        )}
       </span>
+      {contractOpen && (
+        <ContractDialog initial={task.workflowRun?.executionContract} busy={busy} onClose={() => setContractOpen(false)}
+          onApprove={contract => run(async () => {
+            const ok = await approvePlanVersion(task.id, version, contract);
+            if (ok) setContractOpen(false);
+            return ok;
+          })} />
+      )}
       {open ? (
         <div class="tk-sig-more">
           <label class="tk-field">
@@ -232,7 +249,7 @@ export function TicketSignalBand({
         {signal.mode === "interactive" ? <InteractiveActions task={task} stop={signal.action} /> : null}
       </div>
       {signal.mode === "review-rework" && signal.action ? <ReviewReworkActions task={task} action={signal.action} /> : null}
-      {signal.mode === "plan" ? <PlanActions task={task} /> : null}
+      {signal.mode === "plan" ? <PlanActions key={task.id + ":" + task.workflowRun?.planDecision?.version} task={task} /> : null}
       {signal.mode === "quota" && routing?.blocked ? <QuotaActions task={task} blocked={routing.blocked} /> : null}
       {signal.mode === "failed" ? <FailedActions task={task} /> : null}
     </section>

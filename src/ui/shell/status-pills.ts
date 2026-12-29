@@ -1,3 +1,4 @@
+import { backlogCounts } from "./backlog-counts.js";
 import { ui } from "@ui/app/state.js";
 import { navigate } from "@ui/app/router.js";
 import { attentionQueue, runningTasks } from "@ui/features/home/selectors.js";
@@ -14,7 +15,7 @@ import { isRunningMenuOpen, toggleRunningMenu, updateRunningMenu } from "@ui/she
 export function statusPillsHtml(): string {
   if (!ui.tasksReady) return '<span class="status-pill" role="status">Loading tasks…</span>';
   const tasks = ui.data?.tasks ?? [];
-  const { total: need, sections } = attentionQueue(tasks, ui.data?.jobReviews, openToolConditions());
+  const { total: need, sections } = attentionQueue(tasks, ui.data?.jobReviews, openToolConditions(), backlogCounts()?.groups);
   const running = runningTasks(tasks, sections).length;
   const spin = icon("spinner", 13, "icon spin");
   const runChip = running > 0

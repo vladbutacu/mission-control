@@ -116,13 +116,14 @@ export async function preparePlanRefinementTurn(root: string, taskId: string): P
 }
 
 export async function approvePlanForImplementation(
-  root: string, taskId: string, version?: number, actor = "unknown"
+  root: string, taskId: string, version?: number, actor = "unknown", contract?: unknown
 ): Promise<HarnessTask> {
   const task = await getTask(root, taskId);
   if (!task?.workflowRun) throw new EntityNotFoundError("task", taskId);
 
   const workflow = await loadWorkflow(root, task.workflowRun.workflowId);
-  if (task.workflowRun.reviewPolicy) return approveVersionedPlan(root, taskId, workflow, version, actor);
+  if (task.workflowRun.reviewPolicy) return approveVersionedPlan(root, taskId, workflow, version, actor, contract);
+  if (contract !== undefined) throw new PlanDecisionConflict("Execution contracts require versioned plan approval.");
   if (task.workflowRun.executionPolicy) {
     throw new PlanDecisionConflict(`${workflow.name} does not declare a plan review step.`);
   }

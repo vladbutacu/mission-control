@@ -1,3 +1,5 @@
+import * as dependencies from "../src/connectors/issue-dependencies.ts";
+import { boundList } from "./helpers/clickup-project.ts";
 import { execSync } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -46,7 +48,7 @@ async function connectClickUpList(root: string): Promise<void> {
     authMethod: "token",
     accountLabel: "Workspace",
     connectedAt: new Date().toISOString(),
-    config: { clickup: { subscribedListIds: ["list-1"] } }
+    config: { clickup: await boundList(root) }
   });
 }
 
@@ -106,6 +108,7 @@ describe("ClickUp polling sync", () => {
   let root: string;
 
   beforeEach(async () => {
+    vi.spyOn(dependencies, "readIssueDependencies").mockResolvedValue({ complete: true, blockers: [], blocking: [] });
     // Task creation starts this write in the background, which can race fixture cleanup.
     vi.spyOn(autoCapture, "captureProjectContextFromTask").mockResolvedValue(null);
     root = await mkdtemp(path.join(tmpdir(), "harness-clickup-sync-"));
@@ -173,7 +176,7 @@ describe("ClickUp polling sync", () => {
       authMethod: "token",
       accountLabel: "Workspace",
       connectedAt: new Date().toISOString(),
-      config: { clickup: { teamId: "team-1", subscribedListIds: ["list-1"] } }
+      config: { clickup: { teamId: "team-1", ...await boundList(root) } }
     });
 
     const fetchImpl = async (input: string | URL | Request) => {
@@ -259,7 +262,7 @@ describe("ClickUp polling sync", () => {
       authMethod: "token",
       accountLabel: "Workspace",
       connectedAt: new Date().toISOString(),
-      config: { clickup: { subscribedListIds: ["list-1"] } }
+      config: { clickup: await boundList(root) }
     });
 
     const fetchImpl = async (input: string | URL | Request) => {
@@ -289,7 +292,7 @@ describe("ClickUp polling sync", () => {
       authMethod: "token",
       accountLabel: "Workspace",
       connectedAt: new Date().toISOString(),
-      config: { clickup: { subscribedListIds: ["list-1"] } }
+      config: { clickup: await boundList(root) }
     });
     await updateClickUpSyncState(root, (state) => ({
       ...state,
@@ -335,7 +338,7 @@ describe("ClickUp polling sync", () => {
       authMethod: "token",
       accountLabel: "Workspace",
       connectedAt: new Date().toISOString(),
-      config: { clickup: { subscribedListIds: ["list-1"] } }
+      config: { clickup: await boundList(root) }
     });
     await updateClickUpSyncState(root, (state) => ({
       ...state,
@@ -434,7 +437,7 @@ describe("ClickUp polling sync", () => {
     const vault = new MemoryConnectorVault();
     for (const id of ["left", "right"]) {
       await saveConnection(root, { id, providerId: "clickup", status: "connected", authMethod: "token",
-        connectedAt: new Date().toISOString(), config: { clickup: { subscribedListIds: ["shared"] } } });
+        connectedAt: new Date().toISOString(), config: { clickup: await boundList(root, "shared") } });
       await vault.set(id, { accessToken: id });
     }
     const fetchImpl: typeof fetch = async (input, init) => {
@@ -460,7 +463,7 @@ describe("ClickUp polling sync", () => {
     await connectClickUpList(root);
     const fetchImpl = async (input: string | URL | Request) => {
       if (String(input).includes("/list/list-1/task")) {
-        await updateConnectionConfig(root, "conn-clickup", { clickup: { subscribedListIds: ["list-1"],
+        await updateConnectionConfig(root, "conn-clickup", { clickup: { ...await boundList(root),
           cachedResources: [{ id: "list-1", label: "Workspace" }], resourcesSyncedAt: new Date().toISOString() } });
         return json({ tasks: [{ id: "inbound", name: "Managed", description: "@omc example" }] });
       }
@@ -660,7 +663,7 @@ describe("ClickUp polling sync", () => {
       authMethod: "token",
       accountLabel: "Workspace",
       connectedAt: new Date().toISOString(),
-      config: { clickup: { subscribedListIds: ["list-1"] } }
+      config: { clickup: await boundList(root) }
     });
 
     const result = await runClickUpTicketSync(root, {
@@ -698,7 +701,7 @@ describe("ClickUp polling sync", () => {
       authMethod: "token",
       accountLabel: "Workspace",
       connectedAt: new Date().toISOString(),
-      config: { clickup: { subscribedListIds: ["list-1"] } }
+      config: { clickup: await boundList(root) }
     });
 
     const attachmentBytes = Buffer.from("%PDF-1.4 clickup brief");
@@ -814,7 +817,7 @@ describe("ClickUp polling sync", () => {
       authMethod: "token",
       accountLabel: "Workspace",
       connectedAt: new Date().toISOString(),
-      config: { clickup: { subscribedListIds: ["list-1"] } }
+      config: { clickup: await boundList(root) }
     });
 
     const downloadHeaders: Array<Record<string, string>> = [];
@@ -866,7 +869,7 @@ describe("ClickUp polling sync", () => {
       authMethod: "token",
       accountLabel: "Workspace",
       connectedAt: new Date().toISOString(),
-      config: { clickup: { subscribedListIds: ["list-1"] } }
+      config: { clickup: await boundList(root) }
     });
 
     const downloadHeaders: Array<Record<string, string>> = [];
@@ -1003,7 +1006,7 @@ describe("ClickUp polling sync", () => {
       authMethod: "token",
       accountLabel: "Workspace",
       connectedAt: new Date().toISOString(),
-      config: { clickup: { subscribedListIds: ["list-1"] } }
+      config: { clickup: await boundList(root) }
     });
 
     let flakyAttempts = 0;
@@ -1092,7 +1095,7 @@ describe("ClickUp polling sync", () => {
       authMethod: "token",
       accountLabel: "Workspace",
       connectedAt: new Date().toISOString(),
-      config: { clickup: { subscribedListIds: ["list-1"] } }
+      config: { clickup: await boundList(root) }
     });
 
     const fetchImpl = async (input: string | URL | Request) => {

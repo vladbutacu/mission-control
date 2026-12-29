@@ -16,6 +16,7 @@ interface DiscoveredIssue {
   key: string;
   title: string;
   url: string;
+  readiness?: "ready" | "blocked" | "unverified";
   taskId?: string;
   ambiguousLink?: boolean;
   fetchedThisScan?: boolean;
@@ -184,6 +185,9 @@ export function IssueDiscoveryPanel({ connectionId, provider, disabled }: {
         <div key={issue.key} class="edit-row is-static connector-import-row">
           <div class="edit-row-main">
             <SourceTitle provider={provider} url={issue.url} title={issue.title} />
+            {issue.readiness && issue.readiness !== "ready" && <small>
+              {issue.readiness === "blocked" ? "Open blockers prevent starting." : "Dependencies need verification. Sync to refresh."}
+            </small>}
             {partial && issue.fetchedThisScan === false && <small>
               Earlier sync{issue.verifiedAt ? ` · ${new Date(issue.verifiedAt).toLocaleString()}` : ""}
             </small>}
@@ -193,7 +197,7 @@ export function IssueDiscoveryPanel({ connectionId, provider, disabled }: {
               onClick={() => navigate("task", issue.taskId)}>Open ticket</button>
           ) : (
             <button type="button" class="btn btn-sm" aria-label={`Start work on ${issue.title}`}
-              disabled={starting !== null || syncing} aria-busy={starting === issue.key} onClick={() => void start(issue)}>
+              disabled={disabled || starting !== null || syncing || issue.readiness !== "ready"} aria-busy={starting === issue.key} onClick={() => void start(issue)}>
               {starting === issue.key ? "Starting…" : "Start work"}
             </button>
           )}

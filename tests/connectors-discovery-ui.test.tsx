@@ -23,7 +23,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const issue = { key: "gh:hello:1", title: "Repair pagination", url: "https://github.com/acme/hello/issues/1" };
+const issue = { readiness: "ready", key: "gh:hello:1", title: "Repair pagination", url: "https://github.com/acme/hello/issues/1" };
 const pr = { id: "local-pr", title: "Update node", url: "https://github.com/acme/hello/pull/2" };
 
 async function mount() {

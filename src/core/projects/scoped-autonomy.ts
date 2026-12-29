@@ -203,11 +203,12 @@ export async function runProjectJob(
   root: string,
   projectId: string,
   jobName: string,
-  options: JobInvocation & { runner?: AgentRunner } = {}
+  options: JobInvocation & { runner?: AgentRunner; expectedFailureAt?: string } = {}
 ): Promise<AutonomyRunResult> {
   let project: ProjectRecord;
   return runClaimedJob({
     root, file: projectJobsPath(root, projectId), lineage: scopedJobId(projectId, jobName), invocation: options,
+    ...(options.expectedFailureAt !== undefined ? { expectedFailureAt: options.expectedFailureAt } : {}),
     async current() {
       const selected = await getProject(root, projectId);
       if (!selected) throw new Error(`Project not found: ${projectId}`);

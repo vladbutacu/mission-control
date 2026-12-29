@@ -25,6 +25,7 @@ interface GithubIssue {
   html_url: string;
   labels?: ({ name?: string } | string)[];
   updated_at?: string;
+  body?: string;
 }
 
 function listGithubRepos(token: string, fetchImpl: FetchLike, options: ResourcePageOptions) {
@@ -121,6 +122,7 @@ export async function importGithubIssues(options: ResourcePageOptions & {
         description: bound.description, agent: "claude", source: "github",
         upstream: { provider: "github", project: repo.full_name, id: String(issue.number), url: issue.html_url,
           ...(Array.isArray(issue.labels) && { labels: issue.labels.flatMap(label => typeof label === "string" ? [label] : typeof label?.name === "string" ? [label.name] : []) }),
+          ...(typeof issue.body === "string" && { description: issue.body }),
           ...(typeof issue.updated_at === "string" && { updatedAt: issue.updated_at }) },
         links: [{ label: `#${issue.number}`, url: issue.html_url }], targets: bound.targets
       });

@@ -121,7 +121,7 @@ function advanceWithPlan(context: PlanningCompletion, run: WorkflowRun, plan: Pl
 
   const resolvedByInvestigation = policy.mode === "investigate" && !policy.openDecision &&
     !policy.uncertainty && plan.recommendation?.mode === "final_only";
-  const canProceedWithoutReview = !policy.mandatory && (policy.mode === "final_only" || resolvedByInvestigation) &&
+  const canProceedWithoutReview = !run.executionContract && !policy.mandatory && (policy.mode === "final_only" || resolvedByInvestigation) &&
     plan.scope === "unchanged" && plan.openDecision === null &&
     (!plan.recommendation || plan.recommendation.mode === "final_only");
   if (canProceedWithoutReview) {

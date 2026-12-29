@@ -1,3 +1,4 @@
+import { assertContractDelivery } from "./execution-contract.ts";
 import { getTask, updateTask } from "../core/tasks/tasks.ts";
 import type { HarnessTask } from "../core/types.ts";
 import { defaultBaseBranch, type PreparedWorkspace } from "../core/worktrees/worktrees.ts";
@@ -19,6 +20,7 @@ export async function publishReviewedRevision(
       review?.decision !== "approved" || review.revision !== candidate.revision || review.baseRevision !== base.revision) {
     throw new Error("Publication requires an approved local review of the checked revision and base.");
   }
+  await assertContractDelivery(task, cwd);
   const current = await assertLocalCandidate(workspace, candidate);
   const authorized = (latest: HarnessTask | undefined): latest is HarnessTask =>
     Boolean(latest?.workflowRun?.currentStepId === flow.publishStepId &&
@@ -53,7 +55,9 @@ export async function publishReviewedRevision(
     return false;
   };
   if (current.remoteRevision !== candidate.revision) {
-    if (!authorized(await getTask(root, task.id))) return null;
+    const latest = await getTask(root, task.id);
+    if (!authorized(latest)) return null;
+    await assertContractDelivery(latest, cwd);
     if ((await assertLocalCandidate(workspace, candidate)).remoteRevision !== local.remoteRevision) {
       throw new Error("The remote task branch changed after local review.");
     }

@@ -18,7 +18,7 @@ export interface DiscoveryCache<T> {
   progress?: { version?: 2; keys: string[]; count: number; started: string; page?: PageProgress; issue?: IssuePosition; boundary?: ResourceBoundary };
 }
 
-function cachePath(connectionId: string, kind: Kind): string {
+export function discoveryCachePath(connectionId: string, kind: Kind): string {
   const id = createHash("sha256").update(connectionId).digest("hex");
   return `data/state/discovered-${kind}/${id}.json`;
 }
@@ -72,7 +72,7 @@ export async function cachedDiscovery<T>(root: string, connection: ConnectorConn
   const matches = (await readConnectionSnapshot(root)).connections.filter(row => row.id === connection.id);
   const active = matches.length === 1 ? matches[0] : undefined;
   if (!active || active.status !== "connected" || !sameScope(scopeKey(active), scopeKey(connection))) return null;
-  const cached = await readJsonFile<DiscoveryCache<T> | null>(root, cachePath(connection.id, kind), null);
+  const cached = await readJsonFile<DiscoveryCache<T> | null>(root, discoveryCachePath(connection.id, kind), null);
   if (!cached || !matchesCache(cached, connection)) return null;
   if (cached.coverage?.complete === false && cached.progress?.version !== 2) {
     const { progress: _progress, ...retained } = cached;
@@ -86,7 +86,7 @@ export async function scanDiscovery<T>(
   root: string, connection: ConnectorConnection, kind: Kind, continuation: string | undefined,
   key: (item: T) => string, fetchSlice: (options: ScanOptions) => Promise<T[]>
 ): Promise<DiscoveryCache<T> & { sliceKeys: string[] }> {
-  const path = cachePath(connection.id, kind);
+  const path = discoveryCachePath(connection.id, kind);
   const scope = scopeKey(connection);
   const attempt = randomUUID();
   const empty: DiscoveryCache<T> = { checkedAt: new Date().toISOString(), scope, inputs: [] };

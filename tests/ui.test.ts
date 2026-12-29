@@ -2735,3 +2735,9 @@ it("keeps memory details beside the graph only when both fit", () => {
   expect(css).toMatch(/\.memory-explorer \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto/);
   expect(css).toMatch(/@container memory \(max-width: 700px\) \{\s*\.personal \.memory-panel \{[^}]*position: absolute/);
 });
+
+it("keeps autonomy job names readable alongside status and policy chips", () => {
+  const css = readFileSync("src/ui/styles/shell.css", "utf8");
+  expect(css).toMatch(/\.autonomy-job\s*\{[^}]*flex-wrap:\s*wrap/);
+  expect(css).toMatch(/\.autonomy-title\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere/);
+});

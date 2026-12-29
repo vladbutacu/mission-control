@@ -21,6 +21,7 @@ import {
 import type { HarnessTask } from "../../core/types.ts";
 import { createOperationRunner } from "../../runners/operation-runner.ts";
 import { now, type ProcessOptions, type TurnSummary } from "../types.ts";
+import { assertContractDelivery } from "../execution-contract.ts";
 import { assertPublishedRevision } from "../author-attempt.ts";
 import { publishReviewedRevision } from "../local-publication.ts";
 import { markMergeRequestReadyAtHandoff } from "../forge-handoff.ts";
@@ -50,6 +51,7 @@ export async function executeCreateMergeRequestStep(
     try {
       if (!workspace.isRepo || !workspace.repoPath) throw new Error(REPO_BINDING_BLOCKED_REASON);
       if (!task.validatedAuthorRevision) throw new Error("Merge request creation requires a validated author revision.");
+      await assertContractDelivery(task, workspace.cwd);
       if (local) {
         const published = await publishReviewedRevision(root, task, workspace, flow);
         if (!published) return { runId, execution: "idle" };

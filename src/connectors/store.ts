@@ -1,3 +1,4 @@
+import type { SourceDecisions } from "./source-placement.ts";
 import { isDeepStrictEqual } from "node:util";
 import { knownProvider, validEnrollment, validateEnrollment } from "./enrollment.ts";
 import { listProjects } from "../core/projects/registry.ts";
@@ -28,6 +29,7 @@ function publicConnection(connection: ConnectorConnection): ConnectorConnection 
 }
 
 interface ConnectorsFile {
+  sourceDecisions?: SourceDecisions;
   retired?: Partial<Record<Provider, string>>;
   connections?: ConnectorConnection[];
   enrollments?: ConnectorConnection[];
@@ -123,6 +125,7 @@ async function storedConnections(root: string) {
 export async function readConnectionSnapshot(root: string) {
   const file = await readJsonFile<ConnectorsFile>(root, CONNECTORS_PATH, { connections: [] });
   return {
+    sourceDecisions: file.sourceDecisions ?? {},
     connections: rows(file).filter(row => uniqueConnection(rows(file), row.id) !== null).map(publicConnection),
     originalClickUpId: selected(file, "clickup", undefined, "original")?.id ?? file.original?.clickup ?? undefined,
     legacyIssueOwners: {

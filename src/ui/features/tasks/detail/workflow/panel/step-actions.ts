@@ -99,11 +99,11 @@ export async function setStepModel(taskId: string, stepId: string, poolId: strin
 }
 
 /** Approve the exact plan version the operator read. Returns false on failure. */
-export async function approvePlanVersion(taskId: string, version: number): Promise<boolean> {
+export async function approvePlanVersion(taskId: string, version: number, contract?: unknown): Promise<boolean> {
   try {
     await api(`/api/tasks/${taskId}/approve-plan`, {
       method: "POST",
-      body: JSON.stringify({ version })
+      body: JSON.stringify({ version, ...(contract !== undefined ? { contract } : {}) })
     });
     toast("Plan approved", { tone: "success" });
     requestRefresh();

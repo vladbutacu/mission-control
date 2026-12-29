@@ -7,7 +7,7 @@ interface IssueState {
   description?: string;
 }
 
-function endpoint(source: UpstreamIssue): string {
+export function issueEndpoint(source: UpstreamIssue): string {
   if (source.provider === "clickup" && /^[a-zA-Z0-9_-]+$/.test(source.id)) {
     return `https://api.clickup.com/api/v2/task/${source.id}`;
   }
@@ -73,7 +73,7 @@ function parseState(source: UpstreamIssue, record: ProviderRecord): IssueState {
 }
 
 export async function readIssueState(source: UpstreamIssue, token: string, fetchImpl = fetch): Promise<IssueState> {
-  const record = await request(source, endpoint(source), token, fetchImpl);
+  const record = await request(source, issueEndpoint(source), token, fetchImpl);
   const state = parseState(source, record);
   const description = record.markdown_description ?? record.description ?? record.body;
   const title = source.provider === "clickup" ? record.name : record.title;
@@ -94,6 +94,6 @@ export async function closeIssue(
     body = source.provider === "github" ? { state: "closed" } : { state_event: "close" };
   }
   await beforeWrite();
-  const record = await request(source, endpoint(source), token, fetchImpl, source.provider === "github" ? "PATCH" : "PUT", body);
+  const record = await request(source, issueEndpoint(source), token, fetchImpl, source.provider === "github" ? "PATCH" : "PUT", body);
   if (!parseState(source, record).closed) throw new Error(`${source.provider} did not confirm closure`);
 }

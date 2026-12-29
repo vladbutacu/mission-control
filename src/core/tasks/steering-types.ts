@@ -38,6 +38,7 @@ export interface AuthorAttemptBaseline {
 }
 
 export interface AuthorAttemptResult {
+  contractProof?: { key: string; baseRevision: string };
   branch: string;
   revision: string;
   checks: string;

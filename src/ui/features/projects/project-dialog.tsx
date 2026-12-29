@@ -129,17 +129,7 @@ function ProjectDialog({ project }: { project: ProjectSummary | undefined }) {
         onConfirm: remove
       } } : {})}
     >
-      <EditField label={project ? "Name" : "Name (optional)"} htmlFor="project-dialog-name">
-        <input id="project-dialog-name" class="input" value={name} onInput={(e) => setName(e.currentTarget.value)} />
-      </EditField>
-      <EditField label="Path" htmlFor="project-dialog-path">
-        <span class="settings-input-row">
-          <input id="project-dialog-path" class="input" value={repoPath} onInput={(e) => setRepoPath(e.currentTarget.value)} />
-          <button type="button" class="btn" onClick={() => void pickProjectFolder().then(path => { if (path) setRepoPath(path); })}>
-            <span dangerouslySetInnerHTML={{ __html: icon("folder", 14) }} /> Browse…
-          </button>
-        </span>
-      </EditField>
+      <CheckoutFields name={name} setName={setName} repoPath={repoPath} setRepoPath={setRepoPath} editing={Boolean(project)} />
       <EditField label="GitHub or GitLab repository URL (optional)" htmlFor="project-dialog-url">
         <input id="project-dialog-url" class="input" type="url" value={repositoryUrl}
           placeholder="https://github.com/owner/repository" onInput={(e) => setRepositoryUrl(e.currentTarget.value)} />
@@ -169,4 +159,22 @@ function ProjectDialog({ project }: { project: ProjectSummary | undefined }) {
       ) : null}
     </EditDialog>
   );
+}
+
+export function CheckoutFields({ name, setName, repoPath, setRepoPath, editing = false }: {
+  name: string; setName: (name: string) => void; repoPath: string; setRepoPath: (path: string) => void; editing?: boolean;
+}) {
+  return <>
+      <EditField label={editing ? "Name" : "Name (optional)"} htmlFor="project-dialog-name">
+        <input id="project-dialog-name" class="input" value={name} onInput={(e) => setName(e.currentTarget.value)} />
+      </EditField>
+      <EditField label="Path" htmlFor="project-dialog-path">
+        <span class="settings-input-row">
+          <input id="project-dialog-path" class="input" value={repoPath} onInput={(e) => setRepoPath(e.currentTarget.value)} />
+          <button type="button" class="btn" onClick={() => void pickProjectFolder().then(path => { if (path) setRepoPath(path); })}>
+            <span dangerouslySetInnerHTML={{ __html: icon("folder", 14) }} /> Browse…
+          </button>
+        </span>
+      </EditField>
+  </>;
 }

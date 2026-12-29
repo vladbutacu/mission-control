@@ -1,3 +1,4 @@
+import type { ExecutionContract } from "./execution-contract.ts";
 import { asRecord } from "../infra/record.ts";
 import type { WorkflowRun } from "../types.ts";
 import type { WorkflowDefinition, WorkflowStep } from "./types.ts";
@@ -41,6 +42,7 @@ export interface PlanArtifact {
 export interface PlanDecision {
   version: number;
   policyRevision: number;
+  contractKey?: string;
   reason: string;
   openDecision: string | null;
   status: "pending" | "approved" | "changes_requested";
@@ -138,9 +140,13 @@ export function reviewPlanArtifact(run?: Pick<WorkflowRun, "reviewPolicy" | "pla
     ? undefined : run?.planArtifacts?.filter((artifact) => artifact.stepId === planningStepId).at(-1);
 }
 
+export function contractKey(contract: ExecutionContract): string {
+  return JSON.stringify(contract);
+}
+
 export function effectiveStepNeedsApproval(
   step: { id: string; approval: string; approvalFallback?: "none" | "required" },
-  run: Pick<WorkflowRun, "reviewPolicy" | "planArtifacts" | "planDecision" | "planReviews"> & {
+  run: Pick<WorkflowRun, "reviewPolicy" | "planArtifacts" | "planDecision" | "planReviews" | "executionContract"> & {
     stepApprovals: Record<string, { status: string }>;
   }
 ): boolean {
@@ -153,7 +159,8 @@ export function effectiveStepNeedsApproval(
   }
   const artifact = reviewPlanArtifact(run);
   if (!artifact || !hasPassedPlanReview(run, artifact.version)) return true;
-  if (!policy.mandatory && step.approval !== "required" && policy.mode === "final_only") return false;
+  if (!run.executionContract && !policy.mandatory && step.approval !== "required" && policy.mode === "final_only") return false;
   return run.planDecision?.version !== artifact.version || run.planDecision?.status !== "approved" ||
-    run.planDecision.policyRevision !== policy.revision;
+    run.planDecision.policyRevision !== policy.revision ||
+    run.planDecision.contractKey !== (run.executionContract ? contractKey(run.executionContract) : undefined);
 }

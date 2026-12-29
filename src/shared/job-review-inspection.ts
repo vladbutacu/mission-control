@@ -1,5 +1,7 @@
-export type JobReviewInspection = { status: "unavailable" } | { status: "resolved" } | {
+export type JobReviewInspection = { status: "unavailable" } | { status: "resolved"; decision: "committed" | "retry"; token: string } | {
   status: "pending" | "inaccessible";
+  token?: string;
+  recoveryDecision?: "committed" | "retry";
   jobId: string;
   projectId?: string;
   scope: string;

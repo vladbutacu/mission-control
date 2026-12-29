@@ -44,7 +44,8 @@ interface Partition {
   state: ClickUpSyncState;
 }
 
-type SyncFile = ClickUpSyncState | { version: 2; partitions: Partition[] };
+type RecoveryReceipt = { token: string; decision: "committed" | "retry" };
+type SyncFile = ClickUpSyncState | { version: 2; partitions: Partition[]; recoveryReceipts?: Record<string, RecoveryReceipt> };
 
 function emptyState(): ClickUpSyncState {
   return { listCursors: {}, tasks: {} };
@@ -61,6 +62,11 @@ function partitions(file: SyncFile, original: string | null): Partition[] {
 async function readPartitions(root: string) {
   const file = await readJsonFile<SyncFile>(root, statePath(root), { version: 2, partitions: [] });
   return partitions(file, "version" in file ? null : await originalConnectionId(root, "clickup"));
+}
+
+export async function clickUpRecoveryReceipt(root: string, attempt: string) {
+  const file = await readJsonFile<SyncFile>(root, statePath(root), { version: 2, partitions: [] });
+  return "version" in file ? file.recoveryReceipts?.[attempt] : undefined;
 }
 
 // Recovery must include disconnected accounts. A missing credential is not proof of a failed POST.
@@ -115,14 +121,26 @@ export async function updateClickUpSyncState(
     updated = updater(row?.state ?? emptyState());
     if (row) row.state = updated;
     else rows.push({ ...(owner ? { connectionId: owner.id } : {}), state: updated });
-    return { version: 2, partitions: rows };
+    return { ...("version" in file ? file : {}), version: 2, partitions: rows };
   });
   return updated!;
 }
 
-export async function reconcileComment(root: string, attempt: string, decision: "committed" | "retry") {
+type PendingComment = NonNullable<ClickUpSyncState["pendingComment"]> & { connectionId?: string | undefined };
+
+export async function reconcileComment(root: string, attempt: string, decision: "committed" | "retry",
+  guard?: { expected: PendingComment | undefined; token?: string }) {
   const original = await originalConnectionId(root, "clickup");
   await updateJsonFile<SyncFile>(root, statePath(root), { version: 2, partitions: [] }, file => {
+    if (guard) {
+      const pending = partitions(file, null).flatMap(row => row.state.pendingComment
+        ? [{ ...row.state.pendingComment, ...(row.connectionId ? { connectionId: row.connectionId } : {}) }] : []);
+      const expected = guard.expected;
+      if (pending.length !== (expected ? 1 : 0) || expected && (
+        pending[0]?.attempt !== expected.attempt || pending[0]?.clickUpTaskId !== expected.clickUpTaskId ||
+        pending[0]?.harnessTaskId !== expected.harnessTaskId || pending[0]?.kind !== expected.kind ||
+        pending[0]?.connectionId !== expected.connectionId)) throw Error("Pending ClickUp comment changed.");
+    }
     const rows = partitions(file, original);
     const matches = rows.filter(row => row.state.pendingComment?.attempt === attempt);
     if (matches.length > 1) throw Error("Ambiguous pending ClickUp comment.");
@@ -130,11 +148,15 @@ export async function reconcileComment(root: string, attempt: string, decision: 
     if (!row?.state.pendingComment) return file;
     const { clickUpTaskId, harnessTaskId, kind } = row.state.pendingComment;
     const current = row.state.tasks[clickUpTaskId];
+    // The receipt belongs to the reviewed attempt. A replacement ticket must keep its own posting flags.
     delete row.state.pendingComment;
     if (decision === "committed" && current?.harnessTaskId === harnessTaskId) {
       current[kind === "pickup" ? "pickedUpCommentPosted" : "completedCommentPosted"] = true;
     }
-    return { version: 2, partitions: rows };
+    return { ...("version" in file ? file : {}), version: 2, partitions: rows,
+      ...(guard?.token ? { recoveryReceipts: {
+        ...("version" in file ? file.recoveryReceipts : {}), [attempt]: { token: guard.token, decision }
+      } } : {}) };
   });
 }
 

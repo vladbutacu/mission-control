@@ -1,3 +1,5 @@
+import { decideAssignment } from "../../connectors/source-assignment.ts";
+import { orderBacklog } from "../../connectors/issue-readiness.ts";
 import { projectBacklogSnapshot } from "../../connectors/project-backlog.ts";
 import { manualRequest } from "../../autonomy/job-claims.ts";
 import { gitSignoffEnabled } from "../../core/infra/git.ts";
@@ -63,14 +65,27 @@ export function createProjectsRouter(options: ServerOptions): Router {
   const router = Router();
 
   router.get("/projects/backlog/counts", asyncRoute(async (_req, res) => {
-    const { rows, connections } = await projectBacklogSnapshot(options.root);
+    const { rows, connections, groups } = await projectBacklogSnapshot(options.root);
     const projects: Record<string, number> = {};
     let unassigned = 0;
     for (const row of rows) {
       if (row.projectId) projects[row.projectId] = (projects[row.projectId] ?? 0) + 1;
       else unassigned++;
     }
-    res.json({ projects, unassigned, partial: connections.some(c => c.coverage?.complete === false) });
+    res.json({ projects, unassigned, groups, partial: connections.some(c => c.coverage?.complete === false) });
+  }));
+
+  router.get("/projects/backlog/linked/:id", asyncRoute(async (req, res) => {
+    const id = param(req.params["id"], "id");
+    const { rows } = await projectBacklogSnapshot(options.root);
+    const match = rows.find(row => row.taskId === id);
+    if (!match) return res.json(null);
+    const { placement: _placement, ...row } = match;
+    return res.json({ ...row, readiness: row.stale ? "unverified" : row.readiness });
+  }));
+
+  router.post("/projects/backlog/assignment", asyncRoute(async (req, res) => {
+    res.json(await decideAssignment(options.root, req.body));
   }));
 
   router.get("/projects/:projectId/backlog", asyncRoute(async (req, res) => {
@@ -83,16 +98,21 @@ export function createProjectsRouter(options: ServerOptions): Router {
     const source = typeof req.query["source"] === "string" ? req.query["source"] : "";
     const label = typeof req.query["label"] === "string" ? req.query["label"] : "";
     const search = typeof req.query["search"] === "string" ? req.query["search"].toLowerCase().trim() : "";
+    const readiness = typeof req.query["readiness"] === "string" ? req.query["readiness"] : "";
     const scoped = rows.filter(row => !source || row.source === source);
-    const filtered = scoped.filter(row =>
+    const counts = { ready: 0, blocked: 0, unverified: 0 };
+    for (const row of scoped) counts[row.stale ? "unverified" : row.readiness]++;
+    const filtered = orderBacklog(scoped.filter(row =>
+      (!readiness || (row.stale ? "unverified" : row.readiness) === readiness) &&
       (!label || row.labels.includes(label)) &&
-      (!search || [row.number, row.title, ...row.labels].some(value => value.toLowerCase().includes(search))));
+      (!search || [row.number, row.title, ...row.labels].some(value => value.toLowerCase().includes(search)))));
     const rawPage = Number(req.query["page"] ?? 1);
     const size = 50;
     const requestedPage = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1;
     const page = Math.min(requestedPage, Math.max(1, Math.ceil(filtered.length / size)));
     const connections = snapshot.connections;
-    res.json({ items: filtered.slice((page - 1) * size, page * size), total: filtered.length,
+    res.json({ items: filtered.slice((page - 1) * size, page * size).map(({ placement: _placement, ...row }) => ({ ...row,
+      readiness: row.stale ? "unverified" : row.readiness })), counts, total: filtered.length,
       count: scoped.length, labels: [...new Set(rows.flatMap(row => row.labels))].sort(), page, size, connections });
   }));
 

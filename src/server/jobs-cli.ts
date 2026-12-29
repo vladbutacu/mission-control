@@ -1,5 +1,4 @@
-import { createHash } from "node:crypto";
-import { inspectJobDispatch, reconcileJobDispatch, type JobRecoveryTarget } from "../autonomy/job-recovery.ts";
+import { inspectJobDispatch, inspectRecoveryIntent, reconcileJobDispatch, type JobRecoveryTarget } from "../autonomy/job-recovery.ts";
 import { attemptId } from "../autonomy/job-claims.ts";
 import { pendingClickUpComment } from "../connectors/providers/clickup-sync-state.ts";
 import { withStateWriteLease } from "../core/backup/coordination.ts";
@@ -28,14 +27,16 @@ export async function runJobsCommand(args: readonly string[], root: string): Pro
     }
     const comment = lease.key.lineage === "clickup-ticket-sync" ? await pendingClickUpComment(root) : undefined;
     if (comment && comment.attempt !== attemptId(lease)) throw Error("Pending comment belongs to another attempt.");
-    const token = createHash("sha256").update(JSON.stringify([lease, comment])).digest("hex");
+    const { token, valid, decision: recoveryDecision } = await inspectRecoveryIntent(root, lease, comment);
+    if (!valid) throw Error("Pending comment changed. Inspect the current state before reconciling.");
     if (action === "inspect") return JSON.stringify({
       job: lease.key.lineage, occurrence: lease.key.occurrence, comment, token,
+      ...(recoveryDecision ? { recoveryDecision } : {}),
       instruction: "Verify the external outcome. Choose committed if completed, retry only if no effect occurred.",
       usage
     }, null, 2);
     if (approval !== token || (decision !== "committed" && decision !== "retry") ||
-        !await reconcileJobDispatch(root, target, lease, decision)) throw Error("Run changed. Inspect again.");
+        !await reconcileJobDispatch(root, target, lease, decision, token)) throw Error("Run changed. Inspect again.");
     return decision === "committed" ? "Completion recorded." : "Retry permitted.";
   });
 }

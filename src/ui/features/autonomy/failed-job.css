@@ -1,0 +1,11 @@
+.failed-job-details {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink-muted);
+  font-size: var(--t-sm);
+}
+
+.failed-job-details p { margin: var(--s-1) 0; }
+.failed-job-details .btn { margin: var(--s-1) var(--s-2) var(--s-1) 0; }
+.failed-job-details summary { cursor: pointer; }

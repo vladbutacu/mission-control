@@ -204,7 +204,10 @@ watchAssistant(() => {
   if (ui.view === "assistant") void renderCurrentView();
 }, () => toast("Couldn’t refresh Assistant. Reopen Assistant to retry.", { tone: "error" }));
 
-document.addEventListener("harness:backlog-counts", renderRail);
+document.addEventListener("harness:backlog-counts", () => {
+  renderChrome();
+  if (ui.view === "home") mounted?.applyScopes?.(["tasks"]);
+});
 document.addEventListener("harness:refresh", () => {
   refresh.full();
 });

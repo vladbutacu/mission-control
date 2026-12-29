@@ -186,6 +186,8 @@ describe("connectors API", () => {
       cwd: repoDir
     });
 
+    const { onboardProject } = await import("../src/core/projects/registry.ts");
+    const project = await onboardProject(root, { repoPath: repoDir });
     const originalFetch = globalThis.fetch;
     let sourceState = "open";
     globalThis.fetch = async (input) => {
@@ -196,6 +198,7 @@ describe("connectors API", () => {
           { status: 200, headers: { "Content-Type": "application/json" } }
         );
       }
+      if (url.includes("/issues/1/dependencies/")) return Response.json([]);
       const issue = { number: 1, title: "First issue", state: sourceState, body: "Ticket acceptance criteria", html_url: "https://github.com/octocat/hello-world/issues/1" };
       if (new URL(url).pathname === "/repos/octocat/hello-world/issues/1") {
         return Response.json({ ...issue, title: "Current source title" });
@@ -223,7 +226,10 @@ describe("connectors API", () => {
       const picks = await Promise.all([1, 2].map(() => request(app).post(`${base}/issues/start`).send({ key: candidates[0].key }).expect(200)));
       expect(picks[0]!.body.id).toBe(picks[1]!.body.id);
       const [task] = await listTasks(root);
-      expect(task?.targets[0]?.path).toBe(repoDir);
+      expect(task?.targets[0]?.path).toBe(project.repoPath);
+      expect(task?.projectId).toBe(project.id);
+      const linked = await request(app).get(`/api/projects/backlog/linked/${task!.id}`).expect(200);
+      expect(linked.body).toMatchObject({ taskId: task!.id, readiness: "ready", number: "1" });
       expect(task?.title).toContain("Current source title");
       expect(task?.description).toContain("Ticket acceptance criteria");
       expect(task?.upstream).toMatchObject({ provider: "github", project: "octocat/hello-world", id: "1", url: candidates[0].url });

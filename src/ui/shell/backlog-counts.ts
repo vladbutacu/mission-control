@@ -1,6 +1,7 @@
+import type { AssignmentGroup } from "../../shared/source-assignment.ts";
 import { api } from "@ui/data/api.js";
 
-type Counts = { projects: Record<string, number>; unassigned: number; partial?: boolean };
+type Counts = { projects: Record<string, number>; unassigned: number; partial?: boolean; groups?: AssignmentGroup[] };
 let counts: Counts | null = null;
 let loading = false;
 let pending = false;
@@ -13,6 +14,7 @@ function validCounts(value: Counts | null): Counts | null {
   const valid = (count: number) => Number.isSafeInteger(count) && count >= 0;
   if (!value || !valid(value.unassigned) || !value.projects ||
       typeof value.projects !== "object" || Array.isArray(value.projects)) return null;
+  if (value.groups !== undefined && !Array.isArray(value.groups)) return null;
   return Object.values(value.projects).every(valid) ? value : null;
 }
 

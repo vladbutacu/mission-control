@@ -119,6 +119,7 @@ export interface WorkflowSummary {
     string,
     {
       kind: string;
+      modifiesRepo?: boolean;
       agent: string;
       approval: string;
       approvalFallback?: "required" | "none";
@@ -149,6 +150,7 @@ export interface WorkflowMetadata {
     string,
     {
       kind: string;
+      modifiesRepo?: boolean;
       agent: string;
       skill?: string;
       approval: string;

@@ -122,8 +122,8 @@ it("keeps concurrent project definitions, run metadata and both scopes of histor
   const history = await storage.readJsonFile<AutonomyRunResult[]>(root, autonomyRunsPath(root), []);
   expect(history).toHaveLength(2);
   expect(updates.mock.calls.filter(([, file]) => file === autonomyRunsPath(root))).toHaveLength(2);
-  expect(history).toContainEqual(global);
-  expect(history).toContainEqual({ ...local, jobId: scopedJobId(id, jobId) });
+  expect(history).toContainEqual({ ...global, attemptId: expect.any(String) });
+  expect(history).toContainEqual({ ...local, attemptId: expect.any(String), jobId: scopedJobId(id, jobId) });
 });
 
 it("preserves a paused manual ClickUp job when only its approval policy is outdated", async () => {

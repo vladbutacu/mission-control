@@ -95,8 +95,8 @@ export function createTasksRouter(options: ServerOptions): Router {
     "/tasks/:id/approve-plan",
     asyncRoute(async (req, res) => {
       const id = param(req.params["id"], "id");
-      const version = (req.body as { version?: number } | undefined)?.version;
-      const task = await approvePlanForImplementation(options.root, id, version, "operator");
+      const body = req.body as { version?: number; contract?: unknown } | undefined;
+      const task = await approvePlanForImplementation(options.root, id, body?.version, "operator", body?.contract);
       if (task.workflowRun?.reviewPolicy) {
         res.json({ task, turn: null });
         return;

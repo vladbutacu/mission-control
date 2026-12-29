@@ -1,3 +1,4 @@
+import { FailedJobDetails, FailedJobHistory } from "./failed-job.js";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import { navigate } from "@ui/app/router.js";
@@ -189,7 +190,7 @@ export function AutonomyJobRow({ job, scopeId }: { job: AutonomyJob; scopeId?: s
               <Icon name="square" size={12} />
             </button>
           </>
-        ) : (
+        ) : job.lastStatus === "blocked" && !job.needsReview ? null : (
           <button
             class="btn btn-sm btn-ghost"
             type="button"
@@ -203,6 +204,10 @@ export function AutonomyJobRow({ job, scopeId }: { job: AutonomyJob; scopeId?: s
           </button>
         )}
       </div>
+      {job.lastStatus === "blocked" && !job.isRunning &&
+        <FailedJobDetails job={job} {...(scopeId ? { projectId: scopeId } : {})} />}
+      {job.lastStatus === "completed" && !job.isRunning && !job.needsReview &&
+        <FailedJobHistory jobId={job.id} {...(scopeId ? { projectId: scopeId } : {})} />}
       {job.isRunning && job.activeRunId ? (
         <div class="autonomy-tail-host" data-tail-host={job.activeRunId} />
       ) : null}

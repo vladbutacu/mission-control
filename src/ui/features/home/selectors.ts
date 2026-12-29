@@ -1,3 +1,4 @@
+import type { AssignmentGroup } from "../../../shared/source-assignment.ts";
 import { hasActiveReviewWork } from "../../../core/tasks/review-identity.ts";
 import { forgeReviewIsInactive } from "../../../core/merge-request/review-lifecycle.ts";
 import { liveness } from "@ui/app/state.js";
@@ -142,10 +143,12 @@ export function runningTasks(tasks: HarnessTask[], sections = attentionSections(
   return tasks.filter((task) => !queued.has(task.id) && uiLegacyStatus(task) === "running").sort(byUpdatedDesc);
 }
 
-export function attentionQueue(tasks: HarnessTask[], reviews: JobReview[] = [], tools: ProviderConditionEntry[] = []) {
+export function attentionQueue(tasks: HarnessTask[], reviews: JobReview[] = [], tools: ProviderConditionEntry[] = [],
+  groups: AssignmentGroup[] = []) {
+  const sources = groups.filter(group => !group.deferred);
   const sections = attentionSections(tasks);
-  const total = sections.reduce((sum, section) => sum + section.tasks.length, 0) + reviews.length + tools.length;
-  return { sections, reviews, tools, total };
+  const total = sections.reduce((sum, section) => sum + section.tasks.length, 0) + reviews.length + tools.length + sources.length;
+  return { sections, reviews, tools, sources, total };
 }
 
 /** The one group a ticket sits in right now (same word, colour and icon as its Home row), or Running, or none. */
