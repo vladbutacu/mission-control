@@ -18,11 +18,11 @@ import { smallText } from "../runners/small-text.ts";
 const exec = promisify(execFile);
 const changed = "The ticket workspace changed. Review the edits again before retrying.";
 
-async function snapshot(root: string, task: HarnessTask) {
+async function snapshot(root: string, task: HarnessTask, phase: "finished" | "settling" | "followup" = "finished") {
   const workflow = task.workflowRun;
   const active = task.activeSteeringAttempt;
   if (!workflow || !usesStructuredExecution(workflow) || task.pendingNativeHandoff ||
-      !active || active.phase !== "finished" || active.scopeChange || active.runId !== task.runId ||
+      !active || active.phase !== phase || active.scopeChange || active.runId !== task.runId ||
       active.stepId !== workflow.currentStepId || !task.repoPath || !task.branch?.startsWith("harness/")) return;
   const last = (await listAllRuns(root)).find(r => r.id === active.runId && r.taskId === task.id);
   // A completed provider turn can still leave the workflow blocked after its last follow-up.
@@ -75,6 +75,18 @@ async function snapshot(root: string, task: HarnessTask) {
   });
   const token = createHash("sha256").update(data).digest("hex");
   return { token, files, data, gitDir, baseline, destination };
+}
+
+function editKey(files: { path: string; hash?: string | null }[]) {
+  return createHash("sha256").update(JSON.stringify(files.map(file => [file.path, file.hash ?? null]).sort())).digest("hex");
+}
+
+export async function progressKey(root: string, task: HarnessTask, phase: "settling" | "followup") {
+  const result = await snapshot(root, task, phase);
+  if (!result) return;
+  if (editKey(result.files) === editKey(result.baseline.reviewedEdits ?? [])) return;
+  return createHash("sha256").update(JSON.stringify(result.files.map(file =>
+    [file.path, file.mode, file.hash]).sort())).digest("hex");
 }
 
 // Keep the persisted block until the new run owns the task. Only the reviewed dispatch sees a runnable copy.

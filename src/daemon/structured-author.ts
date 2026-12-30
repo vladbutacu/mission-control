@@ -8,7 +8,7 @@ import { addTaskMessage, getTask, markTaskBlocked, patchTaskExecution, updateTas
 import type { HarnessRun, HarnessTask } from "../core/types.ts";
 import { stepModifiesRepo, type WorkflowDefinition } from "../core/workflows/index.ts";
 import { advanceWorkflowStep, currentStepNeedsApproval } from "../core/workflows/run.ts";
-import { applySteeringReceipts } from "../runtime/steering.ts";
+import { applySteeringReceipts, queueSteeringFollowup } from "../runtime/steering.ts";
 import { artifactHandoffForRun } from "../core/tasks/final-artifacts.ts";
 import { submitTicketChanges, TicketChecksFailed } from "../runners/ticket-handoff.ts";
 import type { AgentTurnResult } from "../runners/types.ts";
@@ -16,7 +16,8 @@ import { advanceAuthorTurnWorkflow } from "./schedule-review.ts";
 import { verifiedLocalSubmission } from "./local-review.ts";
 import { reviewBeforePushForWorkflow } from "../core/workflows/local-review.ts";
 import { verifyAuthorAttempt, verifyNoChangeAttempt } from "./author-attempt.ts";
-import { repairStructuredAttempt } from "./steering-completion.ts";
+import { progressKey } from "./retry-edits.ts";
+import { blockCurrentAttempt, repairStructuredAttempt } from "./steering-completion.ts";
 import { matchesPreparedPlan } from "./steering-result.ts";
 import type { StructuredTurnOutcome } from "./structured-outcome.ts";
 import type { RunTurnInternal, TurnSummary } from "./types.ts";
@@ -48,6 +49,22 @@ export async function completeStructuredAuthor(context: AuthorOutcomeContext): P
   if (explicit?.kind === "interrupted") {
     await patchTaskExecution(root, task.id, { interruptedAt: completedAt, blockedReason: explicit.text }, baseUpdates);
     return { runId: run.id, execution: "blocked" };
+  }
+  if (explicit?.kind === "continue") {
+    if (!localReview || !turnSucceeded || result.blockedReason || !run.authorBaseline || task.pendingNativeHandoff) {
+      return blockCurrentAttempt(context, result.blockedReason ?? "This attempt cannot continue automatically.");
+    }
+    try {
+      await assertContractPaths(task, workspace.cwd, run.authorBaseline.revision);
+      const key = await progressKey(root, task, "settling");
+      if (key && await queueSteeringFollowup(root, task.id, run.id,
+        "Continue the approved work from the verified edits.", baseUpdates, undefined, { key, report: explicit.text })) {
+        return { runId: run.id, execution: "idle" };
+      }
+    } catch (error) {
+      return blockCurrentAttempt(context, error instanceof Error ? error.message : String(error));
+    }
+    return blockCurrentAttempt(context, "No new implementation progress detected. Review the current edits.");
   }
   const submission = explicit?.kind === "submit" ? explicit : undefined;
   if (submission && !repoAuthor) {

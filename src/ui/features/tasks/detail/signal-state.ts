@@ -1,3 +1,4 @@
+import { hasOperatorReplySinceLastAgentTurn } from "../../../../core/workflows/review-policy.ts";
 import { reviewReworkIsPaused } from "../../../../core/review/rework.ts";
 import { liveness, stepRunForStep, ui, workflowForTask } from "@ui/app/state.js";
 import { planWasRevised, taskIsProcessing, taskIsRunning, uiLegacyStatus } from "@ui/app/task-status.js";
@@ -146,6 +147,10 @@ export function ticketSignal(task: HarnessTask, routing?: RoutingDecisionView | 
     };
   }
 
+  const run = task.workflowRun;
+  const lastReview = run?.planReviews?.at(-1);
+  const revising = run?.reviewPolicy?.planningStepId === stepId && lastReview?.verdict === "changes_requested" &&
+    lastReview.version === run?.planArtifacts?.at(-1)?.version;
   if (taskIsRunning(task)) {
     const started = Boolean(task.currentActivity) ||
       (stepId ? messagesForStep(task.messages ?? [], stepId).some((m) => m.author === "agent") : false);
@@ -156,6 +161,7 @@ export function ticketSignal(task: HarnessTask, routing?: RoutingDecisionView | 
       attn: "running",
       word: started ? "Running" : "Starting",
       headline: interactive ? "Mark the turn done when you are finished"
+        : revising ? "Revising the plan"
         : stepId && task.reviewRemediation?.authorStepId === stepId ? "Addressing review feedback"
         : stepId && task.reviewRemediation?.reviewStepId === stepId ? "Reviewing the revised implementation"
         : "Nothing needed from you",
@@ -173,6 +179,20 @@ export function ticketSignal(task: HarnessTask, routing?: RoutingDecisionView | 
       tone: "need", attn: "idle", word: "Paused", headline: `${step} is paused`,
       detail: "Resume to continue from where it stopped.",
       mode: "action", action: spec, actionIsPrimary: true
+    };
+  }
+
+  if (run?.planQuestion && !hasOperatorReplySinceLastAgentTurn(task)) {
+    return {
+      ...base, tone: "need", attn: "reply", word: "Needs your input", mode: "none",
+      headline: run.planQuestion, detail: "Reply in the conversation to continue planning."
+    };
+  }
+
+  if (revising || run?.planQuestion) {
+    return {
+      ...base, tone: "run", attn: "running", word: "Queued", mode: "none",
+      headline: "Revising the plan", detail: run?.planQuestion ? "Reply received." : "The planner will address the latest review findings."
     };
   }
 

@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import * as forge from "../src/core/merge-request/index.ts";
 import { writeQualityGate, type QualityGateCheck } from "../src/core/projects/quality-gate.ts";
@@ -294,3 +294,36 @@ it.each(["approve", "request_changes", "incomplete", "paused", "rework", "base_c
     });
   }, 45_000
 );
+
+it.each(["submit", "repeat", "cycle", "same report", "mode change", "external edit"])("resumes verified progress until %s", async end => {
+  const { task } = await fixture();
+  const runner = new DeterministicAgentRunner("codex");
+  let turn = 0;
+  vi.spyOn(runner, "runTurn").mockImplementation(async ({ cwd }) => {
+    turn++;
+    const value = turn === 5 && end !== "same report" ? (end === "cycle" ? 2 : 4) : turn;
+    await writeFile(path.join(cwd, "index.js"), "export const test = " + value + ";\n");
+    const reply = turn === 5 && end === "submit"
+      ? '{"outcome":"submit","files":["index.js"],"content":"Finished."}'
+      : JSON.stringify({ outcome: "continue", text: "Implemented " + ["export", "validation", "handling", "fallback", end === "same report" ? "export" : "tests"][turn - 1] });
+    return { exitCode: 0, reply, command: "fixture", rawLog: "" };
+  });
+  const options = { runner, installedToolIds: new Set(["codex"] as const), wait: true };
+  await runTaskTurn(root, task.id, options);
+  for (let i = 1; i <= 4; i++) {
+    const next = (await getTask(root, task.id))!;
+    expect(next.activeSteeringAttempt?.phase, next.blockedReason).toBe("followup");
+    expect(next.workflowRun?.currentStepId).toBe("implement");
+    expect(next.pushedAt).toBeUndefined();
+    if (i === 4 && end === "mode change") await chmod(path.join(next.workspacePath!, "index.js"), 0o755);
+    if (i === 4 && end === "external edit") await writeFile(path.join(next.workspacePath!, "index.js"), "operator edit");
+    await processNextApprovedTask(root, options);
+  }
+  const last = (await getTask(root, task.id))!;
+  expect(turn).toBe(end === "external edit" || end === "mode change" ? 4 : 5);
+  if (end === "submit") expect(last.validatedAuthorRevision, last.blockedReason).toBeDefined();
+  else {
+    expect(last.blockedReason).toMatch(/progress|workspace changed/i);
+    expect(last.activeSteeringAttempt?.phase).toBe("finished");
+  }
+});

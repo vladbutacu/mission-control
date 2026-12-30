@@ -217,9 +217,14 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
     const agentResult = await resolveTurnAgent(root, refreshed, step.id, options?.runner, options?.installedToolIds);
     if ("execution" in agentResult) return agentResult;
     routing = agentResult;
+    const conversationTask = structured && isWorkflowPlanningStep(step, refreshed.workflowRun) &&
+      refreshed.workflowRun?.planReviews?.at(-1)?.verdict === "changes_requested"
+      ? { ...refreshed, messages: refreshed.messages.filter(message => message.author === "operator" ||
+          (message.stepId !== step.id && message.stepId !== refreshed.workflowRun?.reviewPolicy?.reviewStepId)) }
+      : refreshed;
     prompt = operatorFollowup
-      ? buildConversationFollowupPrompt(refreshed, step, workspace.cwd, root, stablePrefix, memorySection, repositoryPlanning)
-      : buildConversationPrompt(refreshed, step, workspace.cwd, root, stablePrefix, memorySection, repositoryPlanning);
+      ? buildConversationFollowupPrompt(conversationTask, step, workspace.cwd, root, stablePrefix, memorySection, repositoryPlanning)
+      : buildConversationPrompt(conversationTask, step, workspace.cwd, root, stablePrefix, memorySection, repositoryPlanning);
   } else if (step.kind === "review") {
     if (!planReview && !localReview && reviewRequiresMergeRequest(refreshed)) {
       // The create_merge_request step is marked complete but no merge request was
@@ -395,10 +400,12 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
     }
     if (planning) {
       prompt += "\n\nAssess the remaining implementation after this plan. Include assessment using this schema. Use light/high for a bounded verified change, standard/medium for routine implementation, advanced/high for complex work, and frontier only for exceptional unresolved reasoning. Default maximum is advanced. " + JSON.stringify(assessmentSchema);
+      if (repositoryPlanning) prompt += "\n\nTrace each acceptance criterion through its real callers and failure paths. Match each gap to a test that would fail today. Check lifecycle transitions, incomplete data and verification prerequisites where relevant. On revision, resolve every finding in the saved plan, retain verified decisions and check adjacent risks before resubmitting.";
       const review = refreshed.workflowRun?.planReviews?.at(-1);
       if (review?.verdict === "changes_requested" && review.version === reviewPlanArtifact(refreshed.workflowRun)?.version) {
         prompt += `\n\n## Plan review findings\n\n${review.findings}`;
       }
+      if (refreshed.workflowRun?.planQuestion) prompt += "\n\n## Question for the operator\n\n" + refreshed.workflowRun.planQuestion;
       const decision = refreshed.workflowRun?.reviewPolicy?.openDecision;
       if (decision) prompt += `\n\n## Decision to address\n\n${decision}`;
       if (refreshed.workflowRun?.planRepairAttempts) {

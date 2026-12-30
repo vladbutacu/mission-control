@@ -2,6 +2,7 @@ import { h } from "preact";
 import { renderToString } from "preact-render-to-string";
 
 import { PlanReviewPanel } from "../src/ui/features/tasks/detail/workflow/panel/plan-review.tsx";
+import { TicketSignalBand } from "../src/ui/features/tasks/detail/signal.tsx";
 import { ticketSignal } from "../src/ui/features/tasks/detail/signal-state.ts";
 import type { HarnessTask } from "../src/ui/app/types.ts";
 
@@ -80,4 +81,37 @@ describe("versioned plan review UI", () => {
     expect(html).toContain("plan text is not available");
     expect(ticketSignal(changed).mode).not.toBe("plan");
   });
+});
+
+it("shows a planning question as input needed without failure or retry actions", () => {
+  const source = task();
+  const question = "Which registry should take priority?";
+  const waiting = task({ workflowRun: { ...source.workflowRun!, currentStepId: "plan", planQuestion: question } });
+  const html = renderToString(h(TicketSignalBand, { task: waiting, signal: ticketSignal(waiting), routing: null }));
+  expect(html).toContain("Needs your input");
+  expect(html).toContain(question);
+  expect(html).not.toMatch(/Failed|Retry step|Approve plan/);
+});
+
+it("shows automatic revision instead of failure while the planner is queued", () => {
+  const { planDecision: _decision, ...run } = task().workflowRun!;
+  const queued = task({ workflowRun: {
+    ...run, currentStepId: "plan", completedSteps: [],
+    planReviews: [{ version: 2, runId: "review", verdict: "changes_requested", findings: "Check rollback." }]
+  } });
+  expect(ticketSignal(queued)).toMatchObject({ headline: "Revising the plan", tone: "run", action: null });
+  expect(ticketSignal({ ...queued, blockedReason: "Provider unavailable" }).mode).toBe("failed");
+});
+
+it("stops asking for input once the operator has answered", () => {
+  const { planDecision: _decision, ...run } = task().workflowRun!;
+  const question = "Which registry?";
+  const answered = task({
+    messages: [
+      { id: "q", author: "system", body: question, stepId: "plan", createdAt: "2026-11-30T00:01:00Z" },
+      { id: "a", author: "operator", body: "Both", stepId: "plan", createdAt: "2026-11-30T00:02:00Z" }
+    ],
+    workflowRun: { ...run, currentStepId: "plan", completedSteps: [], planQuestion: question }
+  });
+  expect(ticketSignal(answered)).toMatchObject({ word: "Queued", action: null });
 });

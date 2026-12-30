@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { requireAttachments, withAttachmentReferences } from "../core/attachments/store.ts";
 import { taskMessagesScope, taskScopes } from "../core/infra/state-bus.ts";
 import type { HarnessMessage, HarnessTask } from "../core/types.ts";
@@ -171,19 +172,24 @@ export async function finishSteeringAttempt(root: string, taskId: string, runId:
 
 export async function queueSteeringFollowup(
   root: string, taskId: string, runId: string, reason: string, updates: Partial<HarnessTask> = {},
-  failedCheckKey?: string
+  failedCheckKey?: string, progress?: { key: string; report: string }
 ): Promise<boolean> {
+  const keys = progress && [progress.key, createHash("sha256").update(
+    progress.report.toLowerCase().replace(/\s+/g, " ").trim()).digest("hex")];
   const task = await updateTask(root, taskId, (current) => {
     const attempt = activeAttempt(current, runId);
-    if (attempt?.phase !== "settling" || attempt.followups >= MAX_STEERING_FOLLOWUPS ||
+    if (attempt?.phase !== "settling" || current.pausedAt || current.interruptedAt ||
+        (keys ? keys.some(key => attempt.progressKeys?.includes(key)) : attempt.followups >= MAX_STEERING_FOLLOWUPS) ||
         attempt.pauseRequestedAt || attempt.scopeChange ||
         (failedCheckKey && attempt.failedCheckKey === failedCheckKey)) return current;
     const {
       blockedReason: _block, completedAt: _completed, currentActivity: _activity, interruptedAt: _interrupted, ...rest
     } = current;
-    const { failedCheckKey: _previousCheck, ...continued } = attempt;
+    const { failedCheckKey: _previousCheck, checkpoint: _checkpoint, ...continued } = attempt;
     return { ...rest, ...updates, activeSteeringAttempt: {
-      ...continued, phase: "followup", repairReason: reason, ...(failedCheckKey ? { failedCheckKey } : {})
+      ...continued,
+      ...(progress && keys ? { checkpoint: progress.key, progressKeys: [...(attempt.progressKeys ?? []), ...keys] } : {}),
+      phase: "followup", repairReason: reason, ...(failedCheckKey ? { failedCheckKey } : {})
     } };
   });
   return task.activeSteeringAttempt?.runId === runId && task.activeSteeringAttempt.phase === "followup";

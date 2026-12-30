@@ -251,6 +251,7 @@ describe("implementation worktree", () => {
     await expect(retryPreview(root, task.id)).rejects.toThrow(/staged/i);
     await git(workspace.cwd, "restore", "--staged", "new.txt");
     const reviewed = (await retryPreview(root, task.id))!;
+    await updateTask(root, task.id, current => ({ ...current, resumeAttempts: 3, resumeAttemptsStepId: "implement" }));
     await resumeTask(root, task.id, { runner: retry, wait: true, retryToken: reviewed.token });
     const completed = await getTask(root, task.id);
     expect(completed?.validatedAuthorRevision?.branch, completed?.blockedReason).toBe(branch);

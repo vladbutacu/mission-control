@@ -1,4 +1,5 @@
 import { reviewReworkIsPaused, REVIEW_REWORK_PAUSED } from "../core/review/rework.ts";
+import { retryRejectedPlan } from "./plan-review.ts";
 import { checkRetry } from "./retry-edits.ts";
 import { isProviderStillRunning } from "../core/bootstrap/steering-recovery.ts";
 import { usesStructuredExecution } from "../core/workflows/review-policy.ts";
@@ -166,7 +167,12 @@ async function dispatchResume(
   const sameStep =
     currentStepId !== undefined &&
     (task.resumeAttemptsStepId === currentStepId || unscopedLegacyAttempts);
-  const attempts =
+  await checkRetry(root, task, options?.retryToken);
+  const reviewedRetries = options?.retryToken && sameStep
+    ? (await listAllRuns(root)).filter(run => run.taskId === task.id && run.stepId === currentStepId &&
+        run.metrics?.retry && run.authorBaseline?.reviewedEdits).length
+    : undefined;
+  const attempts = reviewedRetries !== undefined ? reviewedRetries + 1 :
     currentStepId === undefined
       ? (task.resumeAttempts ?? 0) + 1
       : (sameStep ? (task.resumeAttempts ?? 0) : 0) + 1;
@@ -178,11 +184,13 @@ async function dispatchResume(
     );
     return null;
   }
-  await checkRetry(root, task, options?.retryToken);
   const attemptUpdates =
     currentStepId !== undefined
       ? { resumeAttempts: attempts, resumeAttemptsStepId: currentStepId }
       : { resumeAttempts: attempts };
+
+  const replanned = await retryRejectedPlan(root, task, attempts);
+  if (replanned !== undefined) return replanned ? runTaskTurn(root, taskId, options) : null;
 
   if (workflow && task.workflowRun && !usesStructuredExecution(task.workflowRun)) {
     const step = getCurrentStep(workflow, task.workflowRun);

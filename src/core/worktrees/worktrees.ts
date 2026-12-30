@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { computeDefaultHarnessRoot } from "../bootstrap/repository.ts";
 import { assertSafeGit, taskIsolation } from "../agents/isolation/boundary.ts";
 import { execFile, spawn } from "node:child_process";
 import { mkdir, realpath, rm } from "node:fs/promises";
@@ -57,8 +60,20 @@ export function branchNameFor(task: HarnessTask): string {
   return `harness/${slug ? `${slug}-${id}` : id}`;
 }
 
+export function worktreeRoots(harnessRoot: string): string[] {
+  const local = path.join(harnessRoot, "data", "state", "worktrees");
+  // Native builds can split absolute include paths at the space in Application Support.
+  if (process.platform !== "darwin" || path.resolve(harnessRoot) !== computeDefaultHarnessRoot()) return [local];
+  return [path.join(homedir(), ".local", "share", "mission-control", "worktrees"), local];
+}
+
+function insideHarness(root: string, dir: string) {
+  return path.dirname(dir) === path.join(root, "data", "state", "worktrees");
+}
+
 export function worktreePathFor(harnessRoot: string, task: HarnessTask): string {
-  return path.join(harnessRoot, "data", "state", "worktrees", shortId(task.id));
+  const paths = worktreeRoots(harnessRoot).map(root => path.join(root, shortId(task.id)));
+  return paths.find(candidate => existsSync(candidate)) ?? paths[0]!;
 }
 
 async function pickTargetDir(task: HarnessTask): Promise<string | undefined> {
@@ -221,8 +236,12 @@ export async function prepareWorkspace(
     }
 
     await fetchOrigin(repoPath, options.syncBase);
-    await rm(worktreeDir, { recursive: true, force: true });
-    await mkdir(path.dirname(worktreeDir), { recursive: true });
+    if (insideHarness(options.harnessRoot, worktreeDir)) {
+      await rm(worktreeDir, { recursive: true, force: true });
+    } else if (existsSync(worktreeDir)) {
+      throw new Error("Unregistered worktree path already exists. Review it before continuing.");
+    }
+    await mkdir(path.dirname(worktreeDir), { recursive: true, mode: 0o700 });
     const baseRef = await originBaseRef(repoPath);
     let baseRevision: string | undefined;
     if (await branchExists(repoPath, branch)) {
@@ -289,7 +308,7 @@ export async function cleanupWorkspace(
   } catch {
     /* ignore — worktree may already be gone */
   }
-  await rm(worktreeDir, { recursive: true, force: true });
+  if (insideHarness(options.harnessRoot, worktreeDir)) await rm(worktreeDir, { recursive: true, force: true });
 }
 
 export interface PostTurnGitState {

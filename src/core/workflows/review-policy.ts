@@ -1,6 +1,6 @@
 import type { ExecutionContract } from "./execution-contract.ts";
 import { asRecord } from "../infra/record.ts";
-import type { WorkflowRun } from "../types.ts";
+import type { HarnessMessage, WorkflowRun } from "../types.ts";
 import type { WorkflowDefinition, WorkflowStep } from "./types.ts";
 import { stepIsReadOnlyInvestigation } from "./graph.ts";
 
@@ -56,6 +56,7 @@ export interface PlanReviewResult {
   runId: string;
   verdict: "approved" | "changes_requested";
   findings: string;
+  findingsKey?: string;
 }
 
 export function hasPassedPlanReview(run: Pick<WorkflowRun, "reviewPolicy" | "planReviews">, version: number): boolean {
@@ -163,4 +164,20 @@ export function effectiveStepNeedsApproval(
   return run.planDecision?.version !== artifact.version || run.planDecision?.status !== "approved" ||
     run.planDecision.policyRevision !== policy.revision ||
     run.planDecision.contractKey !== (run.executionContract ? contractKey(run.executionContract) : undefined);
+}
+
+export function hasOperatorReplySinceLastAgentTurn(task: {
+  messages?: Pick<HarnessMessage, "author" | "stepId" | "body">[];
+  workflowRun?: Pick<WorkflowRun, "planQuestion" | "currentStepId">;
+}): boolean {
+  const messages = task.messages ?? [];
+  const question = task.workflowRun?.planQuestion;
+  let replied = false;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]!;
+    if (message.author === "agent" || (question && message.author === "system" &&
+        message.stepId === task.workflowRun?.currentStepId && message.body.endsWith(question))) return replied;
+    if (message.author === "operator") replied = true;
+  }
+  return false;
 }
