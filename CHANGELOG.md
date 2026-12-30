@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.26.2
+
+### Patch Changes
+
+- 010ff50: Planners can inspect source files and tests when revising a plan after review, even if a project note was unavailable. The conversation and live run show the plan or error message without the surrounding JSON.
+- 0e6eba2: On macOS, Update now reopens Mission Control and signs you back in after the service restarts. Idle updates stay in the background.
+
 ## 0.26.1
 
 ### Patch Changes
