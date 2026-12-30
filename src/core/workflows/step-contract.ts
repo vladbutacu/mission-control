@@ -106,13 +106,19 @@ function formatList(values: string[]): string {
  * Stable workflow-step contract appended after the kernel summary and skills index.
  * The configured skill is loaded separately into the stable prompt prefix.
  */
-export function buildStepContractSection(workflowId: string, step: WorkflowStep): string {
+export function buildStepContractSection(
+  workflowId: string, step: WorkflowStep, options: { structured?: boolean; repository?: boolean } = {}
+): string {
   // Agent turns infer repo mutation from the skill (as the runner does); an explicit false stays read-only.
   const modifiesRepo = step.kind === "agent_turn" ? stepModifiesRepo(step) : step.modifiesRepo;
   const objective = step.objective ?? defaultObjective(step.kind, modifiesRepo);
-  const requiredArtifact = step.requiredArtifact ?? defaultRequiredArtifact(step.kind, modifiesRepo);
-  const allowedActions = step.allowedActions ?? defaultAllowedActions(step.kind, modifiesRepo);
-  const exitCriteria = step.exitCriteria ?? defaultExitCriteria(step.kind, modifiesRepo);
+  const structuredPlan = options.structured && step.kind === "conversation";
+  const requiredArtifact = step.requiredArtifact ?? (structuredPlan
+    ? "One JSON planning outcome with the plan in Markdown content." : defaultRequiredArtifact(step.kind, modifiesRepo));
+  const allowedActions = step.allowedActions ?? (options.repository && step.kind === "conversation"
+    ? ["read", "plan", "converse"] : defaultAllowedActions(step.kind, modifiesRepo));
+  const exitCriteria = step.exitCriteria ?? (structuredPlan
+    ? "Submit the plan with evidence, ask one blocking question, or report a concrete blocker." : defaultExitCriteria(step.kind, modifiesRepo));
   const riskClass = step.riskClass ?? defaultRiskClass(step.kind, modifiesRepo);
 
   const lines = [

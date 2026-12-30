@@ -3,6 +3,7 @@ import { liveness, relativeTime, ui } from "@ui/app/state.js";
 import { taskIsProcessing, taskIsRunning } from "@ui/app/task-status.js";
 import { subscribeRunEventStream } from "@ui/data/run-events.js";
 import { icon } from "@ui/shell/icons.js";
+import { planningOutcomeDisplay } from "@harness/core/workflows/planning-message.ts";
 import { appendRunActivityEntry, summarizeReadCalls, type RunActivityEntry } from "@harness/core/runs/activity.ts";
 import { projectToolActivity } from "../../../../../../shared/project-tool-names.ts";
 import { capabilityTier, capabilityTierLabel } from "@harness/core/agents/config/capabilities.ts";
@@ -25,8 +26,7 @@ function CapabilityBadge({ task }: { task: HarnessTask }) {
   );
 }
 
-function activitySummary(entry: RunActivityEntry): string | null {
-  const text = entry.text ?? entry.detail;
+function activitySummary(text: string | undefined): string | null {
   if (!text) return null;
   const collapsed = text.replace(/\s+/g, " ").trim();
   if (!collapsed) return null;
@@ -67,9 +67,10 @@ function activityGlyph(kind: RunActivityEntry["kind"]): string {
   }
 }
 
-function RunActivityRow({ entry }: { entry: RunActivityEntry }) {
-  const body = entry.text ?? entry.detail ?? entry.operation;
-  const summary = activitySummary(entry);
+function RunActivityRow({ entry, planning }: { entry: RunActivityEntry; planning: boolean }) {
+  const outcome = planning && entry.kind === "message" && entry.text ? planningOutcomeDisplay(entry.text) : undefined;
+  const body = outcome?.text ?? entry.text ?? entry.detail ?? entry.operation;
+  const summary = activitySummary(outcome?.text ?? entry.text ?? entry.detail);
   const time = activityTime(entry.at);
 
   if (entry.calls) {
@@ -115,7 +116,7 @@ function RunActivityRow({ entry }: { entry: RunActivityEntry }) {
   );
 }
 
-function RunActivityFeed({ runId }: { runId: string }) {
+function RunActivityFeed({ runId, planning }: { runId: string; planning: boolean }) {
   const [entries, setEntries] = useState<RunActivityEntry[]>([]);
 
   useEffect(() => {
@@ -146,7 +147,7 @@ function RunActivityFeed({ runId }: { runId: string }) {
   return (
     <div class="wf-activity-feed tk-live-feed" tabIndex={0} role="region" aria-label="Live log">
       {entries.map((entry) => (
-        <RunActivityRow entry={entry} key={entry.id} />
+        <RunActivityRow planning={planning} entry={entry} key={entry.id} />
       ))}
     </div>
   );
@@ -203,6 +204,9 @@ export function timelineEntries(task: HarnessTask): Array<{ title: string; at?: 
 export function LiveRunPanel({ task }: { task: HarnessTask }) {
   const runId = task.runId;
   const running = taskIsRunning(task) && Boolean(runId);
+  const run = task.workflowRun;
+  const planning = Boolean(run && (run.lastPlanningRunId === runId ||
+    (running && run.currentStepId === run.reviewPolicy?.planningStepId)));
   const processing = taskIsProcessing(task);
   const live = running && !processing ? liveness(task) : null;
   return (
@@ -218,7 +222,7 @@ export function LiveRunPanel({ task }: { task: HarnessTask }) {
           {live.text}
         </p>
       ) : null}
-      {runId ? <RunActivityFeed runId={runId} /> : <p class="wf-desc muted">Nothing has run yet.</p>}
+      {runId ? <RunActivityFeed runId={runId} planning={planning} /> : <p class="wf-desc muted">Nothing has run yet.</p>}
     </section>
   );
 }

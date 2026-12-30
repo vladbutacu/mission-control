@@ -85,3 +85,42 @@ it("grounds both initial and revised daemon plans in the bound repository", asyn
     await Promise.all([rm(root, { recursive: true, force: true }), rm(repo, { recursive: true, force: true })]);
   }
 });
+
+it("gives a rejected Code Feature plan a consistent read-only revision contract", async () => {
+  const root = await createWorkflowDaemonRoot();
+  const repo = await mkdtemp(path.join(tmpdir(), "planning-revision-"));
+  try {
+    await execFileAsync("git", ["init"], { cwd: repo });
+    const project = await onboardProject(root, { repoPath: repo });
+    const ticket = await createTask(root, {
+      title: "Handle missing payload", description: "Handle absent payloads.", source: "manual",
+      workflowId: "code-feature", projectId: project.id, repoPath: repo,
+      targets: [{ raw: "@" + repo, path: repo, kind: "directory" }]
+    });
+    const runner = new DeterministicAgentRunner("codex");
+    const reviewerRunner = new DeterministicAgentRunner("claude");
+    const turns = vi.spyOn(runner, "runTurn");
+    runner.setReplies(["Add a decoder.", "Reuse the decoder and check for missing input."].map(content =>
+      JSON.stringify({ outcome: "plan", content, references: ["decoder.ts"], scope: "unchanged", openDecision: null })));
+    vi.spyOn(reviewerRunner, "runTurn").mockResolvedValue({
+      reply: JSON.stringify({ decision: "request_changes", summary: "Verify the existing decoder.", comments: [] }),
+      sessionId: "separate-review", exitCode: 0, command: "review", rawLog: ""
+    });
+    for (let i = 0; i < 3; i++) await processNextApprovedTask(root, { runner, reviewerRunner, wait: true });
+    expect(turns.mock.calls).toHaveLength(2);
+    const revision = turns.mock.calls[1]![0];
+    expect(revision.prompt).toContain("Verify the existing decoder.");
+    for (const [turn] of turns.mock.calls) {
+      expect(turn.mode).toBe("plan");
+      expect(turn.prompt).toContain("Allowed actions: `read`, `plan`, `converse`");
+      expect(turn.prompt).toContain("Return a JSON object");
+      expect(turn.prompt).not.toMatch(/Only plan and converse|FINAL_PLAN:|final plan marker|inside a fenced block/);
+      expect(turn.prompt).toContain("unavailable project note");
+    }
+    expect((await getTask(root, ticket.id))?.workflowRun).toMatchObject({
+      currentStepId: "plan_review", planArtifacts: [{ version: 1 }, { version: 2, content: "Reuse the decoder and check for missing input." }]
+    });
+  } finally {
+    await Promise.all([rm(root, { recursive: true, force: true }), rm(repo, { recursive: true, force: true })]);
+  }
+});

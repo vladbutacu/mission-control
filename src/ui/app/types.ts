@@ -32,6 +32,7 @@ export interface WorkflowRun {
   executionPolicy?: ExecutionPolicy;
   executionContract?: ExecutionContract;
   reviewPolicy?: ReviewPolicy;
+  lastPlanningRunId?: string;
   planArtifacts?: PlanArtifact[];
   planReviews?: PlanReviewResult[];
   planDecision?: PlanDecision;

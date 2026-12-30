@@ -212,3 +212,17 @@ describe("ticket conversation", () => {
     expect(thread.scrollTop).toBe(600);
   });
 });
+
+it("renders saved planning outcomes without leaking the transport envelope", () => {
+  const messages = [
+    message("draft", "agent", "### Planning turn 1\n\n" + JSON.stringify({
+      outcome: "plan", content: "<proposed_plan>\n## Existing decoder\n\nReuse it.\n</proposed_plan>",
+      references: ["decoder.ts"], scope: "unchanged", openDecision: null
+    })),
+    message("failed", "agent", '### Planning turn 2\n\n{"outcome":"failure","text":"Cannot read decoder.ts."}')
+  ];
+  const html = renderToString(h(TaskMessagesThread, { task: task(messages), messages, showRunning: false }));
+  expect(html).toContain("<h2>Existing decoder</h2>");
+  expect(html).toContain("Cannot read decoder.ts.");
+  expect(html).not.toMatch(/outcome|proposed_plan|### Planning turn/);
+});

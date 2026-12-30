@@ -33,7 +33,7 @@ export function buildStableAgentPrefix(
 
 ${skills}
 
-${buildStepContractSection(workflowId, step)}
+${buildStepContractSection(workflowId, step, { structured: usesStructuredExecution(task.workflowRun), repository: Boolean(task.repoPath) })}
 ${requiredSkillSection ? `\n${requiredSkillSection}\n` : ""}
 Mission Control root: ${root}
 Task id: ${task.id}

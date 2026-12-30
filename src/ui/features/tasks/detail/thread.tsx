@@ -3,7 +3,7 @@ import { type ComponentChild } from "preact";
 import { icon } from "@ui/shell/icons.js";
 import { renderMarkdown } from "@ui/shared/lib/markdown.js";
 import { resolvedStepAgent, ui } from "@ui/app/state.js";
-import { splitPlanningMessage } from "../../../../core/workflows/planning-message.ts";
+import { planningOutcomeDisplay, splitPlanningMessage, type PlanningMessageParts } from "../../../../core/workflows/planning-message.ts";
 import { taskIsRunning } from "@ui/app/task-status.js";
 import type { HarnessMessage, HarnessTask } from "@ui/app/types.js";
 import {
@@ -39,18 +39,16 @@ function authorIcon(author: string): ComponentChild {
 }
 
 function PlanningMessageBody({
+  parts,
   task,
   message,
   isFinalAuthored
 }: {
+  parts: PlanningMessageParts;
   task: HarnessTask;
   message: HarnessMessage;
   isFinalAuthored: boolean;
 }) {
-  const parts = splitPlanningMessage(message.body);
-  if (!parts) {
-    return <div class="message-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(message.body) }} />;
-  }
 
   const defaultExpanded = isFinalAuthored;
   const blocks: ComponentChild[] = [];
@@ -100,19 +98,21 @@ function MessageArticle({
   const time = created.toDateString() === new Date().toDateString()
     ? created.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
     : created.toLocaleString(undefined, { hour: "2-digit", minute: "2-digit", month: "short", day: "numeric" });
-  const planningParts = splitPlanningMessage(message.body);
-  const collapsible = !planningParts && isCollapsibleText(message.body);
+  const turn = message.author === "agent" && message.body.match(/^### (Planning turn \d+)\n\n/);
+  const outcome = turn ? planningOutcomeDisplay(message.body.slice(turn[0].length)) : undefined;
+  const display = outcome?.text ?? message.body;
+  const planningParts = outcome?.plan ? { plan: display, preamble: "" } : splitPlanningMessage(display);
+  const turnLabel = turn && outcome ? turn[1] : planningParts?.turnLabel?.replace(/^### /, "");
+  const collapsible = !planningParts && isCollapsibleText(display);
   const defaultExpanded = isFinalAuthored;
   const key = collapseKey(task.id, message.id);
   const expanded = isBlockExpanded(task.id, message.id, defaultExpanded);
-  const summaryText = planningParts
-    ? planningParts.plan || planningParts.preamble || message.body
-    : message.body;
+  const summaryText = planningParts?.plan || planningParts?.preamble || display;
 
   const bodyContent = planningParts ? (
-    <PlanningMessageBody task={task} message={message} isFinalAuthored={isFinalAuthored} />
+    <PlanningMessageBody parts={planningParts} task={task} message={message} isFinalAuthored={isFinalAuthored} />
   ) : (
-    <div class="message-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(message.body) }} />
+    <div class="message-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(display) }} />
   );
 
   const header = collapsible ? (
@@ -146,8 +146,8 @@ function MessageArticle({
           {authorIcon(message.author)}
           {authorName(task, message.author)}
         </span>
-        {planningParts?.turnLabel ? (
-          <span class="planning-turn-label">{planningParts.turnLabel}</span>
+        {turnLabel ? (
+          <span class="planning-turn-label">{turnLabel}</span>
         ) : null}
         {planningParts ? (
           <span class="collapsible-summary">{collapseSummary(summaryText)}</span>
