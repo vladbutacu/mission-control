@@ -102,6 +102,21 @@ process.stdin.on("data", async (chunk) => {
         return;
       }
       update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: resumed ? "resumed:Hello " : "Hello " } });
+      if (text.startsWith("VERDICT ")) {
+        update(sid, { sessionUpdate: "tool_call", toolCallId: "1", title: "Read", kind: "read" });
+        update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: text.includes("Warning") ? "Example only:" : "Inspecting" } });
+        update(sid, { sessionUpdate: "tool_call_update", toolCallId: "1", title: "Read", status: "completed" });
+        if (text.includes("Example")) {
+          update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Example only:" } });
+          update(sid, { sessionUpdate: "tool_call_update", toolCallId: "2", status: "in_progress" });
+        }
+        for (const part of [text.slice(8, 15), text.slice(15)]) {
+          update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: part } });
+        }
+        if (!text.includes("Example")) update(sid, { sessionUpdate: "tool_call_update", toolCallId: "1", status: "completed" });
+        send({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } });
+        return;
+      }
       if (text.includes("MCP")) {
         update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "mcp:" + mcpNames.join(",") + " " } });
       }
@@ -202,6 +217,21 @@ describe("AcpAgentRunner (fake ACP server)", () => {
     expect(result.reply).toContain("approved"); // permission auto-approved in execute mode
     expect(events).toContain("tool_call");
     expect(events).toContain("text_delta");
+  });
+
+  it("preserves contiguous verdict chunks after reviewer progress and a tool call", async () => {
+    const runner = new AcpAgentRunner("kiro", { tool: kiroTool(script), pool: kiroPool() }, true);
+    const verdict = JSON.stringify({ decision: "request_changes", summary: "Check scope", comments: [] });
+    const result = await runner.runTurn(request({ mode: "plan", prompt: "VERDICT " + verdict }));
+    expect(result.reply).toBe(verdict);
+  });
+
+  it.each(["Example", "Warning"])("does not approve when a tool update separates a warning from an example (%s)", async summary => {
+    const runner = new AcpAgentRunner("kiro", { tool: kiroTool(script), pool: kiroPool() }, true);
+    const verdict = JSON.stringify({ decision: "approve", summary, comments: [] });
+    const result = await runner.runTurn(request({ mode: "plan", prompt: "VERDICT " + verdict }));
+    expect(result.reply).not.toBe(verdict);
+    expect(result.reply).toContain("Example only:");
   });
 
   it("resumes a prior session via session/load", async () => {

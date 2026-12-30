@@ -231,7 +231,7 @@ function healMarkdownProse(text: string): string {
 }
 
 /** Parse grok CLI streaming-json output (thought/text/end chunks) into readable text. */
-export function parseGrokStreamingOutput(stdout: string): ParsedAgentOutput {
+export function parseGrokStreamingOutput(stdout: string, reviewer = false): ParsedAgentOutput {
   const textParts: string[] = [];
   let startOfMessage = 0;
   const errors: string[] = [];
@@ -248,9 +248,10 @@ export function parseGrokStreamingOutput(stdout: string): ParsedAgentOutput {
     if (chunk.sessionId) sessionId = chunk.sessionId;
   }
 
-  const reply = structuredReply(textParts.slice(startOfMessage).join("")) ?? healStreamedMarkdown(
+  const finalMessage = textParts.slice(startOfMessage).join("");
+  const reply = structuredReply(finalMessage) ?? (reviewer ? finalMessage : healStreamedMarkdown(
     normalizeEscapedNewlines((textParts.join("") || errors.join("\n\n") || "").trim())
-  );
+  ));
   // Errors ride the same stream as text; surface them separately so a failed
   // turn's blockedReason can carry the real reason instead of a generic exit.
   const errorReason =
@@ -365,8 +366,8 @@ export function extractSessionIdFromStreamEvent(event: unknown): string | undefi
 }
 
 /** Parse full agent stdout (all supported CLI formats). */
-export function parseAgentOutput(stdout: string, agent: string): ParsedAgentOutput {
-  if (agent === "pi") return parsePiOutput(stdout);
+export function parseAgentOutput(stdout: string, agent: string, { reviewer = false } = {}): ParsedAgentOutput {
+  if (agent === "pi") return parsePiOutput(stdout, reviewer);
   const direct = structuredReply(stdout);
   if (direct) return { reply: direct };
   const lines = stdout
@@ -376,7 +377,7 @@ export function parseAgentOutput(stdout: string, agent: string): ParsedAgentOutp
 
   if (agent === "grok") {
     if (looksLikeGrokStreamingOutput(stdout)) {
-      return parseGrokStreamingOutput(stdout);
+      return parseGrokStreamingOutput(stdout, reviewer);
     }
   }
 
@@ -384,6 +385,7 @@ export function parseAgentOutput(stdout: string, agent: string): ParsedAgentOutp
     let sessionId: string | undefined;
     let resultReply: string | undefined;
     const assistantTexts: string[] = [];
+    let lastMessageId: string | undefined;
     let sawStructuredEvent = false;
     for (const line of lines) {
       const event = tryJson(line);
@@ -395,7 +397,16 @@ export function parseAgentOutput(stdout: string, agent: string): ParsedAgentOutp
       if (agent === "opencode" && record["type"] === "text") {
         const part = record["part"];
         if (part && typeof part === "object" && "text" in part && typeof part.text === "string") {
-          assistantTexts.push(part.text);
+          const messageId = firstString(part as Record<string, unknown>, ["messageID"]);
+          if (reviewer && assistantTexts.length && (!messageId || !lastMessageId)) {
+            return { reply: "", errorReason: "OpenCode review text is missing message IDs." };
+          }
+          if (reviewer && messageId && messageId === lastMessageId) {
+            assistantTexts[assistantTexts.length - 1] += part.text;
+          } else {
+            assistantTexts.push(part.text);
+          }
+          lastMessageId = messageId;
         }
       } else if (record["type"] === "result" || record["type"] === "final") {
         resultReply =
@@ -405,10 +416,10 @@ export function parseAgentOutput(stdout: string, agent: string): ParsedAgentOutp
         if (text && assistantTexts[assistantTexts.length - 1] !== text) assistantTexts.push(text);
       }
     }
-    const assistantReply = assistantTexts.join("\n\n");
+    const assistantReply = reviewer ? assistantTexts.at(-1) : assistantTexts.join("\n\n");
     const fallbackReply = sawStructuredEvent ? "" : stdout.trim();
     const replyText = resultReply ?? (assistantReply || fallbackReply);
-    const reply = structuredReply(resultReply ?? assistantTexts.at(-1)) ?? normalizeAgentReply(replyText);
+    const reply = structuredReply(resultReply ?? assistantTexts.at(-1)) ?? normalizeAgentReply(replyText, reviewer);
     const errorReason = inferAgentFailureReason(stdout, "", agent);
     return {
       reply,
@@ -448,9 +459,9 @@ export function parseAgentOutput(stdout: string, agent: string): ParsedAgentOutp
     if (candidate && codexTexts[codexTexts.length - 1] !== candidate) codexTexts.push(candidate);
   }
   const errorReason = terminalError ?? topLevelError;
-  const reply = codexTexts.join("\n\n") || (sawStructuredEvent ? "" : stdout.trim());
+  const reply = (reviewer ? codexTexts.at(-1) : codexTexts.join("\n\n")) || (sawStructuredEvent ? "" : stdout.trim());
   return {
-    reply: structuredReply(codexTexts.at(-1)) ?? normalizeAgentReply(reply),
+    reply: structuredReply(codexTexts.at(-1)) ?? normalizeAgentReply(reply, reviewer),
     ...(sessionId !== undefined ? { sessionId } : {}),
     ...(errorReason !== undefined ? { errorReason: unwrapErrorMessage(errorReason) } : {})
   };

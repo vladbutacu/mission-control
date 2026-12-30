@@ -7,6 +7,8 @@ import { icon } from "@ui/shell/icons.js";
 import { errorToast, toast } from "@ui/overlays/toast.js";
 import { PlanReviewPanel } from "./plan-review.js";
 import { pmStatusLabel } from "../../header.js";
+import { useLinkedIssue } from "../../linked-issue.js";
+import { IssueDetails } from "@ui/shared/components/issue-details.js";
 
 function Glyph({ name }: { name: string }) {
   return <span class="icon-slot" aria-hidden="true" dangerouslySetInnerHTML={{ __html: icon(name, 14) }} />;
@@ -43,6 +45,7 @@ export function RequestProperty({ task }: { task: HarnessTask }) {
 
 export function TicketProperties({ task }: { task: HarnessTask }) {
   const [open, setOpen] = useState(false);
+  const issue = useLinkedIssue(task.upstream && !task.upstream.closedAt ? task.id : undefined);
   const project = ui.data?.projects?.find(p => p.id === task.projectId);
   const repo = task.repoPath?.split("/").filter(Boolean).at(-1);
   const approved = task.workflowRun?.planDecision?.status === "approved";
@@ -55,6 +58,14 @@ export function TicketProperties({ task }: { task: HarnessTask }) {
         <dl class="tk-dl">
           <dt>Status</dt>
           <dd><span class={`tk-property tk-board is-${status}`}><i />{pmStatusLabel(status)}</span></dd>
+          {!!issue?.labels?.length && <>
+            <dt>Labels</dt>
+            <dd class="row">{issue.labels.map(label => <span class="badge" key={label}>{label}</span>)}</dd>
+          </>}
+          {issue?.priority && !issue.labels.includes(issue.priority) && <>
+            <dt>Priority</dt><dd>{issue.priority}</dd>
+          </>}
+          {issue && <IssueDetails row={issue} compact />}
           {project ? <>
             <dt>Project</dt>
             <dd><a class="tk-property" href={`#/project/${encodeURIComponent(project.id)}`}><Glyph name="folder" /><span>{project.name}</span></a></dd>

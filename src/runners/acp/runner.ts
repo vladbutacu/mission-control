@@ -1,3 +1,4 @@
+import { structuredReply, tryJson } from "../../core/agents/output-utils.ts";
 import { taskIsolation } from "../../core/agents/isolation/boundary.ts";
 import { isReadTool } from "../../mcp/read-tools.ts";
 import { missionTool } from "../../mcp/tool-outcome.ts";
@@ -120,6 +121,8 @@ export class AcpAgentRunner implements AgentRunner {
     }, unattended ? failed : undefined);
 
     let reply = "";
+    let resultBoundary = 0;
+    let afterResult = false;
     connection.onNotification((method, params) => {
       if (unattended && method === "session/update") {
         const update = (params as Json)["update"] as Json | undefined;
@@ -133,7 +136,18 @@ export class AcpAgentRunner implements AgentRunner {
         : runEventsFromAcpNotification(method, params);
       for (const event of events) {
         request.onEvent?.(event);
+        if (this.reviewer && (event.type === "tool_call" || event.type === "thinking_delta")) {
+          resultBoundary = 0;
+          afterResult = false;
+          reply = "";
+        }
+        if (this.reviewer && event.type === "tool_result") {
+          const status = ((params as Json)["update"] as Json)["status"];
+          if (status === "completed" || status === "failed") afterResult = true;
+        }
         if (event.type === "text_delta" && event.text) {
+          if (afterResult) resultBoundary = reply.length;
+          afterResult = false;
           reply += event.text;
           request.onOutput?.(event.text);
         }
@@ -168,6 +182,12 @@ export class AcpAgentRunner implements AgentRunner {
 
       connection.close();
       if (permissionFailure) throw new Error(permissionFailure);
+      // ACP tool results can interrupt a single message. Never promote a suffix to approval.
+      if (resultBoundary) {
+        const suffix = structuredReply(reply.slice(resultBoundary));
+        if (suffix && (tryJson(suffix) as Json)["decision"] === "request_changes") reply = suffix;
+        else throw new Error("Ambiguous reviewer response across a tool result.");
+      }
       return this.buildResult(reply, result?.stopReason, fullCommand, stderr);
     } catch (err) {
       connection.close();

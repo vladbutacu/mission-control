@@ -31,7 +31,8 @@ export function resolveSteeringOutcome(input: OutcomeInput): StructuredTurnOutco
   if (!structured) return {
     replyBody: rawReply, receipts: new Map(), validForSteering: false, waitsForOperator: false
   };
-  const { replyBody, receipts, outcome } = parseSteeringResult(rawReply);
+  const planReview = reviewer && task.workflowRun?.reviewPolicy?.reviewStepId === step.id;
+  const { replyBody, receipts, outcome } = parseSteeringResult(rawReply, planReview);
   const successful = turnSucceeded && !isAborted;
   if (outcome?.kind === "scope_change") {
     return { replyBody, receipts, validForSteering: false, waitsForOperator: true, scopeChange: outcome.text };

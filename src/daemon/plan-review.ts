@@ -2,7 +2,7 @@ import { tryJson } from "../core/agents/output-utils.ts";
 import { withAttachmentReferences } from "../core/attachments/store.ts";
 import { asRecord } from "../core/infra/record.ts";
 import { taskMessagesScope, taskScopes } from "../core/infra/state-bus.ts";
-import { formatReviewRemediation, parseReviewerVerdict } from "../core/review/code-review.ts";
+import { formatReviewRemediation, verdictFromParsedJson } from "../core/review/code-review.ts";
 import { reopenPlan } from "../core/tasks/plan-decisions.ts";
 import { deriveExecution } from "../core/tasks/status.ts";
 import { markTaskPaused, updateTask } from "../core/tasks/tasks.ts";
@@ -37,7 +37,14 @@ function readPlanVerdict(reply: string) {
       !Array.isArray(verdict["comments"]) ||
       (verdict["decision"] !== "request_changes" &&
         (verdict["decision"] !== "approve" || verdict["comments"].length))) return undefined;
-  return parseReviewerVerdict(json);
+  const parsed = verdictFromParsedJson(verdict);
+  return parsed.comments.length === verdict["comments"].length ? parsed : undefined;
+}
+
+export function formatPlanReviewMessage(reply: string): string {
+  const verdict = readPlanVerdict(reply);
+  if (!verdict || verdict.decision === "none") return reply;
+  return verdict.decision === "approved" ? verdict.summary : formatReviewRemediation(verdict, "");
 }
 
 interface PlanReviewCompletion {
