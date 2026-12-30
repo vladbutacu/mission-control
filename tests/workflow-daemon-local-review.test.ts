@@ -215,6 +215,15 @@ it.each(["approve", "request_changes", "incomplete", "paused", "rework", "base_c
     }
     if (scenario === "rework") {
       expect(author).toHaveBeenCalledTimes(2);
+      const reworkPrompt = author.mock.calls[1]![0].prompt;
+      expect(reworkPrompt).toContain("## Task description");
+      expect(reworkPrompt).toContain("## Saved plan from plan, version 1\n\nUpdate index.js.");
+      expect(reworkPrompt).toContain("## Task description\n\nUpdate index.js.");
+      expect(reworkPrompt).toContain("## Workspace (git worktree)");
+      expect(reworkPrompt).toContain("When a required skill is shown below, Mission Control has already resolved and loaded it");
+      expect(reworkPrompt).toContain("Do not search for or install it separately");
+      expect(reworkPrompt.match(/## Required skill: pr-driven-execution/g)).toHaveLength(1);
+      expect(reworkPrompt.match(/## Outstanding review findings/g)).toHaveLength(1);
       expect(reviewed.workflowRun?.currentStepId).toBe("resolve_conflicts");
       await runTaskTurn(root, task.id, options);
       reviewed = (await getTask(root, task.id))!;

@@ -1,7 +1,7 @@
 import { pressureRetryIsWaiting } from "./pressure-retry.ts";
 import { reviewReworkIsPaused, REVIEW_REWORK_PAUSED } from "../core/review/rework.ts";
 import { retryRejectedPlan } from "./plan-review.ts";
-import { checkRetry } from "./retry-edits.ts";
+import { checkRetry, reworkReviewId } from "./retry-edits.ts";
 import { isProviderStillRunning, recoverImplementationCheckpoint } from "../core/bootstrap/steering-recovery.ts";
 import { usesStructuredExecution } from "../core/workflows/review-policy.ts";
 import {
@@ -133,8 +133,8 @@ async function dispatchResume(
   if (!task) return null;
   if (!isTaskResumable(task)) return null;
   let resumeSteering: Partial<HarnessTask> = {};
-  if (usesStructuredExecution(task.workflowRun) && task.runId) {
-    const runs = await listAllRuns(root);
+  const runs = usesStructuredExecution(task.workflowRun) && task.runId ? await listAllRuns(root) : undefined;
+  if (runs) {
     const last = runs.find(({ id }) => id === task.runId);
     if (last && isProviderStillRunning(last)) return null;
     const active = task.activeSteeringAttempt;
@@ -171,14 +171,16 @@ async function dispatchResume(
     currentStepId !== undefined && task.stageAgentOverrides?.[currentStepId] !== undefined;
   const unscopedLegacyAttempts =
     task.resumeAttemptsStepId == null && (task.resumeAttempts ?? 0) > 0 && !hasCurrentStepAgentOverride;
+  const reviewId = reworkReviewId(task);
   const sameStep =
     currentStepId !== undefined &&
+    (!reviewId || task.resumeAttemptsReviewRunId === reviewId) &&
     (task.resumeAttemptsStepId === currentStepId || unscopedLegacyAttempts);
   await checkRetry(root, task, options?.retryToken);
-  const reviewedRetries = options?.retryToken && sameStep
-    ? (await listAllRuns(root)).filter(run => run.taskId === task.id && run.stepId === currentStepId &&
-        run.metrics?.retry && run.authorBaseline?.reviewedEdits).length
-    : undefined;
+  const retries = options?.retryToken && (sameStep || reviewId) ? runs ?? await listAllRuns(root) : undefined;
+  const review = reviewId && retries?.find(run => run.taskId === task.id && run.id === reviewId);
+  const reviewedRetries = retries?.filter(run => run.taskId === task.id && run.stepId === currentStepId &&
+    run.metrics?.retry && run.authorBaseline?.reviewedEdits && (!review || run.startedAt >= review.startedAt)).length;
   const attempts = reviewedRetries !== undefined ? reviewedRetries + 1 :
     currentStepId === undefined
       ? (task.resumeAttempts ?? 0) + 1
@@ -193,7 +195,7 @@ async function dispatchResume(
   }
   const attemptUpdates =
     currentStepId !== undefined
-      ? { resumeAttempts: attempts, resumeAttemptsStepId: currentStepId }
+      ? { resumeAttempts: attempts, resumeAttemptsStepId: currentStepId, ...(reviewId ? { resumeAttemptsReviewRunId: reviewId } : {}) }
       : { resumeAttempts: attempts };
 
   const replanned = await retryRejectedPlan(root, task, attempts);

@@ -45,6 +45,11 @@ import {
 } from "./types.ts";
 import { currentStepNeedsApproval } from "../core/workflows/run.ts";
 import { isWorkflowPlanningStep, usesStructuredExecution } from "../core/workflows/review-policy.ts";
+import { loadSkillsIndex } from "../core/catalog/kernel.ts";
+import { planProjectChecks } from "../core/projects/project-checks.ts";
+import { describeCheckPlan } from "../core/review/checks.ts";
+import { buildMemoryRecallSection } from "../memory/recall.ts";
+import { buildInitialPrompt, savedPlansSection } from "./prompts.ts";
 import { stepModifiesRepo } from "../core/workflows/graph.ts";
 import { finishSteeringAttempt } from "../runtime/steering.ts";
 import { loadRequiredSkillSection } from "../core/workflows/required-skill.ts";
@@ -407,6 +412,18 @@ export async function scheduleAuthorRerun(
   const step = getStep(workflow, stepId ?? task.workflowRun!.currentStepId);
   const workspace = await prepareTurnWorkspace(root, task, step);
   if ("execution" in workspace) return workspace;
+  const structured = usesStructuredExecution(task.workflowRun);
+  const requiredSkill = structured && !prompt ? await loadRequiredSkillSection(root, step) : undefined;
+  if (structured && !prompt) {
+    const [skills, memory, checks] = await Promise.all([
+      loadSkillsIndex(root),
+      buildMemoryRecallSection(root, task),
+      planProjectChecks(root, task.projectId, workspace.cwd)
+    ]);
+    prompt = buildInitialPrompt(root, task, skills, workspace, workflow.id, step, memory,
+      describeCheckPlan(checks), requiredSkill?.section ?? "");
+    prompt += savedPlansSection(task);
+  }
   const agentResult = await resolveTurnAgent(root, task, step.id, options?.runner, options?.installedToolIds);
   if ("execution" in agentResult) return agentResult;
   const routing = agentResult;
@@ -424,6 +441,7 @@ export async function scheduleAuthorRerun(
   const turn = await executeAgentTurn(root, {
     task,
     prompt,
+    ...(requiredSkill ? { requiredSkill } : {}),
     ...(routing.request ? { routingContext: { routing, routeRequest: routing.request, explanation: routing.explanation ?? null } } : {}),
     agent: routing.toolId,
     modelPoolId: routing.modelPoolId,

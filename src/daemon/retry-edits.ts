@@ -106,6 +106,13 @@ export async function progressKey(root: string, task: HarnessTask, phase: "settl
   return workspaceFileKey(result.files);
 }
 
+export function reworkReviewId(task: HarnessTask): string | undefined {
+  const review = task.automatedReviewRevision;
+  const rework = task.reviewRemediation;
+  return review?.decision === "changes_requested" && rework?.reviewedRevision === review.revision &&
+    rework.authorStepId === task.workflowRun?.currentStepId ? review.runId : undefined;
+}
+
 // Keep the persisted block until the new run owns the task. Only the reviewed dispatch sees a runnable copy.
 export function retryTask(task: HarnessTask, retry: NonNullable<ProcessOptions["retryFrom"]>): HarnessTask | null {
   const active = task.activeSteeringAttempt;
@@ -113,10 +120,12 @@ export function retryTask(task: HarnessTask, retry: NonNullable<ProcessOptions["
       task.workflowRun?.currentStepId !== retry.stepId || task.pausedAt || task.interruptedAt ||
       active?.runId !== retry.runId || active.stepId !== retry.stepId || active.phase !== "finished" ||
       active.scopeChange || active.pauseRequestedAt) return null;
+  const reviewId = reworkReviewId(task);
   return {
     ...omitTaskKeys(task, ["blockedReason", "completedAt"]),
     resumeAttempts: retry.attempts,
-    resumeAttemptsStepId: retry.stepId
+    resumeAttemptsStepId: retry.stepId,
+    ...(reviewId ? { resumeAttemptsReviewRunId: reviewId } : {})
   };
 }
 

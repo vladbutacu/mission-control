@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as authorAttempts from "../src/daemon/author-attempt.ts";
 import { retryPreview } from "../src/daemon/retry-edits.ts";
-import { listAllRuns, updateRun } from "../src/core/tasks/runs.ts";
+import { createRun, listAllRuns, updateRun } from "../src/core/tasks/runs.ts";
 import { approveTask, createTask, getTask, updateTask } from "../src/core/tasks/tasks.ts";
 import { loadWorkflow, resetWorkflowCache } from "../src/core/workflows/index.ts";
 import { prepareDependencies } from "../src/core/worktrees/dependencies.ts";
@@ -212,6 +212,32 @@ describe("implementation worktree", () => {
     } finally {
       prepare.mockRestore();
     }
+  });
+
+  it("counts reviewed retries from the same review even without a saved cycle marker", async () => {
+    const { task, base } = await approvedWorktree();
+    const review = await createRun(root, { taskId: task.id, taskTitle: task.title, agent: "codex",
+      stepId: "review", status: "completed", startedAt: new Date().toISOString(), artifacts: [], reviewTargetRevision: base });
+    await updateTask(root, task.id, current => ({
+      ...current, resumeAttempts: 3, resumeAttemptsStepId: "implement",
+      reviewRemediation: { authorStepId: "implement", reviewStepId: "review", reviewedRevision: base, findings: "Fix tests." },
+      automatedReviewRevision: { runId: review.id, revision: base, decision: "changes_requested" }
+    }));
+    const runner = new DeterministicAgentRunner("codex");
+    const execute = vi.spyOn(runner, "runTurn").mockImplementation(async ({ cwd }) => {
+      await writeFile(path.join(cwd, "draft.txt"), "preserve");
+      return { exitCode: 0, reply: '{"outcome":"failure","text":"Provider unavailable"}', rawLog: "", command: "fixture" };
+    });
+    const options = { runner, wait: true };
+    await runTaskTurn(root, task.id, options);
+    const retry = async () => resumeTask(root, task.id, { ...options, retryToken: (await retryPreview(root, task.id))!.token });
+    for (const count of [1, 2, 3]) {
+      await retry();
+      expect((await getTask(root, task.id))?.resumeAttempts).toBe(count);
+    }
+    await updateTask(root, task.id, ({ resumeAttemptsReviewRunId: _marker, ...rest }) => rest);
+    expect(await retry()).toBeNull();
+    expect(execute).toHaveBeenCalledTimes(4);
   });
 
   it("resumes a legacy blocked attempt only with the reviewed tracked and untracked edits", async () => {

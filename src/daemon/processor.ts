@@ -57,7 +57,7 @@ import type { ResolvedRouting } from "../core/agents/stage-agents.ts";
 import { buildMemoryRecallSection } from "../memory/recall.ts";
 import { executeAgentTurn, resolveTurnAgent } from "./agent-turn.ts";
 import { loadRequiredSkillSection } from "../core/workflows/required-skill.ts";
-import { buildInitialPrompt, buildStableAgentPrefix } from "./prompts.ts";
+import { buildInitialPrompt, buildStableAgentPrefix, savedPlansSection } from "./prompts.ts";
 import { executeCreateMergeRequestStep } from "./step-handlers/merge-request.ts";
 import { executeResolveConflictsStep } from "./step-handlers/resolve-conflicts.ts";
 import { now, type ProcessOptions, type RunTurnInternal, type TurnSummary } from "./types.ts";
@@ -392,13 +392,7 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
     }));
   if (structured) {
     const planning = isWorkflowPlanningStep(step, refreshed.workflowRun);
-    const artifacts = refreshed.workflowRun?.planArtifacts ?? [];
-    if (artifacts.length) {
-      const recentByStep = new Map(artifacts.map((artifact) => [artifact.stepId, artifact]));
-      prompt += [...recentByStep.values()].map((artifact) =>
-        `\n\n## Saved plan from ${artifact.stepId}, version ${artifact.version}\n\n${artifact.content}`
-      ).join("");
-    }
+    prompt += savedPlansSection(refreshed);
     if (planning) {
       prompt += "\n\nAssess the remaining implementation after this plan. Include assessment using this schema. Use light/high for a bounded verified change, standard/medium for routine implementation, advanced/high for complex work, and frontier only for exceptional unresolved reasoning. Default maximum is advanced. " + JSON.stringify(assessmentSchema);
       if (repositoryPlanning) prompt += "\n\nTrace each acceptance criterion through its real callers and failure paths. Match each gap to a test that would fail today. Check lifecycle transitions, incomplete data and verification prerequisites where relevant. On revision, resolve every finding in the saved plan, retain verified decisions and check adjacent risks before resubmitting.";

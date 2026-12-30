@@ -99,6 +99,40 @@ describe("workflow blocked step resume", () => {
     expect(updated?.workflowRun?.stepApprovals["implement"]?.status).toBe("approved");
   });
 
+  it("starts a fresh retry allowance only for a new review cycle", async () => {
+    const task = await createTask(root, {
+      title: "Rework a reviewed revision", description: "Resolve findings.", workflowId: "code-feature", source: "manual"
+    });
+    const runner = new CapturingRunner();
+    const approvedAt = new Date().toISOString();
+    await updateTask(root, task.id, current => ({
+      ...current, approvedAt, resumeAttempts: 3, resumeAttemptsStepId: "implement",
+      workflowRun: {
+        workflowId: "code-feature", currentStepId: "implement", completedSteps: ["plan", "plan_gate"],
+        stepApprovals: { implement: { stepId: "implement", status: "approved", approvedAt } }
+      },
+      reviewState: "changes_requested",
+      reviewRemediation: { authorStepId: "implement", reviewStepId: "review", reviewedRevision: "abc", findings: "Fix tests." },
+      automatedReviewRevision: { runId: "review-one", revision: "abc", decision: "changes_requested" }
+    }));
+    const retry = async () => {
+      await updateTask(root, task.id, current => ({ ...current, blockedReason: "Provider unavailable" }));
+      return resumeTask(root, task.id, { runner, wait: true });
+    };
+    for (const count of [1, 2, 3]) {
+      expect(await retry()).not.toBeNull();
+      expect((await getTask(root, task.id))?.resumeAttempts).toBe(count);
+    }
+    expect(await retry()).toBeNull();
+    expect(runner.sessionIds).toHaveLength(3);
+    await updateTask(root, task.id, current => ({
+      ...current, automatedReviewRevision: { runId: "review-two", revision: "def", decision: "changes_requested" },
+      reviewRemediation: { ...current.reviewRemediation!, reviewedRevision: "def" }
+    }));
+    expect(await retry()).not.toBeNull();
+    expect((await getTask(root, task.id))?.resumeAttempts).toBe(1);
+  });
+
   it("keeps the resume attempt cap for repeated resumes on the same step", async () => {
     const task = await createTask(root, {
       title: "Resume cap",
