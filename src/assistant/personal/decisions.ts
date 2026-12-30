@@ -6,7 +6,7 @@ import type { SampleHistory } from "../service/sample-history.ts";
 import { viewerInput } from "../service/viewer-input.ts";
 import type { googleActions } from "./google-actions.ts";
 import type { PersonalProposal } from "./contract.ts";
-import { findSpace, spaceFor, type PersonalStore } from "./store.ts";
+import { visibleReceipt, findSpace, spaceFor, type PersonalStore } from "./store.ts";
 import { exact } from "../../memory/engine.ts";
 import { controlRoutine, editRoutine, inventory, planRoutine, saveRoutine } from "./routines.ts";
 import { changeReminder, reminderInput, saveReminder } from "./reminders.ts";
@@ -14,7 +14,8 @@ import { reviewDay } from "./memory-maintenance.ts";
 import { linkSnapshot, linkVersion } from "./memory-link-review.ts";
 import { duplicateMemory, memoryText, saveMemory } from "./memory.ts";
 
-type Review = { refs: WeakMap<Discussion, string>; proposal: PersonalProposal; revision: number; context: string };
+type Review = { refs: WeakMap<Discussion, string>; proposal: PersonalProposal; revision: number; context: string;
+  validate?: () => Promise<boolean> };
 export type Offer = (proposal: PersonalProposal) => { error: string } | undefined;
 
 export function oneProposal(save: (proposal: PersonalProposal) => void): Offer {
@@ -46,10 +47,10 @@ export function createDecisions(state: PersonalStore, actions: ReturnType<typeof
     else reviews.clear();
   }
 
-  function present(sample: Discussion["sample"], proposal?: PersonalProposal) {
+  function present(sample: Discussion["sample"], proposal?: PersonalProposal, validate?: () => Promise<boolean>) {
     if (!sample?.id) return;
     if (proposal && sample.revision !== undefined) {
-      reviews.set(sample.id, { proposal, revision: sample.revision, context: sample.context, refs: new WeakMap() });
+      reviews.set(sample.id, { proposal, revision: sample.revision, context: sample.context, refs: new WeakMap(), ...(validate && { validate }) });
     } else clear(sample.id);
   }
 
@@ -68,15 +69,16 @@ export function createDecisions(state: PersonalStore, actions: ReturnType<typeof
   }
 
   async function handle(req: IncomingMessage, session: Discussion, history: SampleHistory, grants: string[],
-    current: () => boolean, authorized: () => boolean) {
+    current: () => boolean, authorized: () => boolean, sources: GoogleSource[] = []) {
     const ref = req.headers["x-target"];
     if (typeof ref !== "string" || changing || session.answering) return false;
     const action = req.url?.slice("/v1/personal/".length);
     if (action === "reconcile") {
-      const receipt = findSpace(await state.read(), grants)?.receipt;
-      if (!current() || !receipt?.reply || receipt.reply.intent !== ref || receipt.state !== "unverified") return false;
+      const receipt = visibleReceipt(await state.read(), grants, sources);
+      const intent = receipt?.reply?.intent ?? receipt?.move?.intent;
+      if (!current() || !receipt || intent !== ref || receipt.state !== "unverified") return false;
       if (!await actions.reconcile(receipt, grants) || !authorized()) return false;
-      return state.receipt(grants, { ...receipt, state: "verified", at: Date.now() }, ref, authorized);
+      return state.receipt(grants, { ...receipt, state: "verified", at: Date.now() }, intent, authorized, sources);
     }
     if (action === "unlink" || action === "keep") {
       const expected = action === "unlink" ? (await viewerInput(req).catch(() => null))?.body : undefined;
@@ -152,14 +154,18 @@ export function createDecisions(state: PersonalStore, actions: ReturnType<typeof
         if (action === "revise") {
           const content = await viewerInput(req).catch(() => null);
           if (!current() || typeof content?.body !== "string" || pending(session) !== review) return false;
-          try { present(session.sample, actions.revise(proposal, content.body)); }
+          try { present(session.sample, await actions.revise(proposal, content.body), review?.validate); }
           catch { return false; }
           return true;
         }
         if (!proposal.allowed || pending(session) !== review) return false;
+        if (review?.validate && (!await review.validate() || pending(session) !== review)) {
+          if (pending(session) === review) present(session.sample);
+          return false;
+        }
         present(session.sample);
         return await actions.execute(proposal, authorized,
-          (receipt, key) => state.receipt(grants, receipt, key, authorized));
+          (receipt, key) => state.receipt(grants, receipt, key, authorized, sources), review?.validate);
       }
       const body = action === "correct" ? (await viewerInput(req).catch(() => null))?.body : undefined;
       if (action === "correct" && !memoryText(body)) return false;

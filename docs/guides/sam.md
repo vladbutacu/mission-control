@@ -40,12 +40,30 @@ Local chat history stays encrypted until you clear it. The default storage direc
 1. Open **Settings → Connectors** and choose **Gmail** or **Google Calendar**. Both work with Sam turned off.
 2. Select **Sign in with Google**, choose an account and approve access. Sign in separately for each service. Choose **New account** to add another.
 3. For Calendar, open **Access** and select the calendars you want to share. You can include shared calendars you can read.
-4. To use a source in chat, open **Access**, check the displayed model and destination, enable **Allow Sam to read** and save. Sam needs a model that supports function calls. It can search and read mail and list events. It cannot send mail or change events.
+4. To use a source in chat, open **Access**, check the displayed model and destination, enable **Allow Sam to read** and save. Sam needs a model that supports function calls. It can search and read mail and list events. This step grants no permission to send mail or change events.
 5. To have Sam check for changes with Chat closed, enable **Monitor changes in the background** for that account. While Mission Control runs, Sam checks for new mail and changes to selected calendars about every five minutes. Check **Access** for the last successful check or any gaps.
 
-Mission Control stores Google credentials in the connector vault. Monitoring sends changes and related evidence to the chosen model for review. In **Inbox**, open a suggestion to see its source, discuss it or dismiss it. You can edit proposed emails and event times locally. Google access remains read-only.
+Mission Control stores Google credentials in the connector vault. Monitoring sends changes and related evidence to the chosen model for review. In **Inbox**, open a suggestion to see its source, discuss it or dismiss it. You can edit proposed emails and event times locally.
 
 Use **Sources** in Sam to return to Settings. In **Access**, turn off monitoring to keep only interactive reads, turn off sharing to stop future reads or choose **Disconnect** to remove the account from that connector. If another connector uses the same Google account, Mission Control keeps its access intact.
+
+### Verify a Gmail mailbox for replies
+
+Open **Gmail → Access → Grant reply access** and approve the separate Google permission. Choose **Verify mailbox**. Mission Control looks for a conversation addressed only to yourself with the exact subject **Mission Control reply verification**. If none is available, send yourself an email with that subject in Gmail and choose **Check again**.
+
+Review the sender, recipient, thread and text before choosing **Send test reply**. Mission Control unlocks replies for that grant only after it finds the matching message in Gmail’s Sent folder. If the result is uncertain, **Check Gmail** checks again without resending. Each later reply requires its own approval. **Remove reply access** keeps read access and clears verification.
+
+### Follow up on a linked ticket
+
+In Sam’s Inbox, open the linked Gmail conversation and its project ticket. Choose the environment and milestone under **Customer follow-up**. Select **Prepare update** and compare the draft with the delivery events. A merge alone cannot confirm a deployment. Edit the response, then check the sender, recipient and message in Sam’s Gmail preview before confirming the send.
+
+**Unlink conversation** removes the private association and leaves the project ticket intact.
+
+### Move a Calendar event
+
+Open **Google Calendar → Access → Grant Calendar write access**. Google grants permission to edit events across your calendars. Mission Control limits moves to a selected calendar you can edit. You can keep using local previews if you decline.
+
+Ask Sam to move a single timed event. Check the calendar, event, participants, time zone, old and new times, conflicts and notification details before confirming. If someone changes the event during review, request a fresh preview. If the result is uncertain, check the event before proposing another move. **Remove Calendar write access** keeps the read connection.
 
 ## Startup configuration
 

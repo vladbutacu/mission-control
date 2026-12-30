@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { googleTools } from "../src/assistant/personal/tools.ts";
 import { googleReads } from "../src/connectors/google/reads.ts";
 import { beginGoogle } from "../src/connectors/google/oauth.ts";
+import { settings } from "./fixtures/assistant-personal.ts";
 
 const client = { clientId: "desktop", clientSecret: "private-fixture" };
 const mail = { gmail: true, calendar: false };
@@ -44,6 +45,24 @@ it("binds the installed client to its PKCE challenge and selected source", async
   await expect(grant.reads.events("id", "a", "b", undefined, undefined, signal)).rejects.toThrow(/denied/);
   await expect(grant.reads.calendars(signal)).rejects.toThrow(/denied/);
   expect(request).toHaveBeenCalledTimes(2);
+});
+
+it("asks for Calendar event write permission separately from Gmail and read-only Calendar consent", () => {
+  const url = new URL(beginGoogle(client, { gmail: false, calendar: true, calendarWrite: true }, redirect).url);
+  const scopes = url.searchParams.get("scope")!.split(" ");
+  expect(scopes).toContain("https://www.googleapis.com/auth/calendar.events");
+  expect(scopes).toContain("https://www.googleapis.com/auth/calendar.calendarlist.readonly");
+  expect(scopes).not.toContain("https://www.googleapis.com/auth/gmail.send");
+  expect(scopes).not.toContain("https://www.googleapis.com/auth/gmail.readonly");
+});
+
+it("clears Calendar write consent when the same account reconnects with read-only consent", async () => {
+  const fixture = await settings();
+  const accountId = await fixture.connect("google-calendar");
+  await fixture.grantCalendarMove(accountId);
+  expect((await fixture.state()).accounts[0]?.calendarMoveAccess).toBe("connected");
+  expect(await fixture.connect("google-calendar")).toBe(accountId);
+  expect((await fixture.state()).accounts[0]?.calendarMoveAccess).toBe("off");
 });
 
 it("uses the published desktop client ID and PKCE without a secret for sign-in and refresh", async () => {
@@ -118,8 +137,8 @@ it("lists readable calendars across pages and queries the chosen shared calendar
   selection.gmail = true;
   await expect(grant.reads.readMail("m1", signal)).rejects.toThrow(/denied/);
   expect(await grant.reads.calendars(signal)).toEqual([
-    { id: identity.email, label: "Mine", primary: true },
-    { id: shared, label: "Team", primary: false }
+    { id: identity.email, label: "Mine", primary: true, writable: true },
+    { id: shared, label: "Team", primary: false, writable: false }
   ]);
   const list = new URL(String(request.mock.calls[3]![0]));
   expect(list.pathname).toBe("/calendar/v3/users/me/calendarList");

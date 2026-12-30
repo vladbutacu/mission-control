@@ -193,6 +193,27 @@ it("can stop monitoring when the calendar list fails to load", async () => {
   }
 });
 
+it("keeps Calendar write consent separate from Sam sharing and Gmail access", async () => {
+  const host = document.createElement("div");
+  const account = { id: "calendar", providerId: "google-calendar" as const, email: "me@example.test", shared: false,
+    calendars: [{ id: "team", label: "Team", primary: false }], calendarMoveAccess: "off" as const };
+  const refresh = vi.fn(async () => {});
+  api.mockReset().mockImplementation((path: string) => path.endsWith("/calendars")
+    ? Promise.resolve([{ id: "team", label: "Team", primary: false, writable: true }])
+    : Promise.resolve({ id: "move", url: "https://accounts.google.com/o/oauth2/v2/auth" }));
+  try {
+    await act(async () => render(h(GoogleAccess, { account, sam: undefined, refresh }), host));
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Edit Access"]')!.click());
+    expect(host.textContent).toContain("update events across your calendars");
+    expect(host.textContent).toContain("Sam still asks you to confirm each displayed move");
+    await act(async () => [...host.querySelectorAll<HTMLButtonElement>("dialog button")]
+      .find(button => button.textContent?.includes("Grant Calendar write access"))!.click());
+    await act(async () => Promise.resolve());
+    expect(api).toHaveBeenCalledWith("/api/connectors/google/accounts/calendar/calendar-move", { method: "POST", body: "{}" });
+    expect(host.querySelector("a")?.href).toContain("accounts.google.com");
+  } finally { act(() => render(null, host)); host.remove(); }
+});
+
 it("offers replacement of an unused imported Google client alongside sign-in", async () => {
   const host = document.createElement("div");
   document.body.append(host);

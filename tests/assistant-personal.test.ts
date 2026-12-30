@@ -109,9 +109,9 @@ it("reads only the shared calendar selected in Settings through the Inbox", asyn
   const post = await enter();
   const id = await connect("google-calendar");
   expect((await (await post("inbox")).json()).personal.sources).toEqual([]);
-  const shared = { id: sharedId, label: "Workshops", primary: false };
+  const shared = { id: sharedId, label: "Workshops", primary: false, writable: true, timeZone: "Pacific/Auckland" };
   expect((await calendars(id)).body).toEqual([
-    { id: "one@example.test", label: "Private", primary: true }, shared,
+    { id: "one@example.test", label: "Private", primary: true, writable: true }, shared,
   ]);
   const { sam } = await state();
   await api.patch(accountPath(id)).set(origin).send({ share: true, target: sam!.id, calendarIds: ["unknown"] }).expect(400);

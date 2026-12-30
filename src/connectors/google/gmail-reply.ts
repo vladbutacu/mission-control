@@ -42,6 +42,10 @@ export function replyTarget(value: unknown): ReplyTarget {
     ...(replyTo && { replyTo }), subject: /^re:/i.test(subject) ? subject : "Re: " + subject, messageId };
 }
 
+function intentDigest(intent: string) {
+  return createHash("sha256").update(intent).digest("hex");
+}
+
 export function replyMessage(target: ReplyTarget, body: string, intent?: string, sender?: string) {
   const to = address(target.to);
   const subject = safeHeader(target.subject);
@@ -49,7 +53,7 @@ export function replyMessage(target: ReplyTarget, body: string, intent?: string,
   requireGoogle(/^<[^<>\s@]+@[^<>\s@]+>$/.test(messageId) && body.length > 0 && body.length <= 8192);
   const encoded = "=?UTF-8?B?" + Buffer.from(subject).toString("base64") + "?=";
   const content = Buffer.from(body).toString("base64").match(/.{1,76}/g)?.join("\r\n") ?? "";
-  const outgoing = intent ? "Message-ID: <" + createHash("sha256").update(intent).digest("hex") + "@mission-control.invalid>\r\n" : "";
+  const outgoing = intent ? "X-MC-Intent: " + intentDigest(intent) + "\r\n" : "";
   const from = sender ? "From: " + address(sender) + "\r\n" : "";
   return Buffer.from(outgoing + from + "To: " + to + "\r\nSubject: " + encoded + "\r\nIn-Reply-To: " + messageId +
     "\r\nReferences: " + messageId + "\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8" +
@@ -57,7 +61,7 @@ export function replyMessage(target: ReplyTarget, body: string, intent?: string,
 }
 
 export async function dispatchReply(target: ReplyTarget, body: string, intent: string, request: Request,
-  persist: () => Promise<boolean | void>, sender?: string): Promise<ReplyOutcome> {
+  persist: () => Promise<boolean | void>, sender: string): Promise<ReplyOutcome> {
   const raw = replyMessage(target, body, intent, sender);
   // A durable intent must be committed before the only send attempt.
   if (await persist() === false) return "unconfirmed";
@@ -68,22 +72,40 @@ export async function dispatchReply(target: ReplyTarget, body: string, intent: s
     });
     submitted = true;
     if (typeof sent["id"] !== "string" || sent["threadId"] !== target.thread) return "unconfirmed";
-    return await verifyReply(target, body, intent, request, sent["id"]) ? "verified" : "unconfirmed";
+    return await verifyReply(target, body, intent, request, sent["id"], false, sender) ? "verified" : "unconfirmed";
   } catch (error) {
     return !submitted && typeof error === "object" && error !== null && "rejected" in error && error.rejected === true
       ? "rejected" : "unconfirmed";
   }
 }
 
-export async function verifyReply(target: ReplyTarget, body: string, intent: string, request: Request, message: string, hashed = false) {
+async function verifyReply(target: ReplyTarget, body: string, intent: string, request: Request, message: string,
+  hashed: boolean, sender: string) {
   const sent = await request("https://gmail.googleapis.com/gmail/v1/users/me/messages/" + id(message) + "?format=full");
   if (sent["threadId"] !== target.thread || !Array.isArray(sent["labelIds"]) || !sent["labelIds"].includes("SENT")) return false;
   const payload = record(sent["payload"]);
-  const expected = "<" + createHash("sha256").update(intent).digest("hex") + "@mission-control.invalid>";
-  if (header(payload, "message-id") !== expected || address(header(payload, "to")) !== target.to ||
+  const names = entries(payload["headers"]).map(row => string(row["name"]).toLowerCase());
+  if (payload["mimeType"] !== "text/plain" || names.includes("cc") || names.includes("bcc") ||
+      ["from", "to", "subject", "x-mc-intent", "in-reply-to"].some(key => names.filter(name => name === key).length !== 1) ||
+      address(header(payload, "from")).toLowerCase() !== sender.toLowerCase()) return false;
+  if (sent["id"] !== message || header(payload, "x-mc-intent") !== intentDigest(intent) || address(header(payload, "to")) !== target.to ||
     header(payload, "in-reply-to") !== target.messageId) return false;
   const data = record(payload["body"])["data"];
   if (typeof data !== "string" || header(payload, "subject") !== target.subject) return false;
   const text = Buffer.from(data, "base64url").toString("utf8");
-  return hashed ? createHash("sha256").update(text).digest("hex") === body : text === body;
+  const withoutProviderCrlf = text.replace(/\r\n$/u, "");
+  return hashed ? createHash("sha256").update(text).digest("hex") === body ||
+    createHash("sha256").update(withoutProviderCrlf).digest("hex") === body
+    : text === body || withoutProviderCrlf === body;
+}
+
+// Gmail can replace Message-ID. Locate the one matching intent within the original thread.
+export async function reconcileReply(target: ReplyTarget, bodyHash: string, intent: string, request: Request, sender: string) {
+  const thread = await request("https://gmail.googleapis.com/gmail/v1/users/me/threads/" + id(target.thread) +
+    "?format=metadata&metadataHeaders=X-MC-Intent");
+  const matches = entries(thread["messages"]).filter(item =>
+    header(record(item["payload"]), "x-mc-intent") === intentDigest(intent));
+  const message = matches[0]?.["id"];
+  return matches.length === 1 && typeof message === "string" &&
+    verifyReply(target, bodyHash, intent, request, message, true, sender);
 }

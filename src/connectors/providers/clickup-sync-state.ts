@@ -25,6 +25,7 @@ export interface ClickUpSyncedTask {
 }
 
 export interface ClickUpSyncState {
+  reviewedComments?: Record<string, ReviewedClickUpComment>;
   pendingComment?: {
     attempt: string;
     clickUpTaskId: string;
@@ -33,6 +34,122 @@ export interface ClickUpSyncState {
   };
   listCursors: Record<string, string>;
   tasks: Record<string, ClickUpSyncedTask>;
+}
+
+export interface ReviewedClickUpComment {
+  attempt: string;
+  connectionId: string;
+  clickUpTaskId: string;
+  harnessTaskId: string;
+  listId: string;
+  text: string;
+  state: "prepared" | "pending" | "verified" | "rejected";
+  createdAt: string;
+  providerUserId?: string;
+  workspace?: string;
+  providerUpdatedAt?: string;
+  providerTitle?: string;
+  teamId?: string;
+  listName?: string;
+  priorCommentIds?: string[];
+  submissionStartedAt?: string;
+  sourceDigest?: string;
+  commentId?: string;
+  url?: string;
+}
+
+/** Atomically reserve a reviewed comment before its non-idempotent provider POST. */
+export async function beginReviewedClickUpComment(root: string, entry: ReviewedClickUpComment) {
+  let reserved = false;
+  await updateClickUpSyncState(root, current => {
+    const linked = current.tasks[entry.clickUpTaskId];
+    const prior = Object.values(current.reviewedComments ?? {});
+    const prepared = current.reviewedComments?.[entry.attempt];
+    if (linked && (linked.harnessTaskId !== entry.harnessTaskId || linked.listId !== entry.listId) ||
+        !prepared || prepared.state !== "prepared" || prepared.text !== entry.text ||
+        prepared.connectionId !== entry.connectionId || prepared.clickUpTaskId !== entry.clickUpTaskId ||
+        prepared.harnessTaskId !== entry.harnessTaskId || prepared.listId !== entry.listId ||
+        prior.some(row => row.clickUpTaskId === entry.clickUpTaskId && row.state === "pending")) return current;
+    reserved = true;
+    return { ...current, reviewedComments: { ...current.reviewedComments, [entry.attempt]: entry } };
+  }, entry.connectionId);
+  return reserved;
+}
+
+export async function prepareReviewedClickUpComment(root: string, entry: ReviewedClickUpComment) {
+  let prepared = false;
+  await updateClickUpSyncState(root, current => {
+    const linked = current.tasks[entry.clickUpTaskId];
+    if (linked && (linked.harnessTaskId !== entry.harnessTaskId || linked.listId !== entry.listId) ||
+        Object.values(current.reviewedComments ?? {}).some(row => row.clickUpTaskId === entry.clickUpTaskId &&
+          row.state === "pending")) return current;
+    prepared = true;
+    const reviewedComments = Object.fromEntries(Object.entries(current.reviewedComments ?? {}).filter(([, row]) =>
+      !(row.clickUpTaskId === entry.clickUpTaskId && row.state === "prepared")));
+    return { ...current, reviewedComments: { ...reviewedComments, [entry.attempt]: entry } };
+  }, entry.connectionId);
+  return prepared;
+}
+
+export async function cancelPreparedClickUpComment(root: string, connectionId: string, attempt: string) {
+  let cancelled = false;
+  await updateClickUpSyncState(root, current => {
+    const entry = current.reviewedComments?.[attempt];
+    if (!entry || entry.connectionId !== connectionId || entry.state !== "prepared") return current;
+    cancelled = true;
+    const reviewedComments = { ...current.reviewedComments };
+    delete reviewedComments[attempt];
+    return { ...current, reviewedComments };
+  }, connectionId);
+  return cancelled;
+}
+
+export async function editPreparedClickUpComment(root: string, connectionId: string, attempt: string, text: string) {
+  let edited = false;
+  await updateClickUpSyncState(root, current => {
+    const entry = current.reviewedComments?.[attempt];
+    if (!entry || entry.connectionId !== connectionId || entry.state !== "prepared") return current;
+    edited = true;
+    return { ...current, reviewedComments: { ...current.reviewedComments, [attempt]: { ...entry, text } } };
+  }, connectionId);
+  return edited;
+}
+
+export async function verifyReviewedClickUpComment(root: string, connectionId: string, attempt: string,
+  commentId: string, url: string) {
+  let verified = false;
+  await updateClickUpSyncState(root, current => {
+    const entry = current.reviewedComments?.[attempt];
+    if (!entry || entry.connectionId !== connectionId || entry.state !== "pending" ||
+        (entry.commentId && entry.commentId !== commentId)) return current;
+    verified = true;
+    return { ...current, reviewedComments: { ...current.reviewedComments, [attempt]: { ...entry,
+      state: "verified", commentId, url } } };
+  }, connectionId);
+  return verified;
+}
+
+export async function recordReviewedClickUpCommentId(root: string, connectionId: string, attempt: string,
+  commentId: string, url: string) {
+  let recorded = false;
+  await updateClickUpSyncState(root, current => {
+    const entry = current.reviewedComments?.[attempt];
+    if (!entry || entry.connectionId !== connectionId || entry.state !== "pending") return current;
+    recorded = true;
+    return { ...current, reviewedComments: { ...current.reviewedComments, [attempt]: { ...entry, commentId, url } } };
+  }, connectionId);
+  return recorded;
+}
+
+export async function rejectReviewedClickUpComment(root: string, connectionId: string, attempt: string) {
+  let rejected = false;
+  await updateClickUpSyncState(root, current => {
+    const entry = current.reviewedComments?.[attempt];
+    if (!entry || entry.connectionId !== connectionId || entry.state !== "pending") return current;
+    rejected = true;
+    return { ...current, reviewedComments: { ...current.reviewedComments, [attempt]: { ...entry, state: "rejected" } } };
+  }, connectionId);
+  return rejected;
 }
 
 function statePath(root: string): string {
@@ -96,6 +213,15 @@ export async function listClickUpSyncStates(root: string): Promise<Partition[]> 
   return rows.filter(row => row.connectionId === undefined
     ? owners.length === 0
     : owners.some(c => c.id === row.connectionId));
+}
+
+export async function pendingReviewedClickUpComment(root: string, harnessTaskId: string) {
+  const rows = await readPartitions(root);
+  const entries = rows.flatMap(row => Object.values(row.state.reviewedComments ?? {}).filter(entry => entry.harnessTaskId === harnessTaskId));
+  const pending = entries.filter(entry => entry.state === "pending");
+  if (pending.length > 1) throw Error("Ambiguous pending ClickUp comments.");
+  const entry = pending[0] ?? entries.filter(item => item.state === "verified").sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  return entry ? { attempt: entry.attempt, connectionId: entry.connectionId, state: entry.state, ...(entry.url && { url: entry.url }) } : undefined;
 }
 
 export async function getClickUpSyncState(root: string, connectionId?: string): Promise<ClickUpSyncState> {

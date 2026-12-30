@@ -311,6 +311,11 @@ The dashboard and browser devtools probe use paths outside `/api`. The `Input` c
 | GET | `/api/connectors/:connectionId/resources` | path `connectionId`; query `refresh` (`1` or `true`), optional | Resource list | 400 |
 | POST | `/api/connectors/:connectionId/import` | path `connectionId`, optional query `scope` from Backlog to reject changed accounts, `refreshDependencies=1` for current blockers, `coverage=1` to enable `continuation` and `incremental=1` | Discovered open tickets with source links and requested scan progress | 400 |
 | GET | `/api/connectors/:connectionId/automation` | path `connectionId` | Selected sources, trusted IDs, comment cutoff, revision and GitHub or GitLab poll status | 400 |
+| POST | `/api/clickup/reviewed-comment/preview` | `taskId` of a linked ticket | Destination, milestones, proposed text and review attempt | 403, 409 |
+| DELETE | `/api/clickup/reviewed-comment/preview/:attempt` | `connectionId` | 204, cancels an unused preview | 409 |
+| POST | `/api/clickup/reviewed-comment/submit` | `taskId`, `connectionId`, `attempt`, edited `text`, `authorize: true`, `confirm: true` | Verified link, pending state or repeat warning. Only an exact repeat needs `repeatAcknowledged: true` | 400, 403, 409, 429 |
+| GET | `/api/clickup/reviewed-comment/pending/:taskId` | Local ticket ID | Pending attempt, latest verified receipt or null | 409 |
+| POST | `/api/clickup/reviewed-comment/reconcile` | `connectionId`, `attempt` | Checks without reposting. If ClickUp returned no ID, inspect the candidate and pass its `confirmCommentId` to acknowledge it | 403, 404 |
 | POST | `/api/connectors/:connectionId/automation` | `source` (GitHub owner/repository, numeric GitLab project or subscribed ClickUp list), `enabled`, `authors` (numeric IDs as strings), optional `paused`, `revision` (null for new enrollment) | Updated sources. Saving grants no upstream write access. | 400 |
 | GET | `/api/connectors/:connectionId/issues` | path `connectionId`, optional query `coverage=1` | Last discovered tickets and requested scan progress | 400 |
 | POST | `/api/connectors/:connectionId/issues/start` | body `key` from discovery, optional `scope` from Backlog and `expectedProjectId` to reject a changed destination | Linked local task | 400 |
@@ -319,7 +324,7 @@ The dashboard and browser devtools probe use paths outside `/api`. The `Input` c
 
 ### Gmail and Google Calendar
 
-Google connections grant read-only access. Sharing with Sam and background monitoring are separate choices. Changes require the dashboard’s own origin (403 otherwise). POST and PATCH require JSON (415 otherwise).
+Google connections start with read-only access. Gmail replies require separate consent and a verified self-reply for that grant. Moving an event requires separate Calendar consent. Sharing with Sam and background monitoring are separate choices. Changes require the dashboard’s own origin (403 otherwise). POST and PATCH require JSON (415 otherwise).
 
 | Method | Path | Input | Response | Errors |
 | --- | --- | --- | --- | --- |
@@ -331,7 +336,10 @@ Google connections grant read-only access. Sharing with Sam and background monit
 | GET | `/api/connectors/google/accounts/:id/calendars` | Calendar connection ID | Available calendars with `id`, `label` and `primary` | 400 if the account or calendar list is unavailable |
 | PATCH | `/api/connectors/google/accounts/:id` | `share` boolean, Sam’s `target` ID when sharing, `calendarIds` for Calendar and optional `monitor` boolean | 204 | 400 for an invalid account, destination or selection |
 | POST | `/api/connectors/google/accounts/:id/reply` | Gmail connection ID | Starts separate consent for replies | 400 unavailable account |
+| POST | `/api/connectors/google/accounts/:id/reply/verification` | `action` of `preview`, `send`, `cancel` or `reconcile`. Send and cancel require the preview `ref`. | Self-reply preview or verification outcome. Reconciliation only reads Gmail. | 400 invalid action or unavailable grant |
 | DELETE | `/api/connectors/google/accounts/:id/reply` | Gmail connection ID | 204, removes reply access and keeps reads | 400 unavailable account |
+| POST | `/api/connectors/google/accounts/:id/calendar-move` | Calendar connection ID and an empty JSON object | Starts separate consent for event moves | 400 unavailable account |
+| DELETE | `/api/connectors/google/accounts/:id/calendar-move` | Calendar connection ID | 204, removes move access and keeps reads | 400 unavailable account |
 | DELETE | `/api/connectors/google/accounts/:id` | Connection ID | `revocation` is `local` when another connection shares the grant, otherwise `revoked` or `unconfirmed` | 400 if disconnection fails |
 
 ### Intake

@@ -1,7 +1,8 @@
 // Bundles the server and Mission Control MCP to self-contained ESM JavaScript in
 // dist/. Bundling (not per-file transpile) is required because Node disables type
-// stripping inside node_modules, so the published package must ship plain JS. Node
-// builtins and node_modules packages (express, marked, yaml, ...) stay external.
+// stripping inside node_modules, so the published package must ship plain JS. Runtime
+// dependencies stay external. Bundle A2UI so npm consumers use our pinned Zod.
+import manifest from "../package.json" with { type: "json" };
 import { build } from "esbuild";
 import console from "node:console";
 import { readdir, rm } from "node:fs/promises";
@@ -29,7 +30,14 @@ const result = await build({
   format: "esm",
   platform: "node",
   target: "node20",
-  packages: "external",
+  external: Object.keys(manifest.dependencies),
+  // A2UI and its catalog schemas need the compatibility API in the patched Zod package.
+  plugins: [{
+    name: "a2ui-zod",
+    setup(builder) {
+      builder.onResolve({ filter: /^zod$/ }, () => ({ path: "zod/v3", external: true }));
+    }
+  }],
   outdir: "dist",
   sourcemap: true,
   logLevel: "info"

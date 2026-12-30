@@ -123,7 +123,7 @@ function googleStub(failRevoke = false) {
       if (url.hostname === "www.googleapis.com" && url.pathname.endsWith("/users/me/calendarList")) {
         return Response.json({ items: [
           { id: account + "@example.test", summary: "Private", accessRole: "owner", primary: true },
-          { id: sharedId, summary: "Workshops", accessRole: "reader" },
+          { id: sharedId, summary: "Workshops", accessRole: "writer", timeZone: "Pacific/Auckland" },
         ] });
       }
       if (url.hostname === "www.googleapis.com" && url.pathname.endsWith("/team%40group.calendar.google.com/events")) {
@@ -152,6 +152,7 @@ export async function settings(script: object[] = [], failRevoke = false, effect
   const vault = new MemoryConnectorVault();
   const google = createGoogleConnectors(root, vault);
   onTestFinished(() => google.close());
+  const attach = vi.spyOn(google, "attach");
   const viewer = await setup(google, script, effects);
   const api = request(createServer({ root, vault, google, testMode: true }));
   const base = "/api/connectors/google";
@@ -187,6 +188,22 @@ export async function settings(script: object[] = [], failRevoke = false, effect
     return body.accountId;
   }
 
+  async function grantCalendarMove(accountId: string, subject = "one") {
+    const { body } = await api.post(accountPath(accountId) + "/calendar-move").set(origin).send({}).expect(200);
+    const target = new URL(body.url);
+    const scope = target.searchParams.get("scope")!;
+    expect(scope.split(" ")).toContain("https://www.googleapis.com/auth/calendar.events");
+    expect(scope).not.toContain("gmail.");
+    stub.select(scope, subject);
+    const callback = new URL(target.searchParams.get("redirect_uri")!);
+    callback.searchParams.set("code", "test-code");
+    callback.searchParams.set("state", target.searchParams.get("state")!);
+    expect((await fetch(callback)).status).toBe(200);
+    await api.get(base + "/pending/" + body.id).set(origin).expect(200).expect(({ body: result }) => {
+      expect(result).toMatchObject({ status: "connected", accountId });
+    });
+  }
+
   const accountPath = (id: string) => base + "/accounts/" + id;
   const calendars = (id: string) => api.get(accountPath(id) + "/calendars").set(origin).expect(200);
   const disconnect = (id: string) => api.delete(accountPath(id)).set(origin).expect(200);
@@ -194,6 +211,6 @@ export async function settings(script: object[] = [], failRevoke = false, effect
     const { sam } = await state();
     await api.patch(accountPath(id)).set(origin).send({ share: true, target: sam!.id, calendarIds }).expect(204);
   }
-  return { ...viewer, google, changeEvent: stub.changeEvent, arrivals: stub.arrivals, begin, connect, share, calendars, disconnect, calls: stub.calls, api, origin,
-    state, accountPath, reopen: () => createGoogleConnectors(root, vault) };
+  return { ...viewer, google, changeEvent: stub.changeEvent, arrivals: stub.arrivals, begin, connect, grantCalendarMove, share, calendars, disconnect, calls: stub.calls, api, origin,
+    state, accountPath, destination: attach.mock.calls[0]![0], reopen: () => createGoogleConnectors(root, vault) };
 }

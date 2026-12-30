@@ -21,11 +21,14 @@ export function GoogleReceipt({ receipt, timeZone, act }: { receipt: Receipt; ti
       receipt.state === "rejected" ? "Gmail rejected the reply." : outcome(receipt.kind)}
     {receipt.reply && <a target="_blank" rel="noopener noreferrer"
       href={"https://mail.google.com/mail/?authuser=" + encodeURIComponent(receipt.reply.account) + "#all/" + encodeURIComponent(receipt.reply.target.thread)}>Open Gmail thread</a>}
-    {receipt.reply && receipt.state === "unverified" && act && <button disabled={busy} onClick={() => {
+    {(receipt.reply || receipt.move) && receipt.state === "unverified" && act && <button disabled={busy} onClick={() => {
       setBusy(true); fail("");
-      void act("reconcile", receipt.reply!.intent).catch(() => fail("Could not verify the reply. Check Gmail before sending again."))
+      const intent = receipt.reply?.intent ?? receipt.move!.intent;
+      void act("reconcile", intent).catch(() => fail(receipt.reply
+        ? "Could not verify the reply. Check Gmail before sending again."
+        : "Could not verify the move. Check Calendar before making another change."))
         .finally(() => setBusy(false));
-    }}>Check Gmail result</button>}
+    }}>{receipt.reply ? "Check Gmail result" : "Check Calendar result"}</button>}
     {error && <small role="alert">{error}</small>}
     <small><ReminderTime due={receipt.at} timeZone={timeZone} /></small>
   </p>;
@@ -54,6 +57,11 @@ function Details({ change, timeZone }: { change: Preview["change"]; timeZone: st
     <small>Event ID · {change.event}</small>
     <p>Current · {instant(change.from)} to {instant(change.until)}</p>
     <p>Proposed · {instant(change.start)} to {instant(change.end)}</p>
+    <small>Start time zone · {change.startTimeZone}</small>
+    <small>End time zone · {change.endTimeZone}</small>
+    <small>Participants · {change.attendees.length ? change.attendees.join(", ") : "None"}</small>
+    <small>Notifications · {change.notification === "all" ? "Google will notify all participants" : "No participant notifications"}</small>
+    <small>Conflicts · {change.conflicts.length ? change.conflicts.map(row => `${row.title} (${row.from} to ${row.until})`).join("; ") : "None found"}</small>
   </>;
 }
 
@@ -94,7 +102,9 @@ export function GoogleReview({ proposal, act, timeZone }: Props) {
   }
   return <section class="proposal-review google-review" aria-label={mail ? "Review email" : "Review event"}>
     <Details change={change} timeZone={timeZone} />
-    {!proposal.allowed && <small>Read-only · Google write access is off.</small>}
+    {!proposal.allowed && <small>{mail && change.reply
+      ? "To send replies, verify this mailbox in Settings → Connectors → Gmail → Access. Then request a new preview."
+      : "Read-only · Google write access is off."}</small>}
     <div class="buttons">
       {proposal.allowed && <button disabled={busy} onClick={() => void submit("confirm")}>
         {mail ? "Send email" : "Move event"}

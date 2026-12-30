@@ -65,9 +65,9 @@ it("persists uncertainty before sending and reconciles without resending", async
   await f.actions.execute(preview, () => true, async r => { saved.push(r); return true; });
   const receipt = saved[0]!;
   expect(receipt.reply?.bodyHash).toBe(createHash("sha256").update("Thanks").digest("hex"));
-  const id = createHash("sha256").update(receipt.reply!.intent).digest("hex") + "@mission-control.invalid";
-  f.request.mockResolvedValueOnce({ messages: [{ id: "sent1" }] }).mockResolvedValueOnce({ threadId: "thread1", labelIds: ["SENT"],
-    payload: { headers: [{ name: "Message-ID", value: "<" + id + ">" }, { name: "To", value: "reply@example.test" },
+  const id = createHash("sha256").update(receipt.reply!.intent).digest("hex");
+  f.request.mockResolvedValueOnce({ messages: [{ id: "sent1", payload: { headers: [{ name: "X-MC-Intent", value: id }] } }] }).mockResolvedValueOnce({ id: "sent1", threadId: "thread1", labelIds: ["SENT"],
+    payload: { mimeType: "text/plain", headers: [{ name: "From", value: "me@example.test" }, { name: "X-MC-Intent", value: id }, { name: "To", value: "reply@example.test" },
       { name: "Subject", value: "Re: Hello" }, { name: "In-Reply-To", value: "<msg1@example.test>" }],
       body: { data: Buffer.from("Thanks").toString("base64url") } } });
   expect(await f.actions.reconcile(receipt, ["read"])).toBe(true);
