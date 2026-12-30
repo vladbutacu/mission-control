@@ -1,3 +1,4 @@
+import { activityIsStale } from "../core/tasks/activity.ts";
 import { listJobReviews } from "../autonomy/runtime.ts";
 import { projectBacklogSnapshot } from "../connectors/project-backlog.ts";
 import { listProviderConditions } from "../core/agents/provider-conditions.ts";
@@ -22,14 +23,13 @@ export async function menuAttention(root: string) {
   const [workflows, runs, { activityThresholds }] = await Promise.all([
     readWorkflowFiles(root), tasks.some(t => t.runId && !t.resolution) ? readRunBuckets(root, backlog.projects) : [], readStoredSettings(root)
   ]);
-  const active = new Map(runs.filter(run => run.status === "running").map(run => [run.id, run.taskId]));
+  const active = new Map(runs.filter(run => run.status === "running").map(run => [run.id, run]));
   const now = Date.now();
   for (const task of tasks) {
     if (!task.resolution && !task.blockedReason && !task.pausedAt && !task.interruptedAt &&
-        task.runId && active.get(task.runId) === task.id) {
-      const beat = task.lastProgressAt ?? task.startedAt;
-      if ((beat && now - Date.parse(beat) >= activityThresholds.staleMs) ||
-          (task.startedAt && now - Date.parse(task.startedAt) >= activityThresholds.longRunMs)) return "pending";
+        task.runId && active.get(task.runId)?.taskId === task.id) {
+      const beat = task.lastProgressAt ?? active.get(task.runId)?.startedAt ?? task.startedAt;
+      if (activityIsStale(beat, activityThresholds.staleMs, now)) return "pending";
       continue;
     }
     if (reviewRequestsForTask(task).length) return "pending";

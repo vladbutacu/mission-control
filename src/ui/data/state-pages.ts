@@ -3,7 +3,7 @@ import type { AppState } from "@ui/app/types.js";
 import { api } from "./api.js";
 
 const fields: Record<StateDomain, (keyof AppState)[]> = {
-  tasks: ["tasks", "jobReviews", "inflightTaskIds", "interactiveSessions"],
+  tasks: ["tasks", "activityThresholds", "jobReviews", "inflightTaskIds", "interactiveSessions"],
   chrome: ["projects", "inflightTaskIds", "interactiveSessions"],
   runs: ["runs", "autonomyJobs"],
   autonomy: ["autonomyJobs"],

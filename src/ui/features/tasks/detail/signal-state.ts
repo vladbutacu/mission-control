@@ -156,6 +156,12 @@ export function ticketSignal(task: HarnessTask, routing?: RoutingDecisionView | 
       (stepId ? messagesForStep(task.messages ?? [], stepId).some((m) => m.author === "agent") : false);
     const live = liveness(task);
     const interactive = hasInteractiveSession(task);
+    if (live?.level === "stale") {
+      return {
+        tone: "need", attn: "degraded", word: "Needs you", headline: "Check the stalled run",
+        detail: live.text, mode: interactive ? "interactive" : "action", action: spec, actionIsPrimary: false
+      };
+    }
     return {
       tone: "run",
       attn: "running",

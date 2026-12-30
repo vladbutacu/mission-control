@@ -122,7 +122,7 @@ export function attentionSections(allTasks: HarnessTask[]): AttentionSection[] {
     forge_review: forgeReview.tasks,
     merge,
     blocked: take((task) => uiLegacyStatus(task) === "blocked"),
-    stalled: take((task) => Boolean(liveness(task)?.warn)),
+    stalled: take((task) => liveness(task)?.level === "stale"),
     awaiting: take((task) => {
       const status = uiLegacyStatus(task);
       return status === "awaiting_operator" || status === "awaiting_review";
