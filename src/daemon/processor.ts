@@ -1,3 +1,4 @@
+import { pressureRetryIsWaiting } from "./pressure-retry.ts";
 import { scheduleReviewerTurn } from "./schedule-review.ts";
 import { assessmentSchema } from "../core/agents/assessment.ts";
 import { buildFollowupCapturePrompt } from "../core/review/followup-capture.ts";
@@ -107,7 +108,7 @@ export async function runTaskTurn(
 async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessOptions): Promise<TurnSummary | null> {
   const stored = await getTask(root, taskId);
   const task = stored && options?.retryFrom ? retryTask(stored, options.retryFrom) : stored;
-  if (!task || !task.workflowRun) return null;
+  if (!task || !task.workflowRun || pressureRetryIsWaiting(task)) return null;
   if (isTaskRunning(task, listInflightTaskIds())) return null;
   if (task.activeSteeringAttempt?.phase === "settling" &&
       task.activeSteeringAttempt.stepId === task.workflowRun.currentStepId) return null;

@@ -1,3 +1,4 @@
+import { isResourcePressure } from "../core/review/resource-pressure.ts";
 import { prepareBudgetAdmission } from "../core/tasks/execution-budget-store.ts";
 import { routeIdentity } from "../core/agents/config/profile.ts";
 import { appendFile, writeFile } from "node:fs/promises";
@@ -49,7 +50,7 @@ import { finishSteeringAttempt } from "../runtime/steering.ts";
 import { loadRequiredSkillSection } from "../core/workflows/required-skill.ts";
 import { buildSteeringPrompt, hasSteeringFollowup, matchesPreparedPlan } from "./steering-result.ts";
 import { prepareTurnWorkspace } from "./workspace-preparation.ts";
-import { preserveRetry, progressKey, retryTask } from "./retry-edits.ts";
+import { preserveRetry, progressKey, workspaceCheckpoint, retryTask } from "./retry-edits.ts";
 import { beginAuthorAttempt } from "./author-attempt.ts";
 import { executionContractBase } from "./execution-contract.ts";
 import { resolveTurnAgent, routingDecisionForTurn } from "./turn-routing.ts";
@@ -79,9 +80,13 @@ async function launchAgentTurn(root: string, internal: RunTurnInternal): Promise
     ? (await listAllRuns(root)).find(({ id }) => id === task.activeSteeringAttempt?.runId)
     : undefined;
   let authorBaseline = previous?.authorBaseline;
+  if (continuing && task.activeSteeringAttempt?.pressureRetryPending && isResourcePressure()) {
+    return { runId: task.runId ?? task.id, execution: "idle" };
+  }
   const checkpoint = continuing && task.activeSteeringAttempt?.checkpoint;
+  const checkpointKey = task.activeSteeringAttempt?.pressureRetryPending ? workspaceCheckpoint : progressKey;
   if (checkpoint && (!authorBaseline || (workspace.baseRevision && authorBaseline.revision !== workspace.baseRevision) ||
-      await progressKey(root, task, "followup").catch(() => undefined) !== checkpoint)) {
+      await checkpointKey(root, task, "followup").catch(() => undefined) !== checkpoint)) {
     const blocked = await updateTask(root, task.id, current => {
       const active = current.activeSteeringAttempt;
       if (current.runId !== task.runId || active?.phase !== "followup" || active.checkpoint !== checkpoint) return current;
@@ -208,6 +213,10 @@ async function launchAgentTurn(root: string, internal: RunTurnInternal): Promise
       ...(structured ? { activeSteeringAttempt: {
         stepId: step.id, runId: run.id, phase: "open",
         followups: continuing ? (current.activeSteeringAttempt?.followups ?? 0) + (checkpoint ? 0 : 1) : 0,
+        ...(continuing && current.activeSteeringAttempt?.deferredChecks
+          ? { deferredChecks: current.activeSteeringAttempt.deferredChecks } : {}),
+        ...(continuing && current.activeSteeringAttempt?.pressureRetryKeys
+          ? { pressureRetryKeys: current.activeSteeringAttempt.pressureRetryKeys } : {}),
         ...(continuing && current.activeSteeringAttempt?.progressKeys
           ? { progressKeys: current.activeSteeringAttempt.progressKeys } : {}),
         // The retry keeps the reason it was queued for, so the operator can read it.

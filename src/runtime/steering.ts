@@ -174,6 +174,25 @@ export function progressReportKey(report: string) {
   return createHash("sha256").update(report.toLowerCase().replace(/\s+/g, " ").trim()).digest("hex");
 }
 
+export async function queuePressureRetry(root: string, taskId: string, runId: string, key: string,
+  updates: Partial<HarnessTask> = {}, deferredChecks: string[] = []): Promise<boolean> {
+  const task = await updateTask(root, taskId, current => {
+    const attempt = activeAttempt(current, runId);
+    if (attempt?.phase !== "settling" || current.blockedReason || current.pausedAt || current.interruptedAt ||
+        current.upstream?.closedAt || current.workflowRun?.planDecision?.status === "pending" ||
+        current.workflowRun?.stepApprovals[attempt.stepId]?.status === "pending" || attempt.pauseRequestedAt || attempt.scopeChange || attempt.pressureRetryKeys?.includes(key)) return current;
+    const { completedAt: _completed, currentActivity: _activity, ...rest } = current;
+    return { ...rest, ...updates, activeSteeringAttempt: {
+      ...attempt, phase: "followup", checkpoint: key, pressureRetryPending: true,
+      pressureRetryKeys: [...(attempt.pressureRetryKeys ?? []), key],
+      ...(deferredChecks.length ? { deferredChecks: [...new Set([...(attempt.deferredChecks ?? []), ...deferredChecks])] } : {}),
+      repairReason: "Retry the required checks after host resource pressure has eased."
+    } };
+  });
+  return task.activeSteeringAttempt?.runId === runId && task.activeSteeringAttempt.phase === "followup" &&
+    task.activeSteeringAttempt.pressureRetryPending === true && task.activeSteeringAttempt.checkpoint === key;
+}
+
 export async function queueSteeringFollowup(
   root: string, taskId: string, runId: string, reason: string, updates: Partial<HarnessTask> = {},
   failedCheckKey?: string, progress?: { key: string; report: string }

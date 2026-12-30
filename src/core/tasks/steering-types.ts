@@ -29,6 +29,9 @@ export interface SteeringAttempt {
   scopeChange?: string;
   repairReason?: string;
   failedCheckKey?: string;
+  pressureRetryKeys?: string[];
+  pressureRetryPending?: boolean;
+  deferredChecks?: string[];
 }
 
 export interface AuthorAttemptBaseline {

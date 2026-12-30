@@ -3,3 +3,5 @@
 ---
 
 Mission Control can resume unfinished local implementations automatically when the agent reports progress and the workspace contains new edits. Repeated edits stop for inspection. Setup retries no longer consume the allowance for reviewed edits.
+
+When verification times out under heavy host load, Mission Control can wait for load to ease and retry once on the same saved edits. The agent must report passing results for the deferred checks before submitting.

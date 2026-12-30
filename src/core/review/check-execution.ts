@@ -62,14 +62,16 @@ export async function runCheckPlan(
     if (!cmd) continue;
     const runCwd = spec.cwd ? path.resolve(workspacePath, spec.cwd) : workspacePath;
     onChunk?.(`\n[check] ${spec.name}: ${spec.command}\n`);
-    const { exitCode, output } = isolation
+    const { exitCode, output, timedOut } = isolation
       ? await runIsolatedCheck(isolation, workspacePath, [cmd, ...args], DEFAULT_CHECK_TIMEOUT_MS, spec.cwd, onChunk, signal)
       : await runShell(cmd, args, runCwd, onChunk, DEFAULT_CHECK_TIMEOUT_MS, dependencyEnvironment(workspacePath, process.env));
+    signal?.throwIfAborted();
     results.push({
       name: spec.name,
       command: spec.command,
       status: exitCode === 0 ? "passed" : "failed",
       exitCode,
+      ...(exitCode !== 0 && timedOut ? { timedOut: true } : {}),
       output: exitCode === 0 ? clipOutput(output) : failureExcerpt(output, MAX_OUTPUT_BYTES)
     });
     if (exitCode !== 0 && spec.fatal) break;

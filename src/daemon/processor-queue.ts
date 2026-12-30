@@ -1,3 +1,4 @@
+import { pressureRetryIsWaiting } from "./pressure-retry.ts";
 import { reviewReworkIsPaused, REVIEW_REWORK_PAUSED } from "../core/review/rework.ts";
 import { retryRejectedPlan } from "./plan-review.ts";
 import { checkRetry } from "./retry-edits.ts";
@@ -80,7 +81,7 @@ export async function processNextApprovedTask(
   );
   const next = tasks.find((task, i) => {
     const workflow = workflows[i];
-    return workflow && !runningTaskIds.has(task.id) && isDaemonQueueCandidate(task, workflow);
+    return workflow && !runningTaskIds.has(task.id) && !pressureRetryIsWaiting(task) && isDaemonQueueCandidate(task, workflow);
   });
   if (!next) return null;
   return runTaskTurn(root, next.id, options);
@@ -96,7 +97,7 @@ export async function processAllApprovedTasks(
   );
   const candidates = tasks.filter((task, i) => {
     const workflow = workflows[i];
-    return workflow && !runningTaskIds.has(task.id) && isDaemonQueueCandidate(task, workflow);
+    return workflow && !runningTaskIds.has(task.id) && !pressureRetryIsWaiting(task) && isDaemonQueueCandidate(task, workflow);
   });
   const results: TurnSummary[] = [];
   for (const task of candidates) {

@@ -82,12 +82,28 @@ function editKey(files: { path: string; hash?: string | null }[]) {
   return createHash("sha256").update(JSON.stringify(files.map(file => [file.path, file.hash ?? null]).sort())).digest("hex");
 }
 
+function workspaceFileKey(files: { path: string; mode?: number; hash?: string }[]) {
+  return createHash("sha256").update(JSON.stringify(files.map(file =>
+    [file.path, file.mode, file.hash]).sort())).digest("hex");
+}
+
+export async function workspaceCheckpoint(root: string, task: HarnessTask, phase: "settling" | "followup") {
+  const result = await snapshot(root, task, phase);
+  const workflow = task.workflowRun;
+  if (!result || !workflow) return;
+  return createHash("sha256").update(JSON.stringify({
+    task: task.id, workflow: workflow.workflowId, step: workflow.currentStepId,
+    plan: reviewPlanArtifact(workflow), policy: workflow.reviewPolicy, decision: workflow.planDecision,
+    contract: workflow.executionContract, contractBase: workflow.executionContractBaseRevision,
+    baseline: result.baseline, destination: result.destination, files: workspaceFileKey(result.files)
+  })).digest("hex");
+}
+
 export async function progressKey(root: string, task: HarnessTask, phase: "settling" | "followup") {
   const result = await snapshot(root, task, phase);
   if (!result) return;
   if (editKey(result.files) === editKey(result.baseline.reviewedEdits ?? [])) return;
-  return createHash("sha256").update(JSON.stringify(result.files.map(file =>
-    [file.path, file.mode, file.hash]).sort())).digest("hex");
+  return workspaceFileKey(result.files);
 }
 
 // Keep the persisted block until the new run owns the task. Only the reviewed dispatch sees a runnable copy.
