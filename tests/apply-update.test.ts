@@ -101,11 +101,12 @@ describe("apply-update.mjs detached updater", () => {
     installExit: number;
     withCandidate?: boolean;
     env?: NodeJS.ProcessEnv;
+    entry?: string;
   }): Promise<void> {
     if (opts.withCandidate) {
       const candidate = path.join(prefix, modulesPath, PKG);
       await mkdir(path.join(candidate, "dist"), { recursive: true });
-      await writeFile(path.join(candidate, "dist", "server.js"), "process.exit(0)\n");
+      await writeFile(path.join(candidate, "dist", "server.js"), opts.entry ?? "process.exit(0)\n");
       await writeFile(path.join(candidate, "package.json"), JSON.stringify({ version: "9.9.9" }));
     }
     // MC_UPDATE_PARENT_PID is deliberately omitted: Number(undefined) is NaN,
@@ -176,15 +177,29 @@ describe("apply-update.mjs detached updater", () => {
     expect((status?.message as string).length).toBeGreaterThan(0);
   });
 
-  it.skipIf(windows)("restarts a desktop update through launchd", async () => {
+  it.skipIf(windows)("opens the updated desktop app to sign in after Update now", async () => {
+    const calls = path.join(workspace, "app-calls");
+    await writeFile(path.join(binDir, "launchctl"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    await runUpdater({
+      installExit: 0, withCandidate: true,
+      entry: 'require("node:fs").writeFileSync(process.env.MC_TEST_CALLS, process.argv.slice(2).join(" "))',
+      env: { MC_LAUNCHD_SERVICE: "gui/501/test", MC_UPDATE_MODE: "now", MC_TEST_CALLS: calls }
+    });
+    expect(await readFile(calls, "utf8")).toBe("app open");
+  });
+
+  it.skipIf(windows).each(["idle", "now"])("uses launchd for %s when the opener is unavailable", async (mode) => {
     const launchctl = path.join(binDir, "launchctl");
     const calls = path.join(workspace, "launchctl-calls");
     await writeFile(launchctl, '#!/bin/sh\nprintf "%s\\n" "$@" > "$MC_TEST_LAUNCHCTL_CALLS"\n', { mode: 0o755 });
     const target = "gui/501/io.github.vladbutacu.mission-control";
     await runUpdater({
       installExit: 0, withCandidate: true,
-      env: { MC_LAUNCHD_SERVICE: target, MC_TEST_LAUNCHCTL_CALLS: calls }
+      entry: 'process.exit(1)',
+      env: { MC_LAUNCHD_SERVICE: target, MC_UPDATE_MODE: mode, MC_TEST_LAUNCHCTL_CALLS: calls }
     });
+    const log = await readFile(path.join(harnessRoot, ".mission-control", "update-relaunch.log"), "utf8");
+    expect(log.includes("App open failed")).toBe(mode === "now");
     expect(await readFile(calls, "utf8")).toBe(`kickstart\n${target}\n`);
     expect(await readStatus(statusFile)).toMatchObject({ result: "ok", to: "9.9.9" });
   });

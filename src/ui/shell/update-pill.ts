@@ -1,4 +1,4 @@
-import { api } from "@ui/data/api.js";
+import { api, DashboardLoginRequired } from "@ui/data/api.js";
 import { $, escapeHtml } from "@ui/shell/dom.js";
 import { bindDialogDismiss } from "@ui/overlays/dialog.js";
 import { toast } from "@ui/overlays/toast.js";
@@ -117,15 +117,17 @@ async function applyFromModal(mode: "now" | "idle"): Promise<void> {
       return;
     }
     if (mode === "now" && res?.applying) {
-      setModalStatus("Installed. Restarting...");
+      setModalStatus("Installing the update and restarting Mission Control...");
       void awaitServerRestart(
         {
-          probe: probeVersionStatus,
+          probe: () => probeVersionStatus(() => setModalStatus(
+            "If Mission Control doesn’t reopen, sign in from Applications or use the startup link in Terminal."
+          )),
           sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
           now: () => Date.now(),
           reload: () => window.location.reload(),
           onTimeout: () =>
-            setModalStatus("Restart is taking longer than expected. Refresh the page to continue.")
+            setModalStatus("Restart timed out. Open Mission Control from Applications or use the startup link in Terminal, then refresh this tab.")
         },
         baselineAt
       );
@@ -138,10 +140,11 @@ async function applyFromModal(mode: "now" | "idle"): Promise<void> {
 }
 
 /** Resolve the version status when the server answers, null on any network failure. */
-async function probeVersionStatus(): Promise<VersionStatus | null> {
+async function probeVersionStatus(onLoginRequired?: () => void): Promise<VersionStatus | null> {
   try {
     return await api<VersionStatus>("/api/version");
-  } catch {
+  } catch (error) {
+    if (error instanceof DashboardLoginRequired) onLoginRequired?.();
     return null;
   }
 }
