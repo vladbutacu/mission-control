@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.26.0
+
+### Minor Changes
+
+- aa409ab: Compare two tickets side by side, review deliverable versions and request revisions from the ticket. Track cost and elapsed time per accepted delivery, then evaluate proposed skill changes on held-out tasks before adopting them.
+  
+  Sam can schedule engineering briefings, cite project history and query approved read-only MCP sources. On macOS, an optional menu bar shortcut opens Sam or pending decisions.
+- 0c86559: Run independent correctness and test coverage reviews on Code Feature tickets. In Sam, triage Slack mentions privately, draft replies locally and ask questions about selected Google Docs with citations. Share only reviewed excerpts with authorized projects.
+- 1540dfd: Browse synced issues in project Backlogs and find unmatched imports in Unassigned. GitHub and GitLab sync can resume interrupted scans. Home and the top bar now count pending job reviews consistently. Open a review from Home to inspect the selected attempt. A compact Settings menu leaves more room for account details.
+- 4eec75b: Resolve uncertain job outcomes and retry eligible failures from Home. Assign imported issues to projects, see which blockers prevent planning, and set execution requirements when approving a plan.
+- 44cfd8a: Verify Gmail reply access with a test reply in a dedicated conversation with yourself. Review each reply before sending and check an uncertain result without sending a duplicate.
+- 44cfd8a: Draft a customer reply from a linked ticket’s delivery evidence, review a Google Calendar move before applying it, or post selected milestones to a linked ClickUp task. Each action needs separate approval.
+- 95ffca6: Assign individual issues to projects and review plans from Home. Enable automatic planning for selected GitHub, GitLab and ClickUp sources with an MC label or tag, or a trusted @mc mention. Open blockers prevent planning. ClickUp no longer accepts @omc.
+- 2512985: Manage imported issues in project backlogs and prioritize decisions on Home. Set execution budgets, approve isolated Docker profiles and trusted checks, and track revisions through deployment. Grant Sam scoped project access and review ticket creation before confirmation.
+
+### Patch Changes
+
+- 44cfd8a: Rate-limit Gmail verification and ClickUp comment requests. Update Zod and domutils to patched versions.
+
 ## 0.25.2
 
 ### Patch Changes
