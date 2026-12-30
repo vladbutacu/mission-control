@@ -1,5 +1,6 @@
-import { execFile } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } from "node:fs/promises";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
+import { chmod, cp, mkdir, mkdtemp, readFile, readlink, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -7,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 import { updateStatusPath } from "../src/core/system/update.ts";
 
 const run = promisify(execFile);
@@ -29,6 +31,10 @@ if (a[0] === "root" && a.includes("-g")) {
   process.exit(0);
 }
 if (a[0] === "install") {
+  if (process.env.MC_TEST_START) {
+    const attempt = require("node:child_process").spawnSync(process.execPath, [process.env.MC_TEST_START, "app", "open"], { encoding: "utf8" });
+    fs.writeFileSync(process.env.MC_TEST_RESULT, JSON.stringify({ status: attempt.status, stderr: attempt.stderr }));
+  }
   const launcher = path.join(prefix, "${launcherPath}");
   const target = fs.existsSync(launcher)
     ? process.platform === "win32" ? fs.readFileSync(launcher, "utf8") : fs.readlinkSync(launcher)
@@ -80,7 +86,8 @@ describe("apply-update.mjs detached updater", () => {
     // The updater relaunches <launchRoot>/dist/server.js detached; keep it a
     // no-op so that child exits immediately rather than starting a real server.
     await writeFile(path.join(origRoot, "dist", "server.js"), "process.exit(0)\n");
-    await mkdir(path.join(harnessRoot, ".mission-control"), { recursive: true });
+    await nativeFixtures(origRoot);
+    await ensureHarnessRepository(harnessRoot);
     await mkdir(prefix, { recursive: true });
     await mkdir(binDir, { recursive: true });
     if (windows) {
@@ -97,14 +104,30 @@ describe("apply-update.mjs detached updater", () => {
     await rm(workspace, { recursive: true, force: true });
   });
 
+  async function nativeFixtures(root: string, broken?: string) {
+    for (const name of ["@journeyapps/sqlcipher", "node-pty"]) {
+      const dir = path.join(root, "node_modules", name);
+      await mkdir(dir, { recursive: true });
+      const fixture = name === "node-pty"
+        ? 'exports.spawn = () => ({ onExit: cb => cb({ exitCode: 0 }) });'
+        : "module.exports = {};";
+      const failure = name === "node-pty"
+        ? 'exports.spawn = () => { throw Error("binding unavailable"); };'
+        : 'throw Error("binding unavailable");';
+      await writeFile(path.join(dir, "index.js"), name === broken ? failure : fixture);
+    }
+  }
+
   async function runUpdater(opts: {
     installExit: number;
     withCandidate?: boolean;
     env?: NodeJS.ProcessEnv;
     entry?: string;
+    broken?: string;
   }): Promise<void> {
     if (opts.withCandidate) {
       const candidate = path.join(prefix, modulesPath, PKG);
+      await nativeFixtures(candidate, opts.broken);
       await mkdir(path.join(candidate, "dist"), { recursive: true });
       await writeFile(path.join(candidate, "dist", "server.js"), opts.entry ?? "process.exit(0)\n");
       await writeFile(path.join(candidate, "package.json"), JSON.stringify({ version: "9.9.9" }));
@@ -132,10 +155,88 @@ describe("apply-update.mjs detached updater", () => {
     expect(status).toMatchObject({ result: "ok", from: "0.0.1", to: "9.9.9" });
   });
 
+  it.each(["@journeyapps/sqlcipher", "node-pty"])("rejects a broken %s before reporting success or restarting", async broken => {
+    await runUpdater({ installExit: 0, withCandidate: true, broken,
+      env: { MC_UPDATE_ORIG_ROOT: path.join(prefix, modulesPath, PKG) } });
+    const status = await readStatus(statusFile);
+    expect(status).toMatchObject({ result: "failed", to: null });
+    expect(status?.message).toContain(broken);
+    const log = await readFile(path.join(harnessRoot, ".mission-control", "update-relaunch.log"), "utf8");
+    expect(log).not.toContain("relaunched ");
+  });
+
+  it("restores the original app if the global install cannot be guarded", async () => {
+    const target = path.join(prefix, modulesPath, PKG);
+    await mkdir(path.dirname(target), { recursive: true });
+    await writeFile(target + ".updating", "occupied");
+    await runUpdater({ installExit: 0, withCandidate: true });
+    expect(await readStatus(statusFile)).toMatchObject({ result: "failed", message: expect.stringMatching(/guard/i) });
+    const log = await readFile(path.join(harnessRoot, ".mission-control", "update-relaunch.log"), "utf8");
+    expect(log).toContain(`relaunched ${path.join(origRoot, "dist", "server.js")}`);
+    expect(log).not.toContain("npm install exit=");
+  });
+
+  async function buildLauncher() {
+    for (const entry of ["server/index", "mcp/mission-control-server", "core/baseline/review-worker",
+      "assistant/service/advisory-worker", "assistant/service/supervisor"]) {
+      const file = path.join(origRoot, "src", entry + ".ts");
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(file, 'console.log("server imported")');
+    }
+    await writeFile(path.join(origRoot, "package.json"), '{"type":"module"}');
+    await run(process.execPath, [path.resolve(HERE, "../scripts/build-server.mjs")], { cwd: origRoot });
+    return path.join(origRoot, "dist", "server.js");
+  }
+
+  it("does not install over a startup already importing the server", async () => {
+    const entry = await buildLauncher();
+    await writeFile(path.join(origRoot, "dist/server-main.js"),
+      'console.log("importing"); await new Promise(resolve => process.stdin.once("data", resolve));');
+    const child = spawn(process.execPath, [entry]);
+    const closed = once(child, "close");
+    try {
+      await once(child.stdout, "data");
+      await runUpdater({ installExit: 0, withCandidate: true });
+      expect(await readStatus(statusFile)).toMatchObject({ result: "failed", message: expect.stringMatching(/startup/i) });
+      const log = await readFile(path.join(harnessRoot, ".mission-control", "update-relaunch.log"), "utf8");
+      expect(log).not.toContain("npm install exit=");
+    } finally {
+      child.stdin.end("finish");
+      await closed;
+    }
+  });
+
+  it("ignores an expired updater marker even if its PID has been reused", async () => {
+    const entry = await buildLauncher();
+    const marker = path.join(origRoot + ".updating", String(process.pid));
+    await mkdir(marker, { recursive: true });
+    await utimes(marker, new Date(0), new Date(0));
+    expect((await run(process.execPath, [entry])).stdout).toContain("server imported");
+    await runUpdater({ installExit: 0, withCandidate: true });
+    expect(await readStatus(statusFile)).toMatchObject({ result: "ok" });
+  });
+
+  it.each(["original", "global"])("blocks the %s compiled entry during install and releases it after failure", async location => {
+    await buildLauncher();
+    const target = location === "original" ? origRoot : path.join(prefix, modulesPath, PKG);
+    if (target !== origRoot) {
+      await cp(path.join(origRoot, "dist"), path.join(target, "dist"), { recursive: true });
+      await writeFile(path.join(target, "package.json"), '{"type":"module"}');
+    }
+    const entry = path.join(target, "dist", "server.js");
+    const result = path.join(workspace, "attempt.json");
+    await runUpdater({ installExit: 1, env: { MC_TEST_START: entry, MC_TEST_RESULT: result } });
+    const attempt = JSON.parse(await readFile(result, "utf8"));
+    expect(attempt.status).toBe(1);
+    expect(attempt.stderr).toMatch(/update in progress/i);
+    expect((await run(process.execPath, [entry])).stdout).toContain("server imported");
+  });
+
   it("updates the running global install when another npm prefix has a conflicting launcher", async () => {
     const installedRoot = path.join(workspace, "active prefix", modulesPath, PKG);
     await mkdir(path.join(installedRoot, "dist"), { recursive: true });
     await writeFile(path.join(installedRoot, "dist", "server.js"), "process.exit(0)\n");
+    await nativeFixtures(installedRoot);
     const manifest = path.join(installedRoot, "package.json");
     await writeFile(manifest, JSON.stringify({ version: "0.0.1" }));
 
