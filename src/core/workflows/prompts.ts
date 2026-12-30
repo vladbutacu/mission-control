@@ -1,5 +1,6 @@
 import { mergeAttachments, withAttachmentReferences } from "../attachments/paths.ts";
 import { healStreamedMarkdown, sanitizeAgentMessageBody } from "../agents/output.ts";
+import { usesStructuredExecution } from "./review-policy.ts";
 import { formatOperatorNotes } from "../prompts/operator-notes.ts";
 import type { ToolId, HarnessTask } from "../types.ts";
 
@@ -9,9 +10,9 @@ import type { WorkflowStep } from "./index.ts";
 
 const PLANNING_TURN_HEADER_RE = /^### Planning turn \d+\n\n/;
 
-export const REPOSITORY_PLANNING_INSTRUCTIONS = `Inspect existing code and tests in the workspace before planning. Use read-only commands to inspect relevant callers and behavior. Cite file paths, test names, and command outputs as evidence. Identify only remaining changes after accounting for existing behavior. If repository access is unavailable, report the limitation explicitly and identify what could not be verified.
+export const REPOSITORY_PLANNING_INSTRUCTIONS = `Inspect existing code and tests in the workspace before planning. Use read-only commands to inspect relevant callers and behavior. Cite file paths, test names, and command outputs as evidence. Identify only remaining changes after accounting for existing behavior. On revision, check the review findings against the current files yourself. An unavailable project note does not prevent repository inspection. Treat earlier access failures as historical. If repository access is unavailable, report the read you attempted and its error.
 
-Do not edit files or run commands that mutate state. Only plan and converse.`;
+Do not edit files or run commands that mutate state.`;
 
 /** Normalize agent stdout or stored message text before plan-marker extraction. */
 export function normalizeReplyForPlanExtraction(reply: string, agent?: ToolId): string {
@@ -44,6 +45,13 @@ export function hasOperatorReplySinceLastAgentTurn(task: HarnessTask): boolean {
   return messages.slice(lastAgentIdx + 1).some((m) => m.author === "operator");
 }
 
+function planSubmission(task: HarnessTask): string {
+  if (usesStructuredExecution(task.workflowRun)) {
+    return "Return only the JSON outcome specified below. Put the plan directly in content without wrapping it in markers.";
+  }
+  return `Emit the plan inside a <proposed_plan> block or prefix it with FINAL_PLAN: on its own line.`;
+}
+
 export function buildConversationPrompt(
   task: HarnessTask,
   step: WorkflowStep,
@@ -70,16 +78,7 @@ export function buildConversationPrompt(
 Rules for this turn:
 - Ask exactly ONE blocking question if you still need information to produce a solid plan.
 - Do not ask multiple questions in one turn.
-- If you have enough information, emit the final plan inside a fenced block:
-
-<proposed_plan>
-# Plan title
-...structured markdown plan...
-</proposed_plan>
-
-Alternatively you may prefix the final plan with \`FINAL_PLAN:\` on its own line.
-
-Until you emit a final plan marker, the ticket stays interactive and the operator may answer your question.
+- ${planSubmission(task)}
 
 When producing a final plan, include these required sections (each header present with non-empty content):
 - ## Acceptance Criteria — observable completion conditions
@@ -143,14 +142,7 @@ The operator sent feedback to refine the plan (they did not approve it — appro
 Rules for this turn:
 - Incorporate the operator's latest feedback.
 - Ask exactly ONE blocking question if you still need information.
-- Otherwise emit an updated plan inside:
-
-<proposed_plan>
-# Plan title
-...structured markdown plan...
-</proposed_plan>
-
-Alternatively you may prefix the updated plan with \`FINAL_PLAN:\` on its own line.
+- ${planSubmission(task)}
 
 When producing an updated plan, include these required sections (each header present with non-empty content):
 - ## Acceptance Criteria — observable completion conditions

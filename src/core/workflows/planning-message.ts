@@ -1,5 +1,19 @@
 import { sanitizeAgentMessageBody } from "../agents/output.ts";
-import { splitPlanContent } from "../prompts/plan-markers.ts";
+import { structuredReply } from "../agents/output-utils.ts";
+import { splitPlanContent, unwrapPlanContent } from "../prompts/plan-markers.ts";
+
+/** Display a complete planner response without changing the saved transcript or run events. */
+export function planningOutcomeDisplay(body: string): { text: string; plan: boolean } | undefined {
+  const json = structuredReply(body);
+  if (!json) return;
+  const { outcome, content, text } = JSON.parse(json);
+  if (outcome === "plan" && typeof content === "string" && content.trim()) {
+    return { text: unwrapPlanContent(content), plan: true };
+  }
+  if (["question", "failure", "interrupted"].includes(outcome) && typeof text === "string" && text.trim()) {
+    return { text: text.trim(), plan: false };
+  }
+}
 
 export interface PlanningMessageParts {
   turnLabel?: string;
