@@ -34,9 +34,9 @@ it("keeps the minimum Node package check and all Linux gates independent of macO
   expect(jobs.packed.steps).toContainEqual({ run: "npm run test:packed" });
 });
 
-it("runs macOS assistant and packed installation checks separately on main and on demand", () => {
+it("runs macOS assistant and packed installation checks on pull requests, main and on demand", () => {
   const workflow = parse(readFileSync(".github/workflows/macos.yml", "utf8"));
-  expect(workflow.on).toEqual({ push: { branches: ["main"] }, workflow_dispatch: null });
+  expect(workflow.on).toEqual({ push: { branches: ["main"] }, pull_request: null, workflow_dispatch: null });
   const job = workflow.jobs.packed;
   expect(job["runs-on"]).toBe("macos-latest");
   expect(job.steps).toContainEqual(expect.objectContaining({

@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { readJsonFile, updateJsonFile } from "../core/infra/fs.ts";
 import type { ConnectorConnection } from "../core/types.ts";
 import type { DiscoveryCoverage } from "../shared/connector-coverage.ts";
@@ -75,11 +77,20 @@ function cacheScope(scope: string, coverage?: DiscoveryCoverage) {
   return coverage?.complete === false ? `partial:${scope}` : scope;
 }
 
-export async function cachedDiscovery<T>(root: string, connection: ConnectorConnection, kind: Kind) {
-  const matches = (await readConnectionSnapshot(root)).connections.filter(row => row.id === connection.id);
+export async function cachedDiscovery<T>(root: string, connection: ConnectorConnection, kind: Kind, strict = false) {
+  const matches = (await readConnectionSnapshot(root, strict)).connections.filter(row => row.id === connection.id);
   const active = matches.length === 1 ? matches[0] : undefined;
   if (!active || active.status !== "connected" || !sameScope(scopeKey(active), scopeKey(connection))) return null;
-  const cached = await readJsonFile<DiscoveryCache<T> | null>(root, discoveryCachePath(connection.id, kind), null);
+  const path = discoveryCachePath(connection.id, kind);
+  const cached = strict
+    ? await readFile(join(root, path), "utf8").then(text => JSON.parse(text) as DiscoveryCache<T>).catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw error;
+    })
+    : await readJsonFile<DiscoveryCache<T> | null>(root, path, null);
+  if (strict && cached && (typeof cached.scope !== "string" || typeof cached.checkedAt !== "string" || !Array.isArray(cached.inputs))) {
+    throw new Error("Invalid discovery cache.");
+  }
   if (!cached || !matchesCache(cached, connection)) return null;
   if (cached.coverage?.complete === false && cached.progress?.version !== 2) {
     const { progress: _progress, ...retained } = cached;

@@ -1,5 +1,6 @@
 import os from "node:os";
 import path from "node:path";
+import { readFile } from "node:fs/promises";
 
 import { ACTIVITY_THRESHOLDS, type ActivityThresholds } from "./tasks/activity.ts";
 import { readJsonFile, updateJsonFile } from "./infra/fs.ts";
@@ -101,6 +102,25 @@ export async function readStoredSettings(root: string): Promise<HarnessSettings>
   const stored = await readJsonFile<Partial<HarnessSettings> | null>(root, settingsPath(root), null);
   if (!stored) return { ...DEFAULT_HARNESS_SETTINGS };
   return normalizeSettings(stored);
+}
+
+export async function readStoredSettingsStrict(root: string): Promise<HarnessSettings> {
+  const stored: unknown = JSON.parse(await readFile(settingsPath(root), "utf8"));
+  if (!stored || typeof stored !== "object" || Array.isArray(stored)) throw new Error("Invalid settings store");
+  const thresholds = (stored as Record<string, unknown>)["activityThresholds"];
+  if (thresholds !== undefined && (!thresholds || typeof thresholds !== "object" || Array.isArray(thresholds))) {
+    throw new Error("Invalid activity thresholds");
+  }
+  if (thresholds) {
+    const values = thresholds as Record<string, unknown>;
+    for (const [key, minimum] of [["staleMs", 30_000], ["longRunMs", 60_000]] as const) {
+      const value = values[key];
+      if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value) || value < minimum)) {
+        throw new Error("Invalid activity thresholds");
+      }
+    }
+  }
+  return normalizeSettings(stored as Partial<HarnessSettings>);
 }
 
 export async function changeHarnessSettings(

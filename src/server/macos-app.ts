@@ -185,7 +185,7 @@ exec /usr/bin/osascript -e 'on run argv' -e 'display alert "Mission Control" mes
     return `Installed ${app}. Mission Control is running and will start at login.`;
   }
 
-  if (!["open", "sam", "capture", "menu", "menu-off", "menu-status", "status", "logs", "uninstall"].includes(command ?? "")) {
+  if (!["open", "sam", "capture", "needs-you", "menu", "menu-off", "menu-status", "status", "logs", "uninstall"].includes(command ?? "")) {
     throw new Error("Usage: mission-control app install|open|menu|menu-off|status|logs|uninstall");
   }
   if (command === "logs") {
@@ -202,7 +202,7 @@ exec /usr/bin/osascript -e 'on run argv' -e 'display alert "Mission Control" mes
     const entry = path.join(packageRoot, "dist", "server.js");
     const source = path.join(packageRoot, "bin", "menu.swift");
     await Promise.all([access(entry, constants.R_OK), access(source, constants.R_OK)]);
-    execFileSync("/usr/bin/swiftc", [source, "-o", menuBinary], { ...COMMAND_OPTIONS, timeout: 120_000 });
+    execFileSync("/usr/bin/swiftc", [source, path.join(packageRoot, "bin", "menu-shortcuts.swift"), "-o", menuBinary], { ...COMMAND_OPTIONS, timeout: 120_000 });
     await writeFile(menuAgent, plist({
       Label: string(LABEL + ".menu"),
       ProgramArguments: `<array>${string(menuBinary)}${string(node)}${string(entry)}</array>`,
@@ -240,13 +240,13 @@ exec /usr/bin/osascript -e 'on run argv' -e 'display alert "Mission Control" mes
   if (command === "menu-status") {
     const info = await readRunningServerInfo(registeredRoot);
     if (!info || info.host !== "127.0.0.1" || info.port !== port) return "offline";
-    const { menuAttention } = await import("./menu-status.ts");
-    return menuAttention(registeredRoot).catch(() => "stale");
+    const { pollMenuAttention } = await import("./menu-poll.ts");
+    return pollMenuAttention(registeredRoot, port);
   }
   if (!loaded(target)) launchctl("bootstrap", domain, registration);
   await startService(target, registeredRoot, port);
   const file = launchFile(registeredRoot);
-  const destination = command === "sam" || command === "capture" ? pathToFileURL(file).href + "#" + command : file;
+  const destination = command === "sam" || command === "capture" || command === "needs-you" ? pathToFileURL(file).href + "#" + command : file;
   execFileSync("/usr/bin/open", [destination], COMMAND_OPTIONS);
   return "";
 }

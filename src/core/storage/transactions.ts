@@ -89,19 +89,19 @@ async function configure(tx: Transaction, key: Buffer) {
 // Wait for the first native open callback, even across different store paths.
 let firstOpen: Promise<void> | undefined;
 
-async function openDatabase(path: string) {
+async function openDatabase(path: string, readOnly = false) {
   const { default: sql } = await import("@journeyapps/sqlcipher");
   if (firstOpen) await firstOpen;
   const opening = new Promise<Database>((resolve, reject) => {
-    const handle = new sql.Database(path, sql.OPEN_READWRITE | sql.OPEN_PRIVATECACHE,
+    const handle = new sql.Database(path, (readOnly ? sql.OPEN_READONLY : sql.OPEN_READWRITE) | sql.OPEN_PRIVATECACHE,
       error => error ? reject(error) : resolve(handle));
   });
   firstOpen ??= opening.then(() => undefined, () => undefined);
   return opening;
 }
 
-async function connected<T>(path: string, key: Buffer, work: (tx: Transaction) => Promise<T>) {
-  const db = await openDatabase(path);
+async function connected<T>(path: string, key: Buffer, work: (tx: Transaction) => Promise<T>, readOnly = false) {
+  const db = await openDatabase(path, readOnly);
   try {
     db.configure("busyTimeout", 1500);
     const tx = statements(db);
@@ -159,4 +159,25 @@ export async function withTransaction<T>(store: Store, work: (tx: Transaction) =
       throw error;
     }
   });
+}
+
+export async function withReadOnlyTransaction<T>(store: Store, work: (tx: Transaction) => Promise<T>): Promise<T> {
+  if (!Buffer.isBuffer(store.key) || store.key.length !== 32) throw Error("Transaction store locked");
+  if (!isAbsolute(store.path) || !store.migrations.length || store.create) throw Error("Invalid store configuration");
+  await verifyFile(store);
+  return connected(store.path, store.key, async tx => {
+    await tx.run("BEGIN");
+    try {
+      const version = await value(tx, "PRAGMA user_version");
+      if (await value(tx, "PRAGMA application_id") !== applicationId || version !== store.migrations.length) {
+        throw Error("Unsupported transaction schema");
+      }
+      const result = await scoped(tx, work);
+      await tx.run("COMMIT");
+      return result;
+    } catch (error) {
+      await tx.run("ROLLBACK").catch(() => undefined);
+      throw error;
+    }
+  }, true);
 }

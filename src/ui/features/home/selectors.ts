@@ -1,7 +1,7 @@
 import { prioritize } from "./priorities.js";
 import type { AssignmentGroup } from "../../../shared/source-assignment.ts";
 import { hasActiveReviewWork } from "../../../core/tasks/review-identity.ts";
-import { forgeReviewIsInactive } from "../../../core/merge-request/review-lifecycle.ts";
+import { needsArtifactReview, needsForgeReview, needsPlanReview } from "../../../shared/attention-classification.ts";
 import { liveness } from "@ui/app/state.js";
 import { isMergePending, taskIsProcessing, uiLegacyStatus } from "@ui/app/task-status.js";
 import { ATTENTION_ICON, type AttentionKind } from "@ui/shared/attention.js";
@@ -76,15 +76,7 @@ export function forgeReviewSection(tasks: HarnessTask[]): AttentionSection {
   return {
     id: "forge_review",
     title: attentionGroup("forge_review").title,
-    tasks: tasks.filter((task) =>
-      hasActiveReviewWork(task) && !forgeReviewIsInactive(task) && (
-        task.forgeReview?.status === "ready" ||
-        task.forgeReview?.status === "changes_requested" ||
-        task.forgeReview?.status === "changes_requested_stale" ||
-        task.forgeReview?.status === "changes_requested_unverified" ||
-        task.forgeReview?.status === "unknown"
-      )
-    )
+    tasks: tasks.filter(needsForgeReview)
   };
 }
 
@@ -95,13 +87,11 @@ export function forgeReviewSection(tasks: HarnessTask[]): AttentionSection {
  * of anyone and comes from {@link runningTasks}.
  */
 export function attentionSections(allTasks: HarnessTask[]): AttentionSection[] {
-  const artifactReview = allTasks.filter((task) =>
-    task.resolution === "completed" && !task.mergeRequest && task.artifactHandoff?.status === "pending"
-  );
+  const artifactReview = allTasks.filter(needsArtifactReview);
   const claimed = new Set(artifactReview.map((task) => task.id));
 
   const tasks = allTasks.filter((task) => hasActiveReviewWork(task) && !taskIsProcessing(task));
-  const planReview = tasks.filter((task) => task.workflowRun?.planDecision?.status === "pending");
+  const planReview = tasks.filter(needsPlanReview);
   for (const task of planReview) claimed.add(task.id);
 
   const forgeReview = forgeReviewSection(tasks.filter((task) => !claimed.has(task.id)));

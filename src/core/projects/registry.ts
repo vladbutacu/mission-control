@@ -2,6 +2,7 @@ import { deliveryTarget, type DeliveryTarget } from "../merge-request/delivery.t
 import crypto from "node:crypto";
 import { validateBudgetPolicy, type BudgetPolicy } from "../tasks/execution-budget.ts";
 import path from "node:path";
+import { readFile } from "node:fs/promises";
 import { execSync } from "node:child_process";
 import { commitProjectRemoval } from "./removal.ts";
 
@@ -80,6 +81,24 @@ export function resolveGitTopLevel(repoPath: string): string | null {
 
 export async function readStoredProjects(root: string): Promise<ProjectRecord[]> {
   return readJsonFile<ProjectRecord[]>(root, projectsPath(root), []);
+}
+
+export async function readStoredProjectsStrict(root: string): Promise<ProjectRecord[]> {
+  let contents: string;
+  try {
+    contents = await readFile(projectsPath(root), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+  const value: unknown = JSON.parse(contents);
+  if (!Array.isArray(value) || value.some(project => !project || typeof project !== "object" ||
+    typeof project.id !== "string" || typeof project.name !== "string" || typeof project.repoPath !== "string" ||
+    (project.status !== "active" && project.status !== "paused") ||
+    typeof project.createdAt !== "string" || typeof project.updatedAt !== "string")) {
+    throw new Error("Invalid project registry.");
+  }
+  return value as ProjectRecord[];
 }
 
 export async function listProjects(root: string): Promise<ProjectRecord[]> {

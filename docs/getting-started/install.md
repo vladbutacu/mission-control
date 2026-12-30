@@ -85,6 +85,18 @@ Open **Mission Control** from your Applications folder or Spotlight. It opens th
 
 Use `mission-control app status` for service status and `mission-control app logs` for recent server output. `mission-control app uninstall` removes the app and login service while keeping your Mission Control data.
 
+### Menu bar
+
+Run `mission-control app menu` to enable the optional menu bar companion. It starts at login and can open Sam, Needs you, or a quick capture draft while the browser is closed. Choose separate shortcuts for Sam and Needs you in the menu. Choose **Off** to release either shortcut. Quick capture requires an explicit paste and Send; cancelling the draft does not submit it.
+
+The indicator shows whether work needs attention. Stale, offline, or incomplete status means the menu cannot confirm that everything is clear. Run `mission-control app menu-off` to disable the companion. This removes its login registration and releases its shortcuts. Uninstalling the app also removes the companion.
+
+### Upgrade the macOS app
+
+Disable the companion with `mission-control app menu-off`, then shut down the service from **Settings → About** or run `mission-control stop` with the same `HARNESS_ROOT` used by the installed service. Upgrade the package at the same npm installation path used for the app. Open Mission Control again, then run `mission-control app menu` to re-enable the companion. Shortcut preferences and Mission Control data are retained.
+
+If the package was already upgraded while the old service was running, run `mission-control app menu-off` followed by `mission-control app menu` to refresh the companion. If its menu says **Restart Mission Control**, shut down the service as above and reopen the app. The menu refreshes automatically after the service restarts.
+
 ## Run from source
 
 ```sh

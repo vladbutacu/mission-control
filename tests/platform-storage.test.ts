@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { withTransaction, type Transaction } from "../src/core/storage/transactions.ts";
+import { withReadOnlyTransaction, withTransaction, type Transaction } from "../src/core/storage/transactions.ts";
 
 let root: string;
 const marker = "SYNTHETIC_9f8f6dd6_704a_4d2c_bf1d_e935dd8418a9";
@@ -20,6 +20,20 @@ function store() {
   };
   return { path: join(root, "store.db"), key: randomBytes(32), create: true, migrations: [migrate] };
 }
+
+it("reads a current encrypted store without writes and refuses a schema needing migration", async () => {
+  const options = store();
+  await withTransaction(options, tx => tx.run("INSERT INTO claims VALUES (1, ?)", [marker]));
+  const before = await readFile(options.path);
+  const readOnly = { ...options, create: false };
+  expect(await withReadOnlyTransaction(readOnly, tx => tx.all("SELECT payload FROM claims")))
+    .toEqual([{ payload: marker }]);
+  await expect(withReadOnlyTransaction(readOnly, tx => tx.run("DELETE FROM claims"))).rejects.toThrow();
+  await expect(withReadOnlyTransaction({ ...readOnly, migrations: [...options.migrations, async () => {}] },
+    async () => undefined)).rejects.toThrow("Unsupported transaction schema");
+  expect(await readFile(options.path)).toEqual(before);
+  expect(await readdir(root)).toEqual(["store.db"]);
+});
 
 async function inspectArtifacts() {
   const files = await readdir(root);

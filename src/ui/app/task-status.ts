@@ -2,6 +2,8 @@ import { effectiveStepNeedsApproval } from "../../core/workflows/review-policy.t
 import { mergeWasConfirmed } from "../../core/merge-request/review-lifecycle.ts";
 import { ui, workflowForTask } from "./state.js";
 import type { HarnessTask, WorkflowSummary } from "./types.js";
+export { taskIsProcessing } from "../../shared/task-processing.ts";
+import { taskIsProcessing } from "../../shared/task-processing.ts";
 
 type PmStatus = "backlog" | "in_progress" | "in_review" | "done";
 type ExecutionState = "idle" | "running" | "blocked" | "paused";
@@ -61,14 +63,6 @@ export function isMergePending(task: HarnessTask): boolean {
 
 export function taskInflight(task: HarnessTask): boolean {
   return ui.data?.inflightTaskIds?.includes(task.id) ?? false;
-}
-
-export function taskIsProcessing(task: HarnessTask): boolean {
-  const attempt = task.activeSteeringAttempt;
-  const run = task.workflowRun;
-  return Boolean(!task.resolution && !task.blockedReason && !task.pausedAt && !task.interruptedAt &&
-    run && run.planDecision?.status !== "pending" && run.stepApprovals[run.currentStepId]?.status !== "pending" &&
-    attempt?.phase === "settling" && attempt.runId === task.runId && attempt.stepId === run.currentStepId);
 }
 
 export function taskExecution(task: HarnessTask): ExecutionState {

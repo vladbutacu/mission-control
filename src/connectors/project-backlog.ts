@@ -3,7 +3,7 @@ import { backlogReadiness, markDependencyCycles } from "./issue-readiness.ts";
 import { groupAssignments, sourceResolver, type SourceDecisions } from "./source-placement.ts";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
-import { readStoredProjects, type ProjectRecord } from "../core/projects/registry.ts";
+import { readStoredProjects, readStoredProjectsStrict, type ProjectRecord } from "../core/projects/registry.ts";
 import { readStoredTasks } from "../core/tasks/store.ts";
 import type { ConnectorConnection, HarnessTask, UpstreamIssue } from "../core/types.ts";
 import { cachedDiscovery, discoveryScope } from "./discovery-coverage.ts";
@@ -82,13 +82,33 @@ function cachedOrigin(project: ProjectRecord) {
   return value;
 }
 
-export async function projectBacklogSnapshot(root: string) {
-  const projects = await readStoredProjects(root);
-  const connectionSnapshot = await readConnectionSnapshot(root);
+export async function projectBacklogSnapshot(root: string, options: { strictProjects?: boolean } = {}) {
+  const readProjects = options.strictProjects ? readStoredProjectsStrict : readStoredProjects;
+  const projects = await readProjects(root);
+  const connectionSnapshot = await readConnectionSnapshot(root, options.strictProjects);
   const connections = connectionSnapshot.connections.filter(c => c.status === "connected" && ["github", "gitlab", "clickup"].includes(c.providerId));
   const snapshots = await Promise.all(connections.map(async connection => {
-    const cache = await cachedDiscovery<Input>(root, connection, "issues");
-    return { connection, cache };
+    try {
+      const cache = await cachedDiscovery<Input>(root, connection, "issues", options.strictProjects);
+      if (options.strictProjects && cache?.inputs.some(input => !input || typeof input.title !== "string" ||
+          !input.upstream || input.upstream.connectionId !== connection.id || input.upstream.provider !== connection.providerId ||
+          typeof input.upstream.id !== "string" || typeof input.upstream.url !== "string")) {
+        throw new Error("Invalid discovery issue.");
+      }
+      if (options.strictProjects && cache?.coverage) {
+        const coverage = cache.coverage;
+        if (typeof coverage.complete !== "boolean" || typeof coverage.issueLimit !== "boolean" ||
+            !["complete", "limit", "failure", "repeated", "timeout", "issue-limit"].includes(coverage.reason) ||
+            !(coverage.nextPage === null || (Number.isInteger(coverage.nextPage) && coverage.nextPage > 0)) ||
+            !(coverage.continuation === null || typeof coverage.continuation === "string")) {
+          throw new Error("Invalid discovery coverage.");
+        }
+      }
+      return { connection, cache };
+    } catch (error) {
+      if (!options.strictProjects) throw error;
+      return { connection, cache: null };
+    }
   }));
   const explicit = new Set(projects.flatMap(p => p.repositoryUrl ? [p.repositoryUrl.toLowerCase()] : []));
   const needsOrigins = snapshots.some(({ cache }) => cache?.inputs.some(({ upstream }) => {
@@ -105,11 +125,11 @@ export async function projectBacklogSnapshot(root: string) {
   const tasks = await readStoredTasks(root);
   const legacyOwners = new Map<string, string>(Object.entries(connectionSnapshot.legacyIssueOwners)
     .flatMap(([provider, id]) => id ? [[provider, id] as const] : []));
-  const currentConnections = await readConnectionSnapshot(root);
+  const currentConnections = await readConnectionSnapshot(root, options.strictProjects);
   if (JSON.stringify(connectionSnapshot) !== JSON.stringify(currentConnections)) {
     throw new Error("Connections changed. Refresh the backlog.");
   }
-  const current = await readStoredProjects(root);
+  const current = await readProjects(root);
   if (JSON.stringify(projects) !== JSON.stringify(current)) throw new Error("Projects changed. Refresh the backlog.");
   const unavailable = new Set<string>();
   if (snapshots.some(s => s.cache?.inputs.length)) {

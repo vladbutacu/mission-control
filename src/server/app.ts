@@ -43,6 +43,7 @@ import { createAgentKitPluginRouter } from "./routes/agentkit-plugin.ts";
 import { ComparisonConflict } from "../core/baseline/review-source.ts";
 import { PlanDecisionConflict } from "../core/tasks/plan-decisions.ts";
 import { acquireStateWriteLease, runInStateWriteContext } from "../core/backup/archive.ts";
+import { menuAttention } from "./menu-status.ts";
 
 export type { ServerOptions } from "./routes/helpers.ts";
 
@@ -80,6 +81,11 @@ export function createServer(options: ServerOptions & {
   // already consumed, so other endpoints keep the 1mb ceiling.
   app.use("/api/attachments", express.json({ limit: "32mb" }));
   app.use(express.json({ limit: "1mb" }));
+
+  app.get("/api/menu-attention", async (_req, res) => {
+    res.set("Cache-Control", "no-store");
+    res.json({ status: await menuAttention(options.root).catch(() => "stale") });
+  });
 
   // Keep the managed data set quiescent for an archive. SSE is read-only and
   // stays open indefinitely, so it does not participate in the write lease.
