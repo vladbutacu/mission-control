@@ -201,7 +201,7 @@ export interface ApplyContext {
  * spawned=false when the updater script could not be copied or spawned; in that
  * case the process is NOT exited, so the running app stays alive.
  */
-export async function applyUpdate(ctx: ApplyContext): Promise<{ spawned: boolean }> {
+export async function applyUpdate(ctx: ApplyContext, mode: "now" | "idle" = "now"): Promise<{ spawned: boolean }> {
   const scriptSrc = path.join(ctx.packageRoot, "scripts", "apply-update.mjs");
   const tmpScript = path.join(os.tmpdir(), `mc-apply-update-${process.pid}-${Date.now()}.mjs`);
   try {
@@ -212,6 +212,7 @@ export async function applyUpdate(ctx: ApplyContext): Promise<{ spawned: boolean
 
   const env: NodeJS.ProcessEnv = {
     ...process.env,
+    MC_UPDATE_MODE: mode,
     MC_UPDATE_PARENT_PID: String(process.pid),
     MC_UPDATE_PACKAGE: ctx.packageName,
     MC_UPDATE_ORIG_ROOT: ctx.packageRoot,
@@ -277,5 +278,5 @@ export async function pollIdleUpdateNow(): Promise<void> {
     clearInterval(idleTimer);
     idleTimer = null;
   }
-  await applyUpdate(ctx);
+  await applyUpdate(ctx, "idle");
 }
