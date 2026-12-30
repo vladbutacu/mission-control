@@ -4,6 +4,7 @@
 // dependencies stay external. Bundle A2UI so npm consumers use our pinned Zod.
 import manifest from "../package.json" with { type: "json" };
 import { build } from "esbuild";
+import { fileURLToPath } from "node:url";
 import console from "node:console";
 import { readdir, rm } from "node:fs/promises";
 import process from "node:process";
@@ -18,7 +19,8 @@ const result = await build({
   metafile: true,
   define: googleClientId ? { "process.env.HARNESS_GOOGLE_CLIENT_ID": JSON.stringify(googleClientId) } : {},
   entryPoints: {
-    server: "src/server/index.ts",
+    server: fileURLToPath(new URL("./server-entry.mjs", import.meta.url)),
+    "server-main": "src/server/index.ts",
     "review-worker": "src/core/baseline/review-worker.ts",
     "advisory-worker": "src/assistant/service/advisory-worker.ts",
     "advisory-service": "src/assistant/service/supervisor.ts",

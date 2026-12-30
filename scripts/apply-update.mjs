@@ -3,12 +3,12 @@
 //
 // Spawned (detached, unref'd) by the server just before it exits, then
 // reparented to PID 1 when the server goes down. It:
-//   1. waits for the server process to exit,
+//   1. guards startup and waits for the server process to exit,
 //   2. runs `npm install -g <package>@latest`,
 //   3. picks a launch root (the freshly installed package on success, else the
-//      currently installed one so the app always comes back),
-//   4. records the outcome to MC_UPDATE_STATUS_FILE, and
-//   5. re-launches the server through launchd or as a detached process.
+//      currently installed one),
+//   4. probes native dependencies and records the outcome, then
+//   5. releases the guard before relaunching a usable server.
 //
 // This file is plain ESM (no TypeScript) on purpose: it runs under plain Node
 // after the package directory may have been replaced by the install. It is
@@ -20,6 +20,11 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  readdirSync,
+  realpathSync,
+  rmdirSync,
+  statSync,
+  utimesSync,
   writeFileSync,
   writeSync
 } from "node:fs";
@@ -138,68 +143,127 @@ function npmUpdateEnv(packageRoot, packageName) {
   return npmEnv;
 }
 
+// A sibling survives npm replacing the entire package. Each process owns only its own marker.
+function claimUpdate(root, markers) {
+  const directory = path.resolve(root) + ".updating";
+  const marker = path.join(directory, String(process.pid));
+  if (!mkdirSync(marker, { recursive: true })) utimesSync(marker, new Date(), new Date());
+  markers.add(path.join(realpathSync(directory), String(process.pid)));
+  for (const owner of readdirSync(directory)) {
+    const match = /^(start-)?([1-9]\d*)$/.exec(owner);
+    if (!match || Number(match[2]) === process.pid) continue;
+    // The parent wait, npm commands and probes have a combined timeout under seven minutes.
+    const info = statSync(path.join(directory, owner), { throwIfNoEntry: false });
+    if (!info || Date.now() - info.mtimeMs > 600_000) continue;
+    try {
+      process.kill(Number(match[2]), 0);
+    } catch (error) {
+      if (error.code === "ESRCH") continue;
+      throw error;
+    }
+    if (match[1]) {
+      const message = "Mission Control startup is in progress. Retry the update once startup finishes.";
+      log(message);
+      writeStatus({ result: "failed", from: FROM_VERSION, to: null, at: new Date().toISOString(), message });
+    }
+    return false;
+  }
+  return true;
+}
+
+function nativeFailure(root) {
+  for (const name of ["@journeyapps/sqlcipher", "node-pty"]) {
+    const probe = spawnSync(process.execPath, ["--input-type=commonjs", "-e",
+      `const dependency = require("node:module").createRequire(process.argv[1])(process.argv[2]);
+       if (process.argv[2] === "node-pty") {
+         // Windows defers loading the binding until a terminal is created.
+         const terminal = dependency.spawn(process.execPath, ["-e", "process.exit(0)"]);
+         process.exitCode = 1;
+         terminal.onExit(({ exitCode }) => process.exit(exitCode === 0 ? 0 : 1));
+       }`,
+      path.join(root, "dist", "server.js"), name
+    ], { cwd: root, encoding: "utf8", timeout: 15_000 });
+    if (probe.status !== 0) {
+      log(`Failed to load ${name}: ${probe.error ?? probe.signal ?? probe.stderr.slice(0, 500)}`);
+      return `Could not load ${name}. Reinstall ${PKG} with native build support before opening Mission Control.`;
+    }
+  }
+}
+
 async function main() {
   if (!PKG || !ORIG_ROOT) {
     log("apply-update: missing MC_UPDATE_PACKAGE or MC_UPDATE_ORIG_ROOT; aborting");
     process.exit(0);
   }
 
-  log(`apply-update start: ${PKG} from ${FROM_VERSION ?? "unknown"}`);
-
-  if (PARENT_PID) {
-    const gone = await waitForParent(PARENT_PID, 20_000);
-    log(gone ? "parent server exited" : "parent still alive after 20s; proceeding");
-  }
-
-  const npmEnv = npmUpdateEnv(ORIG_ROOT, PKG);
-  const install = await runNpm(["install", "-g", `${PKG}@latest`], npmEnv, 300_000);
-  log(`npm install exit=${install.code}; stderr tail=${install.stderr.slice(-300)}`);
-
-  // Report success only when the running app actually moved to the freshly
-  // installed package: install must exit 0 AND the new entry must be resolved.
-  // Otherwise we relaunch the current install and record a failed/degraded
-  // outcome, so the operator is never told the update succeeded while the old
-  // version keeps running.
-  let launchRoot = ORIG_ROOT;
-  let toVersion = null;
-  let applied = false;
-  const at = new Date().toISOString();
-  if (install.code === 0) {
-    const root = await runNpm(["root", "-g"], npmEnv, 30_000);
-    const npmRoot = root.code === 0 ? root.stdout.trim() : "";
-    const candidate = npmRoot ? path.join(npmRoot, PKG) : "";
-    if (candidate && existsSync(path.join(candidate, "dist", "server.js"))) {
-      launchRoot = candidate;
-      toVersion = readVersion(candidate);
-      applied = true;
-      writeStatus({ result: "ok", from: FROM_VERSION, to: toVersion, at });
-    } else {
-      // Installed but the new entry is not where we expect; relaunch the
-      // current install so the app stays alive, and surface a degraded
-      // outcome rather than claiming success.
-      launchRoot = ORIG_ROOT;
-      const message =
-        `Installed ${PKG}@latest but the new entry could not be located at ` +
-        `${candidate || "(npm root unavailable)"}; relaunched the current install. ` +
-        `Run "mission-control" again to confirm the new version.`;
-      writeStatus({ result: "failed", from: FROM_VERSION, to: null, at, message });
-      log(message);
+  const markers = new Set();
+  let launch;
+  try {
+    launch = await installUpdate(markers);
+  } finally {
+    for (const marker of markers) {
+      try {
+        rmdirSync(marker);
+      } catch (error) {
+        log(`Could not release startup guard: ${error.message}`);
+      }
     }
-  } else {
-    const message =
-      `Global install of ${PKG} failed (exit ${install.code}). ` +
-      install.stderr.slice(0, 300);
-    writeStatus({ result: "failed", from: FROM_VERSION, to: null, at, message });
+  }
+  if (launch) relaunch(launch);
+}
+
+async function installUpdate(markers) {
+  log(`apply-update start: ${PKG} from ${FROM_VERSION ?? "unknown"}`);
+  const npmEnv = npmUpdateEnv(ORIG_ROOT, PKG);
+  let candidate;
+  let failure;
+  try {
+    if (!claimUpdate(ORIG_ROOT, markers)) return;
+    const root = await runNpm(["root", "-g"], npmEnv, 30_000);
+    const npmRoot = root.stdout.trim();
+    if (root.code !== 0 || !path.isAbsolute(npmRoot)) throw new Error("npm root -g unavailable");
+    candidate = path.join(npmRoot, PKG);
+    if (candidate !== path.resolve(ORIG_ROOT) && !claimUpdate(candidate, markers)) {
+      return;
+    }
+  } catch (error) {
+    failure = `Could not guard Mission Control startup. Update cancelled. ${error.message}`;
+  }
+
+  if (PARENT_PID && !await waitForParent(PARENT_PID, 20_000)) {
+    const message = "Mission Control did not exit. Update cancelled.";
     log(message);
-    launchRoot = ORIG_ROOT;
+    writeStatus({ result: "failed", from: FROM_VERSION, to: null, at: new Date().toISOString(), message });
+    return;
   }
 
+  if (!failure) {
+    const install = await runNpm(["install", "-g", `${PKG}@latest`], npmEnv, 300_000);
+    log(`npm install exit=${install.code}; stderr tail=${install.stderr.slice(-300)}`);
+    if (install.code !== 0) {
+      failure = `Global install of ${PKG} failed (exit ${install.code}). ${install.stderr.slice(0, 300)}`;
+    } else if (!existsSync(path.join(candidate, "dist", "server.js"))) {
+      failure = `Installed ${PKG}@latest but the new entry could not be located at ${candidate}.`;
+    }
+  }
+
+  const launchRoot = failure ? ORIG_ROOT : candidate;
   const entry = path.join(launchRoot, "dist", "server.js");
-  if (!existsSync(entry)) {
-    log(`no server entry at ${entry}; cannot relaunch`);
-    process.exit(0);
+  const unusable = existsSync(entry) ? nativeFailure(launchRoot) : `No server entry at ${entry}.`;
+  const message = [failure, unusable].filter(Boolean).join(" ");
+  const at = new Date().toISOString();
+  const toVersion = message ? null : readVersion(launchRoot);
+  if (message) {
+    log(message);
+    writeStatus({ result: "failed", from: FROM_VERSION, to: null, at, message });
+    if (unusable) return;
+  } else {
+    writeStatus({ result: "ok", from: FROM_VERSION, to: toVersion, at });
   }
+  return { entry, launchRoot, applied: !message, toVersion, at };
+}
 
+function relaunch({ entry, launchRoot, applied, toVersion, at }) {
   if (env.MC_LAUNCHD_SERVICE) {
     if (env.MC_UPDATE_MODE === "now") {
       // app open starts the service, waits for readiness and signs the browser back in.
