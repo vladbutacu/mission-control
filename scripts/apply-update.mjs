@@ -201,6 +201,17 @@ async function main() {
   }
 
   if (env.MC_LAUNCHD_SERVICE) {
+    if (env.MC_UPDATE_MODE === "now") {
+      // app open starts the service, waits for readiness and signs the browser back in.
+      const opened = spawnSync(process.execPath, [entry, "app", "open"], {
+        stdio: "ignore", timeout: 60_000
+      });
+      if (opened.status === 0) {
+        log("Reopened Mission Control through the macOS app.");
+        return;
+      }
+      log(`App open failed (${opened.error ?? opened.signal ?? opened.status}). Trying launchd.`);
+    }
     const restart = spawnSync("launchctl", ["kickstart", env.MC_LAUNCHD_SERVICE], {
       encoding: "utf8", timeout: 10_000
     });

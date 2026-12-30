@@ -126,6 +126,7 @@ describe("version + update routes", () => {
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ applying: true });
     expect(res.body.stopped).toBeDefined();
+    expect(updateSpawn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ MC_UPDATE_MODE: "now" }));
     expect(updateSpawn).toHaveBeenCalledTimes(1);
     expect(updateExit).toHaveBeenCalledTimes(1);
   });
@@ -152,6 +153,7 @@ describe("version + update routes", () => {
 
     await pollIdleUpdateNow();
     expect(hasQueuedIdleUpdate()).toBe(false);
+    expect(updateSpawn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ MC_UPDATE_MODE: "idle" }));
     expect(updateSpawn).toHaveBeenCalledTimes(1);
     expect(updateExit).toHaveBeenCalledTimes(1);
   });

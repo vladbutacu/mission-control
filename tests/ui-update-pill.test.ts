@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/* global document, HTMLDialogElement, HTMLButtonElement */
+/* global window, document, HTMLDialogElement, HTMLButtonElement */
 import { afterEach, expect, it, vi } from "vitest";
 
 vi.mock("@ui/features/home/tool-conditions.js", async (importOriginal) => ({
@@ -10,6 +10,7 @@ vi.mock("@ui/features/home/tool-conditions.js", async (importOriginal) => ({
 afterEach(() => {
   document.body.replaceChildren();
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.resetModules();
 });
@@ -41,4 +42,33 @@ it.each(["automatic", "manual"])("shows a working update pill after the %s check
   document.querySelector<HTMLButtonElement>("#updatePill")!.click();
   expect(document.querySelector<HTMLDialogElement>("#updateDialog")?.open).toBe(true);
   expect(document.querySelector<HTMLButtonElement>("#updateNow")?.disabled).toBe(false);
+});
+
+it("waits for sign-in after Update now and reloads the original tab once", async () => {
+  const { openUpdateModal } = await import("../src/ui/shell/update-pill.ts");
+  document.body.innerHTML = '<dialog id="updateDialog"></dialog>';
+  const before = {
+    installed: "0.26.0", latest: "0.26.1", behind: true, canSelfUpdate: true,
+    fetchedAt: null, lastUpdate: null
+  };
+  vi.useFakeTimers();
+  const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {});
+  vi.stubGlobal("fetch", vi.fn()
+    .mockResolvedValueOnce(Response.json(before))
+    .mockResolvedValueOnce(Response.json({ applying: true }))
+    .mockResolvedValueOnce(new Response(null, { status: 401, headers: { "WWW-Authenticate": "Bearer" } }))
+    .mockResolvedValueOnce(Response.json({
+      ...before, installed: "0.26.1", behind: false,
+      lastUpdate: { result: "ok", from: "0.26.0", to: "0.26.1", at: "2026-12-30T11:36:20Z" }
+    })));
+  openUpdateModal(before);
+  document.querySelector<HTMLButtonElement>("#updateNow")!.click();
+  await vi.advanceTimersByTimeAsync(0);
+  const message = document.querySelector("#updateModalStatus")!;
+  expect(message.textContent).not.toContain("Installed");
+  await vi.advanceTimersToNextTimerAsync();
+  expect(message.textContent).toContain("sign in");
+  expect(reload).not.toHaveBeenCalled();
+  await vi.advanceTimersToNextTimerAsync();
+  expect(reload).toHaveBeenCalledTimes(1);
 });
