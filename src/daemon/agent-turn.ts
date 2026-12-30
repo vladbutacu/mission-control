@@ -168,6 +168,7 @@ async function launchAgentTurn(root: string, internal: RunTurnInternal): Promise
       complexity: task.assessment?.scope ?? "routine",
       ...(pool?.rates && (!pool.profile?.effectiveDate || Date.parse(pool.profile.effectiveDate) <= Date.parse(startedAt)) ? { rates: pool.rates } : {})
     },
+    ...(checkpoint ? { checkpointPending: true } : {}),
     ...(authorBaseline ? { authorBaseline } : {}),
     ...(internal.reviewer?.revision ? { reviewTargetRevision: internal.reviewer.revision } : {}),
     ...(resolvedIdentity ? { resolvedIdentity } : {}),
@@ -233,6 +234,8 @@ async function launchAgentTurn(root: string, internal: RunTurnInternal): Promise
   await writeFile(path.join(runDir, "prompt.md"), prompt, "utf8");
   await writeFile(logPath, "", "utf8");
 
+  // Setup and hooks may have external effects even before a provider PID exists.
+  if (checkpoint) await updateRun(root, run.id, { checkpointPending: false }, "running");
   const extensionLaunch = await resolveStepExtensions({
     root,
     toolId: internal.agent,

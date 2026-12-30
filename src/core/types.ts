@@ -347,6 +347,7 @@ export interface HarnessRun {
   observedAuthorEffect?: AuthorAttemptBaseline;
   stepArtifact?: { file: "summary.md"; completedAt: string };
   reviewTargetRevision?: string;
+  checkpointPending?: boolean;
   providerPid?: number;
   providerProcessGroup?: boolean;
 }

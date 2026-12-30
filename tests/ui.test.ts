@@ -487,6 +487,10 @@ describe("ui state helpers", () => {
     expect(stale?.level).toBe("stale");
     expect(stale?.warn).toBe(true);
 
+    state.ui.data!.runs = [{
+      id: "run-1", taskId: "task-1", taskTitle: "Example", agent: "grok", status: "running",
+      startedAt: "2026-06-06T11:30:00.000Z", artifacts: []
+    }];
     const longRun = state.liveness(
       minimalTask({
         runId: "run-1",

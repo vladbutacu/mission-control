@@ -1,7 +1,7 @@
 import { reviewReworkIsPaused, REVIEW_REWORK_PAUSED } from "../core/review/rework.ts";
 import { retryRejectedPlan } from "./plan-review.ts";
 import { checkRetry } from "./retry-edits.ts";
-import { isProviderStillRunning } from "../core/bootstrap/steering-recovery.ts";
+import { isProviderStillRunning, recoverImplementationCheckpoint } from "../core/bootstrap/steering-recovery.ts";
 import { usesStructuredExecution } from "../core/workflows/review-policy.ts";
 import {
   inspectPostTurnGit,
@@ -133,9 +133,15 @@ async function dispatchResume(
   if (!isTaskResumable(task)) return null;
   let resumeSteering: Partial<HarnessTask> = {};
   if (usesStructuredExecution(task.workflowRun) && task.runId) {
-    const last = (await listAllRuns(root)).find(({ id }) => id === task.runId);
+    const runs = await listAllRuns(root);
+    const last = runs.find(({ id }) => id === task.runId);
     if (last && isProviderStillRunning(last)) return null;
     const active = task.activeSteeringAttempt;
+    if (last?.status === "interrupted" && active?.phase === "finished" && active.progressKeys?.length &&
+        !last.providerPid && last.checkpointPending === undefined && !options?.retryToken) {
+      if (!await recoverImplementationCheckpoint(root, task, runs)) return null;
+      return runTaskTurn(root, task.id, options);
+    }
     if (last?.status === "paused" && last.observedAuthorEffect &&
         active?.runId === last.id && active.stepId === task.workflowRun?.currentStepId && !active.scopeChange) {
       resumeSteering = { activeSteeringAttempt: {

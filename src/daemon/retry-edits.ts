@@ -26,7 +26,8 @@ async function snapshot(root: string, task: HarnessTask, phase: "finished" | "se
       active.stepId !== workflow.currentStepId || !task.repoPath || !task.branch?.startsWith("harness/")) return;
   const last = (await listAllRuns(root)).find(r => r.id === active.runId && r.taskId === task.id);
   // A completed provider turn can still leave the workflow blocked after its last follow-up.
-  if (!last || (last.status !== "blocked" && last.status !== "completed") ||
+  const restoring = phase === "followup" && active.checkpoint && last?.status === "interrupted" && !last.providerPid;
+  if (!last || (!restoring && last.status !== "blocked" && last.status !== "completed") ||
       last.authorResult || last.stepId !== active.stepId || !last.authorBaseline) return;
   const cwd = worktreePathFor(root, task);
   const directory = await lstat(cwd).catch((e: NodeJS.ErrnoException) => {

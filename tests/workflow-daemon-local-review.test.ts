@@ -1,3 +1,5 @@
+import { reconcileInterruptedTasks } from "../src/core/bootstrap/reconciliation.ts";
+import { createRun, listAllRuns } from "../src/core/tasks/runs.ts";
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import * as forge from "../src/core/merge-request/index.ts";
@@ -326,4 +328,44 @@ it.each(["submit", "repeat", "cycle", "same report", "mode change", "external ed
     expect(last.blockedReason).toMatch(/progress|workspace changed/i);
     expect(last.activeSteeringAttempt?.phase).toBe("finished");
   }
+});
+
+it.each(["intact", "modified", "already interrupted", "dispatch started"])("rechecks a checkpoint after restart before the provider starts (%s)", async state => {
+  const { task } = await fixture();
+  const runner = new DeterministicAgentRunner("codex");
+  const author = vi.spyOn(runner, "runTurn").mockImplementation(async ({ cwd }) => {
+    await writeFile(path.join(cwd, "index.js"), "export const test = true;\n");
+    return { exitCode: 0, reply: '{"outcome":"continue","text":"Added the export. Next verify callers."}', command: "fixture", rawLog: "" };
+  });
+  const options = { runner, installedToolIds: new Set(["codex"] as const), wait: true };
+  await runTaskTurn(root, task.id, options);
+  const queued = (await getTask(root, task.id))!;
+  const prior = (await listAllRuns(root)).find(run => run.id === queued.runId)!;
+  const orphan = await createRun(root, { taskId: task.id, taskTitle: task.title, agent: "codex", stepId: "implement",
+    status: state === "already interrupted" ? "interrupted" : "running", startedAt: new Date().toISOString(),
+    ...(state === "already interrupted" ? {} : { checkpointPending: state !== "dispatch started" }),
+    artifacts: [], authorBaseline: prior.authorBaseline! });
+  const { checkpoint: _key, ...attempt } = queued.activeSteeringAttempt!;
+  await updateTask(root, task.id, current => ({ ...current, runId: orphan.id,
+    ...(state === "already interrupted" ? { interruptedAt: new Date().toISOString(),
+      blockedReason: "The previous attempt's effects could not be reconciled automatically." } : {}),
+    activeSteeringAttempt: { ...attempt, runId: orphan.id, phase: state === "already interrupted" ? "finished" : "open" } }));
+  if (state === "modified") await writeFile(path.join(queued.workspacePath!, "index.js"), "external edit");
+  await reconcileInterruptedTasks(root);
+  const recovered = (await getTask(root, task.id))!;
+  if (state === "already interrupted") {
+    expect(recovered.activeSteeringAttempt?.phase).toBe("finished");
+    await resumeTask(root, task.id, options);
+    expect(author.mock.calls[1]?.[0].prompt).toContain("Next verify callers.");
+    return;
+  }
+  const recoverable = state === "intact";
+  expect(recovered.activeSteeringAttempt?.phase).toBe(recoverable ? "followup" : "finished");
+  if (!recoverable) {
+    expect(recovered.blockedReason).toBeTruthy();
+    return;
+  }
+  expect(recovered.activeSteeringAttempt?.checkpoint).toBe(queued.activeSteeringAttempt?.checkpoint);
+  await processNextApprovedTask(root, options);
+  expect(author.mock.calls[1]?.[0].prompt).toContain("Next verify callers.");
 });

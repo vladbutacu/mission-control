@@ -170,12 +170,15 @@ export async function finishSteeringAttempt(root: string, taskId: string, runId:
   });
 }
 
+export function progressReportKey(report: string) {
+  return createHash("sha256").update(report.toLowerCase().replace(/\s+/g, " ").trim()).digest("hex");
+}
+
 export async function queueSteeringFollowup(
   root: string, taskId: string, runId: string, reason: string, updates: Partial<HarnessTask> = {},
   failedCheckKey?: string, progress?: { key: string; report: string }
 ): Promise<boolean> {
-  const keys = progress && [progress.key, createHash("sha256").update(
-    progress.report.toLowerCase().replace(/\s+/g, " ").trim()).digest("hex")];
+  const keys = progress && [progress.key, progressReportKey(progress.report)];
   const task = await updateTask(root, taskId, (current) => {
     const attempt = activeAttempt(current, runId);
     if (attempt?.phase !== "settling" || current.pausedAt || current.interruptedAt ||
