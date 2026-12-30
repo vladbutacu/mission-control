@@ -37,7 +37,7 @@ import { mayDispatchTaskTurn } from "./dispatch-authorization.ts";
 import { abortInflightTurn, canLaunchInflightTurn, clearInflightTurn } from "../runtime/sessions.ts";
 import { markPoolExhaustedFromFailure } from "../core/agents/config/usage-store.ts";
 import { completePlanningTurn } from "./planning-completion.ts";
-import { completePlanReview } from "./plan-review.ts";
+import { completePlanReview, formatPlanReviewMessage } from "./plan-review.ts";
 import { currentStepNeedsApproval } from "../core/workflows/run.ts";
 import { sealSteeringAttempt } from "../runtime/steering.ts";
 import { reportedGitWriteBlocker, resolveSteeringOutcome, type StructuredTurnOutcome } from "./structured-outcome.ts";
@@ -301,7 +301,8 @@ export async function completeAgentTurn(params: CompleteAgentTurnParams): Promis
       : stepIsReadOnlyInvestigation(step)
       ? `### Investigation turn ${turnNumber}\n\n`
       : "";
-    const messageBody = sanitizeAgentMessageBody(`${prefix}${replyBody}`).trim();
+    const displayBody = planVersion !== undefined ? formatPlanReviewMessage(replyBody) : replyBody;
+    const messageBody = sanitizeAgentMessageBody(`${prefix}${displayBody}`).trim();
     if (messageBody) {
       await addTaskMessage(root, task.id, {
         author,

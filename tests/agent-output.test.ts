@@ -22,6 +22,32 @@ import { processAgentStreamLine } from "../src/runners/headless.ts";
 import { parseSteeringResult } from "../src/daemon/steering-result.ts";
 
 describe("agent output normalization", () => {
+  it.each(["approve", "request_changes"])("keeps a final %s verdict separate from Codex progress", decision => {
+    const verdict = JSON.stringify({ decision, summary: "Checked coverage.", comments: decision === "approve" ? [] : ["Check the second registry"] });
+    const stdout = ["Inspecting the plan.", verdict].map(text => JSON.stringify({
+      type: "item.completed", item: { type: "agent_message", text }
+    })).join("\n");
+    expect(parseAgentOutput(stdout, "codex").reply).toBe(verdict);
+  });
+
+  it("preserves malformed reviewer whitespace for strict validation", () => {
+    const text = String.raw`{\n"decision":"approve",\n"summary":"ok","comments":[]}`;
+    const stdout = JSON.stringify({ type: "item.completed", item: { type: "agent_message", text } });
+    expect(parseAgentOutput(stdout, "codex", { reviewer: true }).reply).toBe(text);
+  });
+
+  it("does not construct approval from two incomplete reviewer messages", () => {
+    const stdout = ['{"decision":"approve",', '"summary":"OK","comments":[]}'].map(text =>
+      JSON.stringify({ type: "item.completed", item: { type: "agent_message", text } })).join("\n");
+    expect(parseAgentOutput(stdout, "codex", { reviewer: true }).reply).toBe('"summary":"OK","comments":[]}');
+  });
+
+  it("keeps context for a JSON decision that is not a review", () => {
+    const messages = ["Design rationale", JSON.stringify({ decision: "use queued writes" })];
+    const stdout = messages.map(text => JSON.stringify({ type: "item.completed", item: { type: "agent_message", text } })).join("\n");
+    expect(parseAgentOutput(stdout, "codex").reply).toBe(messages.join("\n\n"));
+  });
+
   it("normalizes literal \\n sequences from leaked JSON plan text", () => {
     const raw = "\\n# Plan\\n\\nStep one\\n- item";
     expect(normalizeEscapedNewlines(raw)).toBe("\n# Plan\n\nStep one\n- item");
@@ -498,6 +524,20 @@ describe("agent output normalization", () => {
 
     expect(parseAgentOutput(stdout, "claude").errorReason).toContain("Budget exceeded");
   });
+});
+
+it("keeps an example warning in the same OpenCode review message", () => {
+  const verdict = JSON.stringify({ decision: "approve", summary: "OK", comments: [] });
+  const part = (messageID: string, text: string) => JSON.stringify({ type: "text", part: { messageID, text } });
+  const review = (id: string) => parseAgentOutput([part("a", "Example only:"), part(id, verdict)].join("\n"), "opencode", { reviewer: true });
+  expect(review("a").reply).toContain("Example only:");
+  expect(review("b").reply).toBe(verdict);
+});
+
+it("rejects ambiguous OpenCode reviewer parts without message IDs", () => {
+  const stdout = ['{"decision":"approve",', '"summary":"OK","comments":[]}']
+    .map(text => JSON.stringify({ type: "text", part: { text } })).join("\n");
+  expect(parseAgentOutput(stdout, "opencode", { reviewer: true }).reply).toBe("");
 });
 
 it("reads OpenCode text parts without treating tool output as the answer", () => {

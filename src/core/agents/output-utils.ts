@@ -102,11 +102,14 @@ export function structuredReply(message: string | undefined): string | undefined
   const json = raw.match(/^```json\s*([\s\S]*?)```$/i)?.[1] ?? raw;
   if (!json.startsWith("{")) return;
   const value = tryJson(json) as Record<string, unknown> | null;
-  return typeof value?.["outcome"] === "string" ? json : undefined;
+  const review = (value?.["decision"] === "approve" || value?.["decision"] === "request_changes") &&
+    typeof value["summary"] === "string" && Array.isArray(value["comments"]);
+  return typeof value?.["outcome"] === "string" || review ? json : undefined;
 }
 
-export function normalizeAgentReply(reply: string): string {
+export function normalizeAgentReply(reply: string, reviewer = false): string {
   const trimmed = reply.trim();
+  if (reviewer) return trimmed;
   try {
     const parsed: unknown = JSON.parse(trimmed);
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return trimmed;

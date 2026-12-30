@@ -9,6 +9,10 @@ import type { WorkflowStep } from "./index.ts";
 
 const PLANNING_TURN_HEADER_RE = /^### Planning turn \d+\n\n/;
 
+export const REPOSITORY_PLANNING_INSTRUCTIONS = `Inspect existing code and tests in the workspace before planning. Use read-only commands to inspect relevant callers and behavior. Cite file paths, test names, and command outputs as evidence. Identify only remaining changes after accounting for existing behavior. If repository access is unavailable, report the limitation explicitly and identify what could not be verified.
+
+Do not edit files or run commands that mutate state. Only plan and converse.`;
+
 /** Normalize agent stdout or stored message text before plan-marker extraction. */
 export function normalizeReplyForPlanExtraction(reply: string, agent?: ToolId): string {
   const stripped = reply.replace(PLANNING_TURN_HEADER_RE, "").trim();
@@ -46,7 +50,8 @@ export function buildConversationPrompt(
   workspaceCwd: string,
   harnessRoot: string,
   kernelHeader: string,
-  memorySection = ""
+  memorySection = "",
+  repositoryPlanning = false
 ): string {
   const transcript = (task.messages ?? [])
     .map((m) => {
@@ -107,7 +112,7 @@ ${formatOperatorNotes(task.messages)}
 
 ${instructions}
 
-Do NOT edit any files. Do NOT execute any commands. Only plan and converse.`;
+${repositoryPlanning ? REPOSITORY_PLANNING_INSTRUCTIONS : "Do NOT edit any files. Do NOT execute any commands. Only plan and converse."}`;
 }
 
 export function buildConversationFollowupPrompt(
@@ -116,7 +121,8 @@ export function buildConversationFollowupPrompt(
   workspaceCwd: string,
   harnessRoot: string,
   kernelHeader: string,
-  memorySection = ""
+  memorySection = "",
+  repositoryPlanning = false
 ): string {
   const operatorReply = (task.messages ?? []).filter((m) => m.author === "operator").at(-1)?.body?.trim();
   const transcript = (task.messages ?? [])
@@ -177,7 +183,7 @@ ${operatorReply || "(no operator message provided)"}
 
 ${instructions}
 
-Do NOT edit any files. Do NOT execute any commands. Only plan and converse.`;
+${repositoryPlanning ? REPOSITORY_PLANNING_INSTRUCTIONS : "Do NOT edit any files. Do NOT execute any commands. Only plan and converse."}`;
 }
 
 export function buildFollowupPrompt(

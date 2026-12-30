@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { addTaskMessage, approvePlanForImplementation, createTask, getTask } from "../src/core/tasks/tasks.ts";
 import { explicitToolForStep, loadStageAgentOverrides, setStageAgentOverride } from "../src/core/agents/stage-agents.ts";
 import { groupWorkflowsByCategory } from "../src/core/catalog/workflow-categories.ts";
@@ -109,7 +111,29 @@ describe("Code Feature plan review", () => {
     expect((await current()).workflowRun?.planDecision).toMatchObject({ version: 2, status: "pending" });
   });
 
-  it.each(["No verdict", "The draft needs changes. Here is an example of a pass:\n```json\n" + passed + "\n```"])(
+  it("shows readable review findings while retaining the raw run summary", async () => {
+    const task = await create();
+    const verdict = JSON.stringify({ decision: "request_changes", summary: "Coverage is incomplete.",
+      comments: ["Check the second registry. Example: ```json true```", { title: "Missing test", rationale: "Exercise both paths.", file_path: "src/upload.ts" }] });
+    const { options } = setupRunners([firstPlan], [verdict]);
+    await processNextApprovedTask(root, options);
+    await processNextApprovedTask(root, options);
+    const current = (await getTask(root, task.id))!;
+    const message = current.messages.find(({ stepId, author, body }) =>
+      stepId === "plan_review" && author === "system" && body.includes("Coverage is incomplete."));
+    expect(message?.body).toContain("Check the second registry.");
+    expect(message?.body).toContain("Missing test");
+    expect(message?.body).not.toContain('"decision"');
+    expect(await readFile(path.join(root, "data", "runs", current.runId!, "summary.md"), "utf8")).toBe(verdict + "\n");
+    expect(current.workflowRun?.planReviews?.[0]?.findings).toContain("Check the second registry.");
+  });
+
+  it.each([
+    "No verdict",
+    passed.replace("approve", "appro<steering_receipts>[]</steering_receipts>ve"),
+    JSON.stringify({ outcome: "artifact", content: passed }),
+    "The draft needs changes. Here is an example of a pass:\n```json\n" + passed + "\n```"
+  ])(
     "keeps the gate closed if a reviewer returns an invalid verdict (%s)",
     async (reply) => {
       const task = await create();

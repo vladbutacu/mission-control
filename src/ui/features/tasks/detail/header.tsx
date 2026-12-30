@@ -1,7 +1,6 @@
 import { isTicketPane, openTicketPanes } from "./ticket-panes.js";
 import { BudgetDialog } from "./budget-dialog.js";
 import { TaskRevision } from "@ui/shared/components/revision-panel.js";
-import { LinkedIssueDetails } from "./linked-issue.js";
 import { ClickUpProgressReview } from "./clickup-progress-review.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "@ui/data/api.js";
@@ -201,10 +200,7 @@ export function TicketHeader({
           <TicketMenu task={task} />
         </div>
       </div>
-      {task.upstream && !task.upstream.closedAt && <>
-        {task.upstream.provider === "clickup" && <ClickUpProgressReview key={task.id} taskId={task.id} />}
-        <LinkedIssueDetails key={task.id} taskId={task.id} />
-      </>}
+      {task.upstream?.provider === "clickup" && !task.upstream.closedAt && <ClickUpProgressReview key={task.id} taskId={task.id} />}
       <TaskRevision task={task} />
       <TicketSignalBand task={task} signal={signal} routing={routing} />
     </header>

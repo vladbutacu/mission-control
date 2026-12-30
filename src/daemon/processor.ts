@@ -36,7 +36,8 @@ import {
   buildConversationFollowupPrompt,
   buildConversationPrompt,
   buildFollowupPrompt,
-  hasOperatorReplySinceLastAgentTurn
+  hasOperatorReplySinceLastAgentTurn,
+  REPOSITORY_PLANNING_INSTRUCTIONS
 } from "../core/workflows/prompts.ts";
 import { stepSkillReferenceError } from "../core/workflows/skill-validation.ts";
 import {
@@ -209,6 +210,7 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
   let prompt: string;
   let routing: ResolvedRouting | undefined;
   let conversation = false;
+  const repositoryPlanning = Boolean(workspace.repoPath || refreshed.repoPath);
 
   if (step.kind === "conversation") {
     conversation = true;
@@ -216,8 +218,8 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
     if ("execution" in agentResult) return agentResult;
     routing = agentResult;
     prompt = operatorFollowup
-      ? buildConversationFollowupPrompt(refreshed, step, workspace.cwd, root, stablePrefix, memorySection)
-      : buildConversationPrompt(refreshed, step, workspace.cwd, root, stablePrefix, memorySection);
+      ? buildConversationFollowupPrompt(refreshed, step, workspace.cwd, root, stablePrefix, memorySection, repositoryPlanning)
+      : buildConversationPrompt(refreshed, step, workspace.cwd, root, stablePrefix, memorySection, repositoryPlanning);
   } else if (step.kind === "review") {
     if (!planReview && !localReview && reviewRequiresMergeRequest(refreshed)) {
       // The create_merge_request step is marked complete but no merge request was
@@ -404,6 +406,12 @@ async function dispatchTaskTurn(root: string, taskId: string, options?: ProcessO
       }
       prompt += '\n\nReturn a JSON object with outcome "plan", Markdown content, non-empty references identifying supporting evidence, scope "unchanged" or "changed", and openDecision (a string or null). If you need a decision before preparing that plan, return {"outcome":"question","text":"Your question"}. If you cannot complete the step, return {"outcome":"failure","text":"Specific reason"}.';
       prompt += '\n\nWhen the investigation establishes whether unattended work is appropriate, include reviewRecommendation with mode "final_only", "plan_and_final", or "investigate", a reason, openDecision, and uncertainty. For "final_only", both openDecision and uncertainty must be null. Any unresolved decision or material uncertainty requires review.';
+    }
+  }
+  if (repositoryPlanning && isWorkflowPlanningStep(step, refreshed.workflowRun)) {
+    if (step.kind !== "conversation") prompt += `\n\n${REPOSITORY_PLANNING_INSTRUCTIONS}`;
+    if (!workspace.repoPath) {
+      prompt += "\n\nNo repository workspace was prepared. Report the missing access before making claims about existing code.";
     }
   }
   const executionTask = (await getTask(root, refreshed.id))!;

@@ -1,7 +1,7 @@
 import type { ParsedAgentOutput } from "./output.ts";
 import { firstString, normalizeAgentReply, structuredReply, tryJson } from "./output-utils.ts";
 
-export function parsePiOutput(stdout: string): ParsedAgentOutput {
+export function parsePiOutput(stdout: string, reviewer = false): ParsedAgentOutput {
   let sessionId: string | undefined;
   let final: Record<string, unknown> | undefined;
   let ended = false;
@@ -48,5 +48,5 @@ export function parsePiOutput(stdout: string): ParsedAgentOutput {
     ? content.filter(block => block?.type === "text" && typeof block.text === "string").map(block => block.text).join("\n")
     : "";
   if (!text.trim()) return { reply: "", errorReason: "Pi returned no assistant text." };
-  return { reply: structuredReply(text) ?? normalizeAgentReply(text), ...(sessionId ? { sessionId } : {}) };
+  return { reply: structuredReply(text) ?? normalizeAgentReply(text, reviewer), ...(sessionId ? { sessionId } : {}) };
 }

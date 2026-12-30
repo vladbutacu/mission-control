@@ -27,18 +27,18 @@ type StepOutcome =
   | { kind: "no_change"; reason: string; evidence: string[] }
   | { kind: "scope_change" | "question" | "failure" | "interrupted"; text: string };
 
-export function parseSteeringResult(reply: string): {
+export function parseSteeringResult(reply: string, planReview = false): {
   replyBody: string;
   receipts: Map<string, string>;
   outcome?: StepOutcome;
 } {
   const tag = /<steering_receipts>\s*([\s\S]*?)\s*<\/steering_receipts>/gi;
-  const replyBody = reply.replace(tag, "").trim();
+  const replyBody = planReview ? reply.trim() : reply.replace(tag, "").trim();
   const response = jsonObject(replyBody);
   const receipts = new Map<string, string>();
   const conflicted = new Set<string>();
   const batches: unknown[] = [response?.["steeringReceipts"]];
-  for (const match of reply.matchAll(tag)) {
+  for (const match of planReview ? [] : reply.matchAll(tag)) {
     try { batches.push(JSON.parse(match[1]!)); } catch { /* Missing receipts are reconciled by a follow-up. */ }
   }
   for (const batch of batches) {
@@ -58,6 +58,7 @@ export function parseSteeringResult(reply: string): {
     }
   }
 
+  if (planReview) return { replyBody, receipts };
   const kind = response?.["outcome"];
   const content = text(response?.["content"]);
   const detail = text(response?.["text"]);

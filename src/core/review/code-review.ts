@@ -410,7 +410,7 @@ function parseFindings(entries: unknown): ReviewFinding[] {
     : [];
 }
 
-function verdictFromParsedJson(json: ReviewerVerdictOutput): ReviewVerdict {
+export function verdictFromParsedJson(json: ReviewerVerdictOutput): ReviewVerdict {
   const decisionRaw = String(json.decision ?? "comment").toLowerCase();
   const comments = parseFindings(json.comments);
   const advisories = parseFindings(json.advisories);

@@ -402,7 +402,7 @@ export class HeadlessAgentRunner implements AgentRunner {
    * what came back.
    */
   private parseOutput(stdout: string, stderr: string): { reply: string; sessionId?: string; errorReason?: string } {
-    const parsed = parseAgentOutput(stdout, this.tool.adapter === "pi" ? "pi" : this.agent);
+    const parsed = parseAgentOutput(stdout, this.tool.adapter === "pi" ? "pi" : this.agent, { reviewer: this.reviewer });
     if (this.tool.adapter === "pi" && !parsed.errorReason) return parsed;
     const hasStructuredReply = parsed.reply !== stdout.trim();
     // A structured error event from the agent (codex turn.failed / grok
