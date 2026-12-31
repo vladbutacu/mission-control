@@ -96,7 +96,7 @@ export function createVersionRouter(options: ServerOptions): Router {
     } catch { return false; }
   }
 
-  router.post("/update/cutover", asyncRoute(async (req, res) => {
+  router.post("/update/cutover", createRouteRateLimiter(30), asyncRoute(async (req, res) => {
     if (!(await updaterAuthorized(req.headers.authorization))) { res.status(403).end(); return; }
     const attempt = currentUpdate(options.root);
     if (!attempt || attempt.id !== req.body?.id || attempt.result !== null ||

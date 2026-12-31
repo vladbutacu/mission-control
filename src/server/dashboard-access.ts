@@ -4,6 +4,7 @@ import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
 import express from "express";
 import { rateLimit } from "express-rate-limit";
+import { createRouteRateLimiter } from "./rate-limit.ts";
 import { updateReturnRoute } from "../core/system/update-route.ts";
 import { readAttempt } from "../../scripts/update-record.mjs";
 
@@ -125,7 +126,7 @@ document.forms[0].submit()
     });
     const parse = express.urlencoded({ extended: false, limit: 128, inflate: false });
     const signIn = rateLimit({ windowMs: 60_000, limit: 30, skipSuccessfulRequests: true });
-    outer.post("/auth/update-proof", express.json({ limit: 2048 }), (req, res) => {
+    outer.post("/auth/update-proof", createRouteRateLimiter(30), express.json({ limit: 2048 }), (req, res) => {
       res.set("Cache-Control", "no-store");
       if (!req.headers.authorization || authorize(req) !== 200) return res.status(403).end();
       const attempt = readAttempt(root);
