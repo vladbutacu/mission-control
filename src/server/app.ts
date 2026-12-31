@@ -30,6 +30,7 @@ import { createRunsRouter } from "./routes/runs.ts";
 import { createRuntimeAssetsRouter } from "./routes/runtime-assets.ts";
 import { createSettingsRouter } from "./routes/settings.ts";
 import { createTasksRouter } from "./routes/tasks.ts";
+import { createTaskPrRefreshRouter } from "./routes/task-pr-refresh.ts";
 import { createEvidenceRouter } from "./routes/revision-evidence.ts";
 import { createShutdownRouter } from "./routes/shutdown.ts";
 import { createVersionRouter } from "./routes/version.ts";
@@ -142,6 +143,7 @@ export function createServer(options: ServerOptions & {
   app.use("/api", createAttachmentsRouter(options));
   app.use("/api", createIntakeRouter(options));
   app.use("/api", createTasksRouter(options));
+  app.use("/api", createTaskPrRefreshRouter(options));
   app.use("/api", createEvidenceRouter(options));
   app.use("/api", createHistoryRouter(options));
   app.use("/api", createProviderConditionsRouter(options));

@@ -247,11 +247,18 @@ export function TicketSignalBand({
         <div class="tk-sig-text" role="status">
           <span class="tk-sig-word"><span class="icon-slot" aria-hidden="true" dangerouslySetInnerHTML={{ __html: icon(ATTENTION_ICON[signal.attn], 14) }} />{signal.word}</span>
           <h2 class="tk-sig-h">{signal.headline}</h2>
-          <span class="tk-sig-detail">{signal.detail}</span>
+          {signal.detail && <span class="tk-sig-detail">{signal.detail}</span>}
         </div>
         {signal.mode === "action" && signal.action ? (
           <span class="tk-sig-acts"><ActionButton spec={signal.action} primary={signal.actionIsPrimary} /></span>
         ) : null}
+        {signal.handoffAction && (
+          <span class="tk-sig-acts">
+            <a class="btn btn-primary" href={signal.handoffAction.url} target="_blank" rel="noopener noreferrer">
+              {signal.handoffAction.label}
+            </a>
+          </span>
+        )}
         {signal.mode === "interactive" ? <InteractiveActions task={task} stop={signal.action} /> : null}
       </div>
       {signal.mode === "review-rework" && signal.action ? <ReviewReworkActions task={task} action={signal.action} /> : null}

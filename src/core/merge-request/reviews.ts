@@ -14,6 +14,7 @@ export async function getMergeRequestReviewSnapshot(options: ForgeAccess & {
   url?: string;
   provider: MergeRequestProviderId;
   number: number;
+  onlyOpenReviews?: boolean;
 }): Promise<MergeRequestReviewSnapshot> {
   const repo = options.url ? parseMergeRequestUrl(options.url) : await resolveRemoteRepo(options.repoPath);
   if (!repo) throw new Error("Could not resolve merge request repository identity.");
@@ -21,7 +22,7 @@ export async function getMergeRequestReviewSnapshot(options: ForgeAccess & {
   if (providerId !== options.provider) throw new Error("Merge request provider does not match its repository URL.");
   const { token, fetchImpl } = await resolveMergeRequestAuth(options.root, providerId, repo, options);
   const provider = createMergeRequestProvider(providerId, fetchImpl);
-  return provider.getReviewSnapshot({ repo, number: options.number }, token);
+  return provider.getReviewSnapshot({ repo, number: options.number, onlyOpenReviews: options.onlyOpenReviews === true }, token);
 }
 
 export function verifiedChecks(checks: string | undefined): boolean {

@@ -5,6 +5,9 @@ import {
   type MergeRequestState,
   type MergeStateFailureReason
 } from "../merge-request/status.ts";
+import type { MergeRequestReviewSnapshot } from "../merge-request/types.ts";
+import { getMergeRequestReviewSnapshot } from "../merge-request/reviews.ts";
+import { observeForgeReview } from "./forge-review.ts";
 import type { HarnessTask, Resolution } from "../types.ts";
 import { isMergePending } from "./status.ts";
 import { listTasks, updateTask } from "./tasks.ts";
@@ -27,6 +30,16 @@ export interface MergeRefreshResult {
 export interface MergeRefreshOptions {
   fetchImpl?: FetchLike;
   vault?: ConnectorVault;
+  includeReview?: boolean;
+}
+
+function canApplyRefresh(current: HarnessTask, task: HarnessTask, state: MergeRequestState | null): boolean {
+  const request = current.mergeRequest;
+  const expected = task.mergeRequest;
+  return Boolean(request && expected && request.provider === expected.provider &&
+    request.number === expected.number && request.url === expected.url &&
+    !request.mergedAt && (request.state !== "merged" || state === "merged") &&
+    current.resolution === task.resolution && request.state === expected.state && request.checkedAt === expected.checkedAt);
 }
 
 function outcomeFor(state: MergeRequestState | null): Exclude<MergeRefreshOutcome, "skipped"> {
@@ -41,7 +54,7 @@ function outcomeFor(state: MergeRequestState | null): Exclude<MergeRefreshOutcom
  * preserves any existing completion timestamp so a re-run never overwrites it.
  */
 function withCompletion(current: HarnessTask, completedAt: string): HarnessTask {
-  if (current.upstream && current.resolution === "cancelled") return current;
+  if (current.resolution === "cancelled") return current;
   return {
     ...current,
     resolution: "completed" as Resolution,
@@ -69,6 +82,8 @@ function mergeStateNeedsAttention(task: HarnessTask): boolean {
  */
 async function completeMergedTask(root: string, task: HarnessTask): Promise<void> {
   await updateTask(root, task.id, (current) => {
+    if (current.mergeRequest?.provider !== task.mergeRequest?.provider || current.mergeRequest?.number !== task.mergeRequest?.number ||
+        current.mergeRequest?.url !== task.mergeRequest?.url || current.resolution) return current;
     const mergedAt = current.mergeRequest?.mergedAt;
     if (!mergedAt) return current;
     return {
@@ -117,15 +132,18 @@ export async function refreshTaskMergeState(
     ...(options?.vault !== undefined ? { vault: options.vault } : {})
   });
 
-  const checkedAt = now();
-
   if (result.state === null) {
+    const checkedAt = now();
     // No positive evidence either way: record the check time, preserve the last
     // known state and any existing resolution, and surface why we could not tell.
+    let applied = false;
     await updateTask(root, task.id, (current) => {
-      const base = current.mergeRequest ?? { provider, url, number };
+      if (!canApplyRefresh(current, task, null)) return current;
+      applied = true;
+      const base = current.mergeRequest!;
       return { ...current, mergeRequest: { ...base, checkedAt }, updatedAt: checkedAt };
     });
+    if (!applied) return { taskId: task.id, outcome: "skipped" };
     return {
       taskId: task.id,
       outcome: "unknown",
@@ -134,11 +152,25 @@ export async function refreshTaskMergeState(
     };
   }
 
-  const state: MergeRequestState = result.state;
+  let state = result.state;
+  let review: MergeRequestReviewSnapshot | null | undefined;
+  if (state === "open" && options?.includeReview) {
+    try {
+      review = await getMergeRequestReviewSnapshot({ root, task, repoPath: task.repoPath, provider, url, number, ...options, onlyOpenReviews: true });
+      if (review.url !== url) throw new Error("Review does not match the linked request.");
+      state = review.state;
+    } catch {
+      review = null;
+    }
+  }
+  const checkedAt = now();
   const outcome = outcomeFor(state);
 
+  let applied = false;
   await updateTask(root, task.id, (current) => {
-    const base = current.mergeRequest ?? { provider, url, number };
+    if (!canApplyRefresh(current, task, state)) return current;
+    applied = true;
+    const base = current.mergeRequest!;
     const mergeRequest = { ...base, state, checkedAt };
     if (outcome === "merged") {
       return {
@@ -146,6 +178,9 @@ export async function refreshTaskMergeState(
         mergeRequest: { ...mergeRequest, mergedAt: base.mergedAt ?? checkedAt },
         updatedAt: checkedAt
       };
+    }
+    if (state === "open" && review !== undefined && current.forgeReview?.checkedAt === task.forgeReview?.checkedAt) {
+      current = { ...current, forgeReview: observeForgeReview(current, review, checkedAt) };
     }
     // Recovery only: terminal handoffs no longer complete a merge-pending task, so a
     // `completed` resolution alongside an open or closed-without-merge MR/PR is stale
@@ -160,7 +195,7 @@ export async function refreshTaskMergeState(
     return { ...current, mergeRequest, updatedAt: checkedAt };
   });
 
-  return { taskId: task.id, outcome };
+  return { taskId: task.id, outcome: !applied ? "skipped" : review === null ? "unknown" : outcome };
 }
 
 export interface MergeRefreshSummary {

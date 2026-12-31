@@ -29,6 +29,7 @@ export interface MergeRequestReadyInput {
   expectedHeadRevision?: string;
   expectedUrl?: string;
   includeUnattestedApprovals?: boolean;
+  onlyOpenReviews?: boolean;
 }
 
 export type MergeRequestReviewState = "approved" | "changes_requested";
@@ -68,6 +69,8 @@ export interface ForgeReviewRecord {
   draft: boolean | null;
   checkedAt: string;
   lastError?: string;
+  /** An operator observation must not defer the daemon review poll. */
+  observedOnly?: boolean;
   lastProcessedReviewId?: string;
   processedReviewIds?: string[];
   readiness?: {
