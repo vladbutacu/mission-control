@@ -1,8 +1,12 @@
-import { access, copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 
+import { existsSync } from "node:fs";
+import { switchDiagnostic, switchJournal } from "../../../scripts/update-switch.mjs";
+import { verifiedInstallation } from "../../../scripts/update-installation.mjs";
+import { claimAttempt, reconcileAttempt, transition, INSTALL_MS, type UpdateAttempt } from "../../../scripts/update-record.mjs";
 import { isBehind, parseLatestVersion } from "./version.ts";
 import { listAllRuns, updateRun } from "../tasks/runs.ts";
 import { pauseTask } from "../tasks/tasks.ts";
@@ -33,6 +37,8 @@ export interface VersionStatus {
   fetchedAt: string | null;
   canSelfUpdate: boolean;
   lastUpdate: UpdateOutcome | null;
+  attempt?: UpdateAttempt | null;
+  recoveryDiagnostic?: "retired_cleanup_failed" | "switch_pending" | null;
 }
 
 interface RegistryVersion {
@@ -85,6 +91,7 @@ export async function fetchLatestVersion(
 }
 
 export interface VersionStatusDeps {
+  root?: string;
   packageRoot: string;
   packageName: string | null;
   installed: string | null;
@@ -100,19 +107,15 @@ export async function getVersionStatus(deps: VersionStatusDeps): Promise<Version
     latest: latest.version,
     behind: isBehind(deps.installed ?? "", latest.version ?? ""),
     fetchedAt: latest.fetchedAt,
-    canSelfUpdate: await canSelfUpdate(deps.packageRoot, deps.packageName, deps.installed),
+    canSelfUpdate: (!deps.root || !existsSync(switchJournal(deps.root))) && await canSelfUpdate(deps.packageRoot, deps.packageName, deps.installed),
+    recoveryDiagnostic: deps.root ? switchDiagnostic(switchJournal(deps.root), deps.packageRoot) : null,
     lastUpdate: null
   };
 }
 
 async function canSelfUpdate(packageRoot: string, packageName: string | null, installed: string | null): Promise<boolean> {
   if (!packageName || !installed) return false;
-  try {
-    await access(path.join(packageRoot, "dist", "server.js"));
-    return true;
-  } catch {
-    return false;
-  }
+  return verifiedInstallation(packageRoot, packageName);
 }
 
 /** True when nothing is running: no active runs and no inflight agent turns. */
@@ -189,58 +192,72 @@ export interface ApplyContext {
   packageRoot: string;
   packageName: string;
   fromVersion: string | null;
+  targetVersion?: string;
+  attemptId?: string;
+  capability?: string;
+  returnRoute?: string;
   /** Spawn the detached updater. Override in tests. Defaults to a real detached spawn. */
   spawnUpdater?: (script: string, env: NodeJS.ProcessEnv) => boolean;
   /** Schedule process exit after the updater is spawned. Override in tests. */
   scheduleExit?: () => void;
 }
 
-/**
- * Hand off the update to a detached updater copied to a temp file (so it
- * survives the package directory being replaced by `npm i -g`). Returns
- * spawned=false when the updater script could not be copied or spawned; in that
- * case the process is NOT exited, so the running app stays alive.
- */
+/** Claim before spawning. Preparation leaves the current service running. */
 export async function applyUpdate(ctx: ApplyContext, mode: "now" | "idle" = "now"): Promise<{ spawned: boolean }> {
-  const scriptSrc = path.join(ctx.packageRoot, "scripts", "apply-update.mjs");
-  const tmpScript = path.join(os.tmpdir(), `mc-apply-update-${process.pid}-${Date.now()}.mjs`);
+  const attempt = ctx.attemptId
+    ? { id: ctx.attemptId }
+    : claimAttempt(ctx.root, ctx.fromVersion ?? "", ctx.targetVersion ?? "", mode, ctx.packageRoot);
+  if (!attempt) return { spawned: false };
+  let directory: string | undefined;
   try {
-    await copyFile(scriptSrc, tmpScript);
+    directory = await mkdtemp(path.join(os.tmpdir(), "mc-apply-update-"));
+    const script = path.join(directory, "apply-update.mjs");
+    await Promise.all(["apply-update.mjs", "update-record.mjs", "update-prepare.mjs", "update-handoff.mjs", "update-switch.mjs", "update-cutover.mjs", "update-ready.mjs", "update-watch.mjs", "update-installation.mjs"].map(name =>
+      copyFile(path.join(ctx.packageRoot, "scripts", name), path.join(directory!, name))));
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      MC_UPDATE_MODE: mode,
+      MC_UPDATE_CAPABILITY: ctx.capability ?? "",
+      MC_UPDATE_ROUTE: ctx.returnRoute ?? "/",
+      MC_UPDATE_PACKAGE: ctx.packageName,
+      MC_UPDATE_ORIG_ROOT: ctx.packageRoot,
+      MC_UPDATE_HARNESS_ROOT: ctx.root,
+      MC_UPDATE_ATTEMPT: attempt.id,
+      MC_UPDATE_TARGET_VERSION: ctx.targetVersion ?? "",
+      MC_UPDATE_FROM_VERSION: ctx.fromVersion ?? ""
+    };
+    if (!(ctx.spawnUpdater ?? defaultSpawnUpdater)(script, env)) throw new Error("spawn failed");
+    return { spawned: true };
   } catch {
+    transition(ctx.root, attempt.id, { stage: "finished", result: "failed", diagnostic: "spawn_failed" });
+    if (directory) await rm(directory, { recursive: true, force: true });
     return { spawned: false };
   }
+}
 
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    MC_UPDATE_MODE: mode,
-    MC_UPDATE_PARENT_PID: String(process.pid),
-    MC_UPDATE_PACKAGE: ctx.packageName,
-    MC_UPDATE_ORIG_ROOT: ctx.packageRoot,
-    MC_UPDATE_HARNESS_ROOT: ctx.root,
-    MC_UPDATE_STATUS_FILE: updateStatusPath(ctx.root),
-    MC_UPDATE_FROM_VERSION: ctx.fromVersion ?? "",
-    MC_UPDATE_PORT: process.env["PORT"] ?? ""
-  };
+export function claimUpdate(root: string, from: string, to: string, mode: "now" | "idle", installation: string) {
+  return claimAttempt(root, from, to, mode, installation);
+}
 
-  const spawnFn = ctx.spawnUpdater ?? defaultSpawnUpdater;
-  if (!spawnFn(tmpScript, env)) return { spawned: false };
-
-  (ctx.scheduleExit ?? defaultScheduleExit)();
-  return { spawned: true };
+export function currentUpdate(root: string): UpdateAttempt | null {
+  return reconcileAttempt(root);
 }
 
 function defaultSpawnUpdater(script: string, env: NodeJS.ProcessEnv): boolean {
   try {
     const child = spawn(process.execPath, [script], { detached: true, stdio: "ignore", env });
+    child.once("close", () => {
+      const root = env["MC_UPDATE_HARNESS_ROOT"];
+      const id = env["MC_UPDATE_ATTEMPT"];
+      if (root && id) transition(root, id, { stage: "finished", result: "failed", diagnostic: "helper_lost" });
+      void rm(path.dirname(script), { recursive: true, force: true });
+    });
+    child.once("error", () => { /* close handles cleanup and the attempt */ });
     child.unref();
     return true;
   } catch {
     return false;
   }
-}
-
-function defaultScheduleExit(): void {
-  setTimeout(() => process.exit(0), 500).unref();
 }
 
 let idleCtx: ApplyContext | null = null;
@@ -261,6 +278,9 @@ export function hasQueuedIdleUpdate(): boolean {
 }
 
 export function cancelIdleUpdate(): void {
+  if (idleCtx?.attemptId) {
+    transition(idleCtx.root, idleCtx.attemptId, { stage: "finished", result: "failed", diagnostic: "cancelled" });
+  }
   idleCtx = null;
   if (idleTimer) {
     clearInterval(idleTimer);
@@ -278,5 +298,6 @@ export async function pollIdleUpdateNow(): Promise<void> {
     clearInterval(idleTimer);
     idleTimer = null;
   }
+  if (ctx.attemptId) transition(ctx.root, ctx.attemptId, { stage: "preparing", deadlineAt: new Date(Date.now() + INSTALL_MS).toISOString() });
   await applyUpdate(ctx, "idle");
 }

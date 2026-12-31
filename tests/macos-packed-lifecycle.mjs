@@ -119,6 +119,8 @@ try {
   await waitForBinding(3, false);
   const packed = JSON.parse(run("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", scratch]));
   await writeFile(path.join(scratch, "package.json"), '{"private":true}\n');
+  const serviceConfig = async () => JSON.parse(await readFile(path.join(app, "Contents", "Resources", "service.json"), "utf8"));
+  const expectedRecoveryConfig = { root, port, packageRoot, version: packed[0].version };
   const currentArchive = path.join(scratch, packed[0].filename);
   const fixtureDirectory = path.join(process.env.RUNNER_TEMP, "mission-control-upgrade");
   const fixtures = (await readdir(fixtureDirectory)).filter(name => name.endsWith(".tgz"));
@@ -143,7 +145,7 @@ try {
   const marker = path.join(root, "upgrade-preservation.txt");
   await writeFile(marker, "synthetic runtime data");
   await seedPendingReview();
-  const registeredConfig = await readFile(path.join(app, "Contents", "Resources", "service.json"), "utf8");
+  assert.deepEqual(await serviceConfig(), { root, port });
   cli("app", "menu-off");
   cli("stop");
   await installPackage(currentArchive);
@@ -160,7 +162,7 @@ try {
   const currentMenu = createHash("sha256").update(await readFile(menuBinary)).digest("hex");
   assert.notEqual(currentMenu, previousMenu, "The compiled companion must change");
   assert.equal(await readFile(marker, "utf8"), "synthetic runtime data");
-  assert.equal(await readFile(path.join(app, "Contents", "Resources", "service.json"), "utf8"), registeredConfig);
+  assert.deepEqual(await serviceConfig(), expectedRecoveryConfig);
   console.log("Orderly upgrade replaced the server and companion and preserved runtime data.");
   await waitForStatus("pending");
   cli("stop");
@@ -187,7 +189,7 @@ try {
   setPreference("decisionsShortcut", 3);
   cli("app", "menu");
   const oldMenu = createHash("sha256").update(await readFile(menuBinary)).digest("hex");
-  const interruptedConfig = await readFile(path.join(app, "Contents", "Resources", "service.json"), "utf8");
+  assert.deepEqual(await serviceConfig(), { root, port });
   await installPackage(currentArchive);
   assert.equal(await buildIdentity(), currentIdentity);
   process.kill(oldService.pid, 0);
@@ -244,7 +246,7 @@ try {
   await waitForBinding(2, true);
   await waitForBinding(3, true);
   assert.equal(await readFile(marker, "utf8"), "synthetic runtime data");
-  assert.equal(await readFile(path.join(app, "Contents", "Resources", "service.json"), "utf8"), interruptedConfig);
+  assert.deepEqual(await serviceConfig(), expectedRecoveryConfig);
   console.log("Interrupted upgrade preserved the old service until restart and recovered with the new package.");
   cli("app", "menu-off");
   await waitForBinding(2, false);

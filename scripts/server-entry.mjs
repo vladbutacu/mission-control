@@ -2,6 +2,8 @@
 import { mkdirSync, readdirSync, rmdirSync, statSync, utimesSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import os from "node:os";
+import { pathToFileURL } from "node:url";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const directory = root + ".updating";
@@ -54,6 +56,14 @@ try {
     console.error("Mission Control update in progress. Try again when it finishes.");
     process.exitCode = 1;
   } else {
+    const home = os.homedir();
+    const defaultRoot = process.platform === "darwin" ? path.join(home, "Library", "Application Support", "mission-control")
+      : process.platform === "win32" ? path.join(process.env.APPDATA || path.join(home, "AppData", "Roaming"), "mission-control")
+      : path.join(process.env.XDG_DATA_HOME || path.join(home, ".local", "share"), "mission-control");
+    const harness = process.env.HARNESS_ROOT || defaultRoot;
+    const { assertStartupVersion, recoverSwitch, switchJournal } = await import(pathToFileURL(path.join(root, "scripts", "update-switch.mjs")).href);
+    recoverSwitch(switchJournal(harness), root);
+    assertStartupVersion(switchJournal(harness), root);
     await import(new URL("./server-main.js", import.meta.url).href);
   }
 } finally {

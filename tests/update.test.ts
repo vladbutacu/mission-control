@@ -201,6 +201,10 @@ describe("applyUpdate orchestration", () => {
     packageRoot = await mkdtemp(path.join(tmpdir(), "harness-apply-pkg-"));
     await mkdir(path.join(packageRoot, "scripts"), { recursive: true });
     await writeFile(path.join(packageRoot, "scripts", "apply-update.mjs"), "// dummy updater\n");
+    await writeFile(path.join(packageRoot, "scripts", "update-record.mjs"), "// dummy helper\n");
+    for (const name of ["update-prepare.mjs", "update-handoff.mjs", "update-switch.mjs", "update-cutover.mjs", "update-ready.mjs", "update-watch.mjs", "update-installation.mjs"]) {
+      await writeFile(path.join(packageRoot, "scripts", name), "// dummy helper\n");
+    }
     await mkdir(path.join(packageRoot, "dist"), { recursive: true });
     await writeFile(path.join(packageRoot, "dist", "server.js"), "// built\n");
     resetVersionCache();
@@ -235,7 +239,7 @@ describe("applyUpdate orchestration", () => {
     expect(env["MC_UPDATE_ORIG_ROOT"]).toBe(packageRoot);
     expect(env["MC_UPDATE_HARNESS_ROOT"]).toBe(root);
     expect(env["MC_UPDATE_FROM_VERSION"]).toBe("0.1.3");
-    expect(scheduleExit).toHaveBeenCalled();
+    expect(scheduleExit).not.toHaveBeenCalled();
   });
 
   it("does not schedule exit when the updater fails to spawn", async () => {
@@ -255,6 +259,10 @@ describe("deferred idle update", () => {
     packageRoot = await mkdtemp(path.join(tmpdir(), "harness-idle-pkg-"));
     await mkdir(path.join(packageRoot, "scripts"), { recursive: true });
     await writeFile(path.join(packageRoot, "scripts", "apply-update.mjs"), "// dummy\n");
+    await writeFile(path.join(packageRoot, "scripts", "update-record.mjs"), "// dummy helper\n");
+    for (const name of ["update-prepare.mjs", "update-handoff.mjs", "update-switch.mjs", "update-cutover.mjs", "update-ready.mjs", "update-watch.mjs", "update-installation.mjs"]) {
+      await writeFile(path.join(packageRoot, "scripts", name), "// dummy helper\n");
+    }
     await ensureHarnessRepository(root);
     abortAllInflightTurns();
     resetVersionCache();
@@ -287,7 +295,7 @@ describe("deferred idle update", () => {
     abortAllInflightTurns();
     await pollIdleUpdateNow();
     expect(spawnUpdater).toHaveBeenCalledTimes(1);
-    expect(scheduleExit).toHaveBeenCalled();
+    expect(scheduleExit).not.toHaveBeenCalled();
     expect(hasQueuedIdleUpdate()).toBe(false);
 
     // A second tick does not re-apply (the queued update is consumed).

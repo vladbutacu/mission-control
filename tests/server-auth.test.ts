@@ -239,6 +239,18 @@ it("rejects the default HTTP port because browsers omit it from the paired origi
   await expect(dashboardAccess(root).initialize(80)).rejects.toThrow(/port 80/i);
 });
 
+it("limits updater proof and cutover requests independently", async () => {
+  const { api, token } = await (await fixture()).start();
+  const post = (route: string) => api.post(route).auth(token, { type: "bearer" }).send({ id: "inactive" });
+  for (let i = 0; i < 30; i++) {
+    await post("/auth/update-proof").expect(403);
+    await post("/api/update/cutover").expect(409);
+  }
+  await post("/auth/update-proof").expect(429);
+  await post("/api/update/cutover").expect(429);
+  await api.get("/api/state/shell").auth(token, { type: "bearer" }).expect(200);
+});
+
 it("limits failed sign-ins and API requests without locking out active browsers or scripts", async () => {
   const { api, login, session, token } = await (await fixture()).start();
   const cookie = await session();

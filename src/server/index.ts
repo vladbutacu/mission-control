@@ -1,4 +1,7 @@
 import { existsSync } from "node:fs";
+import { completeStartup, switchJournal } from "../../scripts/update-switch.mjs";
+import { publishReady } from "../../scripts/update-ready.mjs";
+import { readPackageMeta } from "../core/system/version.ts";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -6,7 +9,7 @@ import { dashboardAccess, launchFile } from "./dashboard-access.ts";
 import { createServer } from "./app.ts";
 import { readRunningServerInfo, removeServerInfo, resolveHarnessRoot, stopRunningServer, writeServerInfo } from "./control.ts";
 import { gracefulShutdown, requestWebShutdown, setShutdownTarget } from "./lifecycle.ts";
-import { runMacApp } from "./macos-app.ts";
+import { runMacApp, upgradeMacLauncher } from "./macos-app.ts";
 import { createStartupGate, startListening } from "./listen.ts";
 import { DEFAULT_HARNESS_ROOT, ensureHarnessRepository } from "../core/bootstrap/repository.ts";
 import { ensureLoginShellEnvironment } from "../core/agents/resolver.ts";
@@ -31,6 +34,7 @@ import { recoverInterruptedIntake } from "../core/intake/recovery.ts";
 // CLI control commands run before any server boot. `stop` runs in a separate
 // process and sends SIGTERM to the server it finds in server.json.
 const command = process.argv[2];
+if (command === "verify-update") process.exit(0);
 if (command === "stop" || command === "shutdown") {
   const outcome = await stopRunningServer(resolveHarnessRoot());
   console.log(outcome.message);
@@ -172,6 +176,12 @@ setShutdownTarget({
   }
 });
 await writeServerInfo(root, { pid: process.pid, port, host, startedAt: new Date().toISOString() });
+const installed = await readPackageMeta(packageRoot);
+completeStartup(switchJournal(root), packageRoot, installed.version);
+publishReady(root, installed.version, process.pid, port);
+if (process.platform === "darwin" && process.env["MC_LAUNCHD_SERVICE"] === "gui/" + process.getuid?.() + "/io.github.vladbutacu.mission-control") {
+  await upgradeMacLauncher(path.resolve(root), packageRoot);
+}
 });
 } finally {
   await releaseStartupLease();

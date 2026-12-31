@@ -1,9 +1,12 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { switchJournal } from "../scripts/update-switch.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
@@ -24,7 +27,7 @@ describe.skipIf(process.platform === "win32")("Mission Control macOS app", () =>
   let port: number;
 
   beforeEach(async () => {
-    home = await mkdtemp(path.join(tmpdir(), "mission-control-app-"));
+    home = await realpath(await mkdtemp(path.join(tmpdir(), "mission-control-app-")));
     root = path.join(home, "Runtime & Data");
     packageRoot = path.join(home, "Installed Package");
     bundle = path.join(home, "Applications", "Mission Control.app");
@@ -33,6 +36,11 @@ describe.skipIf(process.platform === "win32")("Mission Control macOS app", () =>
     menuLoaded = false;
     await ensureHarnessRepository(root);
     for (const dir of ["bin", "dist/ui"]) await mkdir(path.join(packageRoot, dir), { recursive: true });
+    for (const name of ["mac-recovery.mjs", "update-prepare.mjs", "update-switch.mjs", "update-record.mjs"]) {
+      await mkdir(path.join(packageRoot, "scripts"), { recursive: true });
+      await copyFile(fileURLToPath(new URL("../scripts/" + name, import.meta.url)), path.join(packageRoot, "scripts", name));
+    }
+    await writeFile(path.join(packageRoot, "package.json"), JSON.stringify({ version: "2.0.0" }));
     await writeFile(path.join(packageRoot, "bin", "mission-control.icns"), "icon fixture");
     await writeFile(path.join(packageRoot, "dist", "server.js"), "");
     await writeFile(path.join(packageRoot, "dist", "ui", "index.html"), "");
@@ -46,6 +54,7 @@ describe.skipIf(process.platform === "win32")("Mission Control macOS app", () =>
     await new Promise<void>((resolve) => probe.close(() => resolve()));
     vi.stubEnv("PORT", String(port));
     vi.mocked(execFileSync).mockImplementation((file, args) => {
+      if (file === "/usr/bin/codesign") throw new Error("Unsigned");
       if (file !== "/bin/launchctl") return "";
       const [operation, target] = args as string[];
       if (args?.some(value => String(value).match(/mission-control\.menu(?:\.plist)?$/))) {
@@ -87,6 +96,79 @@ describe.skipIf(process.platform === "win32")("Mission Control macOS app", () =>
     expect(plist).toContain("Runtime &amp; Data");
     expect(plist).toContain("Installed Package/dist/server.js");
     expect(installed).toBe(true);
+  });
+
+  it("installs a package-independent launcher and recovery helpers", async () => {
+    await run("install");
+    const resources = path.join(bundle, "Contents", "Resources");
+    const launcher = await readFile(path.join(bundle, "Contents", "MacOS", "mission-control"), "utf8");
+    expect(launcher).toContain(path.join(resources, "mac-recovery.mjs"));
+    for (const name of ["mac-recovery.mjs", "update-prepare.mjs", "update-switch.mjs", "update-record.mjs"]) {
+      expect(await readFile(path.join(resources, name), "utf8")).toBe(await readFile(path.join(packageRoot, "scripts", name), "utf8"));
+    }
+    expect(JSON.parse(await readFile(path.join(resources, "service.json"), "utf8")))
+      .toMatchObject({ root, port, packageRoot });
+  });
+
+  it("executes the installed launcher across a missing-package rename gap", async () => {
+    packageRoot = path.join(home, "prefix", "lib", "node_modules", "@vladbutacu", "mission-control");
+    const source = fileURLToPath(new URL("../scripts/", import.meta.url));
+    await mkdir(path.join(packageRoot, "scripts"), { recursive: true });
+    await mkdir(path.join(packageRoot, "dist", "ui"), { recursive: true });
+    await mkdir(path.join(packageRoot, "bin"));
+    await mkdir(path.join(home, "prefix", "bin"), { recursive: true });
+    await symlink("../lib/node_modules/@vladbutacu/mission-control/bin/mc.js", path.join(home, "prefix", "bin", "mission-control"));
+    for (const name of ["mac-recovery.mjs", "update-prepare.mjs", "update-switch.mjs", "update-record.mjs"]) {
+      await copyFile(path.join(source, name), path.join(packageRoot, "scripts", name));
+    }
+    await writeFile(path.join(packageRoot, "package.json"), JSON.stringify({ version: "2.0.0" }));
+    await writeFile(path.join(packageRoot, "bin", "mission-control.icns"), "icon");
+    const sentinel = path.join(home, "opened");
+    await writeFile(path.join(packageRoot, "dist", "server.js"),
+      `require("node:fs").writeFileSync(${JSON.stringify(sentinel)}, process.argv.slice(2).join(" "));`);
+    await writeFile(path.join(packageRoot, "package.json"), JSON.stringify({ version: "2.0.0", type: "commonjs" }));
+    await writeFile(path.join(packageRoot, "dist", "ui", "index.html"), "");
+    await run("install");
+    const retired = packageRoot + ".update-previous";
+    await rename(packageRoot, retired);
+    await mkdir(path.dirname(switchJournal(root)), { recursive: true });
+    await writeFile(switchJournal(root), JSON.stringify({
+      installation: packageRoot, retired, candidate: path.join(path.dirname(packageRoot), ".mc-update-fixture", "candidate"), phase: "moving"
+    }));
+    await promisify(execFile)(path.join(bundle, "Contents", "MacOS", "mission-control"), [], { timeout: 10000 });
+    expect(await readFile(sentinel, "utf8")).toBe("app open");
+  });
+
+  it("upgrades only its own legacy launcher", async () => {
+    await run("install");
+    const executable = path.join(bundle, "Contents", "MacOS", "mission-control");
+    const node = await (await import("node:fs/promises")).realpath(process.execPath);
+    const candidates = ["/opt/homebrew/bin/node", "/usr/local/bin/node"];
+    let executableNode = node;
+    for (const candidate of candidates) {
+      if (await (await import("node:fs/promises")).realpath(candidate).catch(() => null) === node) {
+        executableNode = candidate;
+        break;
+      }
+    }
+    const legacy = `#!/bin/sh
+if message=$('${executableNode}' '${path.join(packageRoot, "dist", "server.js")}' app open 2>&1); then exit 0; fi
+exec /usr/bin/osascript -e 'on run argv' -e 'display alert "Mission Control" message (item 1 of argv)' -e 'end run' "$message"
+`;
+    await writeFile(executable, legacy);
+    await run("open");
+    expect(await readFile(executable, "utf8")).toContain("mac-recovery.mjs");
+    await writeFile(executable, "#!/bin/sh\necho custom\n");
+    await run("open");
+    expect(await readFile(executable, "utf8")).toBe("#!/bin/sh\necho custom\n");
+  });
+
+  it("refreshes the owned recovery configuration after an upgrade", async () => {
+    await run("install");
+    await writeFile(path.join(packageRoot, "package.json"), JSON.stringify({ version: "3.0.0" }));
+    await run("open");
+    const config = JSON.parse(await readFile(path.join(bundle, "Contents", "Resources", "service.json"), "utf8"));
+    expect(config.version).toBe("3.0.0");
   });
 
   it("opts into the menu separately and cleans its login item on uninstall", async () => {
