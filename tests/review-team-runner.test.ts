@@ -72,7 +72,9 @@ describe("review team runner", () => {
   it("runs independent prompts against the candidate diff and persists only review results and snapshot identity", async () => {
     const { taskId, config } = await ready();
     const correctness = new TestReviewer("reviewer-session-correctness");
-    const tests = new TestReviewer("reviewer-session-tests");
+    const tests = new TestReviewer("reviewer-session-tests", JSON.stringify({
+      decision: "approve", summary: "Checked. Browser CI pending.", comments: [], coverage_gaps: []
+    }));
     const candidateRevision = await safeGit(workspace, ["rev-parse", "HEAD"]);
     const runner = new ReviewTeamRunner(root, config, [correctness, tests], {
       baseRevision: "base-revision", candidateRevision, diff: "+actual candidate diff"
@@ -83,6 +85,9 @@ describe("review team runner", () => {
 
     expect(correctness.requests[0]?.prompt).toContain("+actual candidate diff");
     expect(tests.requests[0]?.prompt).toContain("+actual candidate diff");
+    expect(tests.requests[0]?.prompt).toContain("Decide whether this revision is ready for publication");
+    expect(tests.requests[0]?.prompt).toContain("within your role and permitted evidence");
+    expect(tests.requests[0]?.prompt).toContain("in your verdict summary");
     expect(correctness.requests[0]?.prompt).not.toContain("Private author output");
     expect(tests.requests[0]?.prompt).not.toContain("Private author output");
     expect(correctness.requests[0]?.mode).toBe("plan");
@@ -98,6 +103,9 @@ describe("review team runner", () => {
     expect(saved.reviewTeamRuns?.[0]?.snapshot).toMatchObject({ baseRevision: "base-revision", candidateRevision });
     expect(saved.reviewTeamRuns?.[0]?.snapshot).not.toHaveProperty("diff");
     expect(JSON.stringify(saved.reviewTeamRuns)).not.toContain("Private author output");
+    expect(saved.reviewTeamRuns?.[0]?.roleResults["test-coverage"]).toMatchObject({
+      verdict: { summary: "Checked. Browser CI pending." }
+    });
     expect(saved.reviewTeamRuns?.[0]?.decision, result.reply).toBe("approved");
   });
 

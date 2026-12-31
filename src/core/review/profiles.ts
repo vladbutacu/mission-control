@@ -22,6 +22,18 @@ export interface ReviewProfileDefinition {
   emphasizeArtifact: boolean;
 }
 
+export function localReviewGuidance(role: "reviewer" | "specialist"): string {
+  const scope = role === "specialist"
+    ? "Assess coverage within your role and permitted evidence. The harness runs the project checks separately."
+    : "A read-only reviewer need not repeat documented checks for the same revision unless the task explicitly requires independent verification.";
+  const location = role === "specialist" ? "in your verdict summary" : "in the prose after the JSON";
+  return `## Local review before publication
+
+Decide whether this revision is ready for publication. Missing required local evidence makes the decision incomplete. Use \`coverage_gaps\` only for evidence required at this step that you could not inspect. ${scope}
+
+Report checks that require a published PR and later manual checks ${location}. Keep them pending and leave them out of \`coverage_gaps\`. Verify that the proposed checks cover the agreed requirements. Missing or ineffective required tests are actionable findings. Approval authorizes publication only.`;
+}
+
 const COMMON_VERDICT_ENVELOPE = `## Output format
 
 Reply with a fenced JSON block first, then a brief prose explanation.

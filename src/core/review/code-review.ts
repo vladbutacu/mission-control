@@ -11,6 +11,7 @@ import type { HarnessTask, ReviewState } from "../types.ts";
 import { resolveComparisonBaseBranch, type PostTurnGitState, type PreparedWorkspace } from "../worktrees/worktrees.ts";
 import {
   getReviewProfileDefinition,
+  localReviewGuidance,
   resolveReviewerIndependence,
   resolveReviewProfile
 } from "./profiles.ts";
@@ -319,7 +320,7 @@ ${profileDefinition.standards}
 
 ${profileDefinition.includeDiffSections ? reviewPassInstructions(context.followup ?? (previousFindings ? { available: false } : undefined)) : ""}
 
-${profileDefinition.outputGuidance}`;
+${context.workspace.localReview ? localReviewGuidance("reviewer") + "\n\n" : ""}${profileDefinition.outputGuidance}`;
 }
 
 function parseStructuredComment(raw: unknown): ReviewFinding | null {

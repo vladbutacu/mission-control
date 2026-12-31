@@ -201,6 +201,10 @@ it.each(["approve", "request_changes", "incomplete", "paused", "rework", "base_c
     expect(reviewRequest).toMatchObject({ cwd: authorRequest.cwd, mode: "plan" });
     expect(reviewRequest.sessionId).toBeUndefined();
     expect(reviewRequest.prompt).toContain(base);
+    expect(reviewRequest.prompt).toContain("Decide whether this revision is ready for publication");
+    expect(reviewRequest.prompt).toContain("Missing required local evidence");
+    expect(reviewRequest.prompt).toContain("Report checks that require a published PR and later manual checks in the prose after the JSON");
+    expect(reviewRequest.prompt).toContain("A read-only reviewer need not repeat documented checks");
     await expect(readFile(path.join(reviewRequest.cwd, "index.js"), "utf8"))
       .resolves.toBe("export const test = " + author.mock.calls.length + ";\n");
     expect(await remoteTip()).toBe("");
