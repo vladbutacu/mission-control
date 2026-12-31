@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { addTaskMessage, approvePlanForImplementation, createTask, getTask } from "../src/core/tasks/tasks.ts";
+import { addTaskMessage, approvePlanForImplementation, createTask, getTask, pauseTask, updateTask } from "../src/core/tasks/tasks.ts";
 import { explicitToolForStep, loadStageAgentOverrides, setStageAgentOverride } from "../src/core/agents/stage-agents.ts";
 import { groupWorkflowsByCategory } from "../src/core/catalog/workflow-categories.ts";
 import { requestVersionedPlanChanges } from "../src/core/tasks/plan-decisions.ts";
@@ -92,23 +92,94 @@ describe("Code Feature plan review", () => {
     });
   });
 
-  it("returns findings for one automatic revision and blocks on a second rejection", async () => {
+  it("revises new findings without a round limit and still requires operator approval", async () => {
     const task = await create();
-    const { plan, options } = setupRunners([firstPlan, revisedPlan], [rejected, rejected, passed]);
+    const changes = (summary: string) => JSON.stringify({ decision: "request_changes", summary, comments: [] });
+    const { plan, review, options } = setupRunners(
+      [firstPlan, revisedPlan, "<proposed_plan>Test rollback.</proposed_plan>", "<proposed_plan>Also test restart.</proposed_plan>"],
+      [rejected, changes("Verify rollback."), changes("Verify restart."), passed]);
+    for (let turn = 0; turn < 8; turn++) await processNextApprovedTask(root, options);
+    expect(plan).toHaveBeenCalledTimes(4);
+    expect(plan.mock.calls[2]?.[0].prompt).not.toContain("Check every registered extractor.");
+    expect(plan.mock.calls[2]?.[0].prompt).toContain("Check both registries");
+    expect(plan.mock.calls[2]?.[0].prompt.match(/Verify rollback/g)).toHaveLength(1);
+    expect(review.mock.calls[2]?.[0].prompt).toContain("Verify rollback.");
+    expect((await getTask(root, task.id))?.workflowRun?.planDecision).toMatchObject({ version: 4, status: "pending" });
+  });
+
+  it.each([
+    [revisedPlan, rejected, "findings"],
+    [firstPlan, rejected.replace("both registries", "rollback"), "plan"]
+  ])("asks for input on repeated %s / %s", async (draft, verdict, reason) => {
+    const task = await create();
+    const { plan, options } = setupRunners([firstPlan, draft, revisedPlan], [rejected, verdict, passed]);
+    for (let turn = 0; turn < 3; turn++) await processNextApprovedTask(root, options);
+    await addTaskMessage(root, task.id, { author: "operator", body: "Existing note.", stepId: "plan_review" });
+    await processNextApprovedTask(root, options);
+    const stalled = (await getTask(root, task.id))!;
+    expect(stalled.blockedReason).toBeUndefined();
+    expect(stalled.workflowRun?.planQuestion).toContain(reason);
+    expect(stalled.workflowRun?.currentStepId).toBe("plan");
+    expect(await processNextApprovedTask(root, options)).toBeNull();
+    await addTaskMessage(root, task.id, { author: "operator", body: "Verify the extension registry.", stepId: "plan" });
+    await processNextApprovedTask(root, options);
+    expect(plan.mock.calls[2]?.[0].prompt).toContain("Verify the extension registry.");
+    await processNextApprovedTask(root, options);
+    expect((await getTask(root, task.id))?.workflowRun?.planDecision).toMatchObject({ version: 3, status: "pending" });
+  });
+
+  it("recognizes reordered findings despite a changed summary", async () => {
+    const task = await create();
+    const comments = ["Check rollback.", "Verify the registry."];
+    const reviews = [comments, [...comments].reverse()].map((items, i) =>
+      JSON.stringify({ decision: "request_changes", summary: "Review " + i, comments: items }));
+    const { options } = setupRunners([firstPlan, revisedPlan], reviews);
+    for (let turn = 0; turn < 4; turn++) await processNextApprovedTask(root, options);
+    expect((await getTask(root, task.id))?.workflowRun?.planQuestion).toContain("findings");
+  });
+
+  it.each([false, true])("replans a previously blocked rejection on explicit retry (paused=%s)", async (paused) => {
+    const task = await create();
+    const finalPlan = "<proposed_plan>Test both registries and rollback after partial failure.</proposed_plan>";
+    const second = JSON.stringify({ decision: "request_changes", summary: "Verify rollback.", comments: [] });
+    const { plan, review, options } = setupRunners([firstPlan, revisedPlan, finalPlan], [rejected, second, passed]);
     const current = async () => (await getTask(root, task.id))!;
     for (let turn = 0; turn < 4; turn++) await processNextApprovedTask(root, options);
+    await updateTask(root, task.id, current => ({
+      ...current, blockedReason: "Plan review still requests changes. Verify rollback.",
+      workflowRun: { ...current.workflowRun!, currentStepId: "plan_review", completedSteps: ["plan"] }
+    }));
     expect(plan).toHaveBeenCalledTimes(2);
     expect(plan.mock.calls[1]?.[0].prompt).toContain("The plan needs to cover both registries.");
     const stopped = await current();
-    expect(stopped.blockedReason).toContain("The plan needs to cover both registries.");
+    expect(stopped.blockedReason).toContain("Verify rollback.");
     expect(stopped.workflowRun).toMatchObject({
       currentStepId: "plan_review",
       planReviews: [{ version: 1, verdict: "changes_requested" }, { version: 2, verdict: "changes_requested" }]
     });
     expect(stopped.workflowRun?.planDecision).toBeUndefined();
     expect(await processNextApprovedTask(root, options)).toBeNull();
+    if (paused) await pauseTask(root, task.id);
     await resumeTask(root, task.id, options);
-    expect((await current()).workflowRun?.planDecision).toMatchObject({ version: 2, status: "pending" });
+    expect(plan).toHaveBeenCalledTimes(3);
+    expect(plan.mock.calls[2]?.[0].prompt).toContain("Verify rollback.");
+    expect(plan.mock.calls[2]?.[0].prompt).toContain("Check both registries");
+    expect(review).toHaveBeenCalledTimes(2);
+    expect((await current()).workflowRun?.planDecision).toBeUndefined();
+    await processNextApprovedTask(root, options);
+    expect(review.mock.calls[2]?.[0].prompt).toContain("rollback after partial failure");
+    expect((await current()).workflowRun?.planDecision).toMatchObject({ version: 3, status: "pending" });
+  });
+
+  it("retries an invalid review without reopening the previous rejection", async () => {
+    const task = await create();
+    const { plan, review, options } = setupRunners([firstPlan, revisedPlan], [rejected, "No verdict", passed]);
+    for (let turn = 0; turn < 4; turn++) await processNextApprovedTask(root, options);
+    expect((await getTask(root, task.id))?.blockedReason).toContain("valid verdict");
+    await resumeTask(root, task.id, options);
+    expect(plan).toHaveBeenCalledTimes(2);
+    expect(review).toHaveBeenCalledTimes(3);
+    expect((await getTask(root, task.id))?.workflowRun?.planDecision).toMatchObject({ version: 2, status: "pending" });
   });
 
   it("shows readable review findings while retaining the raw run summary", async () => {

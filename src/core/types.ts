@@ -274,6 +274,7 @@ export interface HarnessTask {
   /** Workflow step id the resumeAttempts counter applies to. The cap is per-step, so the
    * counter resets whenever the workflow advances to a different step. */
   resumeAttemptsStepId?: string;
+  resumeAttemptsReviewRunId?: string;
   /** Workflow execution state (separate from operational lifecycle status). */
   workflowRun?: WorkflowRun;
   /** @deprecated Legacy only — normalized away on load; propose_* tickets use description markers. */
@@ -347,6 +348,7 @@ export interface HarnessRun {
   observedAuthorEffect?: AuthorAttemptBaseline;
   stepArtifact?: { file: "summary.md"; completedAt: string };
   reviewTargetRevision?: string;
+  checkpointPending?: boolean;
   providerPid?: number;
   providerProcessGroup?: boolean;
 }

@@ -134,6 +134,7 @@ describe("code review", () => {
     });
 
     expect(prompt).toContain("author branch checked out");
+    expect(prompt).not.toContain("Decide whether this revision is ready for publication");
     expect(prompt).toContain("/tmp/worktree");
     expect(prompt).toContain("harness/abc");
     expect(prompt).toContain("gathered programmatically");

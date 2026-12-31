@@ -45,7 +45,8 @@ function revertClearKeys(kinds: Set<string>): Array<keyof HarnessTask> {
     "lastProgressAt",
     // The reopened step gets a fresh resume budget.
     "resumeAttempts",
-    "resumeAttemptsStepId"
+    "resumeAttemptsStepId",
+    "resumeAttemptsReviewRunId"
   ];
 
   if (kinds.has("terminal")) {

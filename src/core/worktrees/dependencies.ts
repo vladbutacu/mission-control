@@ -1,13 +1,13 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstat, readFile, writeFile } from "node:fs/promises";
+import { lstat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { readJsonFile, writeJsonFile } from "../infra/fs.ts";
 import { containedPath } from "../paths/contained.ts";
 import { listHooks } from "../review/hooks.ts";
 import { dependencyPlan, type DependencyStep } from "./dependency-plan.ts";
-import { resolveNodePath, type DependencyRuntime } from "./dependency-runtime.ts";
+import { resolveDependencyTools, type DependencyRuntime } from "./dependency-runtime.ts";
 import { runShell } from "./worktrees.ts";
 
 const exec = promisify(execFile);
@@ -32,22 +32,9 @@ async function localDirectory(cwd: string, name: string) {
   return info ? dir : undefined;
 }
 
-async function checkRuntime(cwd: string, step: DependencyStep) {
-  const pin = step.inputs.find((name) => name === ".python-version");
-  if (!pin) return;
-  const expected = (await readFile(path.join(cwd, pin), "utf8")).trim().replace(/^v/, "");
-  if (!/^\d+(\.\d+){0,2}$/.test(expected)) return;
-  const tool = process.platform === "win32" ? "python" : "python3";
-  if (step.commands[0]?.[0] === "uv") return;
-  const { output } = await runShell(tool, ["--version"], cwd, undefined, 10_000);
-  const actual = output.match(/\d+\.\d+\.\d+/)?.[0];
-  if (!actual || (actual !== expected && !actual.startsWith(expected + ".")))
-    throw new Error(`${pin} requires ${tool} ${expected}. Found ${actual ?? "no compatible runtime"} on PATH.`);
-}
-
-async function install(cwd: string, step: DependencyStep, nodeBin: string | undefined, log: (line: string) => Promise<void>) {
+async function install(cwd: string, step: DependencyStep, bins: string[], log: (line: string) => Promise<void>) {
   const env: NodeJS.ProcessEnv = { ...process.env, ...step.env, GIT_TERMINAL_PROMPT: "0", CI: "true" };
-  if (nodeBin) env["PATH"] = nodeBin + path.delimiter + env["PATH"];
+  env["PATH"] = [...bins, env["PATH"]].join(path.delimiter);
   delete env["VIRTUAL_ENV"];
   delete env["CONDA_PREFIX"];
   delete env["UV_PROJECT_ENVIRONMENT"];
@@ -74,9 +61,8 @@ export async function prepareDependencies(cwd: string, log: (line: string) => Pr
   }
   const steps = await dependencyPlan(cwd);
   if (!steps.length) return;
-  const runtime: DependencyRuntime = { cwd, bins: [], env: {} };
-  const nodeBin = steps.some((step) => step.inputs.includes("package.json")) ? await resolveNodePath(cwd) : undefined;
-  if (nodeBin) runtime.bins.push(nodeBin);
+  const tools = await resolveDependencyTools(cwd, steps);
+  const runtime: DependencyRuntime = { cwd, bins: [...tools.bins], env: {} };
   const gitDir = await git(cwd, "rev-parse", "--absolute-git-dir");
   const statePath = path.join(gitDir, "mission-control-dependencies.json");
   const state = await readJsonFile<Record<string, string>>(gitDir, statePath, {});
@@ -85,7 +71,7 @@ export async function prepareDependencies(cwd: string, log: (line: string) => Pr
     if (step.output === ".venv") {
       const venv = path.join(cwd, ".venv");
       runtime.env["VIRTUAL_ENV"] = venv;
-      runtime.bins.push(path.join(venv, process.platform === "win32" ? "Scripts" : "bin"));
+      runtime.bins.unshift(path.join(venv, process.platform === "win32" ? "Scripts" : "bin"));
     }
     if (step.output === "vendor/bundle") runtime.env["BUNDLE_PATH"] = path.join(cwd, step.output);
     const dir = step.output && await localDirectory(cwd, step.output);
@@ -94,17 +80,16 @@ export async function prepareDependencies(cwd: string, log: (line: string) => Pr
       continue;
     }
     const tracked = await git(cwd, "ls-files", "--stage", "--error-unmatch", "--", ...step.inputs);
-    const hash = createHash("sha256").update(JSON.stringify([step, tracked, process.platform, process.arch, nodeBin, process.version])).digest("hex");
+    const hash = createHash("sha256").update(JSON.stringify([step, tracked, process.platform, process.arch, tools, process.version])).digest("hex");
     if (state[key] === hash && (!step.output || dir)) {
       await log("Reusing dependencies for " + step.inputs[0]);
       continue;
     }
     if (await git(cwd, "status", "--porcelain", "--", ...step.inputs))
       throw new Error("Review uncommitted dependency inputs before setup: " + step.inputs.join(", "));
-    await checkRuntime(cwd, step);
     state[key] = "installing";
     await writeJsonFile(gitDir, statePath, state);
-    await install(cwd, step, nodeBin, log);
+    await install(cwd, step, tools.bins, log);
     if (step.output) {
       const installed = await localDirectory(cwd, step.output);
       if (installed && await git(cwd, "status", "--porcelain", "--", step.output)) {

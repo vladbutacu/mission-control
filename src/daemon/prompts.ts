@@ -7,6 +7,13 @@ import type { WorkflowStep } from "../core/workflows/types.ts";
 import type { HarnessTask } from "../core/types.ts";
 import type { PreparedWorkspace } from "../core/worktrees/worktrees.ts";
 
+export function savedPlansSection(task: HarnessTask): string {
+  const recentByStep = new Map((task.workflowRun?.planArtifacts ?? []).map(artifact => [artifact.stepId, artifact]));
+  return [...recentByStep.values()].map(artifact =>
+    `\n\n## Saved plan from ${artifact.stepId}, version ${artifact.version}\n\n${artifact.content}`
+  ).join("");
+}
+
 const KERNEL_SUMMARY = `## Mission Control contract (compressed)
 
 - Repo is system of record. Kernel rules live under \`kernel/\`; load full text with \`kernel_read(section)\`.
@@ -16,7 +23,7 @@ const KERNEL_SUMMARY = `## Mission Control contract (compressed)
 - Follow the step’s repository handoff instructions. Never run \`gh\`/\`glab\` or forge APIs to create/check PRs. The Mission Control \`create_merge_request\` workflow step opens PRs/MRs after push.
 - Mechanical checks (\`.harness/checks.yml\`) and repository hooks are part of your author loop; fix failures before submission.
 - Follow the workflow's review and publication order. Use the supplied author handoff and reviewer verdict formats.
-- Skill catalogue bodies are not inlined by default. The workflow-bound skill is loaded below; use \`read_skill(name)\` for any others.
+- Skill catalogue bodies are not inlined by default. When a required skill is shown below, Mission Control has already resolved and loaded it, including workflow aliases. Do not search for or install it separately. Use \`read_skill(name)\` for other skills.
 `;
 
 export function buildStableAgentPrefix(

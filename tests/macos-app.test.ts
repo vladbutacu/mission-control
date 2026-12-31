@@ -139,7 +139,7 @@ describe.skipIf(process.platform === "win32")("Mission Control macOS app", () =>
     const inflight = vi.spyOn(sessions, "listInflightTaskIds").mockReturnValue(["t"]);
     try {
       const now = new Date().toISOString();
-      const task = { id: "t", agent: "test", links: [], title: "Test", runId: "r", startedAt: now, lastProgressAt: now };
+      const task = { id: "t", agent: "test", links: [], title: "Test", runId: "r", startedAt: new Date(Date.now() - 6 * 3600000).toISOString(), lastProgressAt: now };
       const file = path.join(root, "data/state/tasks.json");
       await writeFile(file, JSON.stringify([task]));
       expect(await menuAttention(root)).toBe("clear");

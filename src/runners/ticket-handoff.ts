@@ -10,7 +10,7 @@ import { getTask, updateTask } from "../core/tasks/store.ts";
 import { listAllRuns } from "../core/tasks/runs.ts";
 import { runProjectChecks } from "../core/projects/project-checks.ts";
 import { runTrustedVerification, assertTrustedVerification } from "../core/review/trusted-verification.ts";
-import { describeChecksOutcome, summarizeFailures } from "../core/review/checks.ts";
+import { describeChecksOutcome, summarizeFailures, timeoutOnly } from "../core/review/checks.ts";
 import { worktreePathFor } from "../core/worktrees/worktrees.ts";
 import { loadWorkflow, stepModifiesRepo } from "../core/workflows/index.ts";
 import { reviewBeforePushForWorkflow } from "../core/workflows/local-review.ts";
@@ -27,10 +27,12 @@ const isolatedGit = new AsyncLocalStorage<boolean>();
 
 export class TicketChecksFailed extends Error {
   readonly checkKey: string;
+  readonly timeoutOnly: boolean;
 
-  constructor(message: string, checkKey: string) {
+  constructor(message: string, checkKey: string, timeoutOnly = false) {
     super(message);
     this.checkKey = checkKey;
+    this.timeoutOnly = timeoutOnly;
   }
 }
 
@@ -127,17 +129,18 @@ async function snapshotEdits(cwd: string, signal: AbortSignal, paths: string[], 
   return status + hashes;
 }
 
-export async function submitTicketChanges(request: AgentTurnRequest, branch: string, files: Map<string, string> | string[], signal: AbortSignal) {
+export async function submitTicketChanges(request: AgentTurnRequest, branch: string, files: Map<string, string> | string[], signal: AbortSignal, requiredChecks: string[] = []) {
   const isolation = request.harnessRoot && await taskIsolation(request.harnessRoot, request.task.projectId, request.task.id);
   if (isolation) await assertSafeGit(request.cwd);
-  return isolatedGit.run(Boolean(isolation), () => submitValidatedChanges(request, branch, files, signal));
+  return isolatedGit.run(Boolean(isolation), () => submitValidatedChanges(request, branch, files, signal, requiredChecks));
 }
 
 async function submitValidatedChanges(
   request: AgentTurnRequest,
   branch: string,
   files: Map<string, string> | string[],
-  signal: AbortSignal
+  signal: AbortSignal,
+  requiredChecks: string[]
 ) {
   const { task, cwd } = request;
   const root = request.harnessRoot!;
@@ -183,16 +186,9 @@ async function submitValidatedChanges(
     throw new Error("The starting ticket revision has changed.");
   await assertContractPaths(current, cwd, baseline.revision);
   const snapshot = pending ? undefined : await snapshotEdits(cwd, signal, paths, localMerge?.files);
-  const checks = await runProjectChecks(root, task.projectId, cwd, request.onOutput, task.id, signal);
-  if (!checks.pass) {
-    const checkResults = checks.results.map(({ name, command, status, exitCode }) => [name, command, status, exitCode]);
-    const checkKey = createHash("sha256")
-      .update(JSON.stringify([baseline.revision, pending?.revision, snapshot, checkResults])).digest("hex");
-    throw new TicketChecksFailed(describeChecksOutcome(checks) + "\n" + summarizeFailures(checks, 4000), checkKey);
-  }
-  assertContractChecks(current, checks);
-  await authorized(request, branch, signal);
-  if (!pending) {
+  const verifyEdits = async () => {
+    await authorized(request, branch, signal);
+    if (pending) return;
     await verifyMerge();
     if (snapshot !== await snapshotEdits(cwd, signal, paths, localMerge?.files) || baseline.revision !== await command("rev-parse", "HEAD"))
       throw new Error("The ticket edits changed while checks ran.");
@@ -202,6 +198,24 @@ async function submitValidatedChanges(
           throw new Error("A native edit changed before submission.");
       }
     }
+  };
+  const checks = await runProjectChecks(root, task.projectId, cwd, request.onOutput, task.id, signal);
+  signal.throwIfAborted();
+  if (!checks.pass) {
+    const timedOut = !pending && timeoutOnly(checks);
+    if (timedOut) await verifyEdits();
+    const checkResults = checks.results.map(({ name, command, status, exitCode }) => [name, command, status, exitCode]);
+    const checkKey = createHash("sha256")
+      .update(JSON.stringify([baseline.revision, pending?.revision, snapshot, checkResults])).digest("hex");
+    throw new TicketChecksFailed(describeChecksOutcome(checks) + "\n" + summarizeFailures(checks, 4000), checkKey, timedOut);
+  }
+  if (requiredChecks.some(command => !checks.results.some(check =>
+    check.command === command && check.status === "passed"))) {
+    throw new Error("Missing execution evidence. Run each deferred command separately and confirm it passes before submitting.");
+  }
+  assertContractChecks(current, checks);
+  await verifyEdits();
+  if (!pending) {
     await command("add", "--", ...paths);
     const checkedTree = await command("write-tree");
     const signoff = await gitSignoffEnabled(cwd) ? ["--signoff"] : [];

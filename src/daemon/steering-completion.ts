@@ -16,7 +16,7 @@ interface PausedCompletion {
   completedAt: string;
 }
 
-async function blockCurrentAttempt(
+export async function blockCurrentAttempt(
   { root, task, run, internal, baseUpdates, completedAt }: PausedCompletion,
   blockedReason: string
 ): Promise<TurnSummary> {

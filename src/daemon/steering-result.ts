@@ -1,3 +1,4 @@
+import { redactSecrets } from "../core/inventory/redact.ts";
 import path from "node:path";
 import { readTextFile } from "../core/infra/fs.ts";
 import { asRecord } from "../core/infra/record.ts";
@@ -22,10 +23,11 @@ function text(value: unknown): string | undefined {
 }
 
 type StepOutcome =
-  | { kind: "submit"; files: string[]; content: string }
+  | { kind: "submit"; files: string[]; content: string; verifiedChecks?: string[] }
+  | { kind: "verification_deferred"; checks: string[] }
   | { kind: "artifact"; content: string }
   | { kind: "no_change"; reason: string; evidence: string[] }
-  | { kind: "scope_change" | "question" | "failure" | "interrupted"; text: string };
+  | { kind: "continue" | "scope_change" | "question" | "failure" | "interrupted"; text: string };
 
 export function parseSteeringResult(reply: string, planReview = false): {
   replyBody: string;
@@ -72,15 +74,35 @@ export function parseSteeringResult(reply: string, planReview = false): {
       receipts, outcome: { kind, reason, evidence: lines }
     };
   }
+  if (kind === "verification_deferred") {
+    const checks = response?.["checks"];
+    if (Array.isArray(checks) && checks.length && checks.every(item => {
+      const row = asRecord(item, "check", { orNull: true });
+      return !!text(row?.["name"]) && row?.["status"] === "timed_out";
+    })) {
+      const names = checks.map(item => text(item.name)!);
+      if (names.some(name => name.length > 512 || !/^[a-z0-9_./:@ -]+$/i.test(name) ||
+          /(?:token|secret|password|api[-_]key|--header| -H )/i.test(name) || redactSecrets(name) !== name)) {
+        const message = "Deferred verification requires a simple command without credentials.";
+        return { replyBody: message, receipts, outcome: { kind: "failure", text: message } };
+      }
+      return { replyBody: "Verification timed out: " + names.join(", "), receipts, outcome: { kind, checks: names } };
+    }
+    return { replyBody: "Only timed-out checks can be deferred.", receipts };
+  }
   if (kind === "submit") {
     const files = response?.["files"];
     if (!content || !Array.isArray(files) || !files.every((file) => typeof file === "string" && file.length)) {
       const message = "Submission requires a summary and a list of changed files.";
       return { replyBody: message, receipts, outcome: { kind: "failure", text: message } };
     }
-    return { replyBody: content, receipts, outcome: { kind, files, content } };
+    const verified = response?.["verifiedChecks"];
+    const verifiedChecks = Array.isArray(verified) && verified.every(item => typeof item === "string" && item.trim())
+      ? verified.map((item: string) => item.trim()) : undefined;
+    return { replyBody: content, receipts, outcome: { kind, files, content, ...(verifiedChecks ? { verifiedChecks } : {}) } };
   }
   if (kind === "artifact" && content) return { replyBody: content, receipts, outcome: { kind, content } };
+  if (kind === "continue" && detail) return { replyBody: detail, receipts, outcome: { kind, text: detail } };
   if ((kind === "scope_change" || kind === "question" || kind === "failure" || kind === "interrupted") && detail) {
     return { replyBody, receipts, outcome: { kind, text: detail } };
   }
@@ -106,6 +128,7 @@ export async function buildSteeringPrompt(root: string, internal: RunTurnInterna
     sections.push([
       "## Previous attempt",
       attempt.repairReason,
+      attempt.deferredChecks?.length ? "Rerun these checks before submitting: " + JSON.stringify(attempt.deferredChecks) : undefined,
       saved?.trim().slice(0, 12_000)
     ].filter(Boolean).join("\n\n"));
   }
@@ -126,9 +149,11 @@ export async function buildSteeringPrompt(root: string, internal: RunTurnInterna
       sections.push('A checked commit awaits submission. Leave files untouched and return {"outcome":"submit","files":[],"content":"Retry the checked commit."}.');
     } else {
       const operations = localReview ? "staging, checks and the local commit" : "staging, checks, commit and push";
-      sections.push(`Mission Control handles ${operations} for this step. Leave your edits unstaged. Return {"outcome":"submit","files":["path/to/file"],"content":"<summary and checks>"} with every intended changed file relative to the worktree, including deletions. Use literal paths only. If sandbox restrictions prevent dependency setup or testing, describe that in the summary. Report an incomplete implementation as {"outcome":"failure","text":"<blocker>"}.`);
+      sections.push(`Mission Control handles ${operations} for this step. Leave your edits unstaged. Return {"outcome":"submit","files":["path/to/file"],"content":"<summary and checks>"} with every intended changed file relative to the worktree, including deletions. Use literal paths only. If sandbox restrictions prevent dependency setup or testing, describe that in the summary. Report a genuine blocker preventing further local work as {"outcome":"failure","text":"<blocker>"}.`);
     }
     if (localReview) {
+      if (!task.pendingNativeHandoff) sections.push('Work through the approved plan in testable increments. Implement the next unfinished part now. If the work spans turns, after making new edits return {"outcome":"continue","text":"<completed work, checks, remaining work and next concrete edit>"}. Mission Control verifies progress and resumes automatically. Submit only when all local work is complete. List remote-only checks as pending for CI after publication and flag manual verification separately.');
+      sections.push('If verification times out under host resource pressure and no check reported a code failure, return {"outcome":"verification_deferred","checks":[{"name":"<exact verification command without secrets>","status":"timed_out"}]}. Mission Control independently checks host load before retrying. After retrying, run each exact command separately in the worktree and include their names in the submit result as "verifiedChecks" only when they pass.');
       sections.push("Leave independent review to the Local review step, which runs in this same worktree. The ticket branch stays local until the reviewer approves it. Mission Control handles the first push after review. Do not stage, commit, push, or open a pull request.");
     }
   }

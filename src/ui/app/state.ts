@@ -1,3 +1,4 @@
+import { ACTIVITY_THRESHOLDS, activityIsStale } from "../../core/tasks/activity.ts";
 import { appModelPoolForTool, workflowEffortKey } from "../../core/agents/config/preferences.ts";
 import type { TaskFilter } from "@ui/features/tasks/filters.js";
 import { taskIsRunning } from "./task-status.js";
@@ -381,25 +382,24 @@ export interface Liveness {
 
 export function liveness(task: HarnessTask): Liveness | null {
   if (!taskIsRunning(task)) return null;
-  const staleMs = ui.data?.activityThresholds?.staleMs ?? 4 * 60_000;
-  const longRunMs = ui.data?.activityThresholds?.longRunMs ?? 20 * 60_000;
+  const { staleMs, longRunMs } = ui.data?.activityThresholds ?? ACTIVITY_THRESHOLDS;
   const activity = task.currentActivity ?? "working";
-  const lastBeat = task.lastProgressAt ?? task.startedAt;
-  const sinceBeat = lastBeat ? Date.now() - Date.parse(lastBeat) : 0;
-  const sinceStart = task.startedAt ? Date.now() - Date.parse(task.startedAt) : 0;
-
-  if (sinceBeat >= staleMs) {
+  const started = task.runId
+    ? ui.data?.runs?.find(run => run.id === task.runId && run.taskId === task.id)?.startedAt
+    : task.startedAt;
+  const lastBeat = task.lastProgressAt ?? started ?? task.startedAt;
+  if (activityIsStale(lastBeat, staleMs)) {
     return {
       level: "stale",
       warn: true,
       text: `No activity for ${elapsedLabel(lastBeat)} — last: ${activity}`
     };
   }
-  if (sinceStart >= longRunMs) {
+  if (started && Date.now() - Date.parse(started) >= longRunMs) {
     return {
       level: "long",
       warn: true,
-      text: `${activity} · running ${elapsedLabel(task.startedAt)}`
+      text: `${activity} · running ${elapsedLabel(started)}`
     };
   }
   return {

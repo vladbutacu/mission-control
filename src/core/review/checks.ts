@@ -68,6 +68,8 @@ export interface CheckRunResult {
   status: CheckResultStatus;
   exitCode: number;
   output: string;
+  /** Set only when the executor stopped the check at its deadline. */
+  timedOut?: boolean;
   /** Present when `status === "skipped"`. */
   skipReason?: string;
 }
@@ -93,6 +95,11 @@ export interface CheckSummary {
   maxRounds: number;
   /** Mirrors {@link CheckPlan.resolutionNote} so the outcome message can surface it. */
   resolutionNote?: string;
+}
+
+export function timeoutOnly(summary: CheckSummary): boolean {
+  const failed = summary.results.filter(result => result.status === "failed");
+  return !summary.pass && failed.length > 0 && failed.every(result => result.timedOut === true);
 }
 
 export const DEFAULT_CHECK_REMEDIATION_ROUNDS = 3;

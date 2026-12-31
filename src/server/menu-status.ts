@@ -4,6 +4,7 @@ import { listJobReviewsReadOnly } from "../autonomy/runtime.ts";
 import { projectBacklogSnapshot } from "../connectors/project-backlog.ts";
 import { hasQueuedProviderConditionsReadOnly } from "../core/agents/provider-conditions.ts";
 import { hasActiveReviewWork } from "../core/tasks/review-identity.ts";
+import { activityIsStale } from "../core/tasks/activity.ts";
 import { DEFAULT_HARNESS_SETTINGS, readStoredSettingsStrict } from "../core/settings.ts";
 import { isMergePending } from "../core/tasks/status.ts";
 import type { HarnessTask } from "../core/types.ts";
@@ -50,8 +51,7 @@ export async function menuAttention(root: string) {
     if (!task.resolution && !task.blockedReason && !task.pausedAt && !task.interruptedAt &&
         active.has(task.id)) {
       const beat = task.lastProgressAt ?? task.startedAt;
-      if ((beat && now - Date.parse(beat) >= activityThresholds.staleMs) ||
-          (task.startedAt && now - Date.parse(task.startedAt) >= activityThresholds.longRunMs)) pending = true;
+      if (activityIsStale(beat, activityThresholds.staleMs, now)) pending = true;
       continue;
     }
     if (!hasActiveReviewWork(task)) continue;

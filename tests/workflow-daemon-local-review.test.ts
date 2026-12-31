@@ -1,5 +1,9 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { reconcileInterruptedTasks } from "../src/core/bootstrap/reconciliation.ts";
+import { createRun, listAllRuns } from "../src/core/tasks/runs.ts";
+import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import * as pressure from "../src/core/review/resource-pressure.ts";
+import { workspaceCheckpoint } from "../src/daemon/retry-edits.ts";
 import * as forge from "../src/core/merge-request/index.ts";
 import { writeQualityGate, type QualityGateCheck } from "../src/core/projects/quality-gate.ts";
 import { onboardProject } from "../src/core/projects/registry.ts";
@@ -81,7 +85,7 @@ async function fixture(checkSource?: string) {
   return { task, git, repo, origin, base };
 }
 
-it.each(["unchanged", "corrected", "gate changed"])("rechecks a submission after a host failure (%s)", async scenario => {
+it.each(["unchanged", "corrected", "gate changed", "timeout"])("rechecks a submission after a host failure (%s)", async scenario => {
   const { task } = await fixture(
     'if (!require("node:fs").readFileSync("index.js", "utf8").includes("test = true")) ' +
       'throw new Error("Fixture check failed");\n'
@@ -91,8 +95,16 @@ it.each(["unchanged", "corrected", "gate changed"])("rechecks a submission after
   };
   await writeQualityGate(root, task.projectId!, { status: "ready", checks: [check] });
   const runner = new DeterministicAgentRunner("codex");
+  if (scenario === "timeout") {
+    vi.spyOn(pressure, "isResourcePressure").mockReturnValue(true);
+    const project = await import("../src/core/projects/project-checks.ts");
+    vi.spyOn(project, "runProjectChecks").mockResolvedValueOnce({
+      outcome: "failed", pass: false, skipped: false, source: "checks.yml", maxRounds: 3,
+      results: [{ name: "test", command: "node check.cjs", status: "failed", exitCode: 124, timedOut: true, output: "" }]
+    });
+  }
   const author = vi.spyOn(runner, "runTurn").mockImplementation(async ({ cwd }) => {
-    const source = scenario === "corrected" && author.mock.calls.length > 1
+    const source = scenario === "timeout" || scenario === "corrected" && author.mock.calls.length > 1
       ? "export const test = true;\n" : "export const test = null;\n";
     await writeFile(path.join(cwd, "index.js"), source);
     return {
@@ -104,7 +116,12 @@ it.each(["unchanged", "corrected", "gate changed"])("rechecks a submission after
   await runTaskTurn(root, task.id, options);
   const retry = (await getTask(root, task.id))!;
   expect(retry.activeSteeringAttempt?.phase, retry.blockedReason).toBe("followup");
-  expect(retry.activeSteeringAttempt?.repairReason).toContain("Fixture check failed");
+  if (scenario === "timeout") {
+    expect(retry.activeSteeringAttempt?.pressureRetryPending).toBe(true);
+    await processNextApprovedTask(root, options);
+    expect(author).toHaveBeenCalledTimes(1);
+    vi.mocked(pressure.isResourcePressure).mockReturnValue(false);
+  } else expect(retry.activeSteeringAttempt?.repairReason).toContain("Fixture check failed");
   if (scenario === "gate changed") {
     await writeQualityGate(root, task.projectId!, {
       status: "ready",
@@ -114,7 +131,7 @@ it.each(["unchanged", "corrected", "gate changed"])("rechecks a submission after
   await processNextApprovedTask(root, options);
   const result = (await getTask(root, task.id))!;
   expect(author).toHaveBeenCalledTimes(2);
-  if (scenario === "corrected") {
+  if (scenario === "corrected" || scenario === "timeout") {
     expect(result.workflowRun?.currentStepId).toBe("resolve_conflicts");
     expect(result.validatedAuthorRevision?.checks).toContain("Mechanical checks passed");
     return;
@@ -184,6 +201,10 @@ it.each(["approve", "request_changes", "incomplete", "paused", "rework", "base_c
     expect(reviewRequest).toMatchObject({ cwd: authorRequest.cwd, mode: "plan" });
     expect(reviewRequest.sessionId).toBeUndefined();
     expect(reviewRequest.prompt).toContain(base);
+    expect(reviewRequest.prompt).toContain("Decide whether this revision is ready for publication");
+    expect(reviewRequest.prompt).toContain("Missing required local evidence");
+    expect(reviewRequest.prompt).toContain("Report checks that require a published PR and later manual checks in the prose after the JSON");
+    expect(reviewRequest.prompt).toContain("A read-only reviewer need not repeat documented checks");
     await expect(readFile(path.join(reviewRequest.cwd, "index.js"), "utf8"))
       .resolves.toBe("export const test = " + author.mock.calls.length + ";\n");
     expect(await remoteTip()).toBe("");
@@ -198,6 +219,15 @@ it.each(["approve", "request_changes", "incomplete", "paused", "rework", "base_c
     }
     if (scenario === "rework") {
       expect(author).toHaveBeenCalledTimes(2);
+      const reworkPrompt = author.mock.calls[1]![0].prompt;
+      expect(reworkPrompt).toContain("## Task description");
+      expect(reworkPrompt).toContain("## Saved plan from plan, version 1\n\nUpdate index.js.");
+      expect(reworkPrompt).toContain("## Task description\n\nUpdate index.js.");
+      expect(reworkPrompt).toContain("## Workspace (git worktree)");
+      expect(reworkPrompt).toContain("When a required skill is shown below, Mission Control has already resolved and loaded it");
+      expect(reworkPrompt).toContain("Do not search for or install it separately");
+      expect(reworkPrompt.match(/## Required skill: pr-driven-execution/g)).toHaveLength(1);
+      expect(reworkPrompt.match(/## Outstanding review findings/g)).toHaveLength(1);
       expect(reviewed.workflowRun?.currentStepId).toBe("resolve_conflicts");
       await runTaskTurn(root, task.id, options);
       reviewed = (await getTask(root, task.id))!;
@@ -292,5 +322,155 @@ it.each(["approve", "request_changes", "incomplete", "paused", "rework", "base_c
     expect(await getTask(root, task.id)).toMatchObject({
       mergeRequest: { number: 12 }, workflowRun: { currentStepId: "handoff" }
     });
+  }, 45_000
+);
+
+it.each(["submit", "repeat", "cycle", "same report", "mode change", "external edit"])("resumes verified progress until %s", async end => {
+  const { task } = await fixture();
+  const runner = new DeterministicAgentRunner("codex");
+  let turn = 0;
+  vi.spyOn(runner, "runTurn").mockImplementation(async ({ cwd }) => {
+    turn++;
+    const value = turn === 5 && end !== "same report" ? (end === "cycle" ? 2 : 4) : turn;
+    await writeFile(path.join(cwd, "index.js"), "export const test = " + value + ";\n");
+    const reply = turn === 5 && end === "submit"
+      ? '{"outcome":"submit","files":["index.js"],"content":"Finished."}'
+      : JSON.stringify({ outcome: "continue", text: "Implemented " + ["export", "validation", "handling", "fallback", end === "same report" ? "export" : "tests"][turn - 1] });
+    return { exitCode: 0, reply, command: "fixture", rawLog: "" };
+  });
+  const options = { runner, installedToolIds: new Set(["codex"] as const), wait: true };
+  await runTaskTurn(root, task.id, options);
+  for (let i = 1; i <= 4; i++) {
+    const next = (await getTask(root, task.id))!;
+    expect(next.activeSteeringAttempt?.phase, next.blockedReason).toBe("followup");
+    expect(next.workflowRun?.currentStepId).toBe("implement");
+    expect(next.pushedAt).toBeUndefined();
+    if (i === 4 && end === "mode change") await chmod(path.join(next.workspacePath!, "index.js"), 0o755);
+    if (i === 4 && end === "external edit") await writeFile(path.join(next.workspacePath!, "index.js"), "operator edit");
+    await processNextApprovedTask(root, options);
+  }
+  const last = (await getTask(root, task.id))!;
+  expect(turn).toBe(end === "external edit" || end === "mode change" ? 4 : 5);
+  if (end === "submit") expect(last.validatedAuthorRevision, last.blockedReason).toBeDefined();
+  else {
+    expect(last.blockedReason).toMatch(/progress|workspace changed/i);
+    expect(last.activeSteeringAttempt?.phase).toBe("finished");
+  }
+});
+
+it.each(["intact", "modified", "already interrupted", "dispatch started"])("rechecks a checkpoint after restart before the provider starts (%s)", async state => {
+  const { task } = await fixture();
+  const runner = new DeterministicAgentRunner("codex");
+  const author = vi.spyOn(runner, "runTurn").mockImplementation(async ({ cwd }) => {
+    await writeFile(path.join(cwd, "index.js"), "export const test = true;\n");
+    return { exitCode: 0, reply: '{"outcome":"continue","text":"Added the export. Next verify callers."}', command: "fixture", rawLog: "" };
+  });
+  const options = { runner, installedToolIds: new Set(["codex"] as const), wait: true };
+  await runTaskTurn(root, task.id, options);
+  const queued = (await getTask(root, task.id))!;
+  const prior = (await listAllRuns(root)).find(run => run.id === queued.runId)!;
+  const orphan = await createRun(root, { taskId: task.id, taskTitle: task.title, agent: "codex", stepId: "implement",
+    status: state === "already interrupted" ? "interrupted" : "running", startedAt: new Date().toISOString(),
+    ...(state === "already interrupted" ? {} : { checkpointPending: state !== "dispatch started" }),
+    artifacts: [], authorBaseline: prior.authorBaseline! });
+  const { checkpoint: _key, ...attempt } = queued.activeSteeringAttempt!;
+  await updateTask(root, task.id, current => ({ ...current, runId: orphan.id,
+    ...(state === "already interrupted" ? { interruptedAt: new Date().toISOString(),
+      blockedReason: "The previous attempt's effects could not be reconciled automatically." } : {}),
+    activeSteeringAttempt: { ...attempt, runId: orphan.id, phase: state === "already interrupted" ? "finished" : "open" } }));
+  if (state === "modified") await writeFile(path.join(queued.workspacePath!, "index.js"), "external edit");
+  await reconcileInterruptedTasks(root);
+  const recovered = (await getTask(root, task.id))!;
+  if (state === "already interrupted") {
+    expect(recovered.activeSteeringAttempt?.phase).toBe("finished");
+    await resumeTask(root, task.id, options);
+    expect(author.mock.calls[1]?.[0].prompt).toContain("Next verify callers.");
+    return;
+  }
+  const recoverable = state === "intact";
+  expect(recovered.activeSteeringAttempt?.phase).toBe(recoverable ? "followup" : "finished");
+  if (!recoverable) {
+    expect(recovered.blockedReason).toBeTruthy();
+    return;
+  }
+  expect(recovered.activeSteeringAttempt?.checkpoint).toBe(queued.activeSteeringAttempt?.checkpoint);
+  await processNextApprovedTask(root, options);
+  expect(author.mock.calls[1]?.[0].prompt).toContain("Next verify callers.");
+});
+
+it.each(["recovered", "ordinary failure", "mixed failure", "changed checkpoint", "still pressured", "missing verification", "false claim", "omitted failure", "no evidence", "edited after verification", "repeated timeout", "blocked", "changed policy", "provider blocked"])(
+  "handles a reported verification timeout in a real author attempt (%s)", async scenario => {
+    const { task } = await fixture();
+    const host = vi.spyOn(pressure, "isResourcePressure").mockReturnValue(scenario !== "ordinary failure");
+    const runner = new DeterministicAgentRunner("codex");
+    const failed = JSON.stringify({ type: "item.completed", item: {
+      type: "command_execution", command: "typecheck", status: "failed", exit_code: 1, aggregated_output: "Type error"
+    } });
+    const timeoutLog = (scenario === "omitted failure" ? failed + "\n" : "") + JSON.stringify({ type: "item.completed", item: {
+      type: "command_execution", command: "integration", status: "failed", exit_code: 1,
+      aggregated_output: "TestTimeoutError: Test timed out in 30000ms."
+    } });
+    let turn = 0;
+    vi.spyOn(runner, "runTurn").mockImplementation(async ({ cwd }) => {
+      turn++;
+      if (turn === 1) {
+        await writeFile(path.join(cwd, "index.js"), "export const test = true;\n");
+        return { exitCode: 0, command: "fixture", rawLog: scenario === "no evidence" ? "" : timeoutLog,
+          ...(scenario === "provider blocked" ? { blockedReason: "Provider permission required" } : {}), reply: JSON.stringify({
+          outcome: "verification_deferred", checks: [
+            { name: "integration", status: "timed_out" },
+            ...(scenario === "mixed failure" ? [{ name: "types", status: "failed" }] : [])
+          ]
+        }) };
+      }
+      if (scenario === "repeated timeout") {
+        host.mockReturnValue(true);
+        return { exitCode: 0, command: "fixture", rawLog: timeoutLog,
+        reply: '{"outcome":"verification_deferred","checks":[{"name":"integration","status":"timed_out"}]}' };
+      }
+      if (scenario === "edited after verification") await writeFile(path.join(cwd, "index.js"), "export const test = 42;\n");
+      return { exitCode: 0, command: "fixture", rawLog: JSON.stringify({
+        type: "item.completed", item: { type: "command_execution", command: "/bin/zsh -lc 'integration'",
+          status: "completed", exit_code: scenario === "false claim" ? 1 : 0 }
+      }), reply: JSON.stringify({
+        outcome: "submit", files: ["index.js"], content: "Verified.",
+        ...(scenario === "missing verification" ? {} : { verifiedChecks: ["integration"] })
+      }) };
+    });
+    const options = { runner, installedToolIds: new Set(["codex"] as const), wait: true };
+    await runTaskTurn(root, task.id, options);
+    const queued = (await getTask(root, task.id))!;
+    if (scenario === "omitted failure" || scenario === "no evidence" || scenario === "ordinary failure" || scenario === "mixed failure" || scenario === "provider blocked") {
+      expect(queued.activeSteeringAttempt?.pressureRetryPending).toBeUndefined();
+      if (scenario === "provider blocked") expect(queued.blockedReason).toBe("Provider permission required");
+      return;
+    }
+    expect(queued.activeSteeringAttempt?.pressureRetryPending, queued.blockedReason).toBe(true);
+    if (scenario === "changed policy") {
+      const changed = await updateTask(root, task.id, current => ({
+        ...current, workflowRun: { ...current.workflowRun!, reviewPolicy: {
+          ...current.workflowRun!.reviewPolicy!, revision: current.workflowRun!.reviewPolicy!.revision + 1
+        } }
+      }));
+      expect(await workspaceCheckpoint(root, changed, "followup")).not.toBe(queued.activeSteeringAttempt?.checkpoint);
+    }
+    if (scenario === "blocked") await updateTask(root, task.id, current => ({ ...current, blockedReason: "Operator decision required" }));
+    if (scenario === "changed checkpoint") await writeFile(path.join(queued.workspacePath!, "index.js"), "operator edit");
+    if (scenario !== "still pressured") host.mockReturnValue(false);
+    if (scenario === "still pressured") expect(await runTaskTurn(root, task.id, options)).toBeNull();
+    const dispatch = await processNextApprovedTask(root, options);
+    const result = (await getTask(root, task.id))!;
+    if (scenario === "still pressured" || scenario === "blocked") expect(dispatch).toBeNull();
+    if (scenario === "blocked") expect(result.blockedReason).toBe("Operator decision required");
+    if (scenario === "recovered") {
+      expect(turn).toBe(2);
+      expect(result.validatedAuthorRevision, result.blockedReason).toBeDefined();
+    } else {
+      expect(turn).toBe(scenario === "edited after verification" || scenario === "missing verification" || scenario === "false claim" || scenario === "repeated timeout" ? 2 : 1);
+      if (scenario === "repeated timeout") expect(result.activeSteeringAttempt?.pressureRetryPending).toBeUndefined();
+      if (scenario === "edited after verification" || scenario === "missing verification" || scenario === "false claim") expect(result.validatedAuthorRevision).toBeUndefined();
+      if (scenario === "changed checkpoint") expect(result.blockedReason).toMatch(/workspace changed/i);
+      if (scenario === "changed policy") expect(result.validatedAuthorRevision).toBeUndefined();
+    }
   }, 45_000
 );

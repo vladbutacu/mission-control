@@ -24,7 +24,7 @@ const STATE_SUBDIRS = ["data", "kernel", "skills"] as const;
  * Platform-appropriate default for runtime state. Kept outside any source
  * checkout so cloning the repo never collides with or seeds personal state.
  */
-function computeDefaultHarnessRoot(): string {
+export function computeDefaultHarnessRoot(): string {
   const home = os.homedir();
   switch (process.platform) {
     case "darwin":

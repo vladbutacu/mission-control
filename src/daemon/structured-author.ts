@@ -1,3 +1,4 @@
+import { unverifiedCommands } from "./pressure-retry.ts";
 import { runTrustedVerification, assertTrustedVerification } from "../core/review/trusted-verification.ts";
 import { assertContractChecks, assertContractPaths, approvedContract } from "./execution-contract.ts";
 import { contractKey } from "../core/workflows/review-policy.ts";
@@ -8,7 +9,7 @@ import { addTaskMessage, getTask, markTaskBlocked, patchTaskExecution, updateTas
 import type { HarnessRun, HarnessTask } from "../core/types.ts";
 import { stepModifiesRepo, type WorkflowDefinition } from "../core/workflows/index.ts";
 import { advanceWorkflowStep, currentStepNeedsApproval } from "../core/workflows/run.ts";
-import { applySteeringReceipts } from "../runtime/steering.ts";
+import { applySteeringReceipts, queuePressureRetry, queueSteeringFollowup } from "../runtime/steering.ts";
 import { artifactHandoffForRun } from "../core/tasks/final-artifacts.ts";
 import { submitTicketChanges, TicketChecksFailed } from "../runners/ticket-handoff.ts";
 import type { AgentTurnResult } from "../runners/types.ts";
@@ -16,7 +17,9 @@ import { advanceAuthorTurnWorkflow } from "./schedule-review.ts";
 import { verifiedLocalSubmission } from "./local-review.ts";
 import { reviewBeforePushForWorkflow } from "../core/workflows/local-review.ts";
 import { verifyAuthorAttempt, verifyNoChangeAttempt } from "./author-attempt.ts";
-import { repairStructuredAttempt } from "./steering-completion.ts";
+import { progressKey, workspaceCheckpoint } from "./retry-edits.ts";
+import { canRetryPressureCheckpoint, isResourcePressure } from "../core/review/resource-pressure.ts";
+import { blockCurrentAttempt, repairStructuredAttempt } from "./steering-completion.ts";
 import { matchesPreparedPlan } from "./steering-result.ts";
 import type { StructuredTurnOutcome } from "./structured-outcome.ts";
 import type { RunTurnInternal, TurnSummary } from "./types.ts";
@@ -36,6 +39,12 @@ interface AuthorOutcomeContext {
   outcome: StructuredTurnOutcome;
 }
 
+async function deferPressureRetry({ root, task, run, baseUpdates }: AuthorOutcomeContext, checks: string[] = []): Promise<boolean> {
+  const key = await workspaceCheckpoint(root, task, "settling").catch(() => undefined);
+  if (!key || !canRetryPressureCheckpoint(key, task.activeSteeringAttempt?.pressureRetryKeys ?? [])) return false;
+  return queuePressureRetry(root, task.id, run.id, key, baseUpdates, checks);
+}
+
 export async function completeStructuredAuthor(context: AuthorOutcomeContext): Promise<TurnSummary> {
   const {
     root, internal, workflow, run, task, result, replyBody, turnSucceeded, baseUpdates, completedAt, onOutput, outcome
@@ -49,9 +58,39 @@ export async function completeStructuredAuthor(context: AuthorOutcomeContext): P
     await patchTaskExecution(root, task.id, { interruptedAt: completedAt, blockedReason: explicit.text }, baseUpdates);
     return { runId: run.id, execution: "blocked" };
   }
+  if (explicit?.kind === "continue") {
+    if (!localReview || !turnSucceeded || result.blockedReason || !run.authorBaseline || task.pendingNativeHandoff) {
+      return blockCurrentAttempt(context, result.blockedReason ?? "This attempt cannot continue automatically.");
+    }
+    try {
+      await assertContractPaths(task, workspace.cwd, run.authorBaseline.revision);
+      const key = await progressKey(root, task, "settling");
+      if (key && await queueSteeringFollowup(root, task.id, run.id,
+        "Continue the approved work from the verified edits.", baseUpdates, undefined, { key, report: explicit.text })) {
+        return { runId: run.id, execution: "idle" };
+      }
+    } catch (error) {
+      return blockCurrentAttempt(context, error instanceof Error ? error.message : String(error));
+    }
+    return blockCurrentAttempt(context, "No new implementation progress detected. Review the current edits.");
+  }
   const submission = explicit?.kind === "submit" ? explicit : undefined;
   if (submission && !repoAuthor) {
     return repairStructuredAttempt(context, "This step cannot submit workspace files.");
+  }
+  if (explicit?.kind === "verification_deferred") {
+    if (result.blockedReason) {
+      await markTaskBlocked(root, task.id, result.blockedReason, { ...baseUpdates, completedAt });
+      return { runId: run.id, execution: "blocked" };
+    }
+    if (turnSucceeded && repoAuthor && localReview && run.authorBaseline && !task.pendingNativeHandoff &&
+        isResourcePressure() && !unverifiedCommands(explicit.checks, result.rawLog, "timeout").length) {
+      try {
+        await assertContractPaths(task, workspace.cwd, run.authorBaseline.revision);
+        if (await deferPressureRetry(context, explicit.checks)) return { runId: run.id, execution: "idle" };
+      } catch { /* An unverifiable checkpoint cannot be retried automatically. */ }
+    }
+    return repairStructuredAttempt(context, "Verification could not be deferred safely. Complete the required checks.");
   }
   if (explicit && explicit.kind !== "artifact" && explicit.kind !== "submit" && !noChange) {
     await markTaskBlocked(root, task.id, explicit.text, { ...baseUpdates, completedAt });
@@ -59,6 +98,10 @@ export async function completeStructuredAuthor(context: AuthorOutcomeContext): P
   }
   if (!turnSucceeded) {
     return repairStructuredAttempt(context, result.blockedReason ?? "The provider did not complete the author step.");
+  }
+  if (task.activeSteeringAttempt?.deferredChecks?.length &&
+      (!submission || task.activeSteeringAttempt.deferredChecks.some(name => !submission.verifiedChecks?.includes(name)))) {
+    return repairStructuredAttempt(context, "Rerun all deferred checks and include their passing names in verifiedChecks.");
   }
   if (noChange && (!repoAuthor || !step.branch?.["no_change"] || task.mergeRequest ||
       task.pushedAt || task.validatedAuthorRevision || task.reviewState === "changes_requested")) {
@@ -72,10 +115,14 @@ export async function completeStructuredAuthor(context: AuthorOutcomeContext): P
       if (localReview && !noChange) {
         let evidence;
         if (submission) {
+          const deferred = task.activeSteeringAttempt?.deferredChecks;
+          const unchanged = deferred?.length && await workspaceCheckpoint(root, task, "settling") ===
+            task.activeSteeringAttempt?.pressureRetryKeys?.at(-1);
           const submitted = await submitTicketChanges({
             task: internal.task, cwd: workspace.cwd, harnessRoot: root, runId: run.id,
             turnNumber: internal.turnNumber, prompt: internal.prompt, onOutput
-          }, run.authorBaseline.branch, submission.files, AbortSignal.timeout(30 * 60_000));
+          }, run.authorBaseline.branch, submission.files, AbortSignal.timeout(30 * 60_000),
+            unchanged ? unverifiedCommands(deferred, result.rawLog, "passed") : deferred ?? []);
           evidence = submitted.evidence;
         }
         authorResult = await verifiedLocalSubmission(workspace, await getTask(root, task.id), run.id, step.id);
@@ -117,7 +164,13 @@ export async function completeStructuredAuthor(context: AuthorOutcomeContext): P
       }
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      if (error instanceof TicketChecksFailed) return repairStructuredAttempt(context, reason, error.checkKey);
+      if (error instanceof TicketChecksFailed) {
+        if (error.timeoutOnly && localReview && !result.blockedReason && !task.pendingNativeHandoff &&
+            isResourcePressure() && await deferPressureRetry(context)) {
+          return { runId: run.id, execution: "idle" };
+        }
+        return repairStructuredAttempt(context, reason, error.checkKey);
+      }
       if (!submission) return repairStructuredAttempt(context, reason);
       await updateRun(root, run.id, { status: "blocked", blockedReason: reason });
       await markTaskBlocked(root, task.id, reason, { ...baseUpdates, completedAt });

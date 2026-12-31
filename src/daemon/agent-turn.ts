@@ -1,3 +1,4 @@
+import { isResourcePressure } from "../core/review/resource-pressure.ts";
 import { prepareBudgetAdmission } from "../core/tasks/execution-budget-store.ts";
 import { routeIdentity } from "../core/agents/config/profile.ts";
 import { appendFile, writeFile } from "node:fs/promises";
@@ -44,12 +45,17 @@ import {
 } from "./types.ts";
 import { currentStepNeedsApproval } from "../core/workflows/run.ts";
 import { isWorkflowPlanningStep, usesStructuredExecution } from "../core/workflows/review-policy.ts";
+import { loadSkillsIndex } from "../core/catalog/kernel.ts";
+import { planProjectChecks } from "../core/projects/project-checks.ts";
+import { describeCheckPlan } from "../core/review/checks.ts";
+import { buildMemoryRecallSection } from "../memory/recall.ts";
+import { buildInitialPrompt, savedPlansSection } from "./prompts.ts";
 import { stepModifiesRepo } from "../core/workflows/graph.ts";
 import { finishSteeringAttempt } from "../runtime/steering.ts";
 import { loadRequiredSkillSection } from "../core/workflows/required-skill.ts";
 import { buildSteeringPrompt, hasSteeringFollowup, matchesPreparedPlan } from "./steering-result.ts";
 import { prepareTurnWorkspace } from "./workspace-preparation.ts";
-import { preserveRetry, retryTask } from "./retry-edits.ts";
+import { preserveRetry, progressKey, workspaceCheckpoint, retryTask } from "./retry-edits.ts";
 import { beginAuthorAttempt } from "./author-attempt.ts";
 import { executionContractBase } from "./execution-contract.ts";
 import { resolveTurnAgent, routingDecisionForTurn } from "./turn-routing.ts";
@@ -79,6 +85,21 @@ async function launchAgentTurn(root: string, internal: RunTurnInternal): Promise
     ? (await listAllRuns(root)).find(({ id }) => id === task.activeSteeringAttempt?.runId)
     : undefined;
   let authorBaseline = previous?.authorBaseline;
+  if (continuing && task.activeSteeringAttempt?.pressureRetryPending && isResourcePressure()) {
+    return { runId: task.runId ?? task.id, execution: "idle" };
+  }
+  const checkpoint = continuing && task.activeSteeringAttempt?.checkpoint;
+  const checkpointKey = task.activeSteeringAttempt?.pressureRetryPending ? workspaceCheckpoint : progressKey;
+  if (checkpoint && (!authorBaseline || (workspace.baseRevision && authorBaseline.revision !== workspace.baseRevision) ||
+      await checkpointKey(root, task, "followup").catch(() => undefined) !== checkpoint)) {
+    const blocked = await updateTask(root, task.id, current => {
+      const active = current.activeSteeringAttempt;
+      if (current.runId !== task.runId || active?.phase !== "followup" || active.checkpoint !== checkpoint) return current;
+      return { ...current, activeSteeringAttempt: { ...active, phase: "finished" },
+        blockedReason: "The workspace changed after the last checkpoint. Review the edits before continuing." };
+    });
+    return { runId: task.runId ?? task.id, execution: deriveExecution(blocked) };
+  }
   if (workspace.baseRevision && authorBaseline?.revision !== workspace.baseRevision) {
     authorBaseline = undefined;
   }
@@ -157,6 +178,7 @@ async function launchAgentTurn(root: string, internal: RunTurnInternal): Promise
       complexity: task.assessment?.scope ?? "routine",
       ...(pool?.rates && (!pool.profile?.effectiveDate || Date.parse(pool.profile.effectiveDate) <= Date.parse(startedAt)) ? { rates: pool.rates } : {})
     },
+    ...(checkpoint ? { checkpointPending: true } : {}),
     ...(authorBaseline ? { authorBaseline } : {}),
     ...(internal.reviewer?.revision ? { reviewTargetRevision: internal.reviewer.revision } : {}),
     ...(resolvedIdentity ? { resolvedIdentity } : {}),
@@ -195,7 +217,13 @@ async function launchAgentTurn(root: string, internal: RunTurnInternal): Promise
       currentActivity: "starting up",
       ...(structured ? { activeSteeringAttempt: {
         stepId: step.id, runId: run.id, phase: "open",
-        followups: continuing ? (current.activeSteeringAttempt?.followups ?? 0) + 1 : 0,
+        followups: continuing ? (current.activeSteeringAttempt?.followups ?? 0) + (checkpoint ? 0 : 1) : 0,
+        ...(continuing && current.activeSteeringAttempt?.deferredChecks
+          ? { deferredChecks: current.activeSteeringAttempt.deferredChecks } : {}),
+        ...(continuing && current.activeSteeringAttempt?.pressureRetryKeys
+          ? { pressureRetryKeys: current.activeSteeringAttempt.pressureRetryKeys } : {}),
+        ...(continuing && current.activeSteeringAttempt?.progressKeys
+          ? { progressKeys: current.activeSteeringAttempt.progressKeys } : {}),
         // The retry keeps the reason it was queued for, so the operator can read it.
         ...(continuing && current.activeSteeringAttempt?.repairReason
           ? { repairReason: current.activeSteeringAttempt.repairReason } : {}),
@@ -220,6 +248,8 @@ async function launchAgentTurn(root: string, internal: RunTurnInternal): Promise
   await writeFile(path.join(runDir, "prompt.md"), prompt, "utf8");
   await writeFile(logPath, "", "utf8");
 
+  // Setup and hooks may have external effects even before a provider PID exists.
+  if (checkpoint) await updateRun(root, run.id, { checkpointPending: false }, "running");
   const extensionLaunch = await resolveStepExtensions({
     root,
     toolId: internal.agent,
@@ -382,6 +412,18 @@ export async function scheduleAuthorRerun(
   const step = getStep(workflow, stepId ?? task.workflowRun!.currentStepId);
   const workspace = await prepareTurnWorkspace(root, task, step);
   if ("execution" in workspace) return workspace;
+  const structured = usesStructuredExecution(task.workflowRun);
+  const requiredSkill = structured && !prompt ? await loadRequiredSkillSection(root, step) : undefined;
+  if (structured && !prompt) {
+    const [skills, memory, checks] = await Promise.all([
+      loadSkillsIndex(root),
+      buildMemoryRecallSection(root, task),
+      planProjectChecks(root, task.projectId, workspace.cwd)
+    ]);
+    prompt = buildInitialPrompt(root, task, skills, workspace, workflow.id, step, memory,
+      describeCheckPlan(checks), requiredSkill?.section ?? "");
+    prompt += savedPlansSection(task);
+  }
   const agentResult = await resolveTurnAgent(root, task, step.id, options?.runner, options?.installedToolIds);
   if ("execution" in agentResult) return agentResult;
   const routing = agentResult;
@@ -399,6 +441,7 @@ export async function scheduleAuthorRerun(
   const turn = await executeAgentTurn(root, {
     task,
     prompt,
+    ...(requiredSkill ? { requiredSkill } : {}),
     ...(routing.request ? { routingContext: { routing, routeRequest: routing.request, explanation: routing.explanation ?? null } } : {}),
     agent: routing.toolId,
     modelPoolId: routing.modelPoolId,

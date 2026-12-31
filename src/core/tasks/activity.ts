@@ -30,3 +30,7 @@ export const ACTIVITY_THRESHOLDS: ActivityThresholds = {
   staleMs: ACTIVITY_STALE_MS,
   longRunMs: ACTIVITY_LONG_RUN_MS
 };
+
+export function activityIsStale(lastBeat: string | undefined, staleMs: number, now = Date.now()): boolean {
+  return Boolean(lastBeat && now - Date.parse(lastBeat) >= staleMs);
+}
