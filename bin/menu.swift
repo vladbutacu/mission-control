@@ -19,10 +19,22 @@ private final class MenuController: NSObject, NSApplicationDelegate, NSMenuDeleg
     private var loading = false
     private var lastSuccess: Date?
     private var timer: Timer?
+    private var controlSource: DispatchSourceFileSystemObject?
+    private var channel: MenuShortcutChannel?
+
+    override init() {
+        super.init()
+        let iconURL = URL(fileURLWithPath: CommandLine.arguments[0])
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Resources/mission-control.icns")
+        let icon = NSImage(contentsOf: iconURL) ?? NSImage(systemSymbolName: "macwindow", accessibilityDescription: "Mission Control")
+        icon?.size = NSSize(width: 18, height: 18)
+        item.button?.image = icon
+        item.button?.imagePosition = .imageLeading
+        item.button?.setAccessibilityLabel("Mission Control")
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        item.button?.title = "MC …"
-        item.button?.setAccessibilityLabel("Mission Control")
         menu.delegate = self
         let sam = menu.addItem(withTitle: "Open Sam", action: #selector(openSam), keyEquivalent: "s")
         sam.target = self
@@ -57,13 +69,15 @@ private final class MenuController: NSObject, NSApplicationDelegate, NSMenuDeleg
             return dispatchShortcut(key.id, sam: { controller.openSam() }, decisions: { controller.openHome() })
                 ? noErr : OSStatus(eventNotHandledErr)
         }, 1, &event, Unmanaged.passUnretained(self).toOpaque(), nil)
-        for action in ShortcutAction.allCases { register(defaults.integer(forKey: action.preference), action: action) }
+        for action in ShortcutAction.allCases { _ = register(defaults.integer(forKey: action.preference), action: action) }
+        configureControl()
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.refresh() }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         timer?.invalidate()
+        controlSource?.cancel()
         shortcuts.removeAll()
     }
 
@@ -72,15 +86,46 @@ private final class MenuController: NSObject, NSApplicationDelegate, NSMenuDeleg
         refresh()
     }
 
-    private func register(_ index: Int, action: ShortcutAction) {
-        guard keyCodes.indices.contains(index) else { return }
+    @discardableResult
+    private func register(_ index: Int, action: ShortcutAction, showAlert: Bool = true) -> Bool {
+        guard keyCodes.indices.contains(index) else { return false }
         if !shortcuts.set(action, to: index) {
-            alert("\(action.title) unavailable. Choose a different shortcut.")
+            if showAlert { alert("\(action.title) unavailable. Choose a different shortcut.") }
         } else {
             defaults.set(index, forKey: action.preference)
         }
         for option in menu.item(withTitle: action.title)?.submenu?.items ?? [] {
             option.state = option.tag == shortcuts.selection(action) ? .on : .off
+        }
+        publishShortcuts()
+        return shortcuts.selection(action) == index
+    }
+
+    private func publishShortcuts() {
+        channel?.publish(["sam": shortcuts.selection(.sam), "decisions": shortcuts.selection(.decisions)],
+                         pid: ProcessInfo.processInfo.processIdentifier)
+    }
+
+    private func configureControl() {
+        let config = URL(fileURLWithPath: CommandLine.arguments[0])
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Resources/service.json")
+        guard let data = try? Data(contentsOf: config),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let root = object["root"] as? String else { return }
+        let directory = URL(fileURLWithPath: root).appendingPathComponent("data/auth/menu-control")
+        let control = MenuShortcutChannel(directory: directory)
+        guard control.prepare() else { return }
+        channel = control
+        publishShortcuts()
+        controlSource = control.observe { [weak self] in
+            guard let self else { return }
+            self.channel?.process({ name, value in
+                guard let action = ShortcutAction.allCases.first(where: { $0 == .sam ? name == "sam" : name == "decisions" }) else { return false }
+                return self.register(value, action: action, showAlert: false)
+            }, selections: {
+                ["sam": self.shortcuts.selection(.sam), "decisions": self.shortcuts.selection(.decisions)]
+            })
         }
     }
 
@@ -100,18 +145,15 @@ private final class MenuController: NSObject, NSApplicationDelegate, NSMenuDeleg
     }
 
     private func display(_ value: String?) {
+        item.button?.title = value == "pending" || value == "pending-incomplete" ? "•" : ""
         if value == "pending-incomplete" {
-            item.button?.title = "MC •"
             decisions.title = "Needs you · Pending (incomplete)"
         } else if value == "pending" || value == "clear" {
             lastSuccess = Date()
-            item.button?.title = value == "pending" ? "MC •" : "MC"
             decisions.title = value == "pending" ? "Needs you · Pending" : "Needs you · All clear"
         } else if value == "upgrade" {
-            item.button?.title = "MC ?"
             decisions.title = "Needs you · Restart Mission Control"
         } else {
-            item.button?.title = "MC ?"
             decisions.title = value == "offline" || (value == nil && lastSuccess == nil) ? "Needs you · Offline" : "Needs you · Stale"
         }
         item.button?.toolTip = decisions.title
@@ -128,6 +170,9 @@ private final class MenuController: NSObject, NSApplicationDelegate, NSMenuDeleg
     #if MENU_DISPLAY_TEST
     func verifyDisplay(_ value: String?, title: String, tooltip: String) {
         display(value)
+        precondition(item.button?.image?.isTemplate == false, "Expected the full-color app icon")
+        precondition(item.button?.image?.size == NSSize(width: 18, height: 18), "Missing app icon")
+        precondition(item.button?.title == (value == "pending" || value == "pending-incomplete" ? "•" : ""), "Unexpected status marker")
         precondition(decisions.title == title, "Unexpected menu title: \(decisions.title)")
         precondition(item.button?.toolTip == tooltip, "Unexpected status item tooltip")
     }
@@ -177,6 +222,9 @@ private enum Main {
         if CommandLine.arguments.count == 1 {
             _ = NSApplication.shared
             let controller = MenuController()
+            controller.verifyDisplay("stale", title: "Needs you · Stale", tooltip: "Needs you · Stale")
+            controller.verifyDisplay("offline", title: "Needs you · Offline", tooltip: "Needs you · Offline")
+            controller.verifyDisplay("pending-incomplete", title: "Needs you · Pending (incomplete)", tooltip: "Needs you · Pending (incomplete)")
             controller.verifyDisplay("upgrade", title: "Needs you · Restart Mission Control", tooltip: "Needs you · Restart Mission Control")
             controller.verifyDisplay("pending", title: "Needs you · Pending", tooltip: "Needs you · Pending")
             controller.verifyDisplay("clear", title: "Needs you · All clear", tooltip: "Needs you · All clear")

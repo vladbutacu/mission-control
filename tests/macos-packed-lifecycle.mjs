@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { copyFile, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { createServer } from "node:net";
 import path from "node:path";
@@ -112,7 +112,10 @@ const waitForServer = async oldPid => {
 let installed = false;
 try {
   run("/usr/bin/swiftc", ["-module-cache-path", path.join(scratch, "swift-cache"), "tests/macos-hotkey-probe.swift", "-o", hotkeyProbe]);
-  const displayProbe = path.join(scratch, "menu-display-probe");
+  const displayProbe = path.join(scratch, "Contents/MacOS/menu-display-probe");
+  await mkdir(path.dirname(displayProbe), { recursive: true });
+  await mkdir(path.join(scratch, "Contents/Resources"), { recursive: true });
+  await copyFile("bin/mission-control.icns", path.join(scratch, "Contents/Resources/mission-control.icns"));
   run("/usr/bin/swiftc", ["-D", "MENU_DISPLAY_TEST", "-module-cache-path", path.join(scratch, "swift-cache"), "bin/menu-shortcuts.swift", "bin/menu.swift", "-o", displayProbe]);
   run(displayProbe, []);
   await waitForBinding(2, false);

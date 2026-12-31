@@ -14,6 +14,7 @@ import { WorkflowsPanel } from "@ui/features/workflows/page.js";
 import { MaintenancePanel } from "@ui/features/system/page.js";
 import { AgentDefaults } from "./agents/defaults.js";
 import { ToolsAndModels } from "./agents/tools-models.js";
+import { MacosSettings } from "./macos.js";
 import { AppearanceSection } from "./appearance-section.js";
 import { SettingsRail } from "./chrome.js";
 import { PluginsPanel } from "./plugins.js";
@@ -85,6 +86,7 @@ function SettingsView({ pending }: { pending: boolean }) {
               {tab === "system" && current === "appearance" ? (
                 <AppearanceSection theme={theme} onChange={(next) => { setThemeValue(next); void applyPatch({ theme: next }); }} />
               ) : null}
+              {tab === "system" && current === "macos" ? <MacosSettings /> : null}
               {tab === "system" && current === "about" ? <AboutSettings root={ui.data?.root ?? ""} /> : null}
             </main>
           )}

@@ -48,6 +48,7 @@ export type SettingsSection =
   | "workflows"
   | "maintenance"
   | "appearance"
+  | "macos"
   | "about";
 
 const SETTINGS_SECTIONS = new Set<SettingsSection>([
@@ -63,6 +64,7 @@ const SETTINGS_SECTIONS = new Set<SettingsSection>([
   "workflows",
   "maintenance",
   "appearance",
+  "macos",
   "about"
 ]);
 

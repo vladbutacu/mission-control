@@ -22,6 +22,8 @@ import { DEFAULT_WORKFLOW_ID } from "../../core/workflows/index.ts";
 import { asyncRoute, param, type ServerOptions } from "./helpers.ts";
 import { saveAiPreference, saveJobTier } from "./ai-preferences.ts";
 import { createRouteRateLimiter } from "../rate-limit.ts";
+import { inspectMacMenu, changeMacMenu, changeMenuShortcut } from "../macos-menu-settings.ts";
+import { isShortcutChange } from "../../shared/macos-menu-shortcuts.ts";
 import { registerStateRoutes } from "./state.ts";
 import { emitStateChange } from "../../core/infra/state-bus.ts";
 
@@ -30,6 +32,27 @@ export function createSettingsRouter(options: ServerOptions): Router {
   const kernelLimiter = createRouteRateLimiter(60);
 
   registerStateRoutes(router, options);
+
+  const macContext = { root: options.root, packageRoot: options.packageRoot };
+  router.get("/settings/macos", asyncRoute(async (_req, res) => {
+    res.set("Cache-Control", "no-store").json(await inspectMacMenu(macContext));
+  }));
+  router.post("/settings/macos", asyncRoute(async (req, res) => {
+    const action: unknown = req.body?.action;
+    if (action === "shortcut") {
+      if (!isShortcutChange(req.body)) {
+        res.status(400).json({ error: "Invalid shortcut." });
+        return;
+      }
+      res.set("Cache-Control", "no-store").json(await changeMenuShortcut(macContext, req.body));
+      return;
+    }
+    if (action !== "enable" && action !== "disable" && action !== "start") {
+      res.status(400).json({ error: "Unknown macOS menu action." });
+      return;
+    }
+    res.set("Cache-Control", "no-store").json(await changeMacMenu(macContext, action));
+  }));
 
   router.post(
     "/settings/stage-agents/:stage",

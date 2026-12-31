@@ -53,17 +53,21 @@ describe.skipIf(process.platform === "win32")("Mission Control macOS app", () =>
     port = address.port;
     await new Promise<void>((resolve) => probe.close(() => resolve()));
     vi.stubEnv("PORT", String(port));
+    vi.mocked(execFile).mockImplementation(((_file: string, _args: string[], _options: unknown, callback: (error: null, stdout: string, stderr: string) => void) => {
+      callback(null, "", "");
+      return {};
+    }) as typeof execFile);
     vi.mocked(execFileSync).mockImplementation((file, args) => {
       if (file === "/usr/bin/codesign") throw new Error("Unsigned");
       if (file !== "/bin/launchctl") return "";
       const [operation, target] = args as string[];
       if (args?.some(value => String(value).match(/mission-control\.menu(?:\.plist)?$/))) {
-        if (operation === "print" && !menuLoaded) throw new Error("Missing");
+        if (operation === "print" && !menuLoaded) throw Object.assign(new Error("Missing"), { status: 113 });
         if (operation === "bootstrap") menuLoaded = true;
         if (operation === "bootout") menuLoaded = false;
         return "status";
       }
-      if (operation === "print" && target?.includes(".mission-control") && !installed) throw new Error("Missing");
+      if (operation === "print" && target?.includes(".mission-control") && !installed) throw Object.assign(new Error("Missing"), { status: 113 });
       if (operation === "bootstrap") installed = true;
       if (operation === "bootout") installed = false;
       if (operation === "kickstart") {
@@ -77,6 +81,7 @@ describe.skipIf(process.platform === "win32")("Mission Control macOS app", () =>
   afterEach(async () => {
     vi.unstubAllEnvs();
     vi.mocked(execFileSync).mockRestore();
+    vi.mocked(execFile).mockRestore();
     await rm(home, { recursive: true, force: true });
   });
 
@@ -184,6 +189,47 @@ exec /usr/bin/osascript -e 'on run argv' -e 'display alert "Mission Control" mes
     expect(xml).not.toContain("token");
     await run("uninstall");
     await expect(stat(agent)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("serializes menu removal with an in-progress companion build across harness roots", async () => {
+    await run("install");
+    await writeFile(path.join(packageRoot, "bin", "menu.swift"), "// fixture");
+    let onStart!: () => void;
+    let onFinish!: () => void;
+    const started = new Promise<void>(resolve => { onStart = resolve; });
+    const finish = new Promise<void>(resolve => { onFinish = resolve; });
+    vi.mocked(execFile).mockImplementationOnce(((_file: string, _args: string[], _options: unknown, callback: (error: null) => void) => {
+      onStart();
+      void finish.then(() => callback(null));
+      return {};
+    }) as typeof execFile);
+    const installing = run("menu");
+    await started;
+    const removing = runMacApp("menu-off", { root: home, packageRoot });
+    try {
+      await expect(Promise.race([removing, new Promise(resolve => setTimeout(() => resolve("waiting"), 80))])).resolves.toBe("waiting");
+    } finally {
+      onFinish();
+      await Promise.all([installing, removing]);
+    }
+    expect(menuLoaded).toBe(false);
+  });
+
+  it("preserves the menu registration when launchctl inspection fails", async () => {
+    await run("install");
+    await writeFile(path.join(packageRoot, "bin", "menu.swift"), "// fixture");
+    await run("menu");
+    const agent = registration.replace(".plist", ".menu.plist");
+    const implementation = vi.mocked(execFileSync).getMockImplementation()!;
+    vi.mocked(execFileSync).mockImplementation((file, args, options) => {
+      if (file === "/bin/launchctl" && args?.[0] === "print" && String(args[1]).endsWith(".menu")) {
+        throw Object.assign(Error("launchctl timeout"), { code: "ETIMEDOUT" });
+      }
+      return implementation(file, args, options);
+    });
+    await expect(run("menu-off")).rejects.toThrow("launchctl timeout");
+    expect(await stat(agent)).toBeTruthy();
+    expect(menuLoaded).toBe(true);
   });
 
   it("removes the shortcut process independently and starts the service again on demand", async () => {
