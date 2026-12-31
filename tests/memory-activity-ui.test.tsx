@@ -26,9 +26,11 @@ it.each([
   ui.data = initialState(now);
   const task = ui.data.tasks.find(item => ui.data?.inflightTaskIds.includes(item.id))!;
   const label = "saving a project note";
+  const current = ui.data.runs.find(run => run.id === task.runId && run.taskId === task.id)!;
+  current.startedAt = new Date(now - duration * 60000).toISOString();
   const running = {
     ...task, currentActivity: label,
-    startedAt: new Date(now - duration * 60000).toISOString(),
+    startedAt: new Date(now - 360 * 60000).toISOString(),
     lastProgressAt: new Date(now - silence * 60000).toISOString()
   };
   act(() => render(<LiveRunPanel task={running} />, panel));

@@ -23,10 +23,15 @@ export interface SteeringAttempt {
   stepId: string;
   phase: "open" | "settling" | "followup" | "finished";
   followups: number;
+  progressKeys?: string[];
+  checkpoint?: string;
   pauseRequestedAt?: string;
   scopeChange?: string;
   repairReason?: string;
   failedCheckKey?: string;
+  pressureRetryKeys?: string[];
+  pressureRetryPending?: boolean;
+  deferredChecks?: string[];
 }
 
 export interface AuthorAttemptBaseline {

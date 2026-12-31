@@ -1,13 +1,13 @@
 import { checkCommit } from "../infra/commit.ts";
 import { execFile } from "node:child_process";
-import { access, readdir, readFile, rm } from "node:fs/promises";
+import { access, lstat, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 
 import { findMergeRequestByBranch, getMergeRequestState } from "../merge-request/status.ts";
 import type { HarnessTask } from "../types.ts";
 import { updateTask } from "../tasks/tasks.ts";
-import { cleanupWorkspace, worktreePathFor } from "./worktrees.ts";
+import { cleanupWorkspace, worktreePathFor, worktreeRoots } from "./worktrees.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -66,17 +66,18 @@ async function resolveMainRepoFromWorktree(worktreeDir: string): Promise<string 
   }
 }
 
-async function removeWorktreeAt(worktreeDir: string): Promise<void> {
+async function removeWorktreeAt(worktreeDir: string): Promise<boolean> {
   await checkCommit();
   const repoPath = await resolveMainRepoFromWorktree(worktreeDir);
-  if (repoPath) {
-    try {
-      await execFileAsync("git", ["worktree", "remove", "--force", worktreeDir], { cwd: repoPath });
-    } catch {
-      /* worktree may already be gone from git's perspective */
-    }
+  if (!repoPath) return false;
+  try {
+    const { stdout } = await execFileAsync("git", ["branch", "--show-current"], { cwd: worktreeDir });
+    if (!stdout.startsWith("harness/") || !stdout.trim().endsWith(path.basename(worktreeDir))) return false;
+    await execFileAsync("git", ["worktree", "remove", "--force", worktreeDir], { cwd: repoPath });
+    return true;
+  } catch {
+    return false;
   }
-  await rm(worktreeDir, { recursive: true, force: true });
 }
 
 /**
@@ -110,6 +111,7 @@ async function cleanupTaskWorktreeAfterMerge(
 
   await checkCommit();
   await cleanupWorkspace(task, { harnessRoot: root });
+  if (await worktreeDirExists(worktreeDir)) return { taskId: task.id, cleaned: false, reason: "worktree still present" };
   const timestamp = new Date().toISOString();
   await updateTask(root, task.id, (current) => {
     const { workspacePath: _workspace, ...rest } = current;
@@ -143,7 +145,7 @@ async function cleanupTerminalTaskWorktree(
       : result;
   }
 
-  await removeWorktreeAt(worktreeDir);
+  if (!await removeWorktreeAt(worktreeDir)) return { taskId: task.id, cleaned: false, reason: "worktree not verified" };
   const timestamp = new Date().toISOString();
   await updateTask(root, task.id, (current) => {
     const { workspacePath: _workspace, ...rest } = current;
@@ -176,10 +178,9 @@ async function backfillMergeRequest(
 }
 
 async function cleanupOrphanWorktrees(
-  root: string,
+  worktreesRoot: string,
   tasks: HarnessTask[]
 ): Promise<WorktreeCleanupResult[]> {
-  const worktreesRoot = path.join(root, "data", "state", "worktrees");
   let entries: string[];
   try {
     entries = await readdir(worktreesRoot);
@@ -194,9 +195,8 @@ async function cleanupOrphanWorktrees(
     if (matchingTask) continue;
 
     const worktreeDir = path.join(worktreesRoot, entry);
-    if (!(await worktreeDirExists(worktreeDir))) continue;
-
-    await removeWorktreeAt(worktreeDir);
+    if (!/^[a-f0-9]{12}$/.test(entry) || !(await lstat(worktreeDir).catch(() => undefined))?.isDirectory() ||
+        !await removeWorktreeAt(worktreeDir)) continue;
     results.push({
       taskId: entry,
       cleaned: true,
@@ -264,6 +264,6 @@ export async function cleanupMergedTaskWorktrees(
     results.push(await cleanupTaskWorktreeAfterMerge(root, taskWithMr));
   }
 
-  results.push(...(await cleanupOrphanWorktrees(root, tasks)));
+  for (const dir of worktreeRoots(root)) results.push(...await cleanupOrphanWorktrees(dir, tasks));
   return results;
 }

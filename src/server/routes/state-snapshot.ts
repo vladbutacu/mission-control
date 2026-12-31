@@ -10,7 +10,7 @@ import { loadAgentConfig } from "../../core/agents/config/store.ts";
 import { loadAllMergedExtensions } from "../../core/agents/extensions/launch.ts";
 import { loadUsageSnapshots } from "../../core/agents/config/usage-store.ts";
 import { getIntakeSession } from "../../core/intake/intake.ts";
-import { loadHarnessSettings } from "../../core/settings.ts";
+import { loadHarnessSettings, readStoredSettings } from "../../core/settings.ts";
 import { DEFAULT_WORKFLOW_ID, listWorkflowSummaries, loadWorkflow, toWorkflowMetadata } from "../../core/workflows/index.ts";
 import { loadConnectorsState } from "../../connectors/connections.ts";
 import { listAllMemoryPages } from "../../memory/store.ts";
@@ -83,7 +83,7 @@ async function readSnapshot(options: ServerOptions, domains: readonly StateDomai
   ]);
   const jobReviews = autonomy || tasks ? await listJobReviews(root) : [];
   return {
-    ...(tasks && { tasks }),
+    ...(tasks && { tasks, activityThresholds: settings ? settings.activityThresholds : (await readStoredSettings(root)).activityThresholds }),
     ...(tasks && jobReviews.length > 0 && { jobReviews }),
     ...(has("runs") && { runs }),
     ...(runs && projects && { autonomyJobs: await autonomyState(root, runs, projects, jobReviews) }),

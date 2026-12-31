@@ -31,19 +31,7 @@ function looksLikeStreamedAgentOutput(text: string): boolean {
   return jsonLines.length >= 2 && jsonLines.length / lines.length >= 0.5;
 }
 
-/** True when the operator sent a message after the most recent agent turn. */
-export function hasOperatorReplySinceLastAgentTurn(task: HarnessTask): boolean {
-  const messages = task.messages ?? [];
-  let lastAgentIdx = -1;
-  for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i]?.author === "agent") {
-      lastAgentIdx = i;
-      break;
-    }
-  }
-  if (lastAgentIdx === -1) return false;
-  return messages.slice(lastAgentIdx + 1).some((m) => m.author === "operator");
-}
+export { hasOperatorReplySinceLastAgentTurn } from "./review-policy.ts";
 
 function planSubmission(task: HarnessTask): string {
   if (usesStructuredExecution(task.workflowRun)) {

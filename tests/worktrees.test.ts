@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 
 import {
   branchNameFor,
+  cleanupWorkspace,
   prepareStepWorkspace,
   prepareWorkspace,
   worktreePathFor
@@ -484,4 +485,34 @@ describe("prepareStepWorkspace", () => {
     expect(workspaceA.cwd).not.toBe(workspaceB.cwd);
     expect(workspaceA.branch).not.toBe(workspaceB.branch);
   });
+});
+
+it.skipIf(process.platform !== "darwin")("keeps new macOS builds outside Application Support and preserves existing worktrees", async () => {
+  const home = await mkdtemp(path.join(tmpdir(), "mc-home-"));
+  const root = path.join(home, "Library", "Application Support", "mission-control");
+  const task = makeTask({ id: "12345678-abcd" });
+  const original = path.join(root, "data", "state", "worktrees", "12345678abcd");
+  vi.stubEnv("HOME", home);
+  try {
+    await ensureHarnessRepository(root);
+    const target = worktreePathFor(root, task);
+    expect(target).toBe(path.join(home, ".local/share/mission-control/worktrees/12345678abcd"));
+    expect(worktreePathFor(home, task)).toBe(path.join(home, "data/state/worktrees/12345678abcd"));
+    await mkdir(original, { recursive: true });
+    expect(worktreePathFor(root, task)).toBe(original);
+    const repo = path.join(home, "repo");
+    await mkdir(repo);
+    await initGitRepo(repo);
+    const other = makeTask({ id: "abcdef12-3456", repoPath: repo, targets: [{ raw: repo, path: repo, kind: "directory" }] });
+    const collision = worktreePathFor(root, other);
+    await mkdir(collision, { recursive: true });
+    const unrelated = path.join(collision, "unrelated.txt");
+    await writeFile(unrelated, "preserve");
+    await expect(prepareWorkspace(other, { harnessRoot: root })).rejects.toThrow(/unregistered/i);
+    await cleanupWorkspace(other, { harnessRoot: root });
+    expect(await readFile(unrelated, "utf8")).toBe("preserve");
+  } finally {
+    vi.unstubAllEnvs();
+    await rm(home, { recursive: true, force: true });
+  }
 });

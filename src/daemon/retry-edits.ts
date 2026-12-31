@@ -18,15 +18,16 @@ import { smallText } from "../runners/small-text.ts";
 const exec = promisify(execFile);
 const changed = "The ticket workspace changed. Review the edits again before retrying.";
 
-async function snapshot(root: string, task: HarnessTask) {
+async function snapshot(root: string, task: HarnessTask, phase: "finished" | "settling" | "followup" = "finished") {
   const workflow = task.workflowRun;
   const active = task.activeSteeringAttempt;
   if (!workflow || !usesStructuredExecution(workflow) || task.pendingNativeHandoff ||
-      !active || active.phase !== "finished" || active.scopeChange || active.runId !== task.runId ||
+      !active || active.phase !== phase || active.scopeChange || active.runId !== task.runId ||
       active.stepId !== workflow.currentStepId || !task.repoPath || !task.branch?.startsWith("harness/")) return;
   const last = (await listAllRuns(root)).find(r => r.id === active.runId && r.taskId === task.id);
   // A completed provider turn can still leave the workflow blocked after its last follow-up.
-  if (!last || (last.status !== "blocked" && last.status !== "completed") ||
+  const restoring = phase === "followup" && active.checkpoint && last?.status === "interrupted" && !last.providerPid;
+  if (!last || (!restoring && last.status !== "blocked" && last.status !== "completed") ||
       last.authorResult || last.stepId !== active.stepId || !last.authorBaseline) return;
   const cwd = worktreePathFor(root, task);
   const directory = await lstat(cwd).catch((e: NodeJS.ErrnoException) => {
@@ -77,6 +78,41 @@ async function snapshot(root: string, task: HarnessTask) {
   return { token, files, data, gitDir, baseline, destination };
 }
 
+function editKey(files: { path: string; hash?: string | null }[]) {
+  return createHash("sha256").update(JSON.stringify(files.map(file => [file.path, file.hash ?? null]).sort())).digest("hex");
+}
+
+function workspaceFileKey(files: { path: string; mode?: number; hash?: string }[]) {
+  return createHash("sha256").update(JSON.stringify(files.map(file =>
+    [file.path, file.mode, file.hash]).sort())).digest("hex");
+}
+
+export async function workspaceCheckpoint(root: string, task: HarnessTask, phase: "settling" | "followup") {
+  const result = await snapshot(root, task, phase);
+  const workflow = task.workflowRun;
+  if (!result || !workflow) return;
+  return createHash("sha256").update(JSON.stringify({
+    task: task.id, workflow: workflow.workflowId, step: workflow.currentStepId,
+    plan: reviewPlanArtifact(workflow), policy: workflow.reviewPolicy, decision: workflow.planDecision,
+    contract: workflow.executionContract, contractBase: workflow.executionContractBaseRevision,
+    baseline: result.baseline, destination: result.destination, files: workspaceFileKey(result.files)
+  })).digest("hex");
+}
+
+export async function progressKey(root: string, task: HarnessTask, phase: "settling" | "followup") {
+  const result = await snapshot(root, task, phase);
+  if (!result) return;
+  if (editKey(result.files) === editKey(result.baseline.reviewedEdits ?? [])) return;
+  return workspaceFileKey(result.files);
+}
+
+export function reworkReviewId(task: HarnessTask): string | undefined {
+  const review = task.automatedReviewRevision;
+  const rework = task.reviewRemediation;
+  return review?.decision === "changes_requested" && rework?.reviewedRevision === review.revision &&
+    rework.authorStepId === task.workflowRun?.currentStepId ? review.runId : undefined;
+}
+
 // Keep the persisted block until the new run owns the task. Only the reviewed dispatch sees a runnable copy.
 export function retryTask(task: HarnessTask, retry: NonNullable<ProcessOptions["retryFrom"]>): HarnessTask | null {
   const active = task.activeSteeringAttempt;
@@ -84,10 +120,12 @@ export function retryTask(task: HarnessTask, retry: NonNullable<ProcessOptions["
       task.workflowRun?.currentStepId !== retry.stepId || task.pausedAt || task.interruptedAt ||
       active?.runId !== retry.runId || active.stepId !== retry.stepId || active.phase !== "finished" ||
       active.scopeChange || active.pauseRequestedAt) return null;
+  const reviewId = reworkReviewId(task);
   return {
     ...omitTaskKeys(task, ["blockedReason", "completedAt"]),
     resumeAttempts: retry.attempts,
-    resumeAttemptsStepId: retry.stepId
+    resumeAttemptsStepId: retry.stepId,
+    ...(reviewId ? { resumeAttemptsReviewRunId: reviewId } : {})
   };
 }
 

@@ -1,6 +1,8 @@
+import { pressureRetryIsWaiting } from "./pressure-retry.ts";
 import { reviewReworkIsPaused, REVIEW_REWORK_PAUSED } from "../core/review/rework.ts";
-import { checkRetry } from "./retry-edits.ts";
-import { isProviderStillRunning } from "../core/bootstrap/steering-recovery.ts";
+import { retryRejectedPlan } from "./plan-review.ts";
+import { checkRetry, reworkReviewId } from "./retry-edits.ts";
+import { isProviderStillRunning, recoverImplementationCheckpoint } from "../core/bootstrap/steering-recovery.ts";
 import { usesStructuredExecution } from "../core/workflows/review-policy.ts";
 import {
   inspectPostTurnGit,
@@ -79,7 +81,7 @@ export async function processNextApprovedTask(
   );
   const next = tasks.find((task, i) => {
     const workflow = workflows[i];
-    return workflow && !runningTaskIds.has(task.id) && isDaemonQueueCandidate(task, workflow);
+    return workflow && !runningTaskIds.has(task.id) && !pressureRetryIsWaiting(task) && isDaemonQueueCandidate(task, workflow);
   });
   if (!next) return null;
   return runTaskTurn(root, next.id, options);
@@ -95,7 +97,7 @@ export async function processAllApprovedTasks(
   );
   const candidates = tasks.filter((task, i) => {
     const workflow = workflows[i];
-    return workflow && !runningTaskIds.has(task.id) && isDaemonQueueCandidate(task, workflow);
+    return workflow && !runningTaskIds.has(task.id) && !pressureRetryIsWaiting(task) && isDaemonQueueCandidate(task, workflow);
   });
   const results: TurnSummary[] = [];
   for (const task of candidates) {
@@ -131,10 +133,16 @@ async function dispatchResume(
   if (!task) return null;
   if (!isTaskResumable(task)) return null;
   let resumeSteering: Partial<HarnessTask> = {};
-  if (usesStructuredExecution(task.workflowRun) && task.runId) {
-    const last = (await listAllRuns(root)).find(({ id }) => id === task.runId);
+  const runs = usesStructuredExecution(task.workflowRun) && task.runId ? await listAllRuns(root) : undefined;
+  if (runs) {
+    const last = runs.find(({ id }) => id === task.runId);
     if (last && isProviderStillRunning(last)) return null;
     const active = task.activeSteeringAttempt;
+    if (last?.status === "interrupted" && active?.phase === "finished" && active.progressKeys?.length &&
+        !last.providerPid && last.checkpointPending === undefined && !options?.retryToken) {
+      if (!await recoverImplementationCheckpoint(root, task, runs)) return null;
+      return runTaskTurn(root, task.id, options);
+    }
     if (last?.status === "paused" && last.observedAuthorEffect &&
         active?.runId === last.id && active.stepId === task.workflowRun?.currentStepId && !active.scopeChange) {
       resumeSteering = { activeSteeringAttempt: {
@@ -163,10 +171,17 @@ async function dispatchResume(
     currentStepId !== undefined && task.stageAgentOverrides?.[currentStepId] !== undefined;
   const unscopedLegacyAttempts =
     task.resumeAttemptsStepId == null && (task.resumeAttempts ?? 0) > 0 && !hasCurrentStepAgentOverride;
+  const reviewId = reworkReviewId(task);
   const sameStep =
     currentStepId !== undefined &&
+    (!reviewId || task.resumeAttemptsReviewRunId === reviewId) &&
     (task.resumeAttemptsStepId === currentStepId || unscopedLegacyAttempts);
-  const attempts =
+  await checkRetry(root, task, options?.retryToken);
+  const retries = options?.retryToken && (sameStep || reviewId) ? runs ?? await listAllRuns(root) : undefined;
+  const review = reviewId && retries?.find(run => run.taskId === task.id && run.id === reviewId);
+  const reviewedRetries = retries?.filter(run => run.taskId === task.id && run.stepId === currentStepId &&
+    run.metrics?.retry && run.authorBaseline?.reviewedEdits && (!review || run.startedAt >= review.startedAt)).length;
+  const attempts = reviewedRetries !== undefined ? reviewedRetries + 1 :
     currentStepId === undefined
       ? (task.resumeAttempts ?? 0) + 1
       : (sameStep ? (task.resumeAttempts ?? 0) : 0) + 1;
@@ -178,11 +193,13 @@ async function dispatchResume(
     );
     return null;
   }
-  await checkRetry(root, task, options?.retryToken);
   const attemptUpdates =
     currentStepId !== undefined
-      ? { resumeAttempts: attempts, resumeAttemptsStepId: currentStepId }
+      ? { resumeAttempts: attempts, resumeAttemptsStepId: currentStepId, ...(reviewId ? { resumeAttemptsReviewRunId: reviewId } : {}) }
       : { resumeAttempts: attempts };
+
+  const replanned = await retryRejectedPlan(root, task, attempts);
+  if (replanned !== undefined) return replanned ? runTaskTurn(root, taskId, options) : null;
 
   if (workflow && task.workflowRun && !usesStructuredExecution(task.workflowRun)) {
     const step = getCurrentStep(workflow, task.workflowRun);

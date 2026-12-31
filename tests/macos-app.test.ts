@@ -137,7 +137,7 @@ describe.skipIf(process.platform === "win32")("Mission Control macOS app", () =>
     const { menuAttention } = await import("../src/server/menu-status.ts");
     const now = new Date().toISOString();
     await writeFile(path.join(root, "data/state/runs.json"), JSON.stringify([{ id: "r", taskId: "t", status: "running" }]));
-    const task = { id: "t", links: [], title: "Test", runId: "r", startedAt: now, lastProgressAt: now };
+    const task = { id: "t", links: [], title: "Test", runId: "r", startedAt: new Date(Date.now() - 6 * 3600000).toISOString(), lastProgressAt: now };
     const file = path.join(root, "data/state/tasks.json");
     await writeFile(file, JSON.stringify([task]));
     expect(await menuAttention(root)).toBe("clear");

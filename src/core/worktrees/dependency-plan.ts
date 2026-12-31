@@ -61,7 +61,7 @@ export async function dependencyPlan(cwd: string): Promise<DependencyStep[]> {
   }
   const python = files.has(".python-version") ? [".python-version"] : [];
   if (files.has("pyproject.toml") && files.has("uv.lock")) {
-    steps.push({ inputs: ["pyproject.toml", "uv.lock", ...python], output: ".venv", commands: [["uv", "sync", "--locked"]] });
+    steps.push({ inputs: ["pyproject.toml", "uv.lock", ...python], output: ".venv", env: { UV_PYTHON_DOWNLOADS: "never" }, commands: [["uv", "sync", "--locked"]] });
   } else if (files.has("pyproject.toml") && files.has("poetry.lock")) {
     steps.push({ inputs: ["pyproject.toml", "poetry.lock", ...python], output: ".venv",
       env: { POETRY_VIRTUALENVS_IN_PROJECT: "true" }, commands: [["poetry", "install", "--no-interaction"]] });
@@ -84,8 +84,8 @@ export async function dependencyPlan(cwd: string): Promise<DependencyStep[]> {
     steps.push({ inputs: ["Gemfile", "Gemfile.lock"], output: "vendor/bundle",
       env: { BUNDLE_FROZEN: "true", BUNDLE_PATH: "vendor/bundle" }, commands: [["bundle", "install"]] });
   if (files.has("pom.xml"))
-    steps.push({ inputs: ["pom.xml"], commands: [[files.has("mvnw") ? "./mvnw" : "mvn", "-B", "dependency:go-offline"]] });
+    steps.push({ inputs: files.has("mvnw") ? ["pom.xml", "mvnw"] : ["pom.xml"], commands: [[files.has("mvnw") ? "./mvnw" : "mvn", "-B", "dependency:go-offline"]] });
   const gradle = ["build.gradle", "build.gradle.kts"].find((name) => files.has(name));
-  if (gradle) steps.push({ inputs: [gradle], commands: [[files.has("gradlew") ? "./gradlew" : "gradle", "--no-daemon", "dependencies"]] });
+  if (gradle) steps.push({ inputs: files.has("gradlew") ? [gradle, "gradlew"] : [gradle], commands: [[files.has("gradlew") ? "./gradlew" : "gradle", "--no-daemon", "dependencies"]] });
   return steps;
 }

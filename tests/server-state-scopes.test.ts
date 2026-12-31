@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { vi } from "vitest";
 import { onStateChange } from "../src/core/infra/state-bus.ts";
+import { changeHarnessSettings } from "../src/core/settings.ts";
 import { createRun } from "../src/core/tasks/runs.ts";
 import { stateDomains } from "../src/shared/state-scopes.ts";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -23,12 +24,14 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-it("returns only tasks and session indicators, including empty collections", async () => {
+it("returns tasks, activity thresholds and session indicators without run history", async () => {
+  const activityThresholds = { staleMs: 120000, longRunMs: 1800000 };
+  await changeHarnessSettings(root, current => ({ ...current, activityThresholds }));
   const app = createServer({ root, testMode: true });
   const { body } = await request(app).get(endpoint).query({ scope: "tasks" }).expect(200);
   expect(body).toEqual({
     snapshot: expect.any(String), part: 0, next: null,
-    data: { tasks: [], inflightTaskIds: [], interactiveSessions: [] }
+    data: { tasks: [], activityThresholds, inflightTaskIds: [], interactiveSessions: [] }
   });
 });
 

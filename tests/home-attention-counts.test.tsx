@@ -3,7 +3,8 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
-import { ui } from "../src/ui/app/state.ts";
+import { ticketSignal } from "../src/ui/features/tasks/detail/signal-state.ts";
+import { liveness, ui } from "../src/ui/app/state.ts";
 import type { AppState } from "../src/ui/app/types.ts";
 import { initialState } from "../src/ui/data/route-state.ts";
 import { readStatePages } from "../src/ui/data/state-pages.ts";
@@ -136,4 +137,34 @@ it("does not claim All clear after losing the backlog feed", async () => {
   updateChromeCounts();
   expect(document.querySelector("#homeView")?.textContent).toContain("Imports unavailable");
   expect(document.querySelector('[data-tone="clear"]')).toBeNull();
+});
+
+it("keeps a progressing ticket in Running across turns and asks for attention only when stale", async () => {
+  mountShell();
+  ui.tasksReady = true;
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  Object.assign(ui.data!, {
+    tasks: [{ id: "active", title: "Active", links: [], startedAt: ago(371), updatedAt: ago(0), lastProgressAt: ago(0),
+      currentActivity: "working", runId: "current", messages: [] }],
+    runs: [{ id: "current", taskId: "active", startedAt: ago(1), status: "running" }],
+    workflows: [{ id: "sample", steps: {} }], inflightTaskIds: ["active"]
+  });
+  const task = ui.data!.tasks[0]!;
+  updateChromeCounts();
+  expect(document.querySelector("#needChip")).toBeNull();
+  expect(liveness(task)?.level).toBe("active");
+  ui.data!.runs[0]!.startedAt = ago(30);
+  updateChromeCounts();
+  expect(document.querySelector("#needChip")).toBeNull();
+  expect(liveness(task)).toMatchObject({ level: "long", text: expect.stringContaining("30m") });
+  expect(ticketSignal(task).word).toBe("Running");
+  expect(document.querySelector("#runningChip")?.getAttribute("aria-label")).toBe("1 running. Show list");
+  const data = { tasks: [{ ...task, lastProgressAt: ago(3) }], inflightTaskIds: ["active"], interactiveSessions: [],
+    activityThresholds: { staleMs: 120000, longRunMs: 1800000 } };
+  vi.stubGlobal("fetch", async () => Response.json({ data, snapshot: "home", part: 0, next: null }));
+  const merge = await readStatePages(["tasks"], new AbortController().signal);
+  ui.data = merge({ ...ui.data!, runs: [] }, ["tasks"]);
+  checkCount(1);
+  expect(document.querySelector("#runningChip")).toBeNull();
+  expect(ticketSignal(ui.data.tasks[0]!)).toMatchObject({ word: "Needs you", tone: "need", attn: "degraded" });
 });

@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 
 import { resolveLaunchByIds } from "../core/agents/config/launch.ts";
 import { routeIdentity } from "../core/agents/config/profile.ts";
+import { localReviewGuidance } from "../core/review/profiles.ts";
+import { reviewBeforePushForWorkflow } from "../core/workflows/local-review.ts";
 import { parseReviewerVerdict } from "../core/review/code-review.ts";
 import { canRetryReviewRole, createReviewTeamSnapshot, recoverReviewTeamRun, runReviewTeam, type ReviewTeamConfig, type ReviewTeamRoleResult, type ReviewTeamRun, type ReviewTeamVerdict } from "../core/review/review-team.ts";
 import { getTask, updateTask } from "../core/tasks/tasks.ts";
@@ -74,7 +76,7 @@ function asTeamVerdict(reply: string): ReviewTeamVerdict {
   };
 }
 
-function promptForRole(task: { title: string; description: string }, candidate: { baseRevision: string; candidateRevision: string; diff: string }, config: ReviewTeamConfig["roles"][number], skills: string[]): string {
+function promptForRole(task: { title: string; description: string }, candidate: { baseRevision: string; candidateRevision: string; diff: string }, config: ReviewTeamConfig["roles"][number], skills: string[], localReview: boolean): string {
   return "## Ticket\n\n" + task.title + "\n\n" + task.description + "\n\n" +
     "## Frozen candidate\n\nBase revision: " + candidate.baseRevision + "\nCandidate revision: " + candidate.candidateRevision +
     "\n\n```diff\n" + candidate.diff + "\n```\n\n" +
@@ -82,6 +84,7 @@ function promptForRole(task: { title: string; description: string }, candidate: 
     (skills.length ? skills.join("\n\n") + "\n\n" : "") +
     "## Permitted evidence\n\n" + config.permittedEvidence.map(evidence => "- " + evidence).join("\n") + "\n\n" +
     "## Review rules\n\nReview only the candidate diff, base revision, ticket and skill instructions listed above. Do not inspect workspace files, memory, author messages or sibling results. Anchor actionable findings to changed lines and quote evidence verbatim. Return incomplete when required evidence is missing. Do not modify or publish changes.\n\n" +
+    (localReview ? localReviewGuidance("specialist") + "\n\n" : "") +
     "## Output format\n\nReply with a fenced JSON object using this schema.\n\n" + JSON_FENCE + "json\n" +
     "{\n  \"decision\": \"approve\" | \"request_changes\" | \"incomplete\",\n  \"summary\": \"one sentence\",\n  \"comments\": [{ \"severity\": \"CRITICAL|HIGH|MEDIUM|LOW\", \"category\": \"BUG|TEST_COVERAGE\", \"confidence\": 0.9, \"title\": \"short title\", \"rationale\": \"impact\", \"evidence\": \"verbatim candidate evidence\", \"file_path\": \"path\", \"start_line\": 1, \"fix_hint\": \"optional\" }],\n  \"advisories\": [],\n  \"coverage_gaps\": []\n}\n" + JSON_FENCE + "\n\nApprove only when there are no actionable comments and no coverage gaps.";
 }
@@ -223,7 +226,8 @@ export class ReviewTeamRunner implements AgentRunner {
             ...(request.harnessRoot && { harnessRoot: request.harnessRoot }),
             ...(request.onActivity && { onActivity: request.onActivity }),
             mode: "plan",
-            prompt: promptForRole(task, candidatePrompt, role, this.skillContent[role.id] ?? []),
+            prompt: promptForRole(task, candidatePrompt, role, this.skillContent[role.id] ?? [],
+              reviewBeforePushForWorkflow(workflow)?.reviewStepId === "review"),
             turnNumber: 1,
             label: "review-" + role.id,
             runId: roleRunId,

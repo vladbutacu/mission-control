@@ -108,6 +108,8 @@ describe("worktree lifecycle", () => {
   });
 
   it("removes orphan worktrees that have no matching task", async () => {
+    const unrelated = path.join(root, "data", "state", "worktrees", "unrelated");
+    await mkdir(unrelated, { recursive: true });
     const orphanId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
     const worktreeDir = worktreePathFor(root, { id: orphanId } as HarnessTask);
     const branch = `harness/${orphanId.replace(/-/g, "").slice(0, 12)}`;
@@ -124,6 +126,7 @@ describe("worktree lifecycle", () => {
       })
     ]);
     await expect(access(worktreeDir)).rejects.toThrow();
+    await access(unrelated);
   });
 
   it("backfills mergeRequest from branch lookup and cleans after merge", async () => {
