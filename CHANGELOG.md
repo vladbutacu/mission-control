@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.26.3
+
+### Patch Changes
+
+- 185b290: Long-running tickets with recent activity stay in Running. The dashboard and macOS menu only flag an active turn as stalled when it stops reporting progress.
+- 36f27ff: Mission Control blocks startup during self-updates and checks that SQLCipher loads and a terminal can open before reporting success.
+- 185b290: Mission Control can resume unfinished local implementations automatically when the agent reports progress and the workspace contains new edits. Repeated edits stop for inspection. Setup retries no longer consume the allowance for reviewed edits.
+  
+  When verification times out under heavy host load, Mission Control can wait for load to ease and retry once on the same saved edits. The agent must report passing results for the deferred checks before submitting.
+  
+  When a reviewer requests changes, the author receives the task, saved plan, loaded skill and findings together. Retries for that review start with a fresh allowance.
+  
+  Local reviewers report checks that require a published PR and later manual verification separately. Missing evidence required for local review still blocks publication.
+- 02beb5d: Open Sam and Needs you from the optional macOS menu bar companion, configure separate shortcuts, and review quick capture drafts before sending.
+- 185b290: Mission Control can recover a verified implementation checkpoint after a restart before setup starts. It stops for inspection if the workspace changed.
+- 185b290: Plan review sends new findings back to the planner automatically. If a rejected plan or the same findings recur, the ticket asks for your input.
+- 02beb5d: Continue code review while revisions advance and reviewers identify new issues. Pause for a decision when the work or findings repeat.
+- 185b290: Mission Control verifies project tools before installing dependencies and uses the selected versions for agent turns and checks. New macOS worktrees use a path without spaces to support native builds.
+
 ## 0.26.2
 
 ### Patch Changes
