@@ -1,3 +1,4 @@
+import { PrRefresh } from "../../pr-refresh.js";
 import { useState } from "preact/hooks";
 import { relativeTime, ui } from "@ui/app/state.js";
 import { taskPmStatus } from "@ui/app/task-status.js";
@@ -85,6 +86,7 @@ export function TicketProperties({ task }: { task: HarnessTask }) {
             </button></dd>
           </> : null}
           <RequestProperty task={task} />
+          <PrRefresh task={task} />
           {approved ? <>
             <dt>Plan</dt>
             <dd><button type="button" class="tk-property" aria-haspopup="dialog" onClick={() => setOpen(true)}>

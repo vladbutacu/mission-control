@@ -106,6 +106,7 @@ The dashboard and browser devtools probe use paths outside `/api`. The `Input` c
 | GET | `/api/history` | query `pageSize` (1 to 100, default 50), opaque `cursor`, `taskId`, `projectId`, and `runId`, optional | Newest-first installation history page with task metadata and continuation cursor | 400 invalid cursor |
 | GET | `/api/tasks/:id/revision-evidence` | Task ID | Saved revision checks and delivery history | 404 no linked change, 409 link changed |
 | POST | `/api/tasks/:id/revision-evidence` | Task ID | Refresh provider evidence. Read failures return saved history with an error | 404 no linked change, 409 link changed |
+| POST | `/api/tasks/:id/refresh-pr` | Task ID | Refresh the linked PR or MR without starting an agent. Returns `{ outcome }` with `open`, `closed`, `merged`, `unknown` or `skipped`. A confirmed merge completes the ticket. | 404 missing task |
 | GET | `/api/tasks/:id/review-team` | Ticket ID | Review team preview with configuration and reference | 404 missing ticket, 409 unavailable |
 | POST | `/api/tasks/:id/review-team` | Ticket ID and preview `ref` | Pinned review configuration | 400 missing reference, 404 missing ticket, 409 changed or running |
 | POST | `/api/tasks/:id/execution-budget` | Task ID, `policy` and operator `reason` | Updated task with recorded limits and reason | 400 invalid budget or task state |

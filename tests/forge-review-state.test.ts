@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 import { createTask, getTask, updateTask } from "../src/core/tasks/tasks.ts";
-import { recordForgeReviewSnapshot, refreshTaskForgeReview } from "../src/core/tasks/forge-review.ts";
+import { observeForgeReview, recordForgeReviewSnapshot, refreshTaskForgeReview } from "../src/core/tasks/forge-review.ts";
 import type { HarnessTask } from "../src/core/types.ts";
 import type { MergeRequestReviewSnapshot } from "../src/core/merge-request/types.ts";
 
@@ -64,6 +64,32 @@ describe("forge review task state", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
     await recordForgeReviewSnapshot(root, task.id, snapshot());
     expect(await getTask(root, task.id)).toEqual(merged);
+  });
+
+  it("observes requested changes without routing or starting work on a manual refresh", async () => {
+    const task = await readyTask();
+    const request = snapshot({
+      reviews: [{ id: "review-manual", reviewerId: "reviewer-1", state: "changes_requested", revision: "revision-2", body: "Fix the edge case." }],
+      changesRequested: true
+    });
+    await updateTask(root, task.id, current => ({ ...current, forgeReview: observeForgeReview(current, request, request.checkedAt) }));
+    const stored = await getTask(root, task.id);
+    expect(stored?.forgeReview?.status).toBe("changes_requested");
+    expect(stored?.forgeReview?.processedReviewIds).toBeUndefined();
+    expect(stored?.workflowRun).toEqual(task.workflowRun);
+    expect(stored?.messages).toEqual(task.messages);
+    expect(stored?.steeringCommands).toEqual(task.steeringCommands);
+  });
+
+  it("ignores an older daemon response after an operator observed newer feedback", async () => {
+    const task = await readyTask();
+    await updateTask(root, task.id, current => ({ ...current, forgeReview: observeForgeReview(current, snapshot(), snapshot().checkedAt) }));
+    const saved = await recordForgeReviewSnapshot(root, task.id, snapshot({
+      reviews: [{ id: "obsolete", reviewerId: "reviewer", state: "changes_requested", revision: "revision-2" }],
+      changesRequested: true
+    }), { startedAt: "2026-11-30T11:59:59.000Z" });
+    expect(saved.forgeReview?.status).toBe("ready");
+    expect(saved.workflowRun).toEqual(task.workflowRun);
   });
 
   it("routes an exact human changes request through the daemon queue once", async () => {

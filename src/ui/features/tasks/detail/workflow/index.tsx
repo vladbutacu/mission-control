@@ -10,6 +10,7 @@ import { errorToast, toast } from "@ui/overlays/toast.js";
 import { TerminalPane } from "@ui/shared/components/terminal-pane.js";
 import type { HarnessTask } from "@ui/app/types.js";
 
+import { PrRefresh } from "../pr-refresh.js";
 import { TicketHeader } from "../header.js";
 import { retryInfo, retryLabel } from "../retry.js";
 import { ticketSignal, stepLabel } from "../signal-state.js";
@@ -121,7 +122,10 @@ export function WorkflowPane({
     return (
       <div class="tk">
         <TicketHeader task={task} signal={signal} routing={null} onOpenDetails={openDetails} />
-        <div class="wf-empty"><p>No workflow run is attached to this task.</p></div>
+        <div class="wf-empty">
+          <p>No workflow run is attached to this task.</p>
+          {task.mergeRequest && <dl class="tk-dl"><PrRefresh task={task} /></dl>}
+        </div>
         {details}
       </div>
     );

@@ -99,6 +99,8 @@ export function StepChat({
   const atGate = isPlanDecisionPending(task, stepId);
   const retry = retryInfo(task, stepId);
   const feedback = task.reviewRemediation;
+  const atHandoff = Boolean(task.mergeRequest && stepId === "handoff" &&
+    task.workflowRun?.currentStepId === stepId);
   const canSend = (isActive || steerable) && !atGate && !task.resolution;
   const staleDraft = Boolean(draft && !draftMatches(draftTarget, currentTarget));
 
@@ -153,14 +155,14 @@ export function StepChat({
     textRef.current?.focus();
   }
 
-  const placeholder = planChange
+  const placeholder = atHandoff && !steerable ? "Optional message…" : planChange
     ? "What should change in the plan?"
     : `Message${recipient ? ` ${recipient}` : ""} about ${stepLabel(stepId)}…`;
   const fieldId = `tk-msg-${stepId}`;
   const readOnlyNote = atGate
     ? "To reply, use Request changes in the header."
     : task.resolution
-      ? "This ticket is finished. Requeue to reopen it."
+      ? task.mergeRequest ? "This ticket is finished." : "This ticket is finished. Requeue to reopen it."
       : "You can reply when this step runs.";
 
   return (
@@ -271,7 +273,7 @@ export function StepChat({
                   </button>
                 ) : null}
                 <button class="btn btn-primary" type="submit" disabled={uploading || staleDraft}>
-                  {planChange ? "Send plan change" : "Send to agent"}
+                  {atHandoff && !steerable ? "Send message" : planChange ? "Send plan change" : "Send to agent"}
                 </button>
               </span>
             </div>
