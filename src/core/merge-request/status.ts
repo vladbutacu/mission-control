@@ -55,7 +55,7 @@ export function describeMergeFailure(reason: MergeStateFailureReason, detail?: s
 
 interface GithubPullStatus {
   state: string;
-  merged: boolean;
+  merged?: boolean;
 }
 
 interface GitlabMergeRequestStatus {
@@ -115,11 +115,13 @@ export async function getMergeRequestState(options: ForgeAccess & {
         return { state: null, reason: "api_error", detail: String(response.status) };
       }
       const pull = (await response.json()) as GithubPullStatus;
-      if (pull.merged === true && pull.state === "closed") return { state: "merged" };
-      if (pull.merged !== false || (pull.state !== "open" && pull.state !== "closed")) {
-        return { state: null, reason: "api_error", detail: "Invalid GitHub PR state" };
+      if (pull.state === "open" && (pull.merged === undefined || pull.merged === false)) {
+        return { state: "open" };
       }
-      return { state: pull.state };
+      if (pull.state === "closed" && typeof pull.merged === "boolean") {
+        return { state: pull.merged ? "merged" : "closed" };
+      }
+      return { state: null, reason: "api_error", detail: "Invalid GitHub PR state" };
     }
 
     const projectId = encodeURIComponent(repo.slug);
