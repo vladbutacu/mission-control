@@ -196,6 +196,28 @@ it("keeps settling work out of menu attention until it is ready for review", asy
   }
 });
 
+it("reports an incomplete settling attempt instead of treating its missing run ID as a match", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mc-menu-invalid-steering-"));
+  try {
+    await ensureHarnessRepository(root);
+    const task = {
+      id: "review", title: "Review", agent: "test", links: [],
+      workflowRun: { workflowId: "code-feature-v3", currentStepId: "implement", stepApprovals: {} },
+      activeSteeringAttempt: { phase: "settling", stepId: "implement" },
+      forgeReview: { status: "ready", number: 1, checkedAt: "2026-01-01T00:00:00Z" }
+    };
+    const tasks = join(root, "data/state/tasks.json");
+    await writeFile(tasks, JSON.stringify([task]));
+    expect(await menuAttention(root)).toBe("stale");
+    await writeFile(tasks, JSON.stringify([task, { id: "blocked", title: "Blocked", agent: "test", links: [], blockedReason: "Blocked" }]));
+    expect(await menuAttention(root)).toBe("pending-incomplete");
+    await writeFile(tasks, JSON.stringify([{ ...task, activeSteeringAttempt: undefined }]));
+    expect(await menuAttention(root)).toBe("pending");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 it("does not report clear when the required task store is corrupt or missing, and recovers", async () => {
   const root = await mkdtemp(join(tmpdir(), "mc-menu-tasks-"));
   try {
@@ -238,7 +260,24 @@ it("keeps valid pending work visible when another task has malformed attention s
     const tasks = join(root, "data/state/tasks.json");
     const base = { id: "bad", title: "Task", agent: "test", links: [] };
     const pending = { ...base, id: "pending", blockedReason: "Blocked" };
+    const run = { workflowId: "code-feature-v3", currentStepId: "plan", stepApprovals: {} };
+    const merge = { provider: "github", url: "https://github.com/org/repo/pull/1", number: 1 };
     for (const invalid of [
+      { activeSteeringAttempt: { phase: "settling", runId: "run" } },
+      { activeSteeringAttempt: { phase: "invalid", runId: "run", stepId: "plan" } },
+      { mergeRequest: { ...merge, state: "invalid" } },
+      { mergeRequest: { ...merge, mergedAt: true } },
+      { mergeRequest: { ...merge, mergedAt: "not-a-date" } },
+      { mergeRequest: {} },
+      { mergeRequest: "invalid" },
+      { workflowRun: { ...run, stepApprovals: { plan: { stepId: "plan", status: "invalid" } } } },
+      { workflowRun: { ...run, stepApprovals: { plan: null } } },
+      { workflowRun: { ...run, executionPolicy: { version: "1" } } },
+      { workflowRun: { ...run, planQuestion: true } },
+      { workflowRun: { ...run, reviewPolicy: { reviewStepId: 1 } } },
+      { reviewState: "invalid" },
+      { turnCount: "1" },
+      { messages: [{ author: "invalid", body: "Message" }] },
       { workflowRun: { workflowId: "code-feature-v3", currentStepId: "plan", stepApprovals: null } },
       { workflowRun: { workflowId: "code-feature-v3", currentStepId: "plan", stepApprovals: {}, completedSteps: "plan" } },
       { messages: "invalid" },
@@ -249,12 +288,19 @@ it("keeps valid pending work visible when another task has malformed attention s
       { artifactHandoff: { status: ["pending"] } },
       { artifactHandoff: { status: "invalid" } },
       { upstream: { closedAt: true } },
+      { upstream: { closedAt: "not-a-date" } },
       { workflowRun: { workflowId: "code-feature-v3", currentStepId: "plan", stepApprovals: {}, planDecision: { status: ["pending"] } } },
       { workflowRun: { workflowId: "code-feature-v3", currentStepId: "plan", stepApprovals: {}, planDecision: { status: "invalid" } } }
     ]) {
+      await writeFile(tasks, JSON.stringify([{ ...base, ...invalid }]));
+      expect(await menuAttention(root), JSON.stringify(invalid)).toBe("stale");
       await writeFile(tasks, JSON.stringify([{ ...base, ...invalid }, pending]));
-      expect(await menuAttention(root)).toBe("pending-incomplete");
+      expect(await menuAttention(root), JSON.stringify(invalid)).toBe("pending-incomplete");
     }
+    await writeFile(tasks, JSON.stringify([{ ...base, mergeRequest: { ...merge, state: "open" } }]));
+    expect(await menuAttention(root)).toBe("pending");
+    await writeFile(tasks, JSON.stringify([{ ...base, resolution: "completed", mergeRequest: { ...merge, state: "merged", mergedAt: "2026-01-01T00:00:00Z" } }]));
+    expect(await menuAttention(root)).toBe("clear");
   } finally {
     await rm(root, { recursive: true, force: true });
   }

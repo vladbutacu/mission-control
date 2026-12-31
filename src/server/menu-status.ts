@@ -40,6 +40,10 @@ export async function menuAttention(root: string) {
   const active = new Set(inflight);
   const now = Date.now();
   for (const task of tasks) {
+    const run = task.workflowRun;
+    const workflow = workflows.value.get(run?.workflowId ?? DEFAULT_WORKFLOW_ID);
+    const validStep = workflow && (!run || Object.hasOwn(workflow.steps, run.currentStepId));
+    if (hasActiveReviewWork(task) && !validStep) stale = true;
     if (needsArtifactReview(task)) { pending = true; continue; }
     if (taskIsProcessing(task)) continue;
     if (needsPlanReview(task) || needsForgeReview(task) || (hasActiveReviewWork(task) && isMergePending(task))) { pending = true; continue; }
@@ -55,9 +59,7 @@ export async function menuAttention(root: string) {
       pending = true;
       continue;
     }
-    const workflow = workflows.value.get(task.workflowRun?.workflowId ?? DEFAULT_WORKFLOW_ID);
-    if (!workflow) { stale = true; continue; }
-    if (replyOrReviewStatus(task, workflow)) pending = true;
+    if (validStep && replyOrReviewStatus(task, workflow)) pending = true;
   }
   if (pending) return stale ? "pending-incomplete" : "pending";
   return stale ? "stale" : "clear";
@@ -76,25 +78,49 @@ function isMenuTask(value: unknown): value is HarnessTask {
   const run = task["workflowRun"];
   if (run !== undefined && (!isRecord(run) || typeof run["workflowId"] !== "string" ||
       typeof run["currentStepId"] !== "string" || !isRecord(run["stepApprovals"]) ||
+      Object.entries(run["stepApprovals"]).some(([stepId, approval]) => !isRecord(approval) ||
+        approval["stepId"] !== stepId || !optionalStatus(approval, ["pending", "approved", "skipped"])) ||
       !optionalStatus(run["planDecision"], ["pending", "approved", "changes_requested"]) ||
+      (run["executionPolicy"] !== undefined && (!isRecord(run["executionPolicy"]) || run["executionPolicy"]["version"] !== 1)) ||
+      (run["planQuestion"] !== undefined && typeof run["planQuestion"] !== "string") ||
+      (run["reviewPolicy"] !== undefined && (!isRecord(run["reviewPolicy"]) ||
+        (run["reviewPolicy"]["reviewStepId"] !== undefined && typeof run["reviewPolicy"]["reviewStepId"] !== "string"))) ||
       (run["completedSteps"] !== undefined && (!Array.isArray(run["completedSteps"]) ||
         run["completedSteps"].some(step => typeof step !== "string"))))) return false;
+  const attempt = task["activeSteeringAttempt"];
+  if (attempt !== undefined && (!isRecord(attempt) ||
+      typeof attempt["runId"] !== "string" || !attempt["runId"] ||
+      typeof attempt["stepId"] !== "string" || !attempt["stepId"] ||
+      !["open", "settling", "followup", "finished"].includes(attempt["phase"] as string))) return false;
+  const merge = task["mergeRequest"];
+  if (merge !== undefined && (!isRecord(merge) ||
+      !["github", "gitlab"].includes(merge["provider"] as string) ||
+      typeof merge["url"] !== "string" || !merge["url"] ||
+      typeof merge["number"] !== "number" || !Number.isSafeInteger(merge["number"]) || merge["number"] <= 0 ||
+      (merge["state"] !== undefined && !["open", "merged", "closed"].includes(merge["state"] as string)) ||
+      !optionalDate(merge["mergedAt"]))) return false;
+  if (task["reviewState"] !== undefined && !["none", "approved", "changes_requested"].includes(task["reviewState"] as string)) return false;
+  if (task["turnCount"] !== undefined && (typeof task["turnCount"] !== "number" ||
+      !Number.isSafeInteger(task["turnCount"]) || task["turnCount"] < 0)) return false;
   if (!optionalStatus(task["forgeReview"], ["ready", "changes_requested", "changes_requested_stale",
     "changes_requested_unverified", "not_ready", "unknown"]) ||
       !optionalStatus(task["artifactHandoff"], ["pending", "acknowledged"]) ||
       (task["upstream"] !== undefined && (!isRecord(task["upstream"]) ||
-        (task["upstream"]["closedAt"] !== undefined && typeof task["upstream"]["closedAt"] !== "string")))) return false;
+        !optionalDate(task["upstream"]["closedAt"])))) return false;
   if (task["messages"] !== undefined && (!Array.isArray(task["messages"]) ||
-      task["messages"].some(message => !isRecord(message) || typeof message["author"] !== "string" || typeof message["body"] !== "string"))) return false;
+      task["messages"].some(message => !isRecord(message) ||
+        !["operator", "agent", "system"].includes(message["author"] as string) || typeof message["body"] !== "string"))) return false;
   if (["blockedReason", "pausedAt", "interruptedAt", "runId", "startedAt", "lastProgressAt"].some(
     key => task[key] !== undefined && typeof task[key] !== "string"
   )) return false;
-  if (["startedAt", "lastProgressAt"].some(key =>
-    typeof task[key] === "string" && !Number.isFinite(Date.parse(task[key]))
-  )) return false;
+  if (["startedAt", "lastProgressAt", "pausedAt", "interruptedAt"].some(key => !optionalDate(task[key]))) return false;
   return typeof task["id"] === "string" && typeof task["title"] === "string" && typeof task["agent"] === "string" &&
     Array.isArray(task["links"]) && (task["resolution"] === undefined ||
       ["completed", "cancelled", "superseded", "wont_do"].includes(task["resolution"] as string));
+}
+
+function optionalDate(value: unknown): boolean {
+  return value === undefined || (typeof value === "string" && Number.isFinite(Date.parse(value)));
 }
 
 function optionalStatus(value: unknown, statuses: string[]): boolean {

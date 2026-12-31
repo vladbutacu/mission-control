@@ -146,6 +146,28 @@ it("matches dashboard reply classification through the authenticated attention e
   }
 });
 
+it("reports unknown workflow steps as incomplete through authenticated attention polling", async () => {
+  const { root, start } = await fixture();
+  const { api, token } = await start();
+  const tasks = join(root, "data/state/tasks.json");
+  const task = {
+    id: "unknown", title: "Task", agent: "test", links: [],
+    workflowRun: { workflowId: "code-feature-v3", currentStepId: "missing-step", completedSteps: [], stepApprovals: {} }
+  };
+  const status = async () => (await api.get("/api/menu-attention").auth(token, { type: "bearer" }).expect(200)).body.status;
+  for (const step of ["missing-step", "constructor"]) {
+    const unknown = { ...task, workflowRun: { ...task.workflowRun, currentStepId: step } };
+    await writeFile(tasks, JSON.stringify([unknown]));
+    expect(await status()).toBe("stale");
+    await writeFile(tasks, JSON.stringify([unknown, { id: "blocked", title: "Blocked", agent: "test", links: [], blockedReason: "Blocked" }]));
+    expect(await status()).toBe("pending-incomplete");
+    await writeFile(tasks, JSON.stringify([{ ...unknown, forgeReview: { status: "ready" } }]));
+    expect(await status()).toBe("pending-incomplete");
+  }
+  await writeFile(tasks, JSON.stringify([{ ...task, workflowRun: { ...task.workflowRun, currentStepId: "implement" } }]));
+  expect(await status()).toBe("clear");
+});
+
 it("polls authenticated attention without changing the service or exposing credentials", async () => {
   const { root, start, tokenPath } = await fixture();
   const { origin } = await start();

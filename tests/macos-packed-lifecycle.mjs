@@ -85,6 +85,10 @@ const waitForStatus = async expected => {
   }
   throw Error(`Expected menu status ${expected}, received ${actual}`);
 };
+const seedPendingReview = () => writeFile(path.join(root, "data", "state", "tasks.json"), JSON.stringify([{
+  id: "native-upgrade-review", title: "Synthetic review", agent: "test", links: [],
+  resolution: "completed", artifactHandoff: { status: "pending" }
+}]));
 const preference = key => Number(run("/usr/bin/defaults", ["read", preferencesDomain, key]).trim());
 const setPreference = (key, value) => run("/usr/bin/defaults", ["write", preferencesDomain, key, "-int", String(value)]);
 const packageRoot = path.dirname(path.dirname(entry));
@@ -138,6 +142,7 @@ try {
   const previousMenu = createHash("sha256").update(await readFile(menuBinary)).digest("hex");
   const marker = path.join(root, "upgrade-preservation.txt");
   await writeFile(marker, "synthetic runtime data");
+  await seedPendingReview();
   const registeredConfig = await readFile(path.join(app, "Contents", "Resources", "service.json"), "utf8");
   cli("app", "menu-off");
   launchctl("bootout", `${domain}/${label}`);
@@ -157,7 +162,7 @@ try {
   assert.equal(await readFile(marker, "utf8"), "synthetic runtime data");
   assert.equal(await readFile(path.join(app, "Contents", "Resources", "service.json"), "utf8"), registeredConfig);
   console.log("Orderly upgrade replaced the server and companion and preserved runtime data.");
-  assert.match(cli("app", "menu-status").trim(), /^(pending|pending-incomplete|clear|stale)$/);
+  await waitForStatus("pending");
   launchctl("bootout", `${domain}/${label}`);
   assert.equal(cli("app", "menu-status").trim(), "offline");
   cli("app", "menu-off");
@@ -177,10 +182,7 @@ try {
   cli("app", "install");
   installed = true;
   const oldService = await serverInfo();
-  await writeFile(path.join(root, "data", "state", "tasks.json"), JSON.stringify([{
-    id: "native-upgrade-review", title: "Synthetic review", agent: "test", links: [],
-    resolution: "completed", artifactHandoff: { status: "pending" }
-  }]));
+  await seedPendingReview();
   setPreference("shortcut", 2);
   setPreference("decisionsShortcut", 3);
   cli("app", "menu");
