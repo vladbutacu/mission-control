@@ -3,6 +3,7 @@ name: macOS
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -19,7 +20,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - name: Record checkout revision
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          actual=$(git rev-parse HEAD)
+          echo "macOS verification revision: $actual"
+          test "$actual" = "$EXPECTED_SHA"
+          sw_vers
       - name: Setup Node 22
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -27,6 +37,37 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci --prefer-offline
+      - name: Check out previous release for upgrade verification
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 3c9bd71dbd830ee0b3801d744aacf5131a421020
+          path: .upgrade-fixture
+          persist-credentials: false
+      - name: Build previous release package
+        working-directory: .upgrade-fixture
+        run: |
+          test "$(git rev-parse HEAD)" = "3c9bd71dbd830ee0b3801d744aacf5131a421020"
+          echo "Previous release revision: $(git rev-parse HEAD)"
+          node -p '"Previous package version: " + require("./package.json").version'
+          npm ci --prefer-offline
+          npm run build
+          npm run build:server
+          mkdir -p "$RUNNER_TEMP/mission-control-upgrade"
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/mission-control-upgrade"
+      - name: Remove previous release checkout
+        run: rm -rf .upgrade-fixture
       - name: Exercise platform-specific assistant behavior
         run: node .agents/skills/isolated-test-gate/scripts/run.mjs focus tests/assistant-*.test.ts tests/assistant-*.test.tsx
+      - name: Install browser engines
+        run: npx playwright install chromium webkit
+      - name: Build dashboard for browser verification
+        run: |
+          npm run build
+          npm run build:server
+      - name: Exercise private launch and native shortcuts
+        env:
+          MC_BROWSER_TEST: "1"
+        run: npx vitest run tests/macos-menu-browser.test.ts tests/macos-shortcuts.test.ts
+      - name: Exercise packaged macOS lifecycle
+        run: node tests/macos-packed-lifecycle.mjs
       - run: npm run test:packed

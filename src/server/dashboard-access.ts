@@ -31,6 +31,16 @@ async function requirePrivate(path: string, directory: boolean) {
   }
 }
 
+export async function readInstallationToken(root: string) {
+  const dir = join(root, "data", "auth");
+  const path = join(dir, "token");
+  await requirePrivate(dir, true);
+  await requirePrivate(path, false);
+  const token = await readFile(path, "utf8");
+  if (!/^[\w-]{43}$/.test(token)) throw Error("Invalid Mission Control API token file.");
+  return token;
+}
+
 async function installationToken(root: string) {
   const dir = join(root, "data", "auth");
   await mkdir(dir, { recursive: true, mode: 0o700 });
@@ -41,14 +51,12 @@ async function installationToken(root: string) {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
   }
-  await requirePrivate(path, false);
-  const token = await readFile(path, "utf8");
-  if (!/^[\w-]{43}$/.test(token)) throw Error("Invalid Mission Control API token file.");
-  return token;
+  return readInstallationToken(root);
 }
 
 export function dashboardAccess(root: string) {
   const sessions = new Set<string>();
+  const launchProofs = new Map<string, number>();
 
   function issueSession() {
     const id = randomUUID();
@@ -73,7 +81,7 @@ export function dashboardAccess(root: string) {
 <input type="hidden" name="code" value="${next}"><button>Open Mission Control</button></form>
 <script>
 const destination = location.hash.slice(1);
-if (destination === "sam" || destination === "capture") document.forms[0].elements.destination.value = destination;
+if (destination === "sam" || destination === "capture" || destination === "needs-you") document.forms[0].elements.destination.value = destination;
 document.forms[0].submit()
 </script>`;
     try {
@@ -122,10 +130,35 @@ document.forms[0].submit()
         // Consume before yielding so concurrent submissions cannot both succeed.
         code = "";
         void rotate().then(() => {
-          res.cookie(cookie, issueSession(), { path: "/api", httpOnly: true, sameSite: "strict" });
+          const proof = secret();
+          launchProofs.set(proof, Date.now() + 60_000);
+          if (launchProofs.size > 32) launchProofs.delete(launchProofs.keys().next().value!);
           const destination = req.body?.destination;
-          res.redirect(303, destination === "capture" ? "/#/assistant?capture=1" : destination === "sam" ? "/#/assistant?menu=1" : "/");
+          const target = destination === "capture" ? "/#/assistant?capture=1" : destination === "sam" ? "/#/assistant?menu=1" : destination === "needs-you" ? "/#/home" : "/";
+          res.type("html").send(`<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer">
+<title>Mission Control</title><p id="status">Opening Mission Control...</p>
+<script>
+const proof = "${proof}";
+fetch("/api/auth/launch", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ proof }) })
+  .then(response => { if (!response.ok) throw new Error(); location.replace(${JSON.stringify(target)}); })
+  .catch(() => { document.getElementById("status").textContent = "Reopen Mission Control to sign in."; });
+</script>`);
         }).catch(() => res.status(503).send("Restart Mission Control to sign in."));
+      });
+    });
+    outer.post("/api/auth/launch", signIn, (req, res) => {
+      res.set("Cache-Control", "no-store");
+      if (req.headers.origin !== "http://" + host || req.headers["sec-fetch-site"] === "cross-site") return res.status(403).end();
+      parse(req, res, (error?: unknown) => {
+        const proof = req.body?.proof;
+        const expires = typeof proof === "string" ? launchProofs.get(proof) : undefined;
+        if (typeof proof === "string") launchProofs.delete(proof);
+        if (error || !expires || expires < Date.now()) return res.status(403).end();
+        const value = req.headers.cookie?.split(/;\s*/).find(item => item.startsWith(cookie + "="));
+        if (!value || !sessions.has(hash("sha256", value.slice(cookie.length + 1)))) {
+          res.cookie(cookie, issueSession(), { path: "/api", httpOnly: true, sameSite: "strict" });
+        }
+        res.status(204).end();
       });
     });
     // All clients share the loopback IP. Only refusals should consume its budget.

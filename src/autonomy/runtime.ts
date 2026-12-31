@@ -2,8 +2,9 @@ import { join } from "node:path";
 import { pathExists } from "../core/infra/fs.ts";
 import { readStoredProjects } from "../core/projects/registry.ts";
 import { engineeringReviews, interruptEngineeringDispatches } from "../core/storage/claims.ts";
+import type { Transaction } from "../core/storage/transactions.ts";
 import type { JobReview } from "../shared/job-review.ts";
-import { withJobClaims } from "./claim-store.ts";
+import { readJobClaims, withJobClaims } from "./claim-store.ts";
 import { attemptLineage, jobClaimKey, jobReviewId } from "./job-identity.ts";
 import type { HarnessRun } from "../core/types.ts";
 import { listAllRuns } from "../core/tasks/runs.ts";
@@ -28,8 +29,17 @@ export async function interruptPreviousJobs(root: string) {
 
 export async function listJobReviews(root: string): Promise<JobReview[]> {
   if (!await pathExists(root, join(root, "data/autonomy-claims"))) return [];
+  return jobReviews(root, false);
+}
+
+export async function listJobReviewsReadOnly(root: string): Promise<JobReview[]> {
+  return jobReviews(root, true);
+}
+
+async function jobReviews(root: string, readOnly: boolean): Promise<JobReview[]> {
   const { owner, effect } = jobClaimKey("*", "*");
-  const pending = await withJobClaims(root, tx => engineeringReviews(tx, owner, effect, Date.now()));
+  const query = (tx: Transaction) => engineeringReviews(tx, owner, effect, Date.now());
+  const pending = (readOnly ? await readJobClaims(root, query) : await withJobClaims(root, query)) ?? [];
   if (!pending.length) return [];
   const projects = await readStoredProjects(root);
   return pending.filter(attempt => !inflightJobIds.has(attempt.lineage)).map(attempt => {

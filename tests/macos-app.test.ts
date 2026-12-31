@@ -7,6 +7,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
+import * as sessions from "../src/runtime/sessions.ts";
 import { serverInfoPath } from "../src/server/control.ts";
 import { runMacApp } from "../src/server/macos-app.ts";
 
@@ -128,21 +129,25 @@ describe.skipIf(process.platform === "win32")("Mission Control macOS app", () =>
     expect(await menuAttention(root)).toBe("clear");
     expect(await readFile(legacy, "utf8")).toBe("# untouched");
     await writeFile(path.join(root, "data/state/tasks.json"), JSON.stringify([
-      { id: "p", links: [], title: "Private subject", resolution: "completed", artifactHandoff: { status: "pending" } }
+      { id: "p", agent: "test", links: [], title: "Private subject", resolution: "completed", artifactHandoff: { status: "pending" } }
     ]));
     expect(await menuAttention(root)).toBe("pending");
   });
 
   it("distinguishes a stalled agent from an actively progressing run", async () => {
     const { menuAttention } = await import("../src/server/menu-status.ts");
-    const now = new Date().toISOString();
-    await writeFile(path.join(root, "data/state/runs.json"), JSON.stringify([{ id: "r", taskId: "t", status: "running" }]));
-    const task = { id: "t", links: [], title: "Test", runId: "r", startedAt: new Date(Date.now() - 6 * 3600000).toISOString(), lastProgressAt: now };
-    const file = path.join(root, "data/state/tasks.json");
-    await writeFile(file, JSON.stringify([task]));
-    expect(await menuAttention(root)).toBe("clear");
-    await writeFile(file, JSON.stringify([{ ...task, lastProgressAt: new Date(Date.now() - 600000).toISOString() }]));
-    expect(await menuAttention(root)).toBe("pending");
+    const inflight = vi.spyOn(sessions, "listInflightTaskIds").mockReturnValue(["t"]);
+    try {
+      const now = new Date().toISOString();
+      const task = { id: "t", agent: "test", links: [], title: "Test", runId: "r", startedAt: new Date(Date.now() - 6 * 3600000).toISOString(), lastProgressAt: now };
+      const file = path.join(root, "data/state/tasks.json");
+      await writeFile(file, JSON.stringify([task]));
+      expect(await menuAttention(root)).toBe("clear");
+      await writeFile(file, JSON.stringify([{ ...task, lastProgressAt: new Date(Date.now() - 600000).toISOString() }]));
+      expect(await menuAttention(root)).toBe("pending");
+    } finally {
+      inflight.mockRestore();
+    }
   });
 
   it("does not start a stopped service or open a browser to read menu status", async () => {
@@ -159,8 +164,9 @@ describe.skipIf(process.platform === "win32")("Mission Control macOS app", () =>
     await run("install");
     await run("capture");
     await run("sam");
+    await run("needs-you");
     const urls = vi.mocked(execFileSync).mock.calls.filter(c => c[0] === "/usr/bin/open").map(c => String(c[1]));
-    expect(urls.map(url => new URL(url).hash)).toEqual(["#capture", "#sam"]);
+    expect(urls.map(url => new URL(url).hash)).toEqual(["#capture", "#sam", "#needs-you"]);
     expect(urls.every(url => url.startsWith("file:///") && !url.includes("?"))).toBe(true);
   });
 

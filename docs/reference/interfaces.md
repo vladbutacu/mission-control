@@ -65,6 +65,7 @@ The dashboard and browser devtools probe use paths outside `/api`. The `Input` c
 | GET | `/` | none | Current dashboard HTML with `Cache-Control: no-store` | 404 if the UI is missing |
 | GET | `/index.html` | none | Same dashboard HTML as `/` | 404 if the UI is missing |
 | GET | `/api/events` | none | Server-Sent Events stream of state changes (`text/event-stream`) | 403 |
+| GET | `/api/menu-attention` | none | Coarse attention status: `clear`, `pending`, `pending-incomplete` or `stale`. No caching. | 401 if unauthenticated |
 | GET | `/.well-known/appspecific/com.chrome.devtools.json` | none | 204 with no body; answers the browser devtools probe | — |
 | GET | `/api/state` | none | Aggregate snapshot: root, connectors, tasks, runs, memory pages, autonomy jobs, projects, workflows, stage overrides, in-flight task ids, interactive sessions, editors, settings, agent config, usage snapshots, extensions, backup schedule. Field values depend on the local store | 400 |
 | GET | `/api/state/preferences` | none | Workspace root and saved settings. No caching. | 400 |

@@ -48,6 +48,7 @@ export function PersonalReader({ initialPage = "chat", profile, chat, send, chan
   const [deletion, reviewDeletion] = useState<NonNullable<Chat["conversations"]>[number] | null>(null);
   const [error, reportError] = useState("");
   const [target, focus] = useState("");
+  const [capture, setCapture] = useState(false);
   const [page, show] = useState<"chat" | "inbox" | "schedule" | "memory" | "today" | "chats" | "engineering" | "knowledge" | "drive" | "tickets">(initialPage);
   const [ticketSource, setTicketSource] = useState<{ chatId?: string; inboxRef?: string; excerpt?: string }>({});
   function openTicket(inboxRef?: string, inboxExcerpt?: string) {
@@ -74,6 +75,7 @@ export function PersonalReader({ initialPage = "chat", profile, chat, send, chan
   const inbox = enabled && page === "inbox";
   const schedule = enabled && page === "schedule";
   const today = page === "today";
+  useEffect(() => { if (!today) setCapture(false); }, [today]);
   const chats = page === "chats";
   const previous = useRef<string | undefined>(undefined);
   const [opening, waitFor] = useState<{ topic: string } | { fresh: true } | { id: string } | null>(null);
@@ -99,10 +101,12 @@ export function PersonalReader({ initialPage = "chat", profile, chat, send, chan
   async function navigate(destination: string, ref?: string) {
     reportError("");
     if (destination === "capture") {
+      setCapture(true);
       show("today");
       requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.composer input[aria-label="Message Sam"]')?.focus());
       return;
     }
+    setCapture(false);
     if (destination.startsWith("review-delete:")) {
       const row = chat.conversations?.find(item => item.id === destination.slice("review-delete:".length));
       if (row && !document.querySelector("dialog[open]")) reviewDeletion(row);
@@ -206,7 +210,9 @@ export function PersonalReader({ initialPage = "chat", profile, chat, send, chan
         }} />
         {(today || schedule) && <PersonalSchedule request={briefingRequest} consume={() => draftBriefing("")} briefings={briefings} open={today ? ref => { focus(ref ?? ""); show("schedule"); } : undefined} profile={profile} target={target} act={act} />}
       </div>}
-      {today && personal && <TodayComposer chat={chat} personal={personal} open={() => {
+      {today && personal && <TodayComposer key={capture ? "capture" : "today"} chat={chat} personal={personal} capture={capture}
+        cancelCapture={() => { setCapture(false); show("chat"); }} open={() => {
+        setCapture(false);
         focusNew.current = true;
         show("chat");
       }} />}

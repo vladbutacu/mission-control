@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 
 import { canDismissCondition, isQueueCondition } from "../../shared/provider-conditions.ts";
 import { readJsonFile, updateJsonFile } from "../infra/fs.ts";
@@ -92,6 +94,28 @@ export interface ProviderConditionSnapshot {
   totalCount: number;
   pageSize: number;
   nextCursor: string | null;
+}
+
+export async function hasQueuedProviderConditionsReadOnly(root: string): Promise<boolean> {
+  let text: string;
+  try {
+    text = await readFile(path.join(root, CONDITIONS_PATH), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+  const store: unknown = JSON.parse(text);
+  if (!store || typeof store !== "object" || !("version" in store) || store.version !== 1 ||
+      !("episodes" in store) || !Array.isArray(store.episodes)) throw new Error("Invalid provider condition store");
+  for (const entry of store.episodes) {
+    if (!entry || typeof entry !== "object" || !["open", "resolved"].includes(entry.state) ||
+        !["info", "warning", "critical"].includes(entry.severity) || typeof entry.reason !== "string" ||
+        !entry.scope || typeof entry.scope !== "object" || !["tool", "pool", "stage"].includes(entry.scope.kind) ||
+        (entry.dismissed !== undefined && typeof entry.dismissed !== "boolean")) {
+      throw new Error("Invalid provider condition episode");
+    }
+  }
+  return store.episodes.some(isQueueCondition);
 }
 
 function conditionKey(scope: ProviderConditionScope, reason: ProviderConditionReason): string {

@@ -9,8 +9,13 @@ private final class MenuController: NSObject, NSApplicationDelegate, NSMenuDeleg
     private let menu = NSMenu()
     private let decisions = NSMenuItem()
     private let defaults = UserDefaults(suiteName: "io.github.vladbutacu.mission-control.menu")!
-    private var hotKey: EventHotKeyRef?
-    private var selection = 0
+    private let shortcuts = ShortcutBindings<EventHotKeyRef>(register: { index, action in
+        var hotKey: EventHotKeyRef?
+        let key = EventHotKeyID(signature: 0x4D434D4E, id: action.rawValue)
+        let result = RegisterEventHotKey(UInt32(keyCodes[index]), UInt32(controlKey | optionKey), key,
+            GetApplicationEventTarget(), OptionBits(kEventHotKeyExclusive), &hotKey)
+        return result == noErr ? hotKey : nil
+    }, unregister: { UnregisterEventHotKey($0) })
     private var loading = false
     private var lastSuccess: Date?
     private var timer: Timer?
@@ -28,14 +33,17 @@ private final class MenuController: NSObject, NSApplicationDelegate, NSMenuDeleg
         menu.addItem(decisions)
         menu.addItem(withTitle: "Quick capture…", action: #selector(capture), keyEquivalent: "n").target = self
         menu.addItem(.separator())
-        let shortcut = menu.addItem(withTitle: "Sam shortcut", action: nil, keyEquivalent: "")
-        let choices = NSMenu()
-        for (index, label) in shortcutNames.enumerated() {
-            let option = choices.addItem(withTitle: label, action: #selector(changeShortcut(_:)), keyEquivalent: "")
-            option.target = self
-            option.tag = index
+        for action in ShortcutAction.allCases {
+            let shortcut = menu.addItem(withTitle: action.title, action: nil, keyEquivalent: "")
+            let choices = NSMenu()
+            for (index, label) in shortcutNames.enumerated() {
+                let option = choices.addItem(withTitle: label, action: #selector(changeShortcut(_:)), keyEquivalent: "")
+                option.target = self
+                option.tag = index
+                option.representedObject = action.rawValue
+            }
+            shortcut.submenu = choices
         }
-        shortcut.submenu = choices
         menu.addItem(withTitle: "Quit menu", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = menu
         var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
@@ -45,18 +53,18 @@ private final class MenuController: NSObject, NSApplicationDelegate, NSMenuDeleg
             guard GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
                                     nil, MemoryLayout<EventHotKeyID>.size, nil, &key) == noErr,
                   key.signature == 0x4D434D4E else { return OSStatus(eventNotHandledErr) }
-            Unmanaged<MenuController>.fromOpaque(context).takeUnretainedValue().openSam()
-            return noErr
+            let controller = Unmanaged<MenuController>.fromOpaque(context).takeUnretainedValue()
+            return dispatchShortcut(key.id, sam: { controller.openSam() }, decisions: { controller.openHome() })
+                ? noErr : OSStatus(eventNotHandledErr)
         }, 1, &event, Unmanaged.passUnretained(self).toOpaque(), nil)
-        register(0)
-        register(defaults.integer(forKey: "shortcut"))
+        for action in ShortcutAction.allCases { register(defaults.integer(forKey: action.preference), action: action) }
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.refresh() }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         timer?.invalidate()
-        if let hotKey { UnregisterEventHotKey(hotKey) }
+        shortcuts.removeAll()
     }
 
     func menuWillOpen(_ menu: NSMenu) {
@@ -64,32 +72,24 @@ private final class MenuController: NSObject, NSApplicationDelegate, NSMenuDeleg
         refresh()
     }
 
-    private func register(_ index: Int) {
+    private func register(_ index: Int, action: ShortcutAction) {
         guard keyCodes.indices.contains(index) else { return }
-        var replacement: EventHotKeyRef?
-        if index != selection {
-            if index != 0 {
-                let key = EventHotKeyID(signature: 0x4D434D4E, id: UInt32(index))
-                let result = RegisterEventHotKey(UInt32(keyCodes[index]), UInt32(controlKey | optionKey), key,
-                    GetApplicationEventTarget(), OptionBits(kEventHotKeyExclusive), &replacement)
-                if result != noErr {
-                    alert("Shortcut unavailable. Choose a different shortcut.")
-                    return
-                }
-            }
-            if let hotKey { UnregisterEventHotKey(hotKey) }
-            hotKey = replacement
-            selection = index
-            defaults.set(index, forKey: "shortcut")
+        if !shortcuts.set(action, to: index) {
+            alert("\(action.title) unavailable. Choose a different shortcut.")
+        } else {
+            defaults.set(index, forKey: action.preference)
         }
-        for option in menu.item(withTitle: "Sam shortcut")?.submenu?.items ?? [] {
-            option.state = option.tag == selection ? .on : .off
+        for option in menu.item(withTitle: action.title)?.submenu?.items ?? [] {
+            option.state = option.tag == shortcuts.selection(action) ? .on : .off
         }
     }
 
-    @objc private func changeShortcut(_ sender: NSMenuItem) { register(sender.tag) }
+    @objc private func changeShortcut(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? UInt32, let action = ShortcutAction(rawValue: raw) else { return }
+        register(sender.tag, action: action)
+    }
     @objc private func openSam() { launch("sam") }
-    @objc private func openHome() { launch("open") }
+    @objc private func openHome() { launch("needs-you") }
     @objc private func capture() { launch("capture") }
 
     private func alert(_ message: String) {
@@ -100,16 +100,38 @@ private final class MenuController: NSObject, NSApplicationDelegate, NSMenuDeleg
     }
 
     private func display(_ value: String?) {
-        if value == "pending" || value == "clear" {
+        if value == "pending-incomplete" {
+            item.button?.title = "MC •"
+            decisions.title = "Needs you · Pending (incomplete)"
+        } else if value == "pending" || value == "clear" {
             lastSuccess = Date()
             item.button?.title = value == "pending" ? "MC •" : "MC"
             decisions.title = value == "pending" ? "Needs you · Pending" : "Needs you · All clear"
+        } else if value == "upgrade" {
+            item.button?.title = "MC ?"
+            decisions.title = "Needs you · Restart Mission Control"
         } else {
             item.button?.title = "MC ?"
             decisions.title = value == "offline" || (value == nil && lastSuccess == nil) ? "Needs you · Offline" : "Needs you · Stale"
         }
         item.button?.toolTip = decisions.title
+        #if MENU_DISPLAY_TEST
+        if CommandLine.arguments.count == 4 {
+            let snapshot = ["title": decisions.title, "tooltip": item.button?.toolTip ?? ""]
+            if let data = try? JSONSerialization.data(withJSONObject: snapshot) {
+                try? data.write(to: URL(fileURLWithPath: CommandLine.arguments[3]), options: .atomic)
+            }
+        }
+        #endif
     }
+
+    #if MENU_DISPLAY_TEST
+    func verifyDisplay(_ value: String?, title: String, tooltip: String) {
+        display(value)
+        precondition(decisions.title == title, "Unexpected menu title: \(decisions.title)")
+        precondition(item.button?.toolTip == tooltip, "Unexpected status item tooltip")
+    }
+    #endif
 
     private func refresh() {
         guard !loading else { return }
@@ -148,9 +170,31 @@ private final class MenuController: NSObject, NSApplicationDelegate, NSMenuDeleg
     }
 }
 
-guard CommandLine.arguments.count == 3 else { exit(64) }
-let app = NSApplication.shared
-app.setActivationPolicy(.accessory)
-private let controller = MenuController()
-app.delegate = controller
-app.run()
+@main
+private enum Main {
+    static func main() {
+        #if MENU_DISPLAY_TEST
+        if CommandLine.arguments.count == 1 {
+            _ = NSApplication.shared
+            let controller = MenuController()
+            controller.verifyDisplay("upgrade", title: "Needs you · Restart Mission Control", tooltip: "Needs you · Restart Mission Control")
+            controller.verifyDisplay("pending", title: "Needs you · Pending", tooltip: "Needs you · Pending")
+            controller.verifyDisplay("clear", title: "Needs you · All clear", tooltip: "Needs you · All clear")
+            return
+        }
+        guard CommandLine.arguments.count == 4 else { exit(64) }
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        let controller = MenuController()
+        app.delegate = controller
+        app.run()
+        #else
+        guard CommandLine.arguments.count == 3 else { exit(64) }
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        let controller = MenuController()
+        app.delegate = controller
+        app.run()
+        #endif
+    }
+}

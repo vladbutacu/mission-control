@@ -3,6 +3,8 @@ import { isDeepStrictEqual } from "node:util";
 import { knownProvider, validEnrollment, validateEnrollment } from "./enrollment.ts";
 import { listProjects } from "../core/projects/registry.ts";
 import { createHash, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 
 import { pathExists, readJsonFile, readJsonFileLocked, updateJsonFile, updateJsonFileWithCommit } from "../core/infra/fs.ts";
 import { recordOperationalEvent, type OperationalHistoryInput } from "../core/tasks/history.ts";
@@ -122,8 +124,25 @@ async function storedConnections(root: string) {
 }
 
 // Inspection must not flush the connector event outbox.
-export async function readConnectionSnapshot(root: string) {
-  const file = await readJsonFile<ConnectorsFile>(root, CONNECTORS_PATH, { connections: [] });
+export async function readConnectionSnapshot(root: string, strict = false) {
+  let file: ConnectorsFile;
+  if (strict) {
+    let contents: string;
+    try { contents = await readFile(join(root, CONNECTORS_PATH), "utf8"); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      contents = '{"connections":[]}';
+    }
+    const value: unknown = JSON.parse(contents);
+    if (!isRecord(value)) throw new Error("Invalid connector state.");
+    file = value as ConnectorsFile;
+    const entries = rows(file);
+    if (entries.some(row => !isRecord(row) || typeof row.id !== "string" ||
+      typeof row.status !== "string" || !isRecord(row.config) || !validEnrollment(row)) ||
+      new Set(entries.map(row => row.id)).size !== entries.length || !validDecisions(file.sourceDecisions)) {
+      throw new Error("Invalid connector state.");
+    }
+  } else file = await readJsonFile<ConnectorsFile>(root, CONNECTORS_PATH, { connections: [] });
   return {
     sourceDecisions: file.sourceDecisions ?? {},
     connections: rows(file).filter(row => uniqueConnection(rows(file), row.id) !== null).map(publicConnection),
@@ -134,6 +153,21 @@ export async function readConnectionSnapshot(root: string) {
       clickup: selected(file, "clickup", undefined, "legacy")?.id
     }
   };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function validDecisions(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!isRecord(value)) return false;
+  for (const [key, fields] of [["bindings", ["repository", "projectId"]], ["overrides", ["projectId", "source"]]] as const) {
+    const entries = value[key];
+    if (entries !== undefined && (!isRecord(entries) || Object.values(entries).some(entry =>
+      !isRecord(entry) || fields.some(field => typeof entry[field] !== "string")))) return false;
+  }
+  return value["deferred"] === undefined || (isRecord(value["deferred"]) && Object.values(value["deferred"]).every(entry => typeof entry === "string"));
 }
 
 export async function listConnections(root: string, projectDefaults = false): Promise<ConnectorConnection[]> {
