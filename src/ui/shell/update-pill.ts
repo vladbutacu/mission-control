@@ -1,4 +1,6 @@
-import { api, DashboardLoginRequired } from "@ui/data/api.js";
+import type { UpdateAttempt } from "../../../scripts/update-record.mjs";
+import { copyUpdateDiagnostics, updateProgress } from "./update-progress.js";
+import { api } from "@ui/data/api.js";
 import { $, escapeHtml } from "@ui/shell/dom.js";
 import { bindDialogDismiss } from "@ui/overlays/dialog.js";
 import { toast } from "@ui/overlays/toast.js";
@@ -19,6 +21,8 @@ export interface VersionStatus {
   fetchedAt: string | null;
   canSelfUpdate: boolean;
   lastUpdate: UpdateOutcome | null;
+  attempt?: UpdateAttempt | null;
+  recoveryDiagnostic?: "retired_cleanup_failed" | "switch_pending" | null;
 }
 
 /** Pure model the header pill renders from. Pinned by tests. */
@@ -56,6 +60,40 @@ function updateDialog(): HTMLDialogElement | null {
   return $("#updateDialog") as HTMLDialogElement | null;
 }
 
+const listeners = new Set<(value: VersionStatus) => void>();
+let progressTimer: number | null = null;
+let requestSequence = 0;
+let acceptedSequence = 0;
+
+export function subscribeUpdateStatus(listener: (value: VersionStatus) => void): () => void {
+  listeners.add(listener);
+  if (progressTimer === null) {
+    progressTimer = window.setInterval(() => {
+      if (status?.attempt?.result === null) void refreshUpdateStatus();
+    }, 2000);
+  }
+  return () => {
+    listeners.delete(listener);
+    if (!listeners.size && progressTimer !== null) {
+      window.clearInterval(progressTimer);
+      progressTimer = null;
+    }
+  };
+}
+
+export async function refreshUpdateStatus(signal?: AbortSignal): Promise<VersionStatus | null> {
+  const sequence = ++requestSequence;
+  try {
+    const next = await api<VersionStatus>("/api/version", signal ? { signal } : {});
+    if (next && !signal?.aborted && sequence >= acceptedSequence) {
+      acceptVersionStatus(next, sequence);
+    }
+    return next;
+  } catch {
+    return null;
+  }
+}
+
 function setModalStatus(message: string): void {
   const el = $("#updateModalStatus");
   if (!el) return;
@@ -63,30 +101,86 @@ function setModalStatus(message: string): void {
   el.textContent = message;
 }
 
-export function openUpdateModal(s: VersionStatus): void {
+function offerTarget(value: VersionStatus): string {
+  return value.attempt?.result === null ? value.attempt.to : value.latest ?? value.attempt?.to ?? "latest";
+}
+
+function renderModalProgress(value: VersionStatus, root = ""): void {
+  const target = $("#updateTarget");
+  const previousSuccess = value.attempt?.result === "ok" && value.behind;
+  const attempt = previousSuccess ? null : value.attempt;
+  if (target) target.textContent = offerTarget(value);
+  const region = $("#updateProgress");
+  const copy = $("[data-update-copy]") as HTMLButtonElement | null;
+  if (!region) return;
+  const progress = attempt ? updateProgress(attempt, Date.now(), root) : null;
+  const title = $("#updateTitle");
+  if (title) title.textContent = progress?.failed ? "Update failed" : progress?.active
+    ? "Updating Mission Control" : attempt?.result === "ok" ? "Update completed" : "Update Mission Control";
+  const hint = $("#updateHint");
+  if (hint) hint.hidden = !!progress;
+  region.hidden = !progress;
+  const lines = progress ? [progress.label, progress.timing,
+    ...(progress.failed && progress.log ? [`Log: ${progress.log}`] : [])] : [];
+  while (region.children.length > lines.length) region.lastElementChild?.remove();
+  lines.forEach((text, index) => {
+    const line = region.children[index] ?? region.appendChild(document.createElement(index === 0 ? "strong" : "p"));
+    if (line.textContent !== text) line.textContent = text;
+  });
+  if (copy) {
+    copy.hidden = !progress;
+    if (copy.parentElement) copy.parentElement.hidden = !progress;
+    copy.onclick = () => {
+      if (!progress) return;
+      void copyUpdateDiagnostics(progress.details)
+        .then(() => setModalStatus("Diagnostics copied."))
+        .catch(() => setModalStatus(`Copy these diagnostics manually. ${progress.details}`));
+    };
+  }
+  const busy = progress?.active;
+  const now = $("#updateNow") as HTMLButtonElement | null;
+  const idle = $("#updateIdle") as HTMLButtonElement | null;
+  if (now) {
+    now.disabled = !value.canSelfUpdate || !!busy || !value.behind || attempt?.diagnostic === "cleanup_failed";
+    now.dataset["target"] = value.latest ?? "";
+    now.textContent = progress?.failed && value.latest !== attempt?.to
+      ? `Update to ${value.latest}` : progress?.failed ? "Retry update" : "Update now";
+  }
+  if (idle) {
+    idle.disabled = now?.disabled ?? true;
+    idle.textContent = progress?.failed && value.latest !== attempt?.to
+      ? `Update to ${value.latest} when idle` : "Update when idle";
+  }
+}
+
+export function openUpdateModal(s: VersionStatus, root = ""): void {
   const dlg = updateDialog();
   if (!dlg) return;
   const from = escapeHtml(s.installed ?? "current");
-  const to = escapeHtml(s.latest ?? "latest");
-  const canNow = s.canSelfUpdate;
-  const disabled = canNow ? "" : "disabled";
+  const to = escapeHtml(offerTarget(s));
   dlg.innerHTML = `
-    <div class="update-panel" role="dialog" aria-labelledby="updateTitle">
+    <div class="update-panel">
       <h2 id="updateTitle" class="update-title">Update Mission Control</h2>
-      <p class="update-message">A newer version is available: <strong>${from}</strong> &rarr; <strong>${to}</strong>.</p>
-      <p class="update-hint">Updating installs the new version and restarts the app.</p>
+      <p class="update-message">Version <strong>${from}</strong> &rarr; <strong id="updateTarget">${to}</strong>.</p>
+      <p id="updateHint" class="update-hint">The current app stays available while the update is prepared.</p>
+      <div id="updateProgress" class="update-hint" role="status" hidden></div>
+      <div hidden><button class="btn btn-ghost" type="button" data-update-copy>Copy diagnostics</button></div>
       <div class="update-actions">
-        <button class="btn btn-ghost" type="button" id="updateCancel">Not now</button>
-        <button class="btn btn-ghost" type="button" id="updateIdle" ${disabled}>Update when idle</button>
-        <button class="btn btn-primary" type="button" id="updateNow" ${disabled}>Update now</button>
+        <button class="btn btn-ghost" type="button" id="updateCancel">Close</button>
+        <button class="btn btn-ghost" type="button" id="updateIdle">Update when idle</button>
+        <button class="btn btn-primary" type="button" id="updateNow">Update now</button>
       </div>
-      <p class="update-status" id="updateModalStatus" hidden></p>
+      <p class="update-status" id="updateModalStatus" role="status" hidden></p>
     </div>
   `;
+  dlg.setAttribute("aria-labelledby", "updateTitle");
   bindDialogDismiss(dlg);
+  renderModalProgress(s, root);
   $("#updateCancel")?.addEventListener("click", () => dlg.close());
   $("#updateNow")?.addEventListener("click", () => void applyFromModal("now"));
   $("#updateIdle")?.addEventListener("click", () => void applyFromModal("idle"));
+  const unsubscribe = subscribeUpdateStatus((value) => renderModalProgress(value, root));
+  dlg.addEventListener("close", unsubscribe, { once: true });
   dlg.showModal();
 }
 
@@ -95,109 +189,29 @@ async function applyFromModal(mode: "now" | "idle"): Promise<void> {
   const idleBtn = $("#updateIdle") as HTMLButtonElement | null;
   if (nowBtn) nowBtn.disabled = true;
   if (idleBtn) idleBtn.disabled = true;
-
-  if (mode === "idle") {
-    setModalStatus("Queued. Mission Control will install and restart when the system is idle.");
-  } else {
-    setModalStatus("Stopping active work and installing...");
-  }
-
+  setModalStatus("Requesting update…");
   try {
-    // Capture the prior outcome before the updater spawns. If the new server is
-    // already up by the watcher's first probe, that fresh outcome must read as
-    // "new", not as the baseline (which would reproduce the original timeout).
-    const baselineAt = mode === "now" ? (await probeVersionStatus())?.lastUpdate?.at ?? null : null;
-    const res = await api<{ applying?: boolean; queued?: boolean }>("/api/update/apply", {
-      method: "POST",
-      body: JSON.stringify({ mode })
+    const res = await api<{ attempt?: UpdateAttempt; capability?: string }>("/api/update/apply", {
+      method: "POST", body: JSON.stringify({ mode, target: nowBtn?.dataset["target"], route: location.pathname + location.hash })
     });
-    if (mode === "idle" && res?.queued) {
-      const dlg = updateDialog();
-      if (dlg) dlg.close();
-      return;
+    if (!res?.attempt) throw new Error("The server did not return an update attempt.");
+    if (mode === "now" && res.capability) {
+      sessionStorage.setItem("mc-update-handoff", JSON.stringify({ id: res.attempt.id, capability: res.capability }));
     }
-    if (mode === "now" && res?.applying) {
-      setModalStatus("Installing the update and restarting Mission Control...");
-      void awaitServerRestart(
-        {
-          probe: () => probeVersionStatus(() => setModalStatus(
-            "If Mission Control doesn’t reopen, sign in from Applications or use the startup link in Terminal."
-          )),
-          sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-          now: () => Date.now(),
-          reload: () => window.location.reload(),
-          onTimeout: () =>
-            setModalStatus("Restart timed out. Open Mission Control from Applications or use the startup link in Terminal, then refresh this tab.")
-        },
-        baselineAt
-      );
-    }
+    acceptedSequence = ++requestSequence;
+    rememberVersionStatus({ ...(status ?? {
+      installed: res.attempt.from, latest: res.attempt.to, behind: true, canSelfUpdate: true,
+      fetchedAt: null, lastUpdate: null
+    }), attempt: res.attempt });
+    const message = $("#updateModalStatus");
+    if (message) message.hidden = true;
+    void refreshUpdateStatus();
   } catch (error) {
-    setModalStatus(`Failed: ${(error as Error).message}`);
+    setModalStatus((error as Error).message);
     if (nowBtn) nowBtn.disabled = false;
     if (idleBtn) idleBtn.disabled = false;
+    void refreshUpdateStatus();
   }
-}
-
-/** Resolve the version status when the server answers, null on any network failure. */
-async function probeVersionStatus(onLoginRequired?: () => void): Promise<VersionStatus | null> {
-  try {
-    return await api<VersionStatus>("/api/version");
-  } catch (error) {
-    if (error instanceof DashboardLoginRequired) onLoginRequired?.();
-    return null;
-  }
-}
-
-/** Injectable dependencies so the restart watcher is testable without a browser. */
-export interface RestartWatcherDeps {
-  /** Resolve the version status when the server answers, null on any network failure. */
-  probe: () => Promise<VersionStatus | null>;
-  sleep: (ms: number) => Promise<void>;
-  now: () => number;
-  reload: () => void;
-  /** Called when no restart is observed before the deadline. */
-  onTimeout: () => void;
-}
-
-const RESTART_INTERVAL_MS = 1500;
-// Exceeds the detached updater's 5-min `npm install` cap plus boot, so a slow
-// install still recovers instead of falling back to the manual-refresh message.
-const RESTART_TIMEOUT_MS = 6 * 60 * 1000;
-
-/**
- * After "Update now" returns `applying: true`, watch for the update to complete
- * and reload the page so the freshly installed client bundle is loaded.
- *
- * `baselineAt` is the `lastUpdate.at` captured BEFORE the apply request spawned
- * the updater. The detached updater writes a fresh `lastUpdate` outcome to disk
- * *before* it relaunches the server, so the moment the new server answers
- * `/api/version` it reports an outcome whose `at` differs from the baseline.
- * Detecting that fresh outcome reloads correctly even when the restart falls
- * entirely between two probes (which an outage-based check would miss) and even
- * when the new server is already up by the first watch probe (which would
- * otherwise mistake the fresh outcome for the baseline). Any fresh outcome
- * counts as completion, success or failure: a failed update reloads so polling
- * can toast the error instead of sitting on "Restarting..." until the deadline.
- * Falls back to `onTimeout` when no fresh outcome appears in time, so the UI
- * never sits on a promise it cannot fulfill.
- */
-export async function awaitServerRestart(
-  deps: RestartWatcherDeps,
-  baselineAt: string | null,
-  intervalMs = RESTART_INTERVAL_MS,
-  timeoutMs = RESTART_TIMEOUT_MS
-): Promise<void> {
-  const deadline = deps.now() + timeoutMs;
-  while (deps.now() < deadline) {
-    await deps.sleep(intervalMs);
-    const outcome = (await deps.probe())?.lastUpdate;
-    if (outcome && outcome.at !== baselineAt) {
-      deps.reload();
-      return;
-    }
-  }
-  deps.onTimeout();
 }
 
 function toastOutcome(outcome: UpdateOutcome): void {
@@ -210,10 +224,33 @@ function toastOutcome(outcome: UpdateOutcome): void {
   }
 }
 
+function acceptVersionStatus(next: VersionStatus, sequence: number): void {
+  if (sequence < acceptedSequence) return;
+  acceptedSequence = sequence;
+  rememberVersionStatus(next);
+}
+
+function handoffUpdate(attempt: UpdateAttempt | null | undefined): void {
+  if (!attempt) return;
+  const stored = sessionStorage.getItem("mc-update-handoff");
+  if (!stored) return;
+  try {
+    const { id, capability } = JSON.parse(stored) as { id: string; capability: string };
+    if (id !== attempt.id) return;
+    if (attempt.stage === "handoff" && Number.isInteger(attempt.handoffPort) &&
+        attempt.handoffPort! > 0 && attempt.handoffPort! <= 65535 && /^[\w-]{43}$/.test(capability)) {
+      sessionStorage.removeItem("mc-update-handoff");
+      location.replace("http://127.0.0.1:" + attempt.handoffPort + "/#" + capability);
+    } else if (attempt.result !== null) sessionStorage.removeItem("mc-update-handoff");
+  } catch { sessionStorage.removeItem("mc-update-handoff"); }
+}
+
 function rememberVersionStatus(next: VersionStatus): void {
-  if (status?.fetchedAt && (!next.fetchedAt || status.fetchedAt > next.fetchedAt)) return;
+  if (status?.fetchedAt && next.fetchedAt && status.fetchedAt > next.fetchedAt) return;
   const previous = updatePillModel(status);
   status = next;
+  handoffUpdate(next.attempt);
+  for (const listener of listeners) listener(next);
   if (next.lastUpdate && !toastedAt.has(next.lastUpdate.at)) {
     toastedAt.add(next.lastUpdate.at);
     toastOutcome(next.lastUpdate);
@@ -224,25 +261,18 @@ function rememberVersionStatus(next: VersionStatus): void {
 }
 
 export async function checkForUpdates(): Promise<VersionStatus> {
+  const sequence = ++requestSequence;
   const next = await api<VersionStatus>("/api/version/check", { method: "POST" });
   if (!next) throw new Error("The server returned no version status.");
-  rememberVersionStatus(next);
-  return next;
-}
-
-async function pollVersionStatus(): Promise<void> {
-  try {
-    const next = await api<VersionStatus>("/api/version");
-    if (next) rememberVersionStatus(next);
-  } catch {
-    // Network or server hiccup: keep the last known status and try again later.
-  }
+  acceptVersionStatus(next, sequence);
+  return status ?? next;
 }
 
 export function startVersionPolling(): void {
   if (pollTimer !== null) return;
-  void pollVersionStatus();
+  void refreshUpdateStatus();
   pollTimer = window.setInterval(() => {
-    void pollVersionStatus();
+    void refreshUpdateStatus();
   }, POLL_MS);
+  subscribeUpdateStatus(() => {});
 }

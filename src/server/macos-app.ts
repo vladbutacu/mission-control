@@ -1,7 +1,8 @@
 import { execFileSync, type ExecFileSyncOptionsWithStringEncoding } from "node:child_process";
 import { constants, existsSync } from "node:fs";
-import { access, copyFile, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
+import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -35,6 +36,53 @@ function quote(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
+const RECOVERY_FILES = ["mac-recovery.mjs", "update-prepare.mjs", "update-switch.mjs", "update-record.mjs"];
+
+function legacyLauncher(node: string, entry: string): string {
+  return `#!/bin/sh
+if message=$(${quote(node)} ${quote(entry)} app open 2>&1); then exit 0; fi
+exec /usr/bin/osascript -e 'on run argv' -e 'display alert "Mission Control" message (item 1 of argv)' -e 'end run' "$message"
+`;
+}
+
+function recoveryLauncher(node: string, resources: string): string {
+  return `#!/bin/sh
+exec ${quote(node)} ${quote(path.join(resources, "mac-recovery.mjs"))} ${quote(path.join(resources, "service.json"))}
+`;
+}
+
+async function atomicFile(file: string, write: (temporary: string) => Promise<void>): Promise<void> {
+  const temporary = file + "." + randomUUID();
+  try {
+    await write(temporary);
+    await rename(temporary, file);
+  } finally { await rm(temporary, { force: true }); }
+}
+
+async function installRecovery(resources: string, packageRoot: string, config: Record<string, unknown>, node: string): Promise<void> {
+  const sources = RECOVERY_FILES.map(name => path.join(packageRoot, "scripts", name));
+  await Promise.all(sources.map(source => access(source, constants.R_OK)));
+  for (const [index, name] of RECOVERY_FILES.entries()) {
+    await atomicFile(path.join(resources, name), temporary => copyFile(sources[index]!, temporary, constants.COPYFILE_EXCL));
+  }
+  await atomicFile(path.join(resources, "service.json"), temporary => writeFile(temporary, JSON.stringify(config), { mode: 0o600, flag: "wx" }));
+  await atomicFile(path.join(resources, "..", "MacOS", "mission-control"), temporary =>
+    writeFile(temporary, recoveryLauncher(node, resources), { mode: 0o755, flag: "wx" }));
+}
+
+function signedApp(app: string): boolean {
+  if (process.platform !== "darwin") return false;
+  try {
+    execFileSync("/usr/bin/codesign", ["-dv", app], COMMAND_OPTIONS);
+    return true;
+  } catch { return false; }
+}
+
+async function recoveryConfig(root: string, port: number, packageRoot: string): Promise<{ root: string; port: number; packageRoot: string; version: string }> {
+  const manifest = JSON.parse(await readFile(path.join(packageRoot, "package.json"), "utf8")) as { version: string };
+  return { root, port, packageRoot, version: manifest.version };
+}
+
 function launchctl(...args: string[]): string {
   return execFileSync("/bin/launchctl", args, COMMAND_OPTIONS).trim();
 }
@@ -65,6 +113,37 @@ async function nodePath(): Promise<string> {
     if (await realpath(candidate).catch(() => null) === executable) return candidate;
   }
   return executable;
+}
+
+export async function upgradeMacLauncher(root: string, packageRoot: string): Promise<void> {
+  const app = path.join(homedir(), "Applications", "Mission Control.app");
+  const resources = path.join(app, "Contents", "Resources");
+  const executable = path.join(app, "Contents", "MacOS", "mission-control");
+  try {
+    const canonicalHome = await realpath(homedir());
+    const canonicalApp = path.join(canonicalHome, "Applications", "Mission Control.app");
+    for (const [file, expected] of [[app, canonicalApp], [resources, path.join(canonicalApp, "Contents", "Resources")],
+      [executable, path.join(canonicalApp, "Contents", "MacOS", "mission-control")]]) {
+      if (await realpath(file!) !== expected) return;
+    }
+    const config = JSON.parse(await readFile(path.join(resources, "service.json"), "utf8")) as { root: string; port: number };
+    if (config.root !== root || !Number.isInteger(config.port) || signedApp(app)) return;
+    const node = await nodePath();
+    const launcher = await readFile(executable, "utf8");
+    if (launcher === legacyLauncher(node, path.join(packageRoot, "dist", "server.js"))) {
+      await installRecovery(resources, packageRoot, await recoveryConfig(root, config.port, packageRoot), node);
+    } else if (launcher === recoveryLauncher(node, resources)) {
+      const current = config as { root: string; port: number; packageRoot?: string; version?: string };
+      if (current.packageRoot !== packageRoot) return;
+      const updated = await recoveryConfig(root, config.port, packageRoot);
+      if (updated.version !== current.version) {
+        await atomicFile(path.join(resources, "service.json"), temporary =>
+          writeFile(temporary, JSON.stringify(updated), { mode: 0o600, flag: "wx" }));
+      }
+    }
+  } catch {
+    // A desktop integration failure must not prevent the server from starting.
+  }
 }
 
 async function startService(target: string, root: string, port: number): Promise<void> {
@@ -135,10 +214,6 @@ export async function runMacApp(
       if (pi) env["PI_CODING_AGENT_DIR"] = path.resolve(pi);
     }
     const environment = Object.entries(env).map(([key, value]) => `<key>${key}</key>${string(value)}`).join("");
-    const launcher = `#!/bin/sh
-if message=$(${quote(node)} ${quote(entry)} app open 2>&1); then exit 0; fi
-exec /usr/bin/osascript -e 'on run argv' -e 'display alert "Mission Control" message (item 1 of argv)' -e 'end run' "$message"
-`;
     launchctl("print", domain);
     await mkdir(path.dirname(app), { recursive: true });
     await mkdir(app).catch((error: NodeJS.ErrnoException) => {
@@ -152,9 +227,8 @@ exec /usr/bin/osascript -e 'on run argv' -e 'display alert "Mission Control" mes
       await mkdir(resources, { recursive: true });
       const executable = path.join(contents, "MacOS", "mission-control");
       await mkdir(path.dirname(executable), { recursive: true });
-      await writeFile(executable, launcher, { mode: 0o755 });
+      await installRecovery(resources, packageRoot, await recoveryConfig(root, port, packageRoot), node);
       await copyFile(icon, path.join(resources, ICON));
-      await writeFile(config, JSON.stringify({ root, port }), { mode: 0o600 });
       await writeFile(path.join(contents, "Info.plist"), plist({
         CFBundleName: string("Mission Control"),
         CFBundleIdentifier: string(`${LABEL}.app`),
@@ -237,6 +311,7 @@ exec /usr/bin/osascript -e 'on run argv' -e 'display alert "Mission Control" mes
   }
 
   const { root: registeredRoot, port } = JSON.parse(await readFile(config, "utf8")) as { root: string; port: number };
+  await upgradeMacLauncher(registeredRoot, packageRoot);
   if (command === "menu-status") {
     const info = await readRunningServerInfo(registeredRoot);
     if (!info || info.host !== "127.0.0.1" || info.port !== port) return "offline";

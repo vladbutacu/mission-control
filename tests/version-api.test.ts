@@ -1,9 +1,11 @@
+import { transition } from "../scripts/update-record.mjs";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import request from "supertest";
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 
+import { makeGlobalInstallation } from "./update-fixture.ts";
 import { createServer } from "../src/server/app.ts";
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 import {
@@ -27,19 +29,18 @@ function registryLatest(version: string): void {
 describe("version + update routes", () => {
   let root: string;
   let packageRoot: string;
+  let prefix: string;
 
   beforeEach(async () => {
     root = await mkdtemp(path.join(tmpdir(), "harness-version-api-"));
     await ensureHarnessRepository(root);
-    packageRoot = await mkdtemp(path.join(tmpdir(), "harness-version-api-pkg-"));
-    await mkdir(path.join(packageRoot, "dist"), { recursive: true });
-    await writeFile(path.join(packageRoot, "dist", "server.js"), "// built\n");
+    prefix = await mkdtemp(path.join(tmpdir(), "harness-version-api-pkg-"));
+    packageRoot = await makeGlobalInstallation(prefix, "@vladbutacu/mission-control");
     await mkdir(path.join(packageRoot, "scripts"), { recursive: true });
-    await writeFile(path.join(packageRoot, "scripts", "apply-update.mjs"), "// dummy updater\n");
-    await writeFile(
-      path.join(packageRoot, "package.json"),
-      JSON.stringify({ name: "@vladbutacu/mission-control", version: "0.1.3" })
-    );
+    for (const name of ["apply-update.mjs", "update-record.mjs", "update-prepare.mjs", "update-handoff.mjs", "update-switch.mjs",
+      "update-cutover.mjs", "update-ready.mjs", "update-watch.mjs", "update-installation.mjs"]) {
+      await writeFile(path.join(packageRoot, "scripts", name), "// dummy helper\n");
+    }
     resetVersionCache();
     cancelIdleUpdate();
     registryLatest("0.1.4");
@@ -50,7 +51,7 @@ describe("version + update routes", () => {
     vi.unstubAllGlobals();
     await Promise.all([
       rm(root, { recursive: true, force: true }),
-      rm(packageRoot, { recursive: true, force: true })
+      rm(prefix, { recursive: true, force: true })
     ]);
   });
 
@@ -117,18 +118,29 @@ describe("version + update routes", () => {
     expect(res.status).toBe(400);
   });
 
-  it("mode=now stops work, spawns the updater, and schedules exit", async () => {
+  it("rejects a changed offer before claiming or starting the installer", async () => {
+    const updateSpawn = vi.fn(() => true);
+    const res = await request(app({ updateSpawn })).post("/api/update/apply").send({ mode: "now", target: "0.1.5" });
+    expect(res.status).toBe(409);
+    expect(updateSpawn).not.toHaveBeenCalled();
+  });
+
+  it("claims a single preparation without stopping or exiting the running service", async () => {
     const updateSpawn = vi.fn(() => true);
     const updateExit = vi.fn();
-    const res = await request(app({ updateSpawn, updateExit }))
-      .post("/api/update/apply")
-      .send({ mode: "now" });
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ applying: true });
-    expect(res.body.stopped).toBeDefined();
-    expect(updateSpawn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ MC_UPDATE_MODE: "now" }));
+    const api = request(app({ updateSpawn, updateExit }));
+    const first = await api.post("/api/update/apply").send({ mode: "now" });
+    expect(first.status).toBe(200);
+    const second = await api.post("/api/update/apply").send({ mode: "now" });
+    expect(second.status).toBe(409);
     expect(updateSpawn).toHaveBeenCalledTimes(1);
-    expect(updateExit).toHaveBeenCalledTimes(1);
+    expect(updateExit).not.toHaveBeenCalled();
+    expect(transition(root, first.body.attempt.id, { buildToken: "private" })).toBeTruthy();
+    const status = await api.get("/api/version");
+    for (const key of ["buildToken", "installation", "candidate", "ownerPid"]) {
+      expect(status.body.attempt).not.toHaveProperty(key);
+    }
+    expect(status.body.attempt).toMatchObject({ from: "0.1.3", to: "0.1.4", mode: "now", stage: "preparing" });
   });
 
   it("mode=now returns 500 and does not exit when the updater cannot spawn", async () => {
@@ -155,7 +167,7 @@ describe("version + update routes", () => {
     expect(hasQueuedIdleUpdate()).toBe(false);
     expect(updateSpawn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ MC_UPDATE_MODE: "idle" }));
     expect(updateSpawn).toHaveBeenCalledTimes(1);
-    expect(updateExit).toHaveBeenCalledTimes(1);
+    expect(updateExit).not.toHaveBeenCalled();
   });
 
   it("gates apply when the install has no built server entry", async () => {

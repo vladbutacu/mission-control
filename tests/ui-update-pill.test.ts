@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/* global window, document, HTMLDialogElement, HTMLButtonElement */
+/* global document, HTMLDialogElement, HTMLButtonElement */
 import { afterEach, expect, it, vi } from "vitest";
 
 vi.mock("@ui/features/home/tool-conditions.js", async (importOriginal) => ({
@@ -44,31 +44,27 @@ it.each(["automatic", "manual"])("shows a working update pill after the %s check
   expect(document.querySelector<HTMLButtonElement>("#updateNow")?.disabled).toBe(false);
 });
 
-it("waits for sign-in after Update now and reloads the original tab once", async () => {
+it("shows the returned preparation attempt without restarting the current app", async () => {
   const { openUpdateModal } = await import("../src/ui/shell/update-pill.ts");
   document.body.innerHTML = '<dialog id="updateDialog"></dialog>';
   const before = {
     installed: "0.26.0", latest: "0.26.1", behind: true, canSelfUpdate: true,
     fetchedAt: null, lastUpdate: null
   };
-  vi.useFakeTimers();
-  const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {});
-  vi.stubGlobal("fetch", vi.fn()
-    .mockResolvedValueOnce(Response.json(before))
-    .mockResolvedValueOnce(Response.json({ applying: true }))
-    .mockResolvedValueOnce(new Response(null, { status: 401, headers: { "WWW-Authenticate": "Bearer" } }))
-    .mockResolvedValueOnce(Response.json({
-      ...before, installed: "0.26.1", behind: false,
-      lastUpdate: { result: "ok", from: "0.26.0", to: "0.26.1", at: "2026-12-30T11:36:20Z" }
-    })));
+  const attempt = {
+    id: "abc", installation: "/app", from: "0.26.0", to: "0.26.1", mode: "now",
+    stage: "installing", result: null, ownerPid: 123,
+    startedAt: new Date().toISOString(), heartbeatAt: new Date().toISOString(),
+    lastProgressAt: new Date().toISOString(), deadlineAt: new Date(Date.now() + 1200000).toISOString(),
+    diagnostic: null, candidate: null, progress: "database_build"
+  };
+  const fetcher = vi.fn(async (url: string) => Response.json(
+    url === "/api/update/apply" ? { applying: true, attempt } : { ...before, attempt }
+  ));
+  vi.stubGlobal("fetch", fetcher);
   openUpdateModal(before);
   document.querySelector<HTMLButtonElement>("#updateNow")!.click();
-  await vi.advanceTimersByTimeAsync(0);
-  const message = document.querySelector("#updateModalStatus")!;
-  expect(message.textContent).not.toContain("Installed");
-  await vi.advanceTimersToNextTimerAsync();
-  expect(message.textContent).toContain("sign in");
-  expect(reload).not.toHaveBeenCalled();
-  await vi.advanceTimersToNextTimerAsync();
-  expect(reload).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(document.querySelector("#updateProgress")?.textContent).toContain("Building database"));
+  expect(document.querySelector<HTMLButtonElement>("#updateNow")?.disabled).toBe(true);
+  expect(fetcher).toHaveBeenCalledWith("/api/update/apply", expect.objectContaining({ method: "POST" }));
 });

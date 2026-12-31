@@ -4,6 +4,8 @@ import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
 import express from "express";
 import { rateLimit } from "express-rate-limit";
+import { updateReturnRoute } from "../core/system/update-route.ts";
+import { readAttempt } from "../../scripts/update-record.mjs";
 
 function secret() {
   return randomBytes(32).toString("base64url");
@@ -57,6 +59,7 @@ async function installationToken(root: string) {
 export function dashboardAccess(root: string) {
   const sessions = new Set<string>();
   const launchProofs = new Map<string, number>();
+  const returnProofs = new Map<string, { expires: number; route: string }>();
 
   function issueSession() {
     const id = randomUUID();
@@ -122,6 +125,38 @@ document.forms[0].submit()
     });
     const parse = express.urlencoded({ extended: false, limit: 128, inflate: false });
     const signIn = rateLimit({ windowMs: 60_000, limit: 30, skipSuccessfulRequests: true });
+    outer.post("/auth/update-proof", express.json({ limit: 2048 }), (req, res) => {
+      res.set("Cache-Control", "no-store");
+      if (!req.headers.authorization || authorize(req) !== 200) return res.status(403).end();
+      const attempt = readAttempt(root);
+      if (!attempt || attempt.id !== req.body?.id || attempt.stage !== "starting" || attempt.result !== null ||
+          req.headers.authorization === undefined) return res.status(403).end();
+      const proof = secret();
+      returnProofs.set(proof, { expires: Date.now() + 60_000, route: updateReturnRoute(req.body?.route) });
+      if (returnProofs.size > 32) returnProofs.delete(returnProofs.keys().next().value!);
+      res.json({ url: "http://" + host + "/auth/update#" + proof });
+    });
+    outer.get("/auth/update", (_req, res) => {
+      res.set("Cache-Control", "no-store").set("Referrer-Policy", "no-referrer").type("html").send(`<!doctype html>
+<meta charset="utf-8"><title>Mission Control</title><p id="status">Opening Mission Control...</p>
+<script>
+const proof = location.hash.slice(1);
+history.replaceState(null, "", "/auth/update");
+fetch("/auth/update/complete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ proof }) })
+  .then(async r => { if (!r.ok) throw Error(); const data = await r.json(); location.replace(data.route); })
+  .catch(() => { document.getElementById("status").textContent = "Reopen Mission Control to sign in."; });
+</script>`);
+    });
+    outer.post("/auth/update/complete", express.json({ limit: 2048 }), signIn, (req, res) => {
+      res.set("Cache-Control", "no-store");
+      if (req.headers.origin !== "http://" + host || req.headers["sec-fetch-site"] === "cross-site") return res.status(403).end();
+      const proof = req.body?.proof;
+      const entry = typeof proof === "string" ? returnProofs.get(proof) : undefined;
+      if (typeof proof === "string") returnProofs.delete(proof);
+      if (!entry || entry.expires < Date.now()) return res.status(403).end();
+      res.cookie(cookie, issueSession(), { path: "/api", httpOnly: true, sameSite: "strict" });
+      res.json({ route: entry.route });
+    });
     outer.post("/auth/session", signIn, (req, res) => {
       res.set("Cache-Control", "no-store");
       if (req.headers.origin !== "null") return res.status(403).end();
