@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.27.0
+
+### Minor Changes
+
+- ee3eb0d: Manage the macOS menu bar companion in Settings. Turn it on or off, check whether it’s running, and set shortcuts for Sam and Needs you. The menu bar shows the Mission Control icon with a dot for pending work.
+
+### Patch Changes
+
+- 900ca21: Mission Control stays available while updates install and shows progress, failure details and retry options. The macOS launcher can repair an interrupted installation.
+- 3db6bd0: Refresh linked pull request state when opening a task or requesting a refresh, and show the next action during review handoff.
+
 ## 0.26.3
 
 ### Patch Changes
