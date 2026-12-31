@@ -1,3 +1,4 @@
+import { replyOrReviewStatus } from "../../shared/attention-classification.ts";
 import { effectiveStepNeedsApproval } from "../../core/workflows/review-policy.ts";
 import { mergeWasConfirmed } from "../../core/merge-request/review-lifecycle.ts";
 import { ui, workflowForTask } from "./state.js";
@@ -102,25 +103,6 @@ export function canOpenWorktree(task: HarnessTask): boolean {
   return Boolean(task.repoPath && task.branch) && !task.worktreeCleanedAt;
 }
 
-function isAwaitingOperator(task: HarnessTask, workflow: WorkflowSummary): boolean {
-  const run = task.workflowRun;
-  if (!run) return false;
-  if (run.executionPolicy?.version === 1) return Boolean(run.planQuestion);
-  if (stepKind(workflow, run.currentStepId) !== "conversation") return false;
-  return (task.messages ?? []).some((m) => m.author === "agent");
-}
-
-function isAwaitingReview(task: HarnessTask, workflow: WorkflowSummary): boolean {
-  const run = task.workflowRun;
-  if (!run) return false;
-  return (
-    stepKind(workflow, run.currentStepId) === "review" &&
-    run.currentStepId !== run.reviewPolicy?.reviewStepId &&
-    task.reviewState === "none" &&
-    (task.turnCount ?? 0) > 0
-  );
-}
-
 function isTaskTerminal(task: HarnessTask, workflow: WorkflowSummary): boolean {
   if (task.resolution) return true;
   const run = task.workflowRun;
@@ -140,8 +122,8 @@ export function uiLegacyStatus(task: HarnessTask): string {
   if (!workflow) return "queued";
 
   if (taskIsRunning(task) || taskIsProcessing(task)) return "running";
-  if (isAwaitingOperator(task, workflow)) return "awaiting_operator";
-  if (isAwaitingReview(task, workflow)) return "awaiting_review";
+  const attentionStatus = replyOrReviewStatus(task, workflow);
+  if (attentionStatus) return attentionStatus;
   if (isTaskTerminal(task, workflow)) {
     return isMergePending(task) ? "awaiting_review" : "completed";
   }

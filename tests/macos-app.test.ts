@@ -129,7 +129,7 @@ describe.skipIf(process.platform === "win32")("Mission Control macOS app", () =>
     expect(await menuAttention(root)).toBe("clear");
     expect(await readFile(legacy, "utf8")).toBe("# untouched");
     await writeFile(path.join(root, "data/state/tasks.json"), JSON.stringify([
-      { id: "p", links: [], title: "Private subject", resolution: "completed", artifactHandoff: { status: "pending" } }
+      { id: "p", agent: "test", links: [], title: "Private subject", resolution: "completed", artifactHandoff: { status: "pending" } }
     ]));
     expect(await menuAttention(root)).toBe("pending");
   });
@@ -139,7 +139,7 @@ describe.skipIf(process.platform === "win32")("Mission Control macOS app", () =>
     const inflight = vi.spyOn(sessions, "listInflightTaskIds").mockReturnValue(["t"]);
     try {
       const now = new Date().toISOString();
-      const task = { id: "t", links: [], title: "Test", runId: "r", startedAt: now, lastProgressAt: now };
+      const task = { id: "t", agent: "test", links: [], title: "Test", runId: "r", startedAt: now, lastProgressAt: now };
       const file = path.join(root, "data/state/tasks.json");
       await writeFile(file, JSON.stringify([task]));
       expect(await menuAttention(root)).toBe("clear");

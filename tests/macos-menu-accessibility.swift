@@ -7,7 +7,7 @@ guard AXIsProcessTrusted() else {
     exit(2)
 }
 
-let expected = CommandLine.arguments[2].split(separator: "|").map(String.init)
+let expected = CommandLine.arguments[2]
 let application = AXUIElementCreateApplication(pid)
 var visited = 0
 
@@ -17,7 +17,7 @@ func containsExpected(_ element: AXUIElement, depth: Int) -> Bool {
     for attribute in [kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute, kAXValueAttribute] {
         var value: CFTypeRef?
         if AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
-           let text = value as? String, expected.contains(where: text.contains) { return true }
+           let text = value as? String, text == expected { return true }
     }
     for attribute in [kAXChildrenAttribute, kAXExtrasMenuBarAttribute, kAXMenuBarAttribute] {
         var value: CFTypeRef?

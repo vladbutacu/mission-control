@@ -7,6 +7,7 @@ import request from "supertest";
 import { expect, it, onTestFinished } from "vitest";
 import { createStateBackup } from "../src/core/backup/archive.ts";
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
+import { readWorkflowFiles } from "../src/core/workflows/cache.ts";
 import { createServer } from "../src/server/app.ts";
 import { dashboardAccess } from "../src/server/dashboard-access.ts";
 import { pollMenuAttention } from "../src/server/menu-poll.ts";
@@ -14,6 +15,9 @@ import { startListening } from "../src/server/listen.ts";
 import { attachTerminalWebSocketServer } from "../src/terminal/ws-server.ts";
 import { createSessionManager } from "../src/terminal/session-manager.ts";
 import WebSocket from "ws";
+import { ui } from "../src/ui/app/state.ts";
+import { attentionSections } from "../src/ui/features/home/selectors.ts";
+import type { HarnessTask as UiTask, AppState, WorkflowSummary } from "../src/ui/app/types.ts";
 
 async function fixture() {
   const base = await mkdtemp(join(tmpdir(), "dashboard-login-"));
@@ -117,6 +121,31 @@ it("protects the read-only menu attention endpoint", async () => {
   expect(response.headers["cache-control"]).toContain("no-store");
 });
 
+it("matches dashboard reply classification through the authenticated attention endpoint", async () => {
+  const { root, start } = await fixture();
+  const { api, token } = await start();
+  const workflows = await readWorkflowFiles(root);
+  const previous = ui.data;
+  onTestFinished(() => { ui.data = previous; });
+  const task = {
+    id: "investigation", title: "Investigation", agent: "test", links: [],
+    messages: [{ author: "agent", body: "Investigation response" }],
+    workflowRun: { workflowId: "bugfix", currentStepId: "investigate", completedSteps: [], stepApprovals: {} }
+  };
+  for (const [workflowId, stepId, expectedSections, expectedStatus] of [
+    ["bugfix", "investigate", [], "clear"],
+    ["data-analysis", workflows.get("data-analysis")!.initial, ["awaiting"], "pending"]
+  ] as const) {
+    const workflow = workflows.get(workflowId)!;
+    const current = { ...task, workflowRun: { ...task.workflowRun, workflowId, currentStepId: stepId } };
+    ui.data = { workflows: [workflow as unknown as WorkflowSummary], inflightTaskIds: [] } as unknown as AppState;
+    await writeFile(join(root, "data/state/tasks.json"), JSON.stringify([current]));
+    expect(attentionSections([current as unknown as UiTask]).map(section => section.id)).toEqual(expectedSections);
+    const response = await api.get("/api/menu-attention").auth(token, { type: "bearer" }).expect(200);
+    expect(response.body).toEqual({ status: expectedStatus });
+  }
+});
+
 it("polls authenticated attention without changing the service or exposing credentials", async () => {
   const { root, start, tokenPath } = await fixture();
   const { origin } = await start();
@@ -134,7 +163,7 @@ it("keeps pending work visible through authenticated polling when ledger coverag
   const port = Number(new URL(origin).port);
   const ledger = join(root, "data/autonomy-claims");
   await writeFile(join(root, "data/state/tasks.json"), JSON.stringify([
-    { id: "p", links: [], title: "Private subject", resolution: "completed", artifactHandoff: { status: "pending" } }
+    { id: "p", agent: "test", links: [], title: "Private subject", resolution: "completed", artifactHandoff: { status: "pending" } }
   ]));
   await mkdir(ledger);
   const response = await api.get("/api/menu-attention").auth(token, { type: "bearer" }).expect(200);

@@ -21,8 +21,8 @@ export async function pollMenuAttention(root: string, port: number): Promise<str
     if (response.status === 404) return "upgrade";
     if (!response.ok) return "stale";
     const body: unknown = await response.json();
-    if (body && typeof body === "object" && "status" in body &&
-        ["pending", "pending-incomplete", "clear", "stale"].includes(String(body.status))) return String(body.status);
+    if (body && typeof body === "object" && "status" in body && typeof body.status === "string" &&
+        ["pending", "pending-incomplete", "clear", "stale"].includes(body.status)) return body.status;
     return "stale";
   } catch {
     return "stale";

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { createServer } from "node:net";
 import path from "node:path";
@@ -49,7 +49,7 @@ const menuPid = () => {
   assert.ok(match, "The companion must have a running process");
   return Number(match[1]);
 };
-const probe = path.join(scratch, "menu-accessibility");
+const displaySnapshot = path.join(scratch, "menu-display.json");
 const hotkeyProbe = path.join(scratch, "hotkey-probe");
 const waitForBinding = async (index, owned) => {
   const deadline = Date.now() + 15_000;
@@ -68,15 +68,23 @@ const waitForMenuText = async (pid, expected) => {
   const deadline = Date.now() + 85_000;
   while (Date.now() < deadline) {
     assert.equal(menuPid(), pid, "The companion process must remain running during refresh");
-    try { run(probe, [String(pid), expected], { stdio: "pipe" }); return; }
-    catch (error) {
-      if (error.status !== 1) throw error;
-    }
+    const snapshot = await readFile(displaySnapshot, "utf8").then(JSON.parse).catch(() => null);
+    if (snapshot?.title === expected && snapshot?.tooltip === expected) return;
     await sleep(1000);
   }
-  throw Error(`Companion did not expose expected accessibility text: ${expected}`);
+  throw Error(`Companion did not display expected title and tooltip: ${expected}`);
 };
 const cli = (...args) => run(process.execPath, [entry, ...args], { env });
+const waitForStatus = async expected => {
+  const deadline = Date.now() + 30_000;
+  let actual;
+  while (Date.now() < deadline) {
+    actual = cli("app", "menu-status").trim();
+    if (actual === expected) return;
+    await sleep(500);
+  }
+  throw Error(`Expected menu status ${expected}, received ${actual}`);
+};
 const preference = key => Number(run("/usr/bin/defaults", ["read", preferencesDomain, key]).trim());
 const setPreference = (key, value) => run("/usr/bin/defaults", ["write", preferencesDomain, key, "-int", String(value)]);
 const packageRoot = path.dirname(path.dirname(entry));
@@ -99,8 +107,10 @@ const waitForServer = async oldPid => {
 };
 let installed = false;
 try {
-  run("/usr/bin/swiftc", ["-module-cache-path", path.join(scratch, "swift-cache"), "tests/macos-menu-accessibility.swift", "-o", probe]);
   run("/usr/bin/swiftc", ["-module-cache-path", path.join(scratch, "swift-cache"), "tests/macos-hotkey-probe.swift", "-o", hotkeyProbe]);
+  const displayProbe = path.join(scratch, "menu-display-probe");
+  run("/usr/bin/swiftc", ["-D", "MENU_DISPLAY_TEST", "-module-cache-path", path.join(scratch, "swift-cache"), "bin/menu-shortcuts.swift", "bin/menu.swift", "-o", displayProbe]);
+  run(displayProbe, []);
   await waitForBinding(2, false);
   await waitForBinding(3, false);
   const packed = JSON.parse(run("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", scratch]));
@@ -167,6 +177,10 @@ try {
   cli("app", "install");
   installed = true;
   const oldService = await serverInfo();
+  await writeFile(path.join(root, "data", "state", "tasks.json"), JSON.stringify([{
+    id: "native-upgrade-review", title: "Synthetic review", agent: "test", links: [],
+    resolution: "completed", artifactHandoff: { status: "pending" }
+  }]));
   setPreference("shortcut", 2);
   setPreference("decisionsShortcut", 3);
   cli("app", "menu");
@@ -184,18 +198,26 @@ try {
   assert.notEqual(refreshedMenu, oldMenu, "Refreshing the companion must replace its executable");
   assert.equal((await serverInfo()).pid, oldService.pid, "Refreshing the companion must not restart the service");
   assert.equal(cli("app", "menu-status").trim(), "upgrade");
+  // Use the same production display path with test-only observation enabled.
+  launchctl("bootout", `${domain}/${label}.menu`);
+  await copyFile(displayProbe, menuBinary);
+  run("/usr/bin/plutil", ["-insert", "ProgramArguments.3", "-string", displaySnapshot, menuPlist]);
+  launchctl("bootstrap", domain, menuPlist);
   const refreshedPid = menuPid();
   assert.equal(preference("shortcut"), 2, "The Sam shortcut must survive the interrupted upgrade");
   assert.equal(preference("decisionsShortcut"), 3, "The Needs you shortcut must survive the interrupted upgrade");
   await waitForBinding(2, true);
   await waitForBinding(3, true);
-  await waitForMenuText(refreshedPid, "Restart Mission Control");
+  await waitForMenuText(refreshedPid, "Needs you · Restart Mission Control");
   launchctl("bootout", `${domain}/${label}`);
   launchctl("bootstrap", domain, servicePlist);
   const recovered = await waitForServer(oldService.pid);
   assert.notEqual(recovered.pid, oldService.pid);
-  assert.match(cli("app", "menu-status").trim(), /^(pending|pending-incomplete|clear|stale)$/);
-  await waitForMenuText(refreshedPid, "Needs you · All clear|Needs you · Pending|Needs you · Stale");
+  await waitForStatus("pending");
+  await waitForMenuText(refreshedPid, "Needs you · Pending");
+  await writeFile(path.join(root, "data", "state", "tasks.json"), "[]");
+  await waitForStatus("clear");
+  await waitForMenuText(refreshedPid, "Needs you · All clear");
   await waitForBinding(2, true);
   await waitForBinding(3, true);
   assert.equal(await readFile(marker, "utf8"), "synthetic runtime data");

@@ -40,7 +40,7 @@ it.skipIf(process.platform !== "darwin")("reports incomplete ledger coverage and
   const poll = async () => (await execFileAsync(process.execPath, ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", entry, "app", "menu-status"], { env })).stdout.trim();
   const ledger = path.join(root, "data/autonomy-claims");
   await writeFile(path.join(root, "data/state/tasks.json"), JSON.stringify([
-    { id: "p", links: [], title: "Private subject", resolution: "completed", artifactHandoff: { status: "pending" } }
+    { id: "p", links: [], title: "Private subject", agent: "test", resolution: "completed", artifactHandoff: { status: "pending" } }
   ]));
   await mkdir(ledger);
   expect(await poll()).toBe("pending-incomplete");

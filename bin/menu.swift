@@ -115,7 +115,23 @@ private final class MenuController: NSObject, NSApplicationDelegate, NSMenuDeleg
             decisions.title = value == "offline" || (value == nil && lastSuccess == nil) ? "Needs you · Offline" : "Needs you · Stale"
         }
         item.button?.toolTip = decisions.title
+        #if MENU_DISPLAY_TEST
+        if CommandLine.arguments.count == 4 {
+            let snapshot = ["title": decisions.title, "tooltip": item.button?.toolTip ?? ""]
+            if let data = try? JSONSerialization.data(withJSONObject: snapshot) {
+                try? data.write(to: URL(fileURLWithPath: CommandLine.arguments[3]), options: .atomic)
+            }
+        }
+        #endif
     }
+
+    #if MENU_DISPLAY_TEST
+    func verifyDisplay(_ value: String?, title: String, tooltip: String) {
+        display(value)
+        precondition(decisions.title == title, "Unexpected menu title: \(decisions.title)")
+        precondition(item.button?.toolTip == tooltip, "Unexpected status item tooltip")
+    }
+    #endif
 
     private func refresh() {
         guard !loading else { return }
@@ -157,11 +173,28 @@ private final class MenuController: NSObject, NSApplicationDelegate, NSMenuDeleg
 @main
 private enum Main {
     static func main() {
+        #if MENU_DISPLAY_TEST
+        if CommandLine.arguments.count == 1 {
+            _ = NSApplication.shared
+            let controller = MenuController()
+            controller.verifyDisplay("upgrade", title: "Needs you · Restart Mission Control", tooltip: "Needs you · Restart Mission Control")
+            controller.verifyDisplay("pending", title: "Needs you · Pending", tooltip: "Needs you · Pending")
+            controller.verifyDisplay("clear", title: "Needs you · All clear", tooltip: "Needs you · All clear")
+            return
+        }
+        guard CommandLine.arguments.count == 4 else { exit(64) }
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        let controller = MenuController()
+        app.delegate = controller
+        app.run()
+        #else
         guard CommandLine.arguments.count == 3 else { exit(64) }
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         let controller = MenuController()
         app.delegate = controller
         app.run()
+        #endif
     }
 }

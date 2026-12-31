@@ -4,6 +4,10 @@ import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
 import * as sessions from "../src/runtime/sessions.ts";
+import { readWorkflowFiles } from "../src/core/workflows/cache.ts";
+import { ui } from "../src/ui/app/state.ts";
+import { attentionSections } from "../src/ui/features/home/selectors.ts";
+import type { HarnessTask as UiTask, AppState, WorkflowSummary } from "../src/ui/app/types.ts";
 import { menuAttention } from "../src/server/menu-status.ts";
 import { pollMenuAttention } from "../src/server/menu-poll.ts";
 import { dashboardAccess } from "../src/server/dashboard-access.ts";
@@ -31,6 +35,8 @@ it("distinguishes malformed service responses from a disconnected service", asyn
   const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{", { status: 200 }));
   try {
     await dashboardAccess(root).initialize(3210);
+    await expect(pollMenuAttention(root, 3210)).resolves.toBe("stale");
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ status: ["clear"] }), { status: 200 }));
     await expect(pollMenuAttention(root, 3210)).resolves.toBe("stale");
     fetchMock.mockRejectedValue(new Error("connection refused"));
     await expect(pollMenuAttention(root, 3210)).resolves.toBe("offline");
@@ -122,7 +128,7 @@ it("uses live inflight tasks instead of stored runs for stalled attention", asyn
   try {
     await ensureHarnessRepository(root);
     await writeFile(join(root, "data/state/tasks.json"), JSON.stringify([
-      { id: "t", title: "Task", links: [], runId: "r", startedAt: "2020-01-01T00:00:00Z" }
+      { id: "t", title: "Task", agent: "test", links: [], runId: "r", startedAt: "2020-01-01T00:00:00Z" }
     ]));
     await writeFile(join(root, "data/state/runs.json"), "[]");
     expect(await menuAttention(root)).toBe("pending");
@@ -145,7 +151,7 @@ it("keeps an absent job ledger absent and reports an incomplete ledger as stale"
     await mkdir(ledger);
     expect(await menuAttention(root)).toBe("stale");
     await writeFile(join(root, "data/state/tasks.json"), JSON.stringify([
-      { id: "p", links: [], title: "Private", resolution: "completed", artifactHandoff: { status: "pending" } }
+      { id: "p", links: [], title: "Private", agent: "test", resolution: "completed", artifactHandoff: { status: "pending" } }
     ]));
     expect(await menuAttention(root)).toBe("pending-incomplete");
     await rm(ledger, { recursive: true });
@@ -208,6 +214,52 @@ it("does not report clear when the required task store is corrupt or missing, an
   }
 });
 
+it("marks malformed task records incomplete without hiding valid pending tasks", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mc-menu-invalid-task-"));
+  try {
+    await ensureHarnessRepository(root);
+    const tasks = join(root, "data/state/tasks.json");
+    const valid = { id: "pending", title: "Task", agent: "test", links: [], blockedReason: "Blocked" };
+    for (const invalid of [{ id: "bad", title: "Task", agent: "test", links: [], resolution: "invalid" }, { id: "bad" }]) {
+      await writeFile(tasks, JSON.stringify([invalid]));
+      expect(await menuAttention(root)).toBe("stale");
+      await writeFile(tasks, JSON.stringify([invalid, valid]));
+      expect(await menuAttention(root)).toBe("pending-incomplete");
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("keeps valid pending work visible when another task has malformed attention state", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mc-menu-invalid-nested-"));
+  try {
+    await ensureHarnessRepository(root);
+    const tasks = join(root, "data/state/tasks.json");
+    const base = { id: "bad", title: "Task", agent: "test", links: [] };
+    const pending = { ...base, id: "pending", blockedReason: "Blocked" };
+    for (const invalid of [
+      { workflowRun: { workflowId: "code-feature-v3", currentStepId: "plan", stepApprovals: null } },
+      { workflowRun: { workflowId: "code-feature-v3", currentStepId: "plan", stepApprovals: {}, completedSteps: "plan" } },
+      { messages: "invalid" },
+      { blockedReason: 42 },
+      { startedAt: "not-a-date" },
+      { forgeReview: { status: ["ready"] } },
+      { forgeReview: { status: "invalid" } },
+      { artifactHandoff: { status: ["pending"] } },
+      { artifactHandoff: { status: "invalid" } },
+      { upstream: { closedAt: true } },
+      { workflowRun: { workflowId: "code-feature-v3", currentStepId: "plan", stepApprovals: {}, planDecision: { status: ["pending"] } } },
+      { workflowRun: { workflowId: "code-feature-v3", currentStepId: "plan", stepApprovals: {}, planDecision: { status: "invalid" } } }
+    ]) {
+      await writeFile(tasks, JSON.stringify([{ ...base, ...invalid }, pending]));
+      expect(await menuAttention(root)).toBe("pending-incomplete");
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 it("reports corrupt project registry coverage and recovers without hiding known pending work", async () => {
   const root = await mkdtemp(join(tmpdir(), "mc-menu-projects-"));
   try {
@@ -219,7 +271,7 @@ it("reports corrupt project registry coverage and recovers without hiding known 
       expect(await menuAttention(root)).toBe("stale");
     }
     await writeFile(join(root, "data/state/tasks.json"), JSON.stringify([
-      { id: "p", links: [], title: "Private", resolution: "completed", artifactHandoff: { status: "pending" } }
+      { id: "p", links: [], title: "Private", agent: "test", resolution: "completed", artifactHandoff: { status: "pending" } }
     ]));
     expect(await menuAttention(root)).toBe("pending-incomplete");
     await writeFile(projects, "[]");
@@ -240,7 +292,7 @@ it("reports invalid connector state and source decisions as incomplete and recov
       expect(await menuAttention(root)).toBe("stale");
     }
     await writeFile(join(root, "data/state/tasks.json"), JSON.stringify([
-      { id: "p", links: [], title: "Private", resolution: "completed", artifactHandoff: { status: "pending" } }
+      { id: "p", links: [], title: "Private", agent: "test", resolution: "completed", artifactHandoff: { status: "pending" } }
     ]));
     expect(await menuAttention(root)).toBe("pending-incomplete");
     await writeFile(connectors, '{"connections":[]}');
@@ -264,7 +316,7 @@ it("reports incomplete settings coverage while retaining known pending work and 
     await rm(settings);
     expect(await menuAttention(root)).toBe("stale");
     await writeFile(join(root, "data/state/tasks.json"), JSON.stringify([
-      { id: "p", links: [], title: "Private", resolution: "completed", artifactHandoff: { status: "pending" } }
+      { id: "p", links: [], title: "Private", agent: "test", resolution: "completed", artifactHandoff: { status: "pending" } }
     ]));
     expect(await menuAttention(root)).toBe("pending-incomplete");
     await writeFile(settings, original);
@@ -291,7 +343,7 @@ it("keeps provider and workflow read failures from appearing clear", async () =>
     await writeFile(workflow, "invalid: [");
     expect(await menuAttention(root)).toBe("stale");
     await writeFile(join(root, "data/state/tasks.json"), JSON.stringify([
-      { id: "p", links: [], title: "Private", resolution: "completed", artifactHandoff: { status: "pending" } }
+      { id: "p", links: [], title: "Private", agent: "test", resolution: "completed", artifactHandoff: { status: "pending" } }
     ]));
     expect(await menuAttention(root)).toBe("pending-incomplete");
     await writeFile(workflow, original);
@@ -302,12 +354,27 @@ it("keeps provider and workflow read failures from appearing clear", async () =>
   }
 });
 
+it("retains blocked and resumable tasks when workflow loading fails", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mc-menu-workflow-failure-"));
+  try {
+    await ensureHarnessRepository(root);
+    await writeFile(join(root, "workflows/code-feature-v3.yml"), "invalid: [");
+    const tasks = join(root, "data/state/tasks.json");
+    for (const state of [{ blockedReason: "Blocked" }, { pausedAt: "2026-01-01" }, { interruptedAt: "2026-01-01" }]) {
+      await writeFile(tasks, JSON.stringify([{ id: "t", title: "Task", agent: "test", links: [], ...state }]));
+      expect(await menuAttention(root)).toBe("pending-incomplete");
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 it("does not depend on persisted run buckets for live activity", async () => {
   const root = await mkdtemp(join(tmpdir(), "mc-menu-runs-"));
   try {
     await ensureHarnessRepository(root);
     await writeFile(join(root, "data/state/tasks.json"), JSON.stringify([
-      { id: "t", title: "Task", links: [], runId: "r", startedAt: new Date().toISOString() }
+      { id: "t", title: "Task", agent: "test", links: [], runId: "r", startedAt: new Date().toISOString() }
     ]));
     const runs = join(root, "data/state/runs.json");
     for (const invalid of ["{", "{}", "[null]"]) {
@@ -335,6 +402,34 @@ it("reports a pending plan approval for an inflight task", async () => {
     expect(await menuAttention(root)).toBe("pending");
   } finally {
     inflight.mockRestore();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+
+it("matches dashboard reply attention for investigation and conversation steps", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mc-menu-reply-parity-"));
+  const previous = ui.data;
+  try {
+    await ensureHarnessRepository(root);
+    const workflow = (await readWorkflowFiles(root)).get("bugfix")!;
+    const task = {
+      id: "investigation", title: "Investigation", agent: "test", links: [],
+      messages: [{ author: "agent", body: "Investigation response" }],
+      workflowRun: { workflowId: "bugfix", currentStepId: "investigate", completedSteps: [], stepApprovals: {} }
+    };
+    ui.data = { workflows: [workflow as unknown as WorkflowSummary], inflightTaskIds: [] } as unknown as AppState;
+    await writeFile(join(root, "data/state/tasks.json"), JSON.stringify([task]));
+    expect(attentionSections([task as unknown as UiTask])).toEqual([]);
+    expect(await menuAttention(root)).toBe("clear");
+    const conversation = (await readWorkflowFiles(root)).get("data-analysis")!;
+    const reply = { ...task, workflowRun: { ...task.workflowRun, workflowId: conversation.id, currentStepId: conversation.initial } };
+    ui.data = { workflows: [conversation as unknown as WorkflowSummary], inflightTaskIds: [] } as unknown as AppState;
+    await writeFile(join(root, "data/state/tasks.json"), JSON.stringify([reply]));
+    expect(attentionSections([reply as unknown as UiTask]).map(section => section.id)).toEqual(["awaiting"]);
+    expect(await menuAttention(root)).toBe("pending");
+  } finally {
+    ui.data = previous;
     await rm(root, { recursive: true, force: true });
   }
 });
