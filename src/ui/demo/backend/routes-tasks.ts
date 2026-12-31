@@ -77,6 +77,20 @@ export function handleTask(ctx: DemoContext, req: DemoRequest): DemoResponse | n
   }
   if (method === "GET" && /^\/api\/tasks\/[^/]+\/retry-preview$/.test(path)) return ok(null);
 
+  const refreshPr = /^\/api\/tasks\/([^/]+)\/refresh-pr$/.exec(path);
+  if (refreshPr && method === "POST") {
+    const task = find(ctx, decodeURIComponent(refreshPr[1]!));
+    const request = task.mergeRequest;
+    if (!request) return ok({ outcome: "skipped" });
+    if (request.state === "merged" || request.mergedAt) return ok({ outcome: "merged" });
+    const checkedAt = new Date(ctx.now()).toISOString();
+    task.mergeRequest = { ...request, checkedAt };
+    if (task.forgeReview) task.forgeReview = { ...task.forgeReview, checkedAt };
+    touch(ctx, task);
+    ctx.emit();
+    return ok({ outcome: request.state ?? "open" });
+  }
+
   let m = /^\/api\/tasks\/([^/]+)\/(approve-plan|request-plan-changes|acknowledge-artifact|messages|cancel|resume|requeue|approve)$/.exec(path);
   if (m && method === "POST") {
     const task = find(ctx, decodeURIComponent(m[1]!));

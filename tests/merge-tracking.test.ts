@@ -94,6 +94,71 @@ describe("merge-state refresh", () => {
     return makePendingTask(root, provider, repoDir, number);
   }
 
+  it("keeps an unknown GitLab state unresolved", async () => {
+    stubProviderFetch("gitlab", { 12: { body: { state: "unexpected" } } });
+    const task = await setup("gitlab", 12, "https://gitlab.com/group/project.git");
+    expect((await refreshTaskMergeState(root, task)).outcome).toBe("unknown");
+    expect((await getTask(root, task.id))?.mergeRequest?.state).toBeUndefined();
+  });
+
+  it("does not apply a delayed response to a replacement PR", async () => {
+    stubProviderFetch("github", {});
+    const task = await setup("github", 7, "https://github.com/acme/repo.git");
+    let release!: () => void;
+    let started!: () => void;
+    const ready = new Promise<void>(resolve => { started = resolve; });
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    const fetchImpl = vi.fn(async () => {
+      started();
+      await wait;
+      return jsonResponse({ state: "closed", merged: true });
+    }) as typeof fetch;
+    const pending = refreshTaskMergeState(root, task, { fetchImpl });
+    await ready;
+    await updateTask(root, task.id, current => ({
+      ...current, mergeRequest: { provider: "github", number: 8, url: "https://github.com/acme/repo/pull/8", state: "open" }
+    }));
+    release();
+    expect((await pending).outcome).toBe("skipped");
+    expect(await getTask(root, task.id)).toMatchObject({ mergeRequest: { number: 8, state: "open" } });
+    expect((await getTask(root, task.id))?.resolution).toBeUndefined();
+  });
+
+  it("does not undo a confirmed merge when an older open response arrives", async () => {
+    stubProviderFetch("github", {});
+    const task = await setup("github", 7, "https://github.com/acme/repo.git");
+    let release!: () => void;
+    let started!: () => void;
+    const ready = new Promise<void>(resolve => { started = resolve; });
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    const fetchImpl = vi.fn(async () => {
+      started();
+      await wait;
+      return jsonResponse({ state: "open", merged: false });
+    }) as typeof fetch;
+    const pending = refreshTaskMergeState(root, task, { fetchImpl });
+    await ready;
+    await updateTask(root, task.id, current => ({
+      ...current, resolution: "completed", completedAt: "2026-01-02T00:00:00.000Z",
+      mergeRequest: { ...current.mergeRequest!, state: "merged", mergedAt: "2026-01-02T00:00:00.000Z" }
+    }));
+    release();
+    expect((await pending).outcome).toBe("skipped");
+    expect(await getTask(root, task.id)).toMatchObject({ resolution: "completed", mergeRequest: { state: "merged" } });
+  });
+
+  it("completes a confirmed merge missing its timestamp", async () => {
+    stubProviderFetch("github", { 7: { body: { state: "closed", merged: true } } });
+    const task = await setup("github", 7, "https://github.com/acme/repo.git");
+    const pending = await updateTask(root, task.id, current => ({
+      ...current, mergeRequest: { ...current.mergeRequest!, state: "merged" }
+    }));
+    expect((await refreshTaskMergeState(root, pending)).outcome).toBe("merged");
+    expect(await getTask(root, task.id)).toMatchObject({
+      resolution: "completed", mergeRequest: { mergedAt: expect.any(String) }
+    });
+  });
+
   it("completes the ticket when GitHub reports the PR merged", async () => {
     stubProviderFetch("github", { 7: { body: { state: "closed", merged: true } } });
     const task = await setup("github", 7, "https://github.com/acme/repo.git");
@@ -191,13 +256,13 @@ describe("merge-state refresh", () => {
     const task = await setup("github", 31, "https://github.com/acme/repo.git");
     // Simulate the premature terminal handoff that marks the ticket completed before
     // the MR/PR has actually landed on the forge.
-    await updateTask(root, task.id, (current) => ({
+    const stale = await updateTask(root, task.id, (current) => ({
       ...current,
       resolution: "completed",
       completedAt: "2026-01-01T00:00:00.000Z"
     }));
 
-    const result = await refreshTaskMergeState(root, task);
+    const result = await refreshTaskMergeState(root, stale);
     expect(result.outcome).toBe("open");
 
     const persisted = await getTask(root, task.id);
@@ -209,13 +274,13 @@ describe("merge-state refresh", () => {
   it("clears a stale completed resolution when the GitLab MR is closed without merge", async () => {
     stubProviderFetch("gitlab", { 32: { body: { state: "closed" } } });
     const task = await setup("gitlab", 32, "https://gitlab.com/group/project.git");
-    await updateTask(root, task.id, (current) => ({
+    const stale = await updateTask(root, task.id, (current) => ({
       ...current,
       resolution: "completed",
       completedAt: "2026-01-01T00:00:00.000Z"
     }));
 
-    const result = await refreshTaskMergeState(root, task);
+    const result = await refreshTaskMergeState(root, stale);
     expect(result.outcome).toBe("closed");
 
     const persisted = await getTask(root, task.id);
@@ -227,13 +292,13 @@ describe("merge-state refresh", () => {
   it("preserves a stale completed resolution when the forge state is unknown", async () => {
     stubProviderFetch("github", { 33: { body: { message: "rate limited" }, status: 403 } });
     const task = await setup("github", 33, "https://github.com/acme/repo.git");
-    await updateTask(root, task.id, (current) => ({
+    const stale = await updateTask(root, task.id, (current) => ({
       ...current,
       resolution: "completed",
       completedAt: "2026-01-01T00:00:00.000Z"
     }));
 
-    const result = await refreshTaskMergeState(root, task);
+    const result = await refreshTaskMergeState(root, stale);
     expect(result.outcome).toBe("unknown");
 
     const persisted = await getTask(root, task.id);

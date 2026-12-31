@@ -41,7 +41,9 @@ export function WorkflowStepper({
   const flow = workflow.reviewBeforePush;
   const label = (id: string | null) => flow && id === flow.reviewStepId ? "Local review"
     : flow && id === flow.publishStepId ? "Push and create PR" : stepLabel(id);
-  const currentWord = currentTone === "need" ? "Needs you" : taskIsProcessing(task) ? "Processing" : (currentId ? STATE_WORD[nodeVisualState(currentId, task, workflow)] : "") ?? "";
+  const atHandoff = currentId === "handoff" && Boolean(task.mergeRequest);
+  const currentWord = currentTone === "need" && !atHandoff ? "Needs you" : taskIsProcessing(task) ? "Processing"
+    : (currentId ? STATE_WORD[nodeVisualState(currentId, task, workflow)] : "") ?? "";
   const listId = `tk-steps-${task.id}`;
 
   return (

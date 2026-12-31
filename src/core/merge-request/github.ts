@@ -228,7 +228,12 @@ export function createGithubMergeRequestProvider(fetchImpl: FetchLike = fetch): 
       const detail = await detailResponse.json() as GithubPullDetail & {
         merged?: boolean; base?: { ref?: string }; merge_commit_sha?: string; merged_at?: string | null;
       };
-      const reviews = await fetchAllGithubReviews(fetchImpl, `${base}/reviews?per_page=100`, headers);
+      if ((detail.merged && detail.state !== "closed") || (detail.merged !== undefined && typeof detail.merged !== "boolean") ||
+          (detail.state !== "open" && detail.state !== "closed")) {
+        throw new Error("Invalid GitHub PR state");
+      }
+      const reviews = detail.state === "closed" && input.onlyOpenReviews ? []
+        : await fetchAllGithubReviews(fetchImpl, `${base}/reviews?per_page=100`, headers);
       const normalizedState = detail.merged ? "merged" : detail.state === "open" ? "open" : "closed";
       const humanReviews = normalizedGithubReviews(reviews);
       return {

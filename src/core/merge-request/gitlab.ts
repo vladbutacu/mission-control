@@ -172,6 +172,17 @@ export function createGitlabMergeRequestProvider(fetchImpl: FetchLike = fetch): 
         throw new Error("GitLab merge request returned invalid metadata");
       }
 
+      if (detail.state !== "opened" && detail.state !== "merged" && detail.state !== "closed") {
+        throw new Error("Invalid GitLab MR state");
+      }
+      if (input.onlyOpenReviews && detail.state !== "opened") {
+        return {
+          provider: "gitlab", number: input.number, url: detail.web_url, state: detail.state,
+          draft: detail.draft ?? GITLAB_DRAFT_TITLE_PATTERN.test(detail.title),
+          headRevision: detail.diff_refs?.head_sha ?? null, reviews: [], changesRequested: false,
+          checkedAt: new Date().toISOString()
+        };
+      }
       const graphResponse = await fetchImpl("https://gitlab.com/api/graphql", {
         method: "POST",
         headers: { ...headers, "Content-Type": "application/json" },

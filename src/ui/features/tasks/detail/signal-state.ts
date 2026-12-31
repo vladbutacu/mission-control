@@ -1,4 +1,5 @@
 import { hasOperatorReplySinceLastAgentTurn } from "../../../../core/workflows/review-policy.ts";
+import { mergeWasConfirmed } from "../../../../core/merge-request/review-lifecycle.ts";
 import { reviewReworkIsPaused } from "../../../../core/review/rework.ts";
 import { liveness, stepRunForStep, ui, workflowForTask } from "@ui/app/state.js";
 import { planWasRevised, taskIsProcessing, taskIsRunning, uiLegacyStatus } from "@ui/app/task-status.js";
@@ -45,6 +46,43 @@ export interface TicketSignal {
   action: PrimaryActionSpec | null;
   /** When true the action is the filled primary; otherwise it renders outlined. */
   actionIsPrimary: boolean;
+  handoffAction?: { label: string; url: string };
+}
+
+function handoffSignal(task: HarnessTask, feedbackOnly = false): TicketSignal | null {
+  const request = task.mergeRequest;
+  if (!request || (feedbackOnly && (request.state === "closed" || mergeWasConfirmed(request)))) return null;
+  const base = { mode: "none", action: null, actionIsPrimary: false } as const;
+  const label = request.provider === "github" ? "PR" : "MR";
+  if (mergeWasConfirmed(request)) {
+    return { ...base, tone: "ok", attn: "merge", word: "Merged", headline: "Merged successfully", detail: "" };
+  }
+  if (request.state === "closed") {
+    return { ...base, tone: "need", attn: "review", word: "Closed", headline: label + " closed without merging",
+      detail: "", handoffAction: { label: "Decide next steps", url: request.url } };
+  }
+  const review = matchingReview(task);
+  if (review?.status === "changes_requested" && review.changesRequested?.revisionAttested &&
+      review.headRevision && review.changesRequested.revision === review.headRevision) {
+    return { ...base, tone: "need", attn: "review", word: "Needs you", headline: "Changes requested",
+      detail: "", handoffAction: { label: "Address feedback", url: request.url } };
+  }
+  if (feedbackOnly) return null;
+  if ((!task.forgeReview && request.state === "open") || (review?.status === "ready" && review.headRevision)) {
+    return { ...base, tone: "need", attn: "review", word: "Needs you", headline: "Ready for your review",
+      detail: "", handoffAction: { label: "Review " + label, url: request.url } };
+  }
+  return { ...base, tone: "idle", attn: "idle", word: "Unverified", headline: label + " status unverified",
+    detail: "", handoffAction: { label: "View " + label, url: request.url } };
+}
+
+function matchingReview(task: HarnessTask): HarnessTask["forgeReview"] {
+  const request = task.mergeRequest;
+  const review = task.forgeReview;
+  if (!request || !review || review.provider !== request.provider || review.number !== request.number ||
+      review.url !== request.url || review.draft !== false || review.lastError ||
+      (task.validatedAuthorRevision && task.validatedAuthorRevision.revision !== review.headRevision)) return undefined;
+  return review;
 }
 
 export function stepLabel(stepId: string | null | undefined): string {
@@ -77,6 +115,8 @@ export function ticketSignal(task: HarnessTask, routing?: RoutingDecisionView | 
 
   if (task.resolution) {
     const cancelled = task.resolution === "cancelled";
+    const handoffSignalForTask = !cancelled && handoffSignal(task);
+    if (handoffSignalForTask) return handoffSignalForTask;
     const handoff = task.artifactHandoff;
     if (!cancelled && handoff?.status === "pending" && !task.mergeRequest) {
       return {
@@ -210,12 +250,22 @@ export function ticketSignal(task: HarnessTask, routing?: RoutingDecisionView | 
     };
   }
 
+  if (run?.currentStepId === "handoff" || (!run && task.mergeRequest)) {
+    const handoff = handoffSignal(task);
+    if (handoff) return handoff;
+  }
+
   if (spec?.action === "approve" || spec?.action === "approve-plan") {
     return {
       tone: "need", attn: "plan", word: "Needs you", headline: `${spec.label} to continue`,
       detail: `${step} waits for your approval.`,
       mode: "action", action: spec, actionIsPrimary: true
     };
+  }
+
+  if (!task.pushedAt && stepId && workflowForTask(task)?.gitPipeline?.remediationStepId === stepId) {
+    const feedback = handoffSignal(task, true);
+    if (feedback) return feedback;
   }
 
   if (status === "awaiting_operator" || status === "awaiting_review") {
@@ -225,6 +275,11 @@ export function ticketSignal(task: HarnessTask, routing?: RoutingDecisionView | 
       detail: recipient ? `Reply to ${recipient} in the conversation.` : "Reply in the conversation.",
       mode: "action", action: spec, actionIsPrimary: false
     };
+  }
+
+  if (status === "pushed" && task.reviewState === "approved") {
+    const handoff = handoffSignal(task);
+    if (handoff) return handoff;
   }
 
   return {

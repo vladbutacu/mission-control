@@ -60,7 +60,7 @@ async function recordForgeReviewFailure(root: string, task: HarnessTask, error: 
   const checkedAt = new Date().toISOString();
   const detail = error instanceof Error ? error.message : String(error);
   await updateTask(root, task.id, (current) => {
-    if (forgeReviewIsInactive(current)) return current;
+    if (forgeReviewIsInactive(current) || current.forgeReview?.checkedAt !== task.forgeReview?.checkedAt) return current;
     if (current.mergeRequest?.provider !== mergeRequest.provider || current.mergeRequest.number !== mergeRequest.number) return current;
     return {
       ...current,
@@ -82,11 +82,23 @@ async function recordForgeReviewFailure(root: string, task: HarnessTask, error: 
   });
 }
 
+export function observeForgeReview(task: HarnessTask, snapshot: MergeRequestReviewSnapshot | null, checkedAt: string): ForgeReviewRecord {
+  const request = task.mergeRequest!;
+  const prior = task.forgeReview?.url === request.url ? task.forgeReview : undefined;
+  if (!snapshot && prior) return { ...prior, lastError: "Could not verify review status.", observedOnly: true };
+  if (!snapshot) return {
+    provider: request.provider, number: request.number, url: request.url, status: "unknown",
+    headRevision: null, draft: null, checkedAt, observedOnly: true
+  };
+  return { ...preserveProcessedReviews(classifyForgeReview(task, snapshot), prior), observedOnly: true };
+}
+
 /** Persist a forge snapshot and atomically queue exact, current-revision feedback once. */
 export async function recordForgeReviewSnapshot(
   root: string,
   taskId: string,
-  snapshot: MergeRequestReviewSnapshot
+  snapshot: MergeRequestReviewSnapshot,
+  options: { startedAt?: string } = {}
 ): Promise<HarnessTask> {
   const initial = await getTask(root, taskId);
   if (!initial?.workflowRun) throw new Error("Task " + taskId + " has no workflow run.");
@@ -95,7 +107,8 @@ export async function recordForgeReviewSnapshot(
 
   const updated = await updateTask(root, taskId, (current) => {
     const mergeRequest = current.mergeRequest;
-    if (!mergeRequest || forgeReviewIsInactive(current) || mergeRequest.provider !== snapshot.provider || mergeRequest.number !== snapshot.number) return current;
+    if (!mergeRequest || forgeReviewIsInactive(current) || mergeRequest.provider !== snapshot.provider || mergeRequest.number !== snapshot.number || mergeRequest.url !== snapshot.url) return current;
+    if (options.startedAt && current.forgeReview && current.forgeReview.checkedAt > options.startedAt) return current;
     const classified = preserveProcessedReviews(classifyForgeReview(current, snapshot), current.forgeReview);
     const request = classified.changesRequested;
     const requestId = request?.reviewId;
@@ -159,7 +172,7 @@ export async function refreshTaskForgeReview(
   }
   const checkedAt = options.now?.() ?? new Date().toISOString();
   const maxAgeMs = options.maxAgeMs ?? 60_000;
-  if (!options.force && task.forgeReview?.checkedAt && Date.parse(checkedAt) - Date.parse(task.forgeReview.checkedAt) < maxAgeMs) {
+  if (!options.force && !task.forgeReview?.observedOnly && task.forgeReview?.checkedAt && Date.parse(checkedAt) - Date.parse(task.forgeReview.checkedAt) < maxAgeMs) {
     return { taskId: task.id, status: "skipped", routed: false };
   }
   const snapshot = await getMergeRequestReviewSnapshot({
@@ -171,7 +184,7 @@ export async function refreshTaskForgeReview(
     ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
     ...(options.vault ? { vault: options.vault } : {})
   });
-  const saved = await recordForgeReviewSnapshot(root, task.id, snapshot);
+  const saved = await recordForgeReviewSnapshot(root, task.id, snapshot, { startedAt: checkedAt });
   const previous = task.forgeReview?.lastProcessedReviewId;
   return {
     taskId: task.id,
