@@ -30,6 +30,7 @@ export const TAB_SECTIONS = {
   system: [
     { id: "jobs", label: "Maintenance", route: "maintenance" },
     { id: "appearance", label: "Appearance", route: "appearance" },
+    { id: "macos", label: "macOS", route: "macos" },
     { id: "about", label: "About", route: "about" }
   ]
 } as const satisfies Partial<Record<SettingsTabId, ReadonlyArray<{ id: string; label: string; route: SettingsSection }>>>;
@@ -47,7 +48,7 @@ export const RAIL_GROUPS: ReadonlyArray<{ label: string; items: ReadonlyArray<{ 
   { label: "Workspace", items: [{ route: "projects", label: "Repositories" }, { route: "workspace", label: "Projects directory" }] },
   {
     label: "System",
-    items: [{ route: "maintenance", label: "Maintenance" }, { route: "appearance", label: "Appearance" }, { route: "about", label: "About" }]
+    items: [{ route: "maintenance", label: "Maintenance" }, { route: "appearance", label: "Appearance" }, { route: "macos", label: "macOS" }, { route: "about", label: "About" }]
   }
 ];
 
@@ -67,6 +68,7 @@ const LOCATIONS: Record<SettingsSection, SettingsLocation> = {
   workflows: { tab: "workflows", section: "" },
   maintenance: { tab: "system", section: "jobs" },
   appearance: { tab: "system", section: "appearance" },
+  macos: { tab: "system", section: "macos" },
   about: { tab: "system", section: "about" }
 };
 

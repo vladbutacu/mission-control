@@ -1,4 +1,4 @@
-import { execFileSync, type ExecFileSyncOptionsWithStringEncoding } from "node:child_process";
+import { execFile, execFileSync, type ExecFileSyncOptionsWithStringEncoding } from "node:child_process";
 import { constants, existsSync } from "node:fs";
 import { access, copyFile, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -8,6 +8,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { withFileLock } from "../core/infra/fs.ts";
 import { checkDashboardPort, launchFile } from "./dashboard-access.ts";
 import { isPidAlive, readRunningServerInfo, readServerInfo } from "./control.ts";
 
@@ -91,8 +92,9 @@ function loaded(target: string): boolean {
   try {
     launchctl("print", target);
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    if ((error as { status?: number }).status === 113) return false;
+    throw error;
   }
 }
 
@@ -160,7 +162,20 @@ async function startService(target: string, root: string, port: number): Promise
   throw new Error("Mission Control did not start. Run `mission-control app logs` for details.");
 }
 
-export async function runMacApp(
+export function withMacAppMutation<T>(operation: (run: typeof runMacAppCommand) => Promise<T>): Promise<T> {
+  const home = homedir();
+  // The app is shared by all harness roots. A cold Swift build can outlast the default lock.
+  return withFileLock(home, "Library/Caches/" + LABEL + ".menu", () => operation(runMacAppCommand), { staleMs: 300_000, maxAttempts: 1500, retryDelayMs: 100 });
+}
+
+export function runMacApp(command: string | undefined, context: { root: string; packageRoot: string }): Promise<string> {
+  if (["install", "uninstall", "menu", "menu-off"].includes(command ?? "")) {
+    return withMacAppMutation(run => run(command, context));
+  }
+  return runMacAppCommand(command, context);
+}
+
+async function runMacAppCommand(
   command: string | undefined,
   { root, packageRoot }: { root: string; packageRoot: string }
 ): Promise<string> {
@@ -276,7 +291,10 @@ export async function runMacApp(
     const entry = path.join(packageRoot, "dist", "server.js");
     const source = path.join(packageRoot, "bin", "menu.swift");
     await Promise.all([access(entry, constants.R_OK), access(source, constants.R_OK)]);
-    execFileSync("/usr/bin/swiftc", [source, path.join(packageRoot, "bin", "menu-shortcuts.swift"), "-o", menuBinary], { ...COMMAND_OPTIONS, timeout: 120_000 });
+    await new Promise<void>((resolve, reject) => {
+      execFile("/usr/bin/swiftc", [source, path.join(packageRoot, "bin", "menu-shortcuts.swift"), "-o", menuBinary],
+        { timeout: 120_000 }, error => error ? reject(error) : resolve());
+    });
     await writeFile(menuAgent, plist({
       Label: string(LABEL + ".menu"),
       ProgramArguments: `<array>${string(menuBinary)}${string(node)}${string(entry)}</array>`,
