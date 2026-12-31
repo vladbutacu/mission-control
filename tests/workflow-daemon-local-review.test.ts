@@ -474,3 +474,32 @@ it.each(["recovered", "ordinary failure", "mixed failure", "changed checkpoint",
     }
   }, 45_000
 );
+
+it("continues verified review rework beyond two passes until approval", async () => {
+  const { task } = await fixture();
+  const runner = new DeterministicAgentRunner("codex");
+  const author = vi.spyOn(runner, "runTurn").mockImplementation(async ({ cwd }) => {
+    await writeFile(path.join(cwd, "index.js"), "export const test = " + author.mock.calls.length + ";\n");
+    return {
+      reply: '{"outcome":"submit","files":["index.js"],"content":"Updated the fixture."}',
+      exitCode: 0, command: "fixture", rawLog: ""
+    };
+  });
+  const reviewerRunner = new DeterministicAgentRunner("claude");
+  const review = vi.spyOn(reviewerRunner, "runTurn");
+  reviewerRunner.setReplies([
+    ...["Caller default", "Empty input", "Error handling", "Cleanup"].map(title => JSON.stringify({
+      decision: "request_changes", summary: title, comments: [title]
+    })),
+    '{"decision":"approve","summary":"Approved.","comments":[]}'
+  ]);
+  const options = { runner, reviewerRunner, installedToolIds: new Set(["codex", "claude"] as const), wait: true };
+  for (let turn = 0; turn < 12 && review.mock.calls.length < 5; turn++) {
+    await runTaskTurn(root, task.id, options);
+    const current = (await getTask(root, task.id))!;
+    expect(current.blockedReason).toBeUndefined();
+  }
+  expect(review).toHaveBeenCalledTimes(5);
+  expect(author).toHaveBeenCalledTimes(5);
+  expect((await getTask(root, task.id))?.automatedReviewRevision?.decision).toBe("approved");
+}, 60_000);

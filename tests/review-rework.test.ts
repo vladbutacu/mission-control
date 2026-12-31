@@ -11,7 +11,7 @@ describe("review rework", () => {
   beforeEach(async () => { root = await createWorkflowDaemonRoot(); });
   afterEach(async () => { await rmRoot(root); });
 
-  it("delivers findings in one batch and pauses the third rejection until an operator continues", async () => {
+  it("delivers findings in one batch and pauses without verified revision progress", async () => {
     const task = await createTask(root, {
       title: "Review the fixture", description: "Deliver both cases.", source: "manual", workflowId: "code-feature", links: []
     });
@@ -38,7 +38,7 @@ describe("review rework", () => {
     })));
     const options = { runner, reviewerRunner, wait: true, installedToolIds: new Set(["codex", "claude"] as const) };
 
-    for (let index = 0; index < 3; index += 1) {
+    for (let index = 0; index < 2; index += 1) {
       if (index) {
         // Model another revision arriving at Review without needing a live forge.
         await updateTask(root, task.id, ({ blockedReason: _block, completedAt: _end, ...current }) => ({
@@ -48,7 +48,7 @@ describe("review rework", () => {
       await runTaskTurn(root, task.id, options);
     }
 
-    expect(author).toHaveBeenCalledTimes(2);
+    expect(author).toHaveBeenCalledTimes(1);
     expect(author.mock.calls[0]?.[0].prompt).toContain("Cover an empty input.");
     expect(author.mock.calls[0]?.[0].prompt).toContain("Preserve the caller's default.");
     expect(reviewer.mock.calls[0]?.[0].prompt).not.toContain("## Findings from the previous review");
@@ -57,18 +57,19 @@ describe("review rework", () => {
     expect(reviewer.mock.calls[1]?.[0].prompt).toContain("Preserve the caller's default.");
     const paused = await getTask(root, task.id);
     expect(paused?.workflowRun?.currentStepId).toBe("review");
-    expect(paused?.blockedReason).toMatch(/automatic rework passes/i);
+    expect(paused?.blockedReason).toMatch(/rework stopped making progress/i);
+    expect(paused?.reviewRemediation?.pauseReason).toBe("unverified");
     expect(paused?.reviewRemediation?.findings).toContain("Preserve the caller's default.");
     const reviews = (await listAllRuns(root)).filter(run => run.taskId === task.id && run.stepId === "review");
-    expect(reviews).toHaveLength(3);
+    expect(reviews).toHaveLength(2);
     expect(reviews[0]).toMatchObject({
       effort: "high", preparedSkill: { source: "agentkit", name: "agentkit:engineering/references/code-review.md" }
     });
 
     expect(await processNextApprovedTask(root, options)).toBeNull();
     await resumeTask(root, task.id, options);
-    expect(author).toHaveBeenCalledTimes(3);
-    expect(author.mock.calls[2]?.[0].prompt).toContain("Cover an empty input.");
+    expect(author).toHaveBeenCalledTimes(2);
+    expect(author.mock.calls[1]?.[0].prompt).toContain("Cover an empty input.");
     expect((await getTask(root, task.id))?.workflowRun?.currentStepId).toBe("implement");
   }, 35_000);
 });

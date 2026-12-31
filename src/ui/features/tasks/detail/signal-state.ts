@@ -12,6 +12,13 @@ import { retryCount } from "./retry.js";
 import { isPlanDecisionPending } from "./workflow/panel/step-state.js";
 import { messagesForStep } from "./workflow/step-messages.js";
 
+const reviewPauseDetails = {
+  unchanged: "The reviewed files have not changed.",
+  cycle: "The files match an earlier review.",
+  repeated: "The reviewer raised only previously reported issues.",
+  unverified: "Mission Control could not verify progress since the last review."
+};
+
 /** Tint of the header band. One per state, always shown with its word. */
 export type SignalTone = "run" | "need" | "bad" | "ok" | "idle";
 
@@ -113,10 +120,11 @@ export function ticketSignal(task: HarnessTask, routing?: RoutingDecisionView | 
   }
 
   if (reviewReworkIsPaused(task)) {
+    const reason = task.reviewRemediation?.pauseReason;
     return {
       ...base, tone: "need", attn: "review", word: "Needs you", mode: "review-rework",
       headline: "Review needs a decision",
-      detail: "The reviewer still has blockers after two automatic rework passes.",
+      detail: reason ? reviewPauseDetails[reason] : "Check the remaining findings before continuing implementation or revising the plan.",
       action: spec, actionIsPrimary: true
     };
   }

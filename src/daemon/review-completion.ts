@@ -1,4 +1,4 @@
-import { MAX_AUTOMATIC_REWORKS, REVIEW_REWORK_PAUSED } from "../core/review/rework.ts";
+import { decideReviewRework, REVIEW_REWORK_PAUSED } from "../core/review/rework.ts";
 import { formatReviewRemediation, parseReviewerVerdict } from "../core/review/code-review.ts";
 import {
   addTaskMessage, advanceTaskWorkflowStep, getTask, markTaskBlocked, markTaskCompleted,
@@ -10,6 +10,7 @@ import { findRepoRemediationStepId, getStep, type WorkflowDefinition } from "../
 import { advanceWorkflowStep } from "../core/workflows/run.ts";
 import type { HarnessRun, HarnessTask } from "../core/types.ts";
 import { captureTaskCompletion } from "../memory/auto-capture.ts";
+import { reviewHistory, reviewProgress } from "./review-progress.ts";
 import { saveSteeringReceipts } from "./steering-completion.ts";
 import { scheduleAuthorRerun } from "./agent-turn.ts";
 import { markMergeRequestReadyAtHandoff } from "./forge-handoff.ts";
@@ -91,7 +92,11 @@ export async function completeReviewTurn({
   const remediationPrompt = implementationStepId ? formatReviewRemediation(verdict, structured ? "" : undefined) : undefined;
   const previous = current.reviewRemediation;
   const reworks = previous?.reviewStepId === step.id ? previous.automaticReworks ?? 0 : 0;
-  const pauseRework = Boolean(remediationPrompt && reworks >= MAX_AUTOMATIC_REWORKS);
+  const history = remediationPrompt && previous?.reviewStepId === step.id
+    ? await reviewHistory(workspace.cwd, previous) : [];
+  const progress = remediationPrompt ? await reviewProgress(workspace.cwd, revision, verdict) : undefined;
+  const decision = progress ? decideReviewRework(history, progress) : "continue";
+  const pauseRework = decision !== "continue";
   const approvedRun = revision && turnSucceeded && verdict.decision === "approved" && current.workflowRun
     ? advanceWorkflowStep(workflow, current.workflowRun, "approved").run : undefined;
   const reachesHandoff = approvedRun && getStep(workflow, approvedRun.currentStepId).kind === "terminal";
@@ -113,6 +118,8 @@ export async function completeReviewTurn({
       updated.reviewRemediation = {
         authorStepId: implementationStepId, reviewStepId: step.id, findings: remediationPrompt,
         automaticReworks: pauseRework ? reworks : reworks + 1,
+        ...(progress ? { progress: [...history, progress] } : {}),
+        ...(decision !== "continue" ? { pauseReason: decision } : {}),
         ...(revision ? { reviewedRevision: revision } : {})
       };
       if (pauseRework) {

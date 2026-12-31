@@ -1,5 +1,5 @@
 import { pressureRetryIsWaiting } from "./pressure-retry.ts";
-import { reviewReworkIsPaused, REVIEW_REWORK_PAUSED } from "../core/review/rework.ts";
+import { reviewReworkIsPaused } from "../core/review/rework.ts";
 import { retryRejectedPlan } from "./plan-review.ts";
 import { checkRetry, reworkReviewId } from "./retry-edits.ts";
 import { isProviderStillRunning, recoverImplementationCheckpoint } from "../core/bootstrap/steering-recovery.ts";
@@ -160,7 +160,7 @@ async function dispatchResume(
 
   if (reviewReworkIsPaused(task) && task.runId) {
     const next = await routeTaskToImplementationStep(root, task.id, "changes_requested", {
-      runId: task.runId, blockedReason: REVIEW_REWORK_PAUSED
+      runId: task.runId, blockedReason: task.blockedReason!
     });
     if (next.blockedReason || next.workflowRun?.currentStepId !== next.reviewRemediation?.authorStepId) return null;
     return runTaskTurn(root, task.id, options);

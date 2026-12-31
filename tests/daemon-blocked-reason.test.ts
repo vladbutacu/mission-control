@@ -226,7 +226,7 @@ describe("daemon blockedReason cleanup", () => {
     expect(review).toHaveBeenCalledTimes(1);
     expect(await getTask(root, task.id)).toMatchObject({
       workflowRun: { currentStepId: "review" },
-      blockedReason: "Review needs a decision after two automatic rework passes.",
+      blockedReason: "Review needs a decision because rework stopped making progress.",
       reviewRounds: 1,
       reviewRemediation: { automaticReworks: 2, findings: expect.stringContaining("Preserve the caller default.") }
     });

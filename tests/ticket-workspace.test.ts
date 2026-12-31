@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { REVIEW_REWORK_PAUSED } from "../src/core/review/rework.ts";
 import type { AppState, HarnessTask, WorkflowSummary } from "../src/ui/app/types.ts";
 import type { RoutingDecisionView } from "../src/core/runs/routing-decision.ts";
 
@@ -153,14 +154,32 @@ describe("ticket workspace", () => {
     expect(html).not.toContain("hint: network timeout warning");
   });
 
-  it("shows review rework as a decision with the outstanding findings", async () => {
+  it.each([
+    ["unchanged", "The reviewed files have not changed."],
+    ["cycle", "The files match an earlier review."],
+    ["repeated", "The reviewer raised only previously reported issues."],
+    ["unverified", "Mission Control could not verify progress since the last review."]
+  ] as const)("shows review rework pause reason %s", async (pauseReason, detail) => {
     setData([]);
     const current = withPlan(task({
-      blockedReason: "Review needs a decision after two automatic rework passes.",
+      blockedReason: REVIEW_REWORK_PAUSED,
+      reviewRemediation: { authorStepId: "implement", reviewStepId: "plan_review", findings: "Fix the caller.", pauseReason }
+    }), "approved", "plan_review");
+    expect(await signal(current)).toMatchObject({ attn: "review", word: "Needs you", detail });
+  });
+
+  it.each([
+    REVIEW_REWORK_PAUSED,
+    "Review needs a decision after two automatic rework passes."
+  ])("shows review rework as a decision with the outstanding findings for %s", async (blockedReason) => {
+    setData([]);
+    const current = withPlan(task({
+      blockedReason,
       reviewRemediation: { authorStepId: "implement", reviewStepId: "plan_review", findings: "Preserve the caller’s default." }
     }), "approved", "plan_review");
     expect(await signal(current)).toMatchObject({ attn: "review", word: "Needs you" });
     const html = await render(current);
+    expect(html).not.toContain("two automatic rework passes");
     expect(html).toContain("Continue implementation");
     expect(html).toContain("Revise plan");
     expect(html).toContain("Preserve the caller’s default.");

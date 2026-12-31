@@ -164,6 +164,11 @@ export async function advanceTaskWorkflowStep(
   });
 }
 
+function clearReviewProgress(remediation: NonNullable<HarnessTask["reviewRemediation"]>) {
+  const { pauseReason: _reason, ...rest } = remediation;
+  return { ...rest, progress: [] };
+}
+
 export async function routeTaskToImplementationStep(
   root: string,
   taskId: string,
@@ -188,7 +193,13 @@ export async function routeTaskToImplementationStep(
       resolution: _resolution,
       ...rest
     } = current;
-    return applyOverrideClearing({ ...rest, workflowRun: nextRun, updatedAt: now() }, workflow);
+    return applyOverrideClearing({
+      ...rest,
+      ...(expectedReview && rest.reviewRemediation ? {
+        reviewRemediation: clearReviewProgress(rest.reviewRemediation)
+      } : {}),
+      workflowRun: nextRun, updatedAt: now()
+    }, workflow);
   });
 }
 
