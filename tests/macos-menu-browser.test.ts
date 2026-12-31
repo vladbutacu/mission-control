@@ -1,21 +1,71 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium, webkit } from "playwright";
 import { expect, it, onTestFinished } from "vitest";
+import { openAssistantSettings } from "../src/assistant/personal/settings.ts";
 import { ensureHarnessRepository } from "../src/core/bootstrap/repository.ts";
+import { createTask, updateTask } from "../src/core/tasks/tasks.ts";
 import { createServer } from "../src/server/app.ts";
 import { dashboardAccess, launchFile } from "../src/server/dashboard-access.ts";
 import { startListening } from "../src/server/listen.ts";
+import { rmRoot } from "./helpers/rm-root.ts";
 
 const browserTest = process.env["MC_BROWSER_TEST"] === "1" ? it : it.skip;
 
 for (const [name, browserType] of [["chromium", chromium], ["webkit", webkit]] as const) {
+  browserTest(`${name} renders configured Sam and the Needs you queue from private launches`, async () => {
+    const home = await mkdtemp(join(tmpdir(), "menu-browser-configured-"));
+    onTestFinished(() => rmRoot(home));
+    const root = join(home, "state");
+    await ensureHarnessRepository(root);
+    const config = join(home, "sam.json");
+    await writeFile(config, JSON.stringify({
+      inference: { api: "openai-completions", model: "synthetic-model", baseUrl: "http://127.0.0.1:1/v1" },
+      dataDirectory: "sam-data", timeZone: "UTC"
+    }));
+    const sam = await openAssistantSettings(root, undefined, config, home, {});
+    onTestFinished(() => sam.stop());
+    expect(sam.origin).toMatch(/^http:\/\/\[::1\]:\d+$/);
+    const task = await createTask(root, { title: "Synthetic menu review", description: "Review this deliverable", source: "manual" }, { skipCapture: true });
+    await updateTask(root, task.id, current => ({ ...current, resolution: "completed", artifactHandoff: {
+      version: 1, file: "summary.md", stepId: "draft", runId: "synthetic-run", createdAt: current.createdAt, status: "pending"
+    } }));
+    const access = dashboardAccess(root);
+    const server = await startListening(access.protect(createServer({ root, testMode: true, sam })), 0, "127.0.0.1");
+    onTestFinished(() => new Promise<void>(resolve => {
+      server.closeAllConnections();
+      server.close(() => resolve());
+    }));
+    const port = (server.address() as AddressInfo).port;
+    const origin = `http://127.0.0.1:${port}`;
+    await access.initialize(port);
+    sam.pairDashboard(origin);
+    const browser = await browserType.launch({ headless: true });
+    onTestFinished(() => browser.close());
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const open = pathToFileURL(launchFile(root)).href;
+
+    await page.goto(`${open}#sam`, { waitUntil: "domcontentloaded", timeout: 10_000 });
+    await page.waitForURL(`${origin}/#/assistant`, { timeout: 10_000 });
+    const viewer = page.frameLocator("#viewContent iframe[title='Sam']");
+    await viewer.getByRole("textbox", { name: "Message Sam" }).waitFor({ state: "visible", timeout: 10_000 });
+
+    // Both destinations must work in fresh browser contexts.
+    const freshContext = await browser.newContext();
+    const other = await freshContext.newPage();
+    await other.goto(`${open}#needs-you`, { waitUntil: "domcontentloaded", timeout: 10_000 });
+    await other.waitForURL(`${origin}/#/home`, { timeout: 10_000 });
+    await other.getByRole("heading", { name: /^Needs you/ }).waitFor({ state: "visible", timeout: 10_000 });
+    await other.getByRole("button", { name: /Review deliverable: Synthetic menu review/ }).waitFor({ state: "visible", timeout: 10_000 });
+  });
+
   browserTest(`${name} opens the private launch file and reuses an authenticated session`, async () => {
     const root = await mkdtemp(join(tmpdir(), "menu-browser-"));
-    onTestFinished(() => rm(root, { recursive: true, force: true }));
+    onTestFinished(() => rmRoot(root));
     await ensureHarnessRepository(root);
     const access = dashboardAccess(root);
     let server = await startListening(access.protect(createServer({ root, testMode: true })), 0, "127.0.0.1");
